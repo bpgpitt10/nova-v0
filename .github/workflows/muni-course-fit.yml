@@ -2,7 +2,7 @@ name: Muni course fit (background load, not released)
 
 # Loads the courses in config/muni/course-requests.json with the normal loader, on this branch only,
 # so Muni Golf's world coordinates can be fitted to Looper's map of the same OpenStreetMap course
-# (28 Nov). Nothing here reaches the production branch, so the course isn't offered in The Looper.
+# (28 Nov; re-run 29 Nov with nine-hole support). Nothing here reaches the production branch, so the course isn't offered in The Looper.
 on:
   push:
     branches:
