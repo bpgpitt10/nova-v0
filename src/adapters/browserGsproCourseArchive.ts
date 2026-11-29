@@ -328,6 +328,28 @@ const buildPuttDetails = (records: readonly RoundShotRecord[]) =>
     return detail ? [detail] : []
   })
 
+/**
+ * How GSPro says a full shot or chip came down (28 Nov): what it landed on and the
+ * flight's end, under GSPro's own names. Lets real chips be checked against the
+ * release model (fringe against green) without a lab. Null when GSPro wrote none.
+ */
+const landingFacts = (
+  sd: Record<string, unknown> | null | undefined,
+  ghost: Record<string, unknown> | null | undefined,
+) => {
+  const facts = {
+    TDmaterial: asString(sd?.TDmaterial) ?? asNumber(sd?.TDmaterial),
+    descentAngle: asNumber(sd?.descentAngle),
+    finalSpeed: asNumber(sd?.finalSpeed),
+    finalSpin: asNumber(sd?.finalSpin),
+    timetd: asNumber(sd?.timetd),
+    reflectedAngle: asNumber(sd?.reflectedAngle),
+    TargetDirection: asNumber(sd?.TargetDirection),
+    ballDirection: asNumber(ghost?.ballDirection),
+  }
+  return Object.values(facts).some((value) => value != null) ? facts : null
+}
+
 const buildArchiveShot = (record: RoundShotRecord): BrowserGsproCourseArchiveShot | null => {
   const roundId = asNumber(record.RoundID)
   const holeIndex = asNumber(record.Hole)
@@ -369,6 +391,7 @@ const buildArchiveShot = (record: RoundShotRecord): BrowserGsproCourseArchiveSho
         passHole: puttPassPoint(puttPath(record), startingPositionMeters, touchdownPositionMeters),
       }
     : null
+  const landing = putt ? null : landingFacts(sd as Record<string, unknown> | undefined, ghost as Record<string, unknown> | undefined)
 
   const player = gsproPlayerOf(record)
   return {
@@ -413,6 +436,7 @@ const buildArchiveShot = (record: RoundShotRecord): BrowserGsproCourseArchiveSho
       endingPositionMeters,
       touchdownPositionMeters,
       ...(putt ? { putt } : {}),
+      ...(landing ? { landing } : {}),
     },
   }
 }

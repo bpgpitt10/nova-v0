@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
 import {
   connectBrowserGsproCourseStateFolder,
   connectToBrowserGsproCourseState,
@@ -156,6 +157,8 @@ import './LiveCaddiePage.css'
 import { outcomeTiles } from '../liveCaddie/outcomeShares'
 import { aimClickPoint } from '../liveCaddie/aimClickPoint'
 import { reconcilePinWithHud } from '../liveCaddie/pinReconcile'
+
+const round1 = (value: number) => Math.round(value * 10) / 10
 
 const AIM_WIDTH_FACT = /^(Fairway|Green) width: /
 
@@ -1630,6 +1633,45 @@ export default function LiveCaddiePage() {
   const wedgePlayRatio = isWedgeLab && shotStrategy && shotStrategy.targetDistanceYds > 1
     ? shotStrategy.effectiveDistanceYds / shotStrategy.targetDistanceYds : 1
   const wedgeWindAimLeftFt = isWedgeLab && shotStrategy ? shotStrategy.effectiveLateralChangeYds * 3 : 0
+  // What the chip or wedge card shows, sampled with the recommendation so each real chip keeps the
+  // carry and run the card expected next to what GSPro did (28 Nov).
+  const shownShortGameCard: Omit<ShownShortGameCard, 'seenAt'> | null = chipLab && chipDistanceYds != null ? {
+    family: chipLab.family,
+    distanceYds: round1(chipDistanceYds),
+    shown: chipLab.shown,
+    picked: Boolean(armedChip && armedChip.shot === chipShotKey && armedChip.type === chipLab.shown),
+    conditions: {
+      courseType: greenConditions?.courseType ?? 'medium',
+      greenFirmness: greenConditions?.greenFirmness ?? 'medium',
+      fairwayFirmness: fairwayConditions?.fairwayFirmness ?? 'medium',
+      stimp: greenConditions?.stimp ?? null,
+      fromRough: !chipFromSand && normalizedCurrentSurface.includes('rough'),
+      fromSand: chipFromSand,
+    },
+    playsLikeRatio: round1(wedgePlayRatio * 100) / 100,
+    riseFt: chipLab.riseFt == null ? null : round1(chipLab.riseFt),
+    riseSource: chipLab.riseSource,
+    greenEdgeUncertain: chipLab.greenEdgeUncertain,
+    options: chipLab.options.map((o) => ({
+      type: o.type,
+      launchDeg: round1(o.launchDeg),
+      carryYds: round1(o.flight.carryYds),
+      levelCarryYds: round1(o.levelCarryYds),
+      runYds: round1(o.runYds),
+      landsOn: o.landsOn,
+      verdict: o.verdict,
+      ballSpeedMph: round1(o.swingFlight.ballSpeedMph),
+      spinRpm: Math.round(o.swingFlight.spinRpm),
+      ownFlight: o.ownFlight,
+      runGrade: o.runGrade == null ? null : Math.round(o.runGrade * 1000) / 1000,
+    })),
+  } : null
+  const shownShortGameCardRef = useRef(shownShortGameCard)
+  useEffect(() => { shownShortGameCardRef.current = shownShortGameCard })
+  useEffect(() => {
+    setShortGameCardSource(() => shownShortGameCardRef.current)
+    return () => setShortGameCardSource(null)
+  }, [])
   const recommendation = isShotStrategy ? null : evaluations[0] ?? null
   // Caddie vs you: what the engine saw for its pick and the alternatives, kept
   // with the Arm so Rounds can price a club change in strokes, not just name it.
