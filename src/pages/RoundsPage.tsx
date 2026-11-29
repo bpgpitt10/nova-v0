@@ -40,6 +40,7 @@ import { YourGame } from './YourGame'
 import { PuttingPage } from './PuttingPage'
 import { defaultRoundWindow, ROUND_WINDOWS, type RoundWindow } from '../lib/roundWindow'
 import { RoundWindowPills } from '../components/RoundWindowPills'
+import { isMuniCourseKey } from '../muni/muniRounds'
 
 const FULL_ROUNDS_FOR_TRENDS = 5
 /** A shot that lost at least half a stroke is carnage; anything milder just got away. */
@@ -608,6 +609,7 @@ function RoundsList({
                               ? 'Test session, not scored'
                               : `${STATUS_LABEL[round.status]} · ${round.completeHoles} of ${round.holesPlayed} holes finished`}
                           {isLiveCaddieRound(round) ? ' · Live Caddie' : ''}
+                          {isMuniCourseKey(round.courseKey) ? ' · Muni Golf' : ''}
                         </span>
                       </a>
                     </td>
@@ -758,7 +760,7 @@ function RoundDetail({
         <div className="rounds-titlebar">
           <div className="rounds-titlebar-left">
             <a className="rounds-back" href="/rounds">← All rounds</a>
-            <span className="rounds-eyebrow">Round · {formatDate(round.playedAt)}</span>
+            <span className="rounds-eyebrow">Round · {formatDate(round.playedAt)}{isMuniCourseKey(round.courseKey) ? ' · Muni Golf' : ''}</span>
             <h1 className="rounds-course-title">{round.courseName}</h1>
             <p className="rounds-muted rounds-meta">
               {round.completeHoles === round.holesPlayed ? `${round.completeHoles} holes` : `${round.completeHoles} of ${round.holesPlayed} holes finished`} · {STATUS_LABEL[round.status].toLowerCase()} · {isLiveCaddieRound(round) ? 'Live Caddie' : 'no Live Caddie'} · {parNote} ·{' '}
@@ -1081,6 +1083,8 @@ type MapState =
 
 function ShotMap({ hole, courseKey, courseName }: { hole: RoundHole; courseKey: string | null; courseName: string }) {
   const [state, setState] = useState<MapState>({ status: 'loading' })
+  // Muni Golf positions aren't placed on Looper's course maps yet (claude/multi-sim-plan-2026-11-28.md).
+  const shown: MapState = isMuniCourseKey(courseKey) ? { status: 'plain', reason: 'Muni Golf course maps are coming' } : state
   const worldPoints = useMemo(
     () => hole.shots.flatMap((shot) => [shot.start, shot.end]).filter((point): point is NonNullable<typeof point> => point != null),
     [hole],
@@ -1109,13 +1113,13 @@ function ShotMap({ hole, courseKey, courseName }: { hole: RoundHole; courseKey: 
         <strong>Shot map · hole {hole.holeNumber}</strong>
         <span className="rounds-muted">Tee at bottom</span>
       </div>
-      {state.status === 'real'
-        ? <RealHoleMap geometry={state.geometry} hole={hole} toLocal={state.toLocal} />
+      {shown.status === 'real'
+        ? <RealHoleMap geometry={shown.geometry} hole={hole} toLocal={shown.toLocal} />
         : <PlainShotMap hole={hole} />}
       <p className="rounds-muted rounds-small">
-        {state.status === 'real'
+        {shown.status === 'real'
           ? 'Dashed lines are putts.'
-          : state.status === 'loading'
+          : shown.status === 'loading'
             ? 'Loading the hole…'
             : 'Dashed lines are putts. Load this course to see the real hole.'}
       </p>
