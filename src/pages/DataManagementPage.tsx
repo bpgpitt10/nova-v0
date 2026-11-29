@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { activeBagClubIds, getClubLabel, type Club } from '../lib/bagConfig'
 import { toggleFeltPerfectShot } from '../lib/feltPerfect'
+import { asWarmup, isWarmupShot, keepWarmup, warmupDaysLeft } from '../lib/warmup'
 import { getInstalledMishitClassification } from '../lib/mishitPlanningPopulation'
 import { formatShotRank, normalizeShotRank } from '../lib/shotRank'
 import { getShotVariantLabel, resolveShotVariantId } from '../lib/shotVariants'
@@ -309,7 +310,7 @@ const sessionShotGroups = (session: SavedSession, shots = session.shots) => {
     .filter((club) => byClub.has(club))
     .map((club) => {
       const clubShots = byClub.get(club) ?? []
-      const included = clubShots
+      const included = clubShots.filter((shot) => !isWarmupShot(shot))
       const rankCounts = new Map<string, number>()
       included.forEach((shot) => {
         const shotRank = shotRankValue(shot)
@@ -634,6 +635,23 @@ function DataManagementPage() {
               ...session,
               shots: session.shots.map((shot) =>
                 shot.id === shotId ? toggleFeltPerfectShot(shot, 'data_management') : shot,
+              ),
+            }
+          : session,
+      ),
+    )
+  }
+
+  // Warm-up swings: Keep moves one into the bag like any other shot; Warm-up marks a counted swing
+  // as a warm-up after the fact (for the player who forgot to say it).
+  const setShotWarmup = (sessionId: string, shotId: string, warmup: boolean) => {
+    persistSessions(
+      savedSessions.map((session) =>
+        session.id === sessionId
+          ? {
+              ...session,
+              shots: session.shots.map((shot) =>
+                shot.id === shotId ? (warmup ? asWarmup(shot) : keepWarmup(shot)) : shot,
               ),
             }
           : session,
@@ -1076,6 +1094,33 @@ function DataManagementPage() {
                                               >
                                                 {shot.feltPerfect ? '✓ Pure' : 'Pure'}
                                               </button>
+                                              {isWarmupShot(shot) ? (
+                                                <>
+                                                  <span
+                                                    className="dm-system-tag is-warmup"
+                                                    title="A warm-up swing: not in your bag or your numbers. Deleted automatically unless you keep it."
+                                                  >
+                                                    Warm-up · deletes in {warmupDaysLeft(shot, nowMs)}d
+                                                  </span>
+                                                  <button
+                                                    className="dm-action dm-warmup-toggle"
+                                                    onClick={() => setShotWarmup(session.id, shot.id, false)}
+                                                    title="Keep this swing and count it in your bag."
+                                                    type="button"
+                                                  >
+                                                    Keep
+                                                  </button>
+                                                </>
+                                              ) : shot.included ? (
+                                                <button
+                                                  className="dm-action dm-warmup-toggle"
+                                                  onClick={() => setShotWarmup(session.id, shot.id, true)}
+                                                  title="Mark this swing as a warm-up: out of your bag, deleted after a week."
+                                                  type="button"
+                                                >
+                                                  Warm-up
+                                                </button>
+                                              ) : null}
                                               {systemMishitTag(shot) ? (
                                                 <span
                                                   className={`dm-system-tag ${

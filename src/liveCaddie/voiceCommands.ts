@@ -10,7 +10,7 @@ const VOICE_ENABLED_KEY = 'looper.live-caddie.voice.v1'
 
 const VOICE_ACTIONS = [
   'arm', 'arm-shown', 'arm-recommended', 'clear', 'aim', 'aim-reset', 'aim-line', 'club-step', 'wind', 'details', 'gspro', 'confirm',
-  'chip', 'retry',
+  'chip', 'retry', 'warmup',
 ] as const
 
 export type VoiceCommand = {
@@ -35,6 +35,8 @@ export type VoiceCommand = {
   shot?: string
   /** arm: the named variant said after the club ("seven iron one inch choke down"), as the page sent it. Absent: the full swing. */
   variant?: string
+  /** warmup: true turns warm-up on, false starts counting */
+  on?: boolean
 }
 
 /** Below this the command is treated as misheard. Tuned from real rounds. */
@@ -159,6 +161,7 @@ export const startVoiceCommands = (
             club: event.club ?? null,
             conf: typeof event.conf === 'number' ? event.conf : null,
             variant: typeof event.variant === 'string' ? event.variant : undefined,
+            on: typeof event.on === 'boolean' ? event.on : undefined,
           })
         }
       }

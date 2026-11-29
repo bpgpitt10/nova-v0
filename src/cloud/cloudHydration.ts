@@ -19,6 +19,7 @@ type CloudShotRow = {
   captured_at: string
   club: string
   included: boolean
+  warmup?: boolean | null
   source: string
   enrichment_status: string
   shot_variant_id: string | null
@@ -79,6 +80,7 @@ const cloudShotToShot = (row: CloudShotRow): Shot => ({
   id: row.id,
   club: row.club as Club,
   included: row.included,
+  warmup: row.warmup === true ? true : undefined,
   capturedAt: row.captured_at,
   enrichmentStatus: row.enrichment_status as Shot['enrichmentStatus'],
   source: row.source as Shot['source'],
