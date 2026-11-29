@@ -12,6 +12,19 @@ import looper_voice as voice  # noqa: E402
 
 
 class ParseCommandTest(unittest.TestCase):
+    def test_warm_up_on_and_off(self):
+        on, off = {"action": "warmup", "on": True}, {"action": "warmup", "on": False}
+        for said in ("looper warm up", "looper this is warm up", "looper warm up only", "looper warm up shots"):
+            self.assertEqual(voice.parse_command(said), on, said)
+        for said in ("looper warm up off", "looper let's get started", "looper start practice session",
+                     "looper begin practice", "looper begin bag mapping", "looper let's hit our clubs",
+                     "looper start session"):
+            self.assertEqual(voice.parse_command(said), off, said)
+        # Half-heard sentences still do nothing, and the phrases are listenable.
+        self.assertIsNone(voice.parse_command("looper warm up the car"))
+        self.assertIn("warm up off", voice.grammar())
+        self.assertIn("let's get started", voice.grammar())
+
     def test_arm_a_named_club(self):
         self.assertEqual(voice.parse_command("looper arm three wood"), {"action": "arm", "club": "3W"})
         self.assertEqual(voice.parse_command("caddie arm seven iron"), {"action": "arm", "club": "7i"})

@@ -119,6 +119,20 @@ FILLER_WORDS = frozenset((
     "need", "now", "go", "can", "you", "we",
 ))
 
+# Practice Range warm-up (Brian, 29 Nov): swings hit while it is on are not counted.
+WARMUP_ON_PHRASES = frozenset((
+    "warm up", "warm up on", "warm up only", "warm up shot", "warm up shots", "warm up mode",
+    "this is warm up", "this is a warm up", "start warm up", "warming up", "i'm warming up",
+    "these are warm up", "these are warm ups", "these are warm up shots",
+))
+WARMUP_OFF_PHRASES = frozenset((
+    "warm up off", "warm up over", "warm up done", "done warming up", "end warm up", "stop warm up",
+    "let's get started", "let's start", "start session", "start the session", "start practice",
+    "start practice session", "start my session", "begin practice", "begin session", "begin practice session",
+    "begin bag mapping", "start bag mapping", "let's hit our clubs", "let's hit clubs", "count these",
+    "start counting",
+))
+
 CLEAR_PHRASES = frozenset(("clear", "disarm", "cancel", "never mind", "stop", "clear it"))
 CONFIRM_PHRASES = frozenset(("confirm", "yes", "do it", "yes do it"))
 # Arm whatever club the screen is showing.
@@ -219,7 +233,7 @@ def grammar(clubs: frozenset[str] | None = None,
         phrases += sorted({phrase for table in variants.values() for phrase in table})
     phrases += list(GSPRO_VIEWS)
     for table in (CLEAR_PHRASES, CONFIRM_PHRASES, ARM_SHOWN_PHRASES, ARM_RECOMMENDED_PHRASES, RETRY_PHRASES,
-                  DETAILS_PHRASES, AIM_RESET_PHRASES):
+                  DETAILS_PHRASES, AIM_RESET_PHRASES, WARMUP_ON_PHRASES, WARMUP_OFF_PHRASES):
         phrases += sorted(table)
     phrases += list(AIM_LINE_PHRASES)
     phrases += list(CHIP_PHRASES)
@@ -307,6 +321,10 @@ def _parse_words(rest: list[str], clubs: frozenset[str] | None = None,
     (filler words aside), so half-heard sentences do nothing."""
     spoken_all = " ".join(rest)
     # Whole phrases first: some contain words that are filler elsewhere ("do it").
+    if spoken_all in WARMUP_OFF_PHRASES:
+        return {"action": "warmup", "on": False}
+    if spoken_all in WARMUP_ON_PHRASES:
+        return {"action": "warmup", "on": True}
     if spoken_all in RETRY_PHRASES:
         return {"action": "retry"}
     if spoken_all in CONFIRM_PHRASES:
