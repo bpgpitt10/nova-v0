@@ -194,9 +194,7 @@ const statusText = (row: CourseLoadRow) => {
     const step = row.stage_index && row.stage_count ? `Step ${row.stage_index} of ${row.stage_count}: ` : ''
     return `${step}${STAGE_LABELS[row.stage ?? ''] ?? 'Loading'} · ~${minutesLeft(row)} min left`
   }
-  const outcome = loadOutcome(row)
-  if (row.status === 'ready' || row.error_code) return outcome.label
-  return "Didn't load" + (row.error ? `: ${row.error}` : '')
+  return loadOutcome(row).label
 }
 
 /**
@@ -496,7 +494,7 @@ export default function LoadCoursePage() {
     }
     return (
       <span className="load-course-actions">
-        {row?.status === 'failed' ? <span className="load-course-failed" title={row.error ?? undefined}>{row.error_code ? loadOutcome(row).label : "Didn't load"}</span> : null}
+        {row?.status === 'failed' ? <span className="load-course-failed" title={loadOutcome(row).detail ?? undefined}>{loadOutcome(row).label}</span> : null}
         <button type="button" disabled={busyKey !== null} onClick={onLoad}>
           {busyKey === key ? 'Starting…' : row?.status === 'failed' ? 'Try again' : label}
         </button>

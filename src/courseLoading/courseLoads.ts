@@ -55,34 +55,73 @@ export type LoadOutcome = Readonly<{
 }>
 
 /** What a load came to, in plain words (24 Nov: Kenai showed the validator's text after 12 minutes). */
+const SUPPORT_EMAIL = 'thelooper.golf.admin@gmail.com'
+const BASIC_CADDIE = "You can still play it with the basic caddie: GSPro's yardages and club picks, no map."
+const OSM = 'OpenStreetMap (the free community map The Looper builds courses from)'
+
+/** Whose problem a failed load was (Brian, 28 Nov: "make it clear when it's not our fault"). */
+export type LoadFailureSource = 'osm' | 'lidar' | 'looper'
+
+/**
+ * A failed load's error in plain words (Brian, 28 Nov: the sign-in box showed blocks of red worker
+ * text: script names, file paths, Python tracebacks, server lists). The worker's raw text never
+ * reaches the player; it's matched to one of a few reasons a load fails, and says whose it was:
+ * OpenStreetMap's map, the public LiDAR height data, or The Looper itself.
+ */
+export const explainLoadFailure = (error: string | null | undefined, errorCode?: string | null): Omit<LoadOutcome, 'tone'> & { tone: 'note' | 'bad'; source: LoadFailureSource } => {
+  const raw = error ?? ''
+  const greens = raw.match(/area has (\d+) greens?/)
+  if (errorCode === 'holes_not_mapped' || errorCode === 'greens_not_mapped' || greens || /No greens mapped/.test(raw)) {
+    const have = greens ? `${OSM} only has ${greens[1]} of this course's 18 greens` : `${OSM} doesn't have this course's holes and greens yet`
+    const plain = errorCode && raw && !/failed:|FAIL|Traceback/.test(raw) ? raw : `${have}, so the map can't be built.`
+    return { label: 'Not fully on OpenStreetMap', tone: 'bad', basicCaddie: true, source: 'osm',
+      detail: `${plain} Once it's mapped there, it will load. ${BASIC_CADDIE}` }
+  }
+  if (errorCode === 'multiple_courses') {
+    return { label: 'More than one course here', tone: 'note', basicCaddie: false, source: 'osm',
+      detail: raw && !/failed:/.test(raw) ? raw : "OpenStreetMap's outline here holds more than one course. Search for the one you play and load that." }
+  }
+  // Older loads (before the worker's reason codes): the same holes drawn twice on the map.
+  if (/mapped twice/.test(raw)) {
+    return { label: 'Holes drawn twice on OpenStreetMap', tone: 'bad', basicCaddie: true, source: 'osm',
+      detail: `${OSM} has this course's holes drawn twice, so the map can't be built until that's cleaned up there. ${BASIC_CADDIE}` }
+  }
+  if (/holes missing/.test(raw)) {
+    return { label: 'Only part of it is on OpenStreetMap', tone: 'bad', basicCaddie: true, source: 'osm',
+      detail: `${OSM} only has some of this course's holes, so the map can't be built yet. Once the rest are mapped there, it will load. ${BASIC_CADDIE}` }
+  }
+  if (/HRDEM covers only|covers only 0%/.test(raw)) {
+    return { label: 'No LiDAR height data here', tone: 'bad', basicCaddie: true, source: 'lidar',
+      detail: `The public LiDAR height data The Looper uses for slopes and elevation doesn't cover this area yet, so the course can't be built. ${BASIC_CADDIE}` }
+  }
+  const busy = /overpass|timed out|time-?out|HTTP Error 5\d\d|Bad Gateway|Gateway|Internal Server Error|temporarily/i.test(raw)
+  if (busy && /dem|3DEP|USGS|HRDEM|lidar/i.test(raw)) {
+    return { label: 'LiDAR height service busy', tone: 'note', basicCaddie: false, source: 'lidar',
+      detail: "The USGS LiDAR height service didn't answer while this loaded. That's on their end; try again in a few minutes." }
+  }
+  if (busy) {
+    return { label: 'OpenStreetMap busy', tone: 'note', basicCaddie: false, source: 'osm',
+      detail: "OpenStreetMap's servers were too busy to answer while this loaded. That's on their end; try again in a few minutes." }
+  }
+  if (/no leisure=golf_course|grew bbox|did not close into a polygon|^find failed/.test(raw)) {
+    return { label: 'Not found on OpenStreetMap', tone: 'bad', basicCaddie: false, source: 'osm',
+      detail: `${OSM} doesn't have a usable outline for this course. Try searching by the course's name and town.` }
+  }
+  return { label: "Didn't load", tone: 'bad', basicCaddie: false, source: 'looper',
+    detail: `Something went wrong on The Looper's side building this course. Try again, or email ${SUPPORT_EMAIL} if it keeps happening.` }
+}
+
 export const loadOutcome = (row: Pick<CourseLoadRow, 'status' | 'error' | 'mode' | 'error_code'>): LoadOutcome => {
   if (row.status === 'queued' || row.status === 'running' || row.status === 'publishing') {
     return { label: 'Loading', tone: 'progress', detail: null, basicCaddie: false }
   }
   if (row.status === 'ready') {
     return row.mode === 'area'
-      ? { label: 'Ready · map area', tone: 'ok', basicCaddie: false,
+      ? { label: 'Ready to play', tone: 'ok', basicCaddie: false,
         detail: "OpenStreetMap doesn't number this course's holes, so The Looper places GSPro's own holes on the map." }
       : { label: 'Ready to play', tone: 'ok', detail: null, basicCaddie: false }
   }
-  // Loads from before the reason codes (Kenai, 24 Nov): read the validator's own words.
-  const tooFewGreens = !row.error_code ? row.error?.match(/area has (\d+) greens/) : null
-  if (tooFewGreens) {
-    return loadOutcome({ ...row, error_code: 'greens_not_mapped',
-      error: `OpenStreetMap only has ${tooFewGreens[1]} of this course's 18 greens and none of its holes, so the map can't be built yet.` })
-  }
-  switch (row.error_code) {
-    case 'holes_not_mapped':
-    case 'greens_not_mapped':
-      return { label: "Can't load yet · not fully mapped", tone: 'bad', basicCaddie: true,
-        detail: `${row.error ?? "OpenStreetMap doesn't have this course's holes and greens yet."} `
-          + 'You can still play it with the basic caddie: yardages and club picks from what GSPro knows.' }
-    case 'multiple_courses':
-      return { label: 'More than one course here', tone: 'note', basicCaddie: false,
-        detail: row.error ?? 'This outline holds more than one course. Search for the one you play and load that.' }
-    default:
-      return { label: "Didn't load", tone: 'bad', detail: row.error, basicCaddie: false }
-  }
+  return explainLoadFailure(row.error, row.error_code)
 }
 
 export type GolfCourseSearchResult = Readonly<{
@@ -523,7 +562,7 @@ export const geocodePlace = async (text: string): Promise<readonly [number, numb
 
 // ---------------------------------------------------------------- "Your courses" at sign-in
 
-export type MyCourseLoad = CourseLoadRow & Readonly<{ acknowledged_at: string | null }>
+export type MyCourseLoad = CourseLoadRow & Readonly<{ acknowledged_at: string | null; olderIds?: readonly string[] }>
 
 /** Loads older than this never come back at sign-in. */
 export const MY_LOADS_WINDOW_DAYS = 30
@@ -546,9 +585,25 @@ export const listMyUnseenCourseLoads = async (userId: string, nowMs = Date.now()
   return unseenCourseLoads(data ?? [])
 }
 
-export const unseenCourseLoads = (rows: readonly MyCourseLoad[]): MyCourseLoad[] =>
-  rows.filter((row) => (row.finished_at != null && row.acknowledged_at == null)
+/**
+ * The loads to tell the player about: unseen finished ones and running ones, newest first, one per
+ * course (Brian, 28 Nov: four old Payne's Valley failures under a later try). Older unseen tries of
+ * the same course ride along in `olderIds`, so "Got it" clears them too.
+ */
+export const unseenCourseLoads = (rows: readonly MyCourseLoad[]): MyCourseLoad[] => {
+  const unseen = rows.filter((row) => (row.finished_at != null && row.acknowledged_at == null)
     || row.status === 'queued' || row.status === 'running' || row.status === 'publishing')
+  const newest = [...unseen].sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))
+  const byCourse = new Map<string, MyCourseLoad & { olderIds: string[] }>() // olderIds filled below
+  for (const row of newest) {
+    const key = (row.slug || row.course_name || row.id).toLowerCase()
+    const kept = byCourse.get(key)
+    if (kept) { if (row.finished_at != null) kept.olderIds.push(row.id) } else byCourse.set(key, { ...row, olderIds: [] })
+  }
+  const keptIds = new Set([...byCourse.values()].map((row) => row.id))
+  // Shown in the order they came in.
+  return unseen.filter((row) => keptIds.has(row.id)).map((row) => [...byCourse.values()].find((kept) => kept.id === row.id)!)
+}
 
 /** "Got it": these finished loads won't show again. Only the player's own rows change (database function). */
 export const acknowledgeCourseLoads = async (ids: readonly string[]): Promise<void> => {
@@ -581,11 +636,21 @@ export const myLoadLine = (row: MyCourseLoad): Readonly<{ icon: string; text: st
     return { icon: '⏳', tone: 'progress', text: `${name} is loading${step}.` }
   }
   if (row.status === 'ready') {
-    return { icon: '✅', tone: 'ok', text: `${name} is ready${row.mode === 'area' ? ' (map area)' : ''}. Start a round in GSPro and the caddie picks it up.` }
+    return { icon: '✅', tone: 'ok', text: `${name} is ready. Start a round in GSPro and the caddie picks it up.` }
   }
-  if (row.error_code === 'multiple_courses') {
-    return { icon: '⚠️', tone: 'note', text: `${name}: ${outcome.detail ?? 'more than one course here; load the one you play.'}` }
+  // One short sentence per course: the reason and whose it was, never the worker's own text.
+  if (outcome.label === 'More than one course here') {
+    return { icon: '⚠️', tone: 'note', text: loadQuestion(row) ? `${name} has more than one course on OpenStreetMap.` : `${name}: ${outcome.detail}` }
   }
-  if (outcome.basicCaddie) return { icon: '❌', tone: 'bad', text: `${name} couldn't load. ${outcome.detail ?? ''}`.trim() }
-  return { icon: '❌', tone: 'bad', text: `${name} didn't load${row.error ? `: ${row.error}` : '.'} You can try again on the Load page.` }
+  const why: Record<string, string> = {
+    'Not fully on OpenStreetMap': "can't load yet: OpenStreetMap doesn't have all its holes and greens.",
+    'Only part of it is on OpenStreetMap': "can't load yet: OpenStreetMap only has some of its holes.",
+    'Holes drawn twice on OpenStreetMap': "can't load yet: its holes are drawn twice on OpenStreetMap.",
+    'No LiDAR height data here': "can't load yet: there's no public LiDAR height data for that area.",
+  }
+  if (outcome.basicCaddie) return { icon: '❌', tone: 'bad', text: `${name} ${why[outcome.label] ?? "can't load yet."} You can still play it with the basic caddie.` }
+  if (outcome.label === 'OpenStreetMap busy') return { icon: '⏸️', tone: 'note', text: `${name} didn't finish: OpenStreetMap's servers were busy. Try again on the Load page.` }
+  if (outcome.label === 'LiDAR height service busy') return { icon: '⏸️', tone: 'note', text: `${name} didn't finish: the USGS LiDAR height service was busy. Try again on the Load page.` }
+  if (outcome.label === 'Not found on OpenStreetMap') return { icon: '❌', tone: 'bad', text: `${name} has no usable outline on OpenStreetMap yet. Try searching by its name and town.` }
+  return { icon: '❌', tone: 'bad', text: `${name} didn't load because of a problem on The Looper's side. Try again on the Load page.` }
 }

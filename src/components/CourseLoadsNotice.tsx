@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getCurrentLooperUser } from '../cloud/supabaseClient'
+import { courseRegistry } from '../courseGeometry/courseCatalog'
 import {
   acknowledgeCourseLoads,
   listMyUnseenCourseLoads,
@@ -46,7 +47,10 @@ export function CourseLoadsNotice() {
     return () => { alive = false }
   }, [hidden])
 
-  if (hidden || !rows.length) return null
+  // A course that failed once but plays with a full map now (loaded another way since) needs no line.
+  const loaded = new Set(courseRegistry.filter((entry) => entry.source !== 'gspro-only').map((entry) => entry.slug))
+  const shown = rows.filter((row) => !(row.status === 'failed' && row.slug && loaded.has(row.slug)))
+  if (hidden || !shown.length) return null
 
   const pickCourse = async (row: MyCourseLoad, choice: CourseChoice) => {
     setAnswers((current) => ({ ...current, [row.id]: `Starting ${choice.name}…` }))
@@ -55,17 +59,18 @@ export function CourseLoadsNotice() {
         name: choice.name, location: row.location ?? '', lat: choice.lat, lon: choice.lon,
         osmType: choice.osmType, osmId: choice.osmId, gsproCourseKey: row.gspro_course_key,
       })
-      await acknowledgeCourseLoads([row.id]).catch(() => undefined)
+      await acknowledgeCourseLoads([row.id, ...(row.olderIds ?? [])]).catch(() => undefined)
       setAnswers((current) => ({ ...current, [row.id]: `⏳ Loading ${choice.name}. It's usually ready in about 10 minutes; this box tells you how it went next time.` }))
     } catch (error) {
-      setAnswers((current) => ({ ...current, [row.id]: `Couldn't start ${choice.name}: ${error instanceof Error ? error.message : String(error)}` }))
+      console.warn('[Looper] Course load request failed.', error)
+      setAnswers((current) => ({ ...current, [row.id]: `Couldn't start ${choice.name}. Try it from the Load page.` }))
     }
   }
 
   const gotIt = async () => {
     setSaving(true)
     try {
-      await acknowledgeCourseLoads(rows.filter((row) => row.finished_at != null).map((row) => row.id))
+      await acknowledgeCourseLoads(rows.flatMap((row) => [...(row.finished_at != null ? [row.id] : []), ...(row.olderIds ?? [])]))
     } catch (error) {
       console.warn('[Looper] Could not mark your course loads as seen.', error)
     } finally {
@@ -84,7 +89,7 @@ export function CourseLoadsNotice() {
       <div className="course-loads-notice__text">
         <strong className="course-loads-notice__title">Your courses</strong>
         <ul>
-          {rows.map((row) => {
+          {shown.map((row) => {
             const line = myLoadLine(row)
             const question = loadQuestion(row)
             const answer = answers[row.id]
