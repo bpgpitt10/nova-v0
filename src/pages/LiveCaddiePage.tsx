@@ -150,6 +150,8 @@ import {
 } from '../liveCaddie/voiceCommands'
 import LiveFollowDetails from './LiveFollowDetails'
 import './LiveCaddiePage.css'
+import { connectToMuniCourseState, type MuniCourseState } from '../muni/muniLiveState'
+import { SIM_LABEL, loadSimChoice, resolveSim, saveSimChoice, type SimChoice } from '../muni/simChoice'
 import { outcomeTiles } from '../liveCaddie/outcomeShares'
 import { aimClickPoint } from '../liveCaddie/aimClickPoint'
 import { reconcilePinWithHud } from '../liveCaddie/pinReconcile'
@@ -329,6 +331,20 @@ export default function LiveCaddiePage() {
   const [visualCaptureError, setVisualCaptureError] = useState<string | null>(null)
   const [visualCaptureSource, setVisualCaptureSource] = useState<string | null>(null)
   const [companionStatus, setCompanionStatus] = useState<LooperCompanionStatus | null>(null)
+  // Which sim Live Caddie is beside (EXPERIMENTAL, 29 Nov): the player's pick, else what the companion sees running.
+  const [simChoice, setSimChoice] = useState<SimChoice>(() => loadSimChoice())
+  const sim = resolveSim(simChoice, {
+    muniRunning: companionStatus?.muniRunning === true,
+    gsproRunning: companionStatus?.gspro.status === 'connected',
+  })
+  const [muniCourse, setMuniCourse] = useState<MuniCourseState | null>(null)
+  const pickSim = (choice: SimChoice) => {
+    saveSimChoice(choice)
+    setSimChoice(choice)
+    setLiveSnapshot(null)
+    setMuniCourse(null)
+    lastShotKeyRef.current = null
+  }
   const [nativeVisualActive, setNativeVisualActive] = useState(false)
   const [nativeVisualMessage, setNativeVisualMessage] = useState<string | null>(null)
   const [nativeObservations, setNativeObservations] = useState<LooperCompanionLiveObservations | null>(null)
@@ -595,7 +611,7 @@ export default function LiveCaddiePage() {
   }, [])
 
   useEffect(() => {
-    if (!livePrepared || courseId === UNSELECTED_COURSE_ID) return
+    if (sim !== 'gspro' || !livePrepared || courseId === UNSELECTED_COURSE_ID) return
     setLiveError(null)
     const connection = connectToBrowserGsproCourseState({
       onStatusChange: setLiveStatus,
@@ -615,7 +631,48 @@ export default function LiveCaddiePage() {
       },
     })
     return () => connection.disconnect()
-  }, [livePrepared, connectionVersion, courseId, holeNumber])
+  }, [sim, livePrepared, connectionVersion, courseId, holeNumber])
+
+  // Muni Golf: the companion's reading of Muni's round in progress, placed on the player's own load
+  // of the same course (muniLiveState.ts). Same snapshot as GSPro's, so the rest of the page is shared.
+  const holeNumberRef = useRef(holeNumber)
+  holeNumberRef.current = holeNumber
+  useEffect(() => {
+    if (sim !== 'muni') return
+    setLiveError(null)
+    let noWindSent = false
+    const connection = connectToMuniCourseState({
+      onStatusChange: setLiveStatus,
+      onError: (error) => setLiveError(error instanceof Error ? error.message : String(error)),
+      onCourse: (state) => {
+        setMuniCourse(state)
+        if (state.status === 'matched' && state.looperCourseId && state.looperCourseId !== courseIdRef.current) {
+          saveLastSelectedCourseId(state.looperCourseId)
+        }
+      },
+      onLive: (payload) => {
+        // Muni set to no wind: say so once, so the card doesn't wait on a wind reading.
+        if (!noWindSent && payload.status === 'live' && payload.settings?.windSpeed === 'NoWind') {
+          noWindSent = true
+          requestGsproWindRefresh({ status: 'READY', speedMph: 0, directionDegrees: 0, convention: 'from', referenceFrame: 'compass' })
+        }
+      },
+      onSnapshot: (snapshot) => {
+        if (courseIdRef.current === UNSELECTED_COURSE_ID) return
+        setLiveSnapshot(snapshot)
+        if (snapshot.holeNumber && snapshot.holeNumber !== holeNumberRef.current) setHoleNumber(snapshot.holeNumber)
+        if (snapshot.latestShotKey) {
+          if (lastShotKeyRef.current && lastShotKeyRef.current !== snapshot.latestShotKey) {
+            setArmedClub(null)
+            resetArm()
+          }
+          lastShotKeyRef.current = snapshot.latestShotKey
+        }
+      },
+    })
+    return () => connection.disconnect()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sim, connectionVersion])
 
   useEffect(() => {
     let active = true
@@ -1744,14 +1801,14 @@ export default function LiveCaddiePage() {
     club: displayedClub, aimKey: currentAimKey, ball, pin: aimPin, pinExact: trustedLivePin != null, target: aimTarget,
     estimatedPin: estimatedPinCheck,
     aimCandidates: viewedEvaluation?.candidates ?? null, chosenAimOffsetYds: inspectedCandidate?.aimOffsetYds ?? null,
-    companionCanAim, companionConnected: companionStatus?.gspro.status === 'connected',
+    sim, companionCanAim, companionConnected: companionStatus?.gspro.status === 'connected',
     courseId, courseKey: liveSnapshot?.courseKey ?? null, holeNumber, shotKey: shotConditionsKey, inTrees,
   })
   latestAimRef.current = {
     club: displayedClub, aimKey: currentAimKey, ball, pin: aimPin, pinExact: trustedLivePin != null, target: aimTarget,
     estimatedPin: estimatedPinCheck,
     aimCandidates: viewedEvaluation?.candidates ?? null, chosenAimOffsetYds: inspectedCandidate?.aimOffsetYds ?? null,
-    companionCanAim, companionConnected: companionStatus?.gspro.status === 'connected',
+    sim, companionCanAim, companionConnected: companionStatus?.gspro.status === 'connected',
     courseId, courseKey: liveSnapshot?.courseKey ?? null, holeNumber, shotKey: shotConditionsKey, inTrees,
   }
   latestAimOffsetRef.current = (inspectedCandidate ?? viewedBestCandidate)?.aimOffsetYds ?? null
@@ -1817,6 +1874,10 @@ export default function LiveCaddiePage() {
         })
         return
       }
+      if (snap.sim === 'muni') {
+        finish({ outcome: 'not-sent', message: "Aim by hand: Auto Aim isn't on Muni Golf yet." })
+        return
+      }
       if (!snap.companionCanAim) {
         finish({
           outcome: 'not-sent',
@@ -1847,6 +1908,7 @@ export default function LiveCaddiePage() {
     const lieOnly = chipLieRead(option, chipDistanceYds, hasLiveLie ? lieLeftRightDeg : null, hasLiveLie ? lieUpDownDeg : null)
     const lieRead = { ...lieOnly, aimLeftFt: lieOnly.aimLeftFt + (chipBreak?.[type] ?? 0) + wedgeWindAimLeftFt }
     // Always click, even for a straight line: GSPro's aim may not be on the pin.
+    if (sim === 'muni') return fail("Aim by hand: Auto Aim isn't on Muni Golf yet.")
     if (!trustedLivePin) return fail("Aim by hand: GSPro hasn't reported this pin yet (it does after your first shot).")
     if (!companionCanAim) {
       return fail(companionStatus?.gspro.status === 'connected'
@@ -2335,6 +2397,15 @@ export default function LiveCaddiePage() {
               <strong>{selectedCourse?.name ?? 'Choose a course'}</strong>
             </div>
             {selectedCourse ? <span>Hole {holeNumber}</span> : null}
+            {/* Which sim this is, quiet on purpose (Brian, 29 Nov): also where it is changed. */}
+            <label className="live-sim-tag" title="The sim Live Caddie is following. Auto picks the one that's running.">
+              <select aria-label="Sim" value={simChoice} onChange={(event) => pickSim(event.target.value as SimChoice)}>
+                <option value="auto">{SIM_LABEL[sim]}</option>
+                <option value="gspro">GSPro</option>
+                <option value="muni">Muni Golf</option>
+                <option value="other">Other sim</option>
+              </select>
+            </label>
           </div>
 
           <div className="live-caddie-header-actions">
@@ -2343,9 +2414,9 @@ export default function LiveCaddiePage() {
             {selectedCourse?.source === 'gspro-only' ? (
               <BasicCaddieChip fictional={/\bfictional\b/i.test(selectedCourse.location ?? '')} />
             ) : null}
-            <div className={`live-connection-state state-${livePrepared ? liveStatus : 'offline'}`}>
+            <div className={`live-connection-state state-${sim === 'muni' || livePrepared ? liveStatus : 'offline'}`}>
               <i />
-              <span>{livePrepared ? `GSPro ${liveStatus}` : 'GSPro not connected'}</span>
+              <span>{sim === 'muni' ? `Muni Golf ${liveStatus}` : livePrepared ? `GSPro ${liveStatus}` : 'GSPro not connected'}</span>
             </div>
             {companionStatus?.gspro.status === 'connected' ? (
               <div className="live-connection-state state-connected"
@@ -2390,8 +2461,13 @@ export default function LiveCaddiePage() {
               are display only. */}
           <strong className="live-caddie-course-name">{selectedCourse?.name ?? 'No course'}</strong>
           <span className="live-caddie-hole-name">Hole {holeNumber}</span>
-          {!livePrepared ? <button type="button" onClick={() => void connectGspro()}>Connect GSPro</button> : null}
-          {liveStatus === 'error' ? <button type="button" onClick={() => void connectGspro()}>Reconnect</button> : null}
+          {sim === 'gspro' && !livePrepared ? <button type="button" onClick={() => void connectGspro()}>Connect GSPro</button> : null}
+          {sim === 'gspro' && liveStatus === 'error' ? <button type="button" onClick={() => void connectGspro()}>Reconnect</button> : null}
+          {sim === 'muni' && muniCourse && muniCourse.status !== 'matched' ? (
+            <span className="live-muni-course-note" role="status">
+              {muniCourse.detail}{muniCourse.status === 'not-loaded' ? <> <a href="/load-course">Load a course</a></> : null}
+            </span>
+          ) : null}
           {companionStatus?.capabilities?.liveObservations ? (
             <button type="button" onClick={toggleNativeVisuals}>
               {nativeVisualActive ? 'Stop Native Observations' : 'Use Native Wind / Lie'}

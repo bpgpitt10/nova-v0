@@ -75,6 +75,9 @@ COMPANION_READ_PATHS = (*COMPANION_READ_PATHS, COMPANION_VOICE_PATH)
 # EXPERIMENTAL (28 Nov): Muni Golf rounds for Looper's Rounds pages, read-only.
 COMPANION_MUNI_ROUNDS_PATH = "/companion/v1/muni-rounds"
 COMPANION_READ_PATHS = (*COMPANION_READ_PATHS, COMPANION_MUNI_ROUNDS_PATH)
+# EXPERIMENTAL (29 Nov): the Muni round in progress (ball, pins, aim, settings) and whether Muni is running.
+COMPANION_MUNI_LIVE_PATH = "/companion/v1/muni-live"
+COMPANION_READ_PATHS = (*COMPANION_READ_PATHS, COMPANION_MUNI_LIVE_PATH)
 # EXPERIMENTAL: press one of GSPro's own shortcuts (flyover, scorecard...).
 # POST only, explicit intent header, allowlisted Origin: the aim-click rules.
 COMPANION_GSPRO_KEY_PATH = "/companion/v1/gspro-key"
@@ -130,6 +133,13 @@ def _query_int(query: dict, key: str) -> int | None:
     except ValueError:
         return None
     return value if value >= 0 else None
+
+
+def _muni_running() -> bool:
+    try:
+        return native.find_gspro_window("munigolf").get("status") in ("connected", "ambiguous")
+    except Exception:
+        return False
 
 
 def discover_gspro_context() -> dict:
@@ -346,6 +356,8 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
                 "status": "ready",
                 "gspro": context["gspro"],
                 "dataFolder": context["dataFolder"],
+                # EXPERIMENTAL (29 Nov): is Muni Golf's game window open? Live Caddie picks its sim from this.
+                "muniRunning": _muni_running(),
                 "capabilities": {
                     "windowDiscovery": True,
                     "folderDiscovery": True,
@@ -367,6 +379,7 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
                     "voice": voice.available(),
                     "gsproKeys": sorted(hotkeys.HOTKEYS),
                     "muniRounds": True,
+                    "muniLive": True,
                 },
             })
             return
@@ -429,6 +442,18 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
                 "status": "ok" if ROUND_RECORDER is not None else "unavailable",
                 "rounds": ROUND_RECORDER.round_pars() if ROUND_RECORDER is not None else [],
             })
+            return
+        if urlsplit(self.path).path == COMPANION_MUNI_LIVE_PATH:
+            if not self._companion_authorized():
+                self._send_companion(403, {"error": "origin_or_host_forbidden"})
+                return
+            try:
+                payload = muni_files.read_muni_live()
+            except Exception as error:  # a Muni read must never take the companion down
+                payload = {"status": "error", "detail": type(error).__name__}
+            self._send_companion(200, {"service": "looper-companion", "version": COMPANION_VERSION,
+                                       "schemaVersion": "looper-companion-muni-live-v1",
+                                       "muniRunning": _muni_running(), **payload})
             return
         if urlsplit(self.path).path == COMPANION_MUNI_ROUNDS_PATH:
             if not self._companion_authorized():

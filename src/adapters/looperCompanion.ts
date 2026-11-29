@@ -31,6 +31,8 @@ export type LooperCompanionStatus = {
   version: string
   gspro: LooperCompanionGsproState
   dataFolder: LooperCompanionDataFolder
+  /** EXPERIMENTAL: Muni Golf's game window is open (companions that follow Muni only). */
+  muniRunning?: boolean
   capabilities: {
     windowDiscovery: boolean
     folderDiscovery: boolean
@@ -76,7 +78,7 @@ const LOCAL_BASE = 'http://127.0.0.1:8787/companion/v1'
 export const LOOPER_COMPANION_STATUS_URL = `${LOCAL_BASE}/status`
 
 const getCompanionReadOnly = async <T>(
-  path: 'status' | 'capture-check' | 'observations' | `observations?${string}` | 'course-library' | 'round-pars' | 'muni-rounds' | `course-layouts?${string}` | `aim-preview?${string}`,
+  path: 'status' | 'capture-check' | 'observations' | `observations?${string}` | 'course-library' | 'round-pars' | 'muni-rounds' | 'muni-live' | `course-layouts?${string}` | `aim-preview?${string}`,
   timeoutMs: number,
 ): Promise<T> => {
   if (!Number.isFinite(timeoutMs) || timeoutMs < 200) {
@@ -321,6 +323,16 @@ export const readLooperCompanionMuniRounds = async (timeoutMs = 8000) => {
     'muni-rounds', timeoutMs)
   if (data.schemaVersion !== 'looper-companion-muni-rounds-v1') {
     throw new Error('This Looper Companion does not read Muni Golf rounds (experimental build needed).')
+  }
+  return data
+}
+
+/** EXPERIMENTAL (29 Nov): the Muni round in progress and whether Muni is running (helpers/muni_files.py). */
+export const readLooperCompanionMuniLive = async (timeoutMs = 4000) => {
+  const data = await getCompanionReadOnly<{ schemaVersion?: string; status: string; muniRunning?: boolean } & Record<string, unknown>>(
+    'muni-live', timeoutMs)
+  if (data.schemaVersion !== 'looper-companion-muni-live-v1') {
+    throw new Error('This Looper Companion does not follow Muni Golf (experimental build needed).')
   }
   return data
 }

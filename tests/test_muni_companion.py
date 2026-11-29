@@ -41,7 +41,10 @@ def make_store(root: Path) -> Path:
     conn.execute("insert into shots values ('s2', ?, 'h1', 2, 0, 0, 0, 'GW', 66.3, 0, 84706, 37463, 900, 84146, 36201, 900,"
                  " 'rough', 'rough', 88.2, 92.4, '1795921865', 0, '2026-11-29')", (ROUND,))
     conn.execute("insert into profiles values ('p1', 'Brian', 'someone@example.com', 'secret-token', 1)")
-    snapshot = {"players": [{"roundId": ROUND, "displayName": "Brian"}], "pins": [{"holeNumber": 1, "x": 92581, "y": 35715, "z": 582}]}
+    snapshot = {"currentHoleNumber": 4, "activePlayerProfileId": "p1",
+                "players": [{"profileId": "p1", "roundId": ROUND, "displayName": "Brian", "teeId": "Blue",
+                             "shot": {"ballLocation": {"x": 64436.2, "y": 68378.5, "z": 1119.0}, "shotNumber": 1}}],
+                "settings": {"windSpeed": "NoWind", "greenStimp": 10, "challengeParams": {"x": 1}}, "pins": [{"holeNumber": 1, "x": 92581, "y": 35715, "z": 582}]}
     conn.execute("insert into round_sessions values ('r1', 'in_progress', ?, 'Jefferson District Golf Course', 4, ?, '1795921822', '1795922079')",
                  (COURSE, json.dumps(snapshot)))
     conn.commit()
@@ -94,6 +97,31 @@ class MuniFilesTests(unittest.TestCase):
         text = json.dumps(muni_files.read_muni(str(self.root)))
         self.assertNotIn("someone@example.com", text)
         self.assertNotIn("secret-token", text)
+
+    def test_live_round_in_progress(self):
+        make_store(self.root)
+        live = muni_files.read_muni_live(str(self.root))
+        self.assertEqual(live["status"], "live")
+        self.assertEqual(live["courseId"], COURSE)
+        self.assertEqual(live["holeNumber"], 4)
+        self.assertEqual(live["roundId"], ROUND)
+        self.assertEqual(live["pins"]["1"], [92581.0, 35715.0, 582.0])
+        # The lie for the next shot comes from the last shot Muni recorded (the deleted one is skipped).
+        self.assertEqual(live["lastShot"]["id"], "s1")
+        self.assertEqual(live["lastShot"]["end_surface"], "rough")
+        self.assertEqual(live["course"]["osm"], {"type": "way", "id": "51854019"})
+        self.assertTrue(len(live["groundPoints"]) >= 2)
+        text = json.dumps(live)
+        self.assertNotIn("someone@example.com", text)
+        self.assertNotIn("secret-token", text)
+
+    def test_idle_without_a_round(self):
+        db = make_store(self.root)
+        conn = sqlite3.connect(db)
+        conn.execute("update round_sessions set status = 'completed'")
+        conn.commit()
+        conn.close()
+        self.assertEqual(muni_files.read_muni_live(str(self.root))["status"], "idle")
 
     def test_busy_while_muni_is_writing(self):
         db = make_store(self.root)

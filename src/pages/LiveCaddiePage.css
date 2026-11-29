@@ -1518,3 +1518,45 @@
 }
 .live-aim-lines button.active b,
 .live-aim-lines button.active span { color: #f4d15d; }
+
+/* Which sim, by the course name: quiet on purpose (Brian, 29 Nov). A faded green outline, thin text. */
+.live-sim-tag {
+  display: inline-flex;
+  align-self: flex-end;
+  margin-bottom: 1px;
+}
+
+.live-sim-tag select {
+  appearance: none;
+  padding: 2px 9px;
+  border: 1px solid rgba(134, 239, 172, 0.32);
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(187, 247, 208, 0.72);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 300;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.live-sim-tag select:hover,
+.live-sim-tag select:focus-visible {
+  border-color: rgba(134, 239, 172, 0.6);
+  color: rgba(220, 252, 231, 0.95);
+  outline: none;
+}
+
+.live-sim-tag option {
+  background: #142019;
+  color: #e7efe6;
+}
+
+.live-muni-course-note {
+  color: #cfd8cd;
+  font-size: 13px;
+}
+
+.live-muni-course-note a {
+  color: #86efac;
+}

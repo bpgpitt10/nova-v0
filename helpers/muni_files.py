@@ -155,6 +155,28 @@ def _num_field(line: str, name: str) -> float | None:
     return float(m.group(1)) if m else None
 
 
+_course_cache: tuple[tuple, dict[str, dict[str, Any]]] | None = None
+
+
+def read_courses_cached(logs: Path | None) -> dict[str, dict[str, Any]]:
+    """read_courses, re-read only when a log file changed size (the live feed asks every second or two)."""
+    global _course_cache
+    if logs is None or not logs.is_dir():
+        return {}
+    try:
+        key = tuple(sorted((p.name, p.stat().st_size) for p in logs.glob("MuniGolf*.log")))
+    except OSError:
+        return {}
+    # The current log grows all the time; a course is only printed when it loads, so re-reading
+    # every 30 s of growth is plenty. Key on names plus the size rounded to 256 KB.
+    key = tuple((name, size // 262144) for name, size in key)
+    if _course_cache and _course_cache[0] == key:
+        return _course_cache[1]
+    courses = read_courses(logs)
+    _course_cache = (key, courses)
+    return courses
+
+
 def read_courses(logs: Path | None) -> dict[str, dict[str, Any]]:
     """Course name, location, OpenStreetMap id and pars from Muni's logs (the course it loaded).
 
@@ -210,3 +232,106 @@ def read_muni(local_app_data: str | None = None) -> dict[str, Any]:
             return {"status": "error", "detail": type(error).__name__, "rounds": [], "holes": [], "shots": [],
                     "players": [], "sessions": [], "courses": {}}
     return {"status": "ok", **store, "courses": read_courses(logs_dir(local_app_data))}
+
+
+LIVE_SETTINGS = (
+    "windDirection", "windSpeed", "temperatureF", "greenStimp", "greenFirmness", "fairwayFirmness",
+    "pinSelectionMode", "selectedPinDay", "gimmeRadius", "altitudeSource", "customAltitudeFeet", "altitudeFeet",
+    "bUseCourseElevation", "bEnableLieAngles", "bEnableSurfacePenalties", "unitOfMeasure",
+    "autoPuttOnePuttDistanceFeet", "autoPuttTwoPuttDistanceFeet",
+)
+MAX_GROUND_POINTS = 600
+
+
+def _xyz(value: Any) -> list[float] | None:
+    try:
+        point = [float(value["x"]), float(value["y"]), float(value["z"])]
+    except (KeyError, TypeError, ValueError):
+        return None
+    return point if any(point) else None
+
+
+def read_live(db_copy: Path) -> dict[str, Any] | None:
+    """The round in progress: hole, the ball and aim for the next shot, every pin, and Muni's settings.
+
+    Muni rewrites this after each shot. Also the lie the ball is in (the last shot's end surface) and
+    the points Muni has recorded on the ground of this course, for placing it on Looper's map.
+    """
+    conn = sqlite3.connect(f"file:{db_copy}?mode=ro", uri=True)
+    try:
+        conn.row_factory = sqlite3.Row
+        row = conn.execute("select id, course_id, course_display_name, snapshot, created_at, updated_at from round_sessions "
+                           "where status = 'in_progress' order by updated_at desc limit 1").fetchone()
+        if row is None:
+            return None
+        try:
+            snap = json.loads(row["snapshot"] or "{}")
+        except ValueError:
+            return None
+        players = snap.get("players") or []
+        active = snap.get("activePlayerProfileId")
+        player = next((p for p in players if p.get("profileId") == active), players[0] if players else None)
+        if not player:
+            return None
+        shot = player.get("shot") or {}
+        round_id = player.get("roundId")
+        hole = snap.get("currentHoleNumber")
+        last = None
+        if round_id:
+            last_row = conn.execute(
+                "select s.id, s.shot_number, s.end_surface, s.start_surface, s.distance_to_pin_after, s.is_putt, s.taken_at, "
+                "h.hole_number from shots s join round_holes h on h.id = s.round_hole_id "
+                "where s.round_id = ? and s.deleted_at is null order by cast(s.taken_at as integer) desc, s.shot_number desc limit 1",
+                (round_id,)).fetchone()
+            last = dict(last_row) if last_row else None
+        ground: list[list[float]] = []
+        course_id = row["course_id"]
+        for r in conn.execute(
+                "select s.end_x, s.end_y, s.end_z from shots s join rounds r on r.id = s.round_id "
+                "where r.course_id = ? and s.deleted_at is null and s.end_x is not null "
+                "order by cast(s.taken_at as integer) desc limit ?", (course_id, MAX_GROUND_POINTS)):
+            ground.append([r[0], r[1], r[2]])
+        for r in conn.execute("select h.pin_x, h.pin_y, h.pin_z from round_holes h join rounds r on r.id = h.round_id "
+                              "where r.course_id = ? and h.pin_x is not null limit ?", (course_id, MAX_GROUND_POINTS)):
+            ground.append([r[0], r[1], r[2]])
+        settings = snap.get("settings") or {}
+        return {
+            "sessionId": row["id"],
+            "updatedAt": row["updated_at"],
+            "courseId": course_id,
+            "courseName": row["course_display_name"],
+            "roundId": round_id,
+            "playerCount": len(players),
+            "playerName": player.get("displayName"),
+            "teeId": player.get("teeId"),
+            "holeNumber": hole,
+            "shotNumber": shot.get("shotNumber"),
+            "holed": bool(shot.get("holed")),
+            "ball": _xyz(shot.get("ballLocation")),
+            "aim": _xyz(shot.get("aimPoint")),
+            "pins": _session_pins(row["snapshot"]),
+            "settings": {key: settings.get(key) for key in LIVE_SETTINGS if key in settings},
+            "lastShot": last,
+            "groundPoints": ground,
+        }
+    finally:
+        conn.close()
+
+
+def read_muni_live(local_app_data: str | None = None) -> dict[str, Any]:
+    """Status: live (a round in progress), idle (Muni installed, no round), absent, busy or error."""
+    db = storage_path(local_app_data)
+    if db is None or not db.is_file():
+        return {"status": "absent"}
+    with tempfile.TemporaryDirectory(prefix="looper-muni-") as tmp:
+        copy = Path(tmp) / "storage.sqlite"
+        if not snapshot_copy(db, copy):
+            return {"status": "busy"}
+        try:
+            live = read_live(copy)
+        except sqlite3.Error as error:
+            return {"status": "error", "detail": type(error).__name__}
+    if live is None:
+        return {"status": "idle"}
+    course = read_courses_cached(logs_dir(local_app_data)).get(live["courseId"] or "")
+    return {"status": "live", **live, "course": course}
