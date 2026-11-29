@@ -1,0 +1,14 @@
+[
+ {
+  "package": "/home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-area-v1.json",
+  "ok": false,
+  "hard": [
+   "area has 9 greens (min 18)"
+  ],
+  "soft": [],
+  "bytes": 625782,
+  "sha256": "abf8e60a81cb87f6ca6e46c0191a964dbf8506bf187ada60a8865a929b6cf568",
+  "greens": 9,
+  "points": 962
+ }
+]

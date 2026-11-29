@@ -1,0 +1,209 @@
+{
+  "schemaVersion": "looper-course-load-report-v1",
+  "slug": "jefferson-district",
+  "request": {
+    "slug": "jefferson-district",
+    "name": "Jefferson District Golf Course",
+    "location": "Falls Church, VA",
+    "nameRegex": "jefferson district",
+    "lat": 38.87990565,
+    "lon": -77.2151609,
+    "radiusM": 3000
+  },
+  "ready": false,
+  "totalSeconds": 145.4,
+  "stages": [
+    {
+      "stage": "find",
+      "ok": true,
+      "seconds": 62.2
+    },
+    {
+      "stage": "config",
+      "ok": true,
+      "seconds": 0.0,
+      "path": "config/course-geometry/jefferson-district-v1.json"
+    },
+    {
+      "stage": "import",
+      "ok": true,
+      "seconds": 1.7,
+      "mode": "area",
+      "note": "OpenStreetMap doesn't have usable holes for this course: packaging the course area instead",
+      "importError": [
+        "    holes = fetcher.validate_holes(payload)",
+        "            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+        "  File \"/home/runner/work/nova-v0/nova-v0/tools/fetch_osm_course_snapshot.py\", line 382, in validate_holes",
+        "    raise ValueError(",
+        "ValueError: OpenStreetMap doesn't have exactly one route per hole 1-18 inside the course boundary; holes missing: [10, 11, 12, 13, 14, 15, 16, 17, 18]. (missing=[10, 11, 12, 13, 14, 15, 16, 17, 18]; duplicates={})",
+        "fetch_osm_course_snapshot_core.py failed: OpenStreetMap doesn't have exactly one route per hole 1-18 inside the course boundary; holes missing: [10, 11, 12, 13, 14, 15, 16, 17, 18]. (missing=[10, 11, 12, 13, 14, 15, 16, 17, 18]; duplicates={})"
+      ]
+    },
+    {
+      "stage": "osm",
+      "ok": true,
+      "seconds": 42.1
+    },
+    {
+      "stage": "dem",
+      "ok": true,
+      "seconds": 4.6
+    },
+    {
+      "stage": "lidar",
+      "ok": true,
+      "seconds": 31.0
+    },
+    {
+      "stage": "trees",
+      "ok": true,
+      "seconds": 1.5
+    },
+    {
+      "stage": "area",
+      "ok": true,
+      "seconds": 2.1
+    },
+    {
+      "stage": "validate",
+      "ok": false,
+      "seconds": 0.1,
+      "error": [
+        "FAIL /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-area-v1.json (0.6 MB)",
+        "   hard: area has 9 greens (min 18)"
+      ]
+    }
+  ],
+  "finishedAt": "2026-11-29T03:27:40Z",
+  "runId": "46220179444",
+  "osmCourse": {
+    "type": "way",
+    "id": 51854019,
+    "name": "Jefferson District Golf Course",
+    "areaHa": 17.8,
+    "found": "near"
+  },
+  "center": {
+    "lat": 38.879748,
+    "lon": -77.215083
+  },
+  "lidar": {
+    "name": "USGS_LPC_VA_Fairfax_County_2018",
+    "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_VA_Fairfax_County_2018/ept.json",
+    "count": 46891924084,
+    "year": 2018
+  },
+  "crs": "EPSG:26918",
+  "osmCounts": {
+    "greensNearby": 9,
+    "greensInside": 9,
+    "holesNumbered": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "holesTwice": []
+  },
+  "mode": "area",
+  "validation": [
+    {
+      "package": "/home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-area-v1.json",
+      "ok": false,
+      "hard": [
+        "area has 9 greens (min 18)"
+      ],
+      "soft": [],
+      "bytes": 625782,
+      "sha256": "abf8e60a81cb87f6ca6e46c0191a964dbf8506bf187ada60a8865a929b6cf568",
+      "greens": 9,
+      "points": 962
+    }
+  ],
+  "errorCode": "greens_not_mapped",
+  "errorMessage": "OpenStreetMap only has 9 of this course's 18 greens and none of its holes, so the map can't be built yet.",
+  "lidar-stats": {
+    "schemaVersion": "looper-course-model-lidar-stats-v1",
+    "eptSource": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_VA_Fairfax_County_2018/ept.json",
+    "eptSrs": "3857",
+    "octreeNodesRead": 555,
+    "downloadedMB": 159.4,
+    "pointsKeptInBbox": 23562145,
+    "pointsPerSquareMetre": 21.5,
+    "firstReturnsPerSquareMetre": 13.84,
+    "classificationHistogram": {
+      "1": 16095094,
+      "2": 7422777,
+      "17": 47169
+    },
+    "chm": {
+      "width": 1107,
+      "height": 990,
+      "pixelMeters": 1.0,
+      "cellsWithReturns": 1037089,
+      "emptyCells": 58841,
+      "cellsOver3m": 505577,
+      "cellsOver10m": 340511,
+      "p50": 2.1599999999999966,
+      "p95": 28.20999999999998,
+      "max": 41.78
+    },
+    "seconds": 30.7
+  },
+  "trees-summary": {
+    "schemaVersion": "looper-course-model-trees-v1",
+    "crs": "EPSG:26918",
+    "treeCount": 4385,
+    "heightM": {
+      "p10": 5.5,
+      "p50": 14.6,
+      "p90": 30.2,
+      "max": 39.4
+    },
+    "crownRadiusM": {
+      "p10": 1.4,
+      "p50": 4.4,
+      "p90": 8.65999999999999
+    },
+    "woodlandPolygons": 550,
+    "woodlandAreaHa": 35.47,
+    "maskedCellsBuildingsAndPower": 228162,
+    "parameters": {
+      "minTreeM": 3.0,
+      "minCrownM": 2.0,
+      "smoothingSigmaPx": 0.8,
+      "windowBands": [
+        [
+          3.0,
+          6.0,
+          1
+        ],
+        [
+          6.0,
+          12.0,
+          2
+        ],
+        [
+          12.0,
+          20.0,
+          3
+        ],
+        [
+          20.0,
+          99.0,
+          4
+        ]
+      ],
+      "minWoodAreaM2": 25.0
+    },
+    "seconds": 0.9
+  },
+  "publishedBytes": {
+    "course-area-v1.json": 625782
+  }
+}
