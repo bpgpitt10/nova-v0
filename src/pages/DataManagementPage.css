@@ -366,3 +366,16 @@
     gap: 12px;
   }
 }
+
+.dm-system-tag.is-warmup {
+  border-color: rgba(248, 113, 113, 0.55);
+  background: rgba(248, 113, 113, 0.14);
+  color: #fca5a5;
+  white-space: nowrap;
+}
+
+.dm-warmup-toggle {
+  min-height: 24px;
+  padding: 0 8px;
+  opacity: 0.8;
+}

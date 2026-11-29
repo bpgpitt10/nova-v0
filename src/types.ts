@@ -6,6 +6,8 @@ export type Shot = {
   id: string
   club: Club
   included: boolean
+  /** A warm-up swing: kept out of the bag, and deleted after WARMUP_KEEP_DAYS unless the player keeps it. */
+  warmup?: boolean
   capturedAt: string
   enrichmentStatus: 'raw_only' | 'enriched' | 'enrichment_failed'
   openGolfCoach?: OpenGolfCoachPayload

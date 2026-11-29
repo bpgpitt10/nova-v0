@@ -9,6 +9,7 @@ import {
 } from './localUserScope'
 import { installMishitPlanningState } from './mishitPlanningPopulation'
 import { resolveHandedOpenGolfCoachValue } from './openGolfCoach'
+import { isExpiredWarmup } from './warmup'
 
 export const SESSION_HISTORY_UPDATED_EVENT = 'looper-session-history-updated'
 
@@ -161,7 +162,8 @@ export const isCourseRoundSession = (session: Pick<SavedSession, 'id'>) =>
 const normalizeSessions = (sessions: SavedSession[]) =>
   sessions.filter((session) => !isCourseRoundSession(session)).map((session) => ({
     ...session,
-    shots: session.shots.map(normalizeOgcDerivedShotFields),
+    // Warm-up swings nobody kept are gone after a week, here and (by a nightly job) in the cloud.
+    shots: session.shots.filter((shot) => !isExpiredWarmup(shot)).map(normalizeOgcDerivedShotFields),
   }))
 
 const installPlanningState = (sessions: SavedSession[]) => {

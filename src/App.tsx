@@ -77,6 +77,7 @@ import {
   STOCK_SHOT_VARIANT_ID,
 } from './lib/shotVariants'
 import { resolveVoiceVariant, voiceVariantEntries } from './lib/voiceVariants'
+import { asWarmup, isWarmupShot } from './lib/warmup'
 import {
   loadVoiceEnabled,
   saveVoiceEnabled,
@@ -1248,10 +1249,22 @@ function App({
   const [rangeVoiceEnabled, setRangeVoiceEnabled] = useState(() => loadVoiceEnabled())
   const [rangeVoiceStatus, setRangeVoiceStatus] = useState<VoiceStatus>({ state: 'off' })
   const [rangeVoiceNote, setRangeVoiceNote] = useState<{ text: string; miss: boolean } | null>(null)
+  // Warm-up (Brian, 29 Nov): "Looper, warm up" or the button. While it is on the page is washed red,
+  // and swings are saved as warm-ups: out of the bag, deleted in a week unless kept in Manage Data.
+  // It stays on until turned off or the range is left, so one missed phrase never starts counting.
+  const [rangeWarmup, setRangeWarmup] = useState(false)
+  const rangeWarmupRef = useRef(rangeWarmup)
+  rangeWarmupRef.current = rangeWarmup
   const rangeVoiceCommandRef = useRef<(command: VoiceCommand) => void>(() => undefined)
   rangeVoiceCommandRef.current = (command) => {
     if (command.conf != null && command.conf < VOICE_MIN_CONFIDENCE) {
       setRangeVoiceNote({ text: `Didn't catch that ("${command.heard}")`, miss: true })
+      return
+    }
+    if (command.action === 'warmup') {
+      const on = command.on !== false
+      setRangeWarmup(on)
+      setRangeVoiceNote({ text: on ? 'Warm-up: swings are not counted' : 'Counting swings now', miss: false })
       return
     }
     const bag = activeBagClubIds as string[]
@@ -1487,12 +1500,14 @@ function App({
               return
             }
 
-            const shot = buildShot(
+            const builtShot = buildShot(
               incomingShot,
               selectedClubRef.current,
               selectedShotVariantIdRef.current,
               activeSource,
             )
+            // Warm-up: the swing is saved and shown, but stays out of the bag.
+            const shot = rangeWarmupRef.current ? asWarmup(builtShot) : builtShot
             console.info('[Shot Pipeline] live shot received', {
               shotId: shot.id,
               source: activeSource,
@@ -1632,12 +1647,14 @@ function App({
               return
             }
 
-            const shot = buildShot(
+            const builtShot = buildShot(
               incomingShot,
               selectedClubRef.current,
               selectedShotVariantIdRef.current,
               activeSource,
             )
+            // Warm-up: the swing is saved and shown, but stays out of the bag.
+            const shot = rangeWarmupRef.current ? asWarmup(builtShot) : builtShot
             console.info('[Shot Pipeline] live shot received', {
               shotId: shot.id,
               source: activeSource,
@@ -5004,7 +5021,7 @@ function App({
       .filter((club) => byClub.has(club))
       .map((club) => {
         const clubShots = byClub.get(club) ?? []
-        const included = clubShots
+        const included = clubShots.filter((shot) => !isWarmupShot(shot))
         const rankCounts = new Map<string, number>()
         included.forEach((shot) => {
           if (typeof shot.shotRanking === 'undefined') {
@@ -5056,7 +5073,7 @@ function App({
 
   if (forceSessionIntelligenceRoute) {
     return (
-      <main className="session-intelligence-shell">
+      <main className={`session-intelligence-shell${rangeWarmup ? ' is-warmup' : ''}`}>
         <header className="session-intelligence-topbar">
           <div className="session-intelligence-live-controls">
             <div className="session-intelligence-control session-intelligence-club-control">
@@ -5103,12 +5120,29 @@ function App({
                 : rangeVoiceStatus.state === 'listening' ? 'Listening'
                   : rangeVoiceStatus.state === 'unavailable' ? 'Voice unavailable' : 'Voice starting'}
             </button>
+            <button
+              type="button"
+              className="session-intelligence-warmup"
+              aria-pressed={rangeWarmup}
+              onClick={() => setRangeWarmup((current) => !current)}
+              title={rangeWarmup
+                ? 'Warm-up is on: swings are saved but kept out of your bag, and deleted after a week unless you keep them in Manage Data. Tap, or say "Looper, start session", to count swings.'
+                : 'Warming up? Tap, or say "Looper, warm up", and swings stay out of your bag until you start counting.'}
+            >
+              {rangeWarmup ? 'Warm-up on' : 'Warm-up'}
+            </button>
             {rangeVoiceNote ? (
               <span className={`session-intelligence-voice-note${rangeVoiceNote.miss ? ' is-miss' : ''}`} role="status">
                 {rangeVoiceNote.text}
               </span>
             ) : null}
           </div>
+          {rangeWarmup ? (
+            <div className="session-intelligence-warmup-banner" role="status">
+              <strong>Warm-up</strong>
+              <span>Swings are not counted. Say &ldquo;Looper, start session&rdquo; or tap Warm-up on.</span>
+            </div>
+          ) : null}
           {visibleGsproSessionAlert ? (
             <div
               className={`session-intelligence-gspro-alert is-${visibleGsproSessionAlert.severity}`}
