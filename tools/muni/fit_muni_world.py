@@ -6,8 +6,8 @@ muni-points: the round pins (round_sessions.snapshot pins[], every round) and Bl
 Muni storage.sqlite. Rigid fit (rotation + offset, optional mirror) of pin clusters to green centroids."""
 import json, math, sys
 import numpy as np
-pkg = json.load(open('sys.argv[1]'))
-mp = json.load(open('sys.argv[2]'))
+pkg = json.load(open(sys.argv[1]))
+mp = json.load(open(sys.argv[2]))
 YD = 0.9144
 
 def centroid(poly):
@@ -75,4 +75,4 @@ lat0, lon0 = anchor; mlat = 111132.92 - 559.82 * math.cos(2 * math.radians(lat0)
 olat, olon = lat0 + o[1] / mlat, lon0 + o[0] / mlon
 print('Muni origin -> area frame m', o.round(1), 'lat/lon %.7f %.7f' % (olat, olon))
 c = mp['course']; print('Muni course lat/lon %.7f %.7f -> offset from origin m: east %.1f north %.1f' % (c['lat'], c['lon'], (c['lon'] - olon) * mlon, (c['lat'] - olat) * mlat))
-json.dump({'flip': flip, 'R': R.tolist(), 't_m': t.tolist(), 'originLatLon': [olat, olon], 'pairs': dict(zip(holes, pair))}, open('sys.argv[3]', 'w'), indent=1)
+json.dump({'flip': flip, 'R': R.tolist(), 't_m': t.tolist(), 'originLatLon': [olat, olon], 'pairs': dict(zip(holes, pair))}, open(sys.argv[3], 'w'), indent=1)
