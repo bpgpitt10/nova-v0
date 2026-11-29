@@ -147,7 +147,7 @@ def main() -> int:
 
     origin = course_origin(routes)
     lines = route_xy(routes, origin)
-    for hole in sorted(DETAIL_HOLES):
+    for hole in sorted(h for h in DETAIL_HOLES if h in routes):
         print_tee_ownership(hole, routes, tees, greens, lines, origin)
     return 0
 
