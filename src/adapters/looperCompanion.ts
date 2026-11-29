@@ -76,7 +76,7 @@ const LOCAL_BASE = 'http://127.0.0.1:8787/companion/v1'
 export const LOOPER_COMPANION_STATUS_URL = `${LOCAL_BASE}/status`
 
 const getCompanionReadOnly = async <T>(
-  path: 'status' | 'capture-check' | 'observations' | `observations?${string}` | 'course-library' | 'round-pars' | `course-layouts?${string}` | `aim-preview?${string}`,
+  path: 'status' | 'capture-check' | 'observations' | `observations?${string}` | 'course-library' | 'round-pars' | 'muni-rounds' | `course-layouts?${string}` | `aim-preview?${string}`,
   timeoutMs: number,
 ): Promise<T> => {
   if (!Number.isFinite(timeoutMs) || timeoutMs < 200) {
@@ -310,6 +310,19 @@ export const readLooperCompanionRoundPars = async (timeoutMs = 8000) => {
     throw new Error('Looper Companion does not record round pars yet (update the companion).')
   }
   return data.rounds
+}
+
+/**
+ * EXPERIMENTAL (28 Nov): Muni Golf's rounds from its local store on the sim PC (helpers/muni_files.py).
+ * Status "absent" when Muni isn't installed, "busy" when Muni was saving (try again shortly).
+ */
+export const readLooperCompanionMuniRounds = async (timeoutMs = 8000) => {
+  const data = await getCompanionReadOnly<{ schemaVersion?: string; status: string } & Record<string, unknown>>(
+    'muni-rounds', timeoutMs)
+  if (data.schemaVersion !== 'looper-companion-muni-rounds-v1') {
+    throw new Error('This Looper Companion does not read Muni Golf rounds (experimental build needed).')
+  }
+  return data
 }
 
 /** Native companion live observations are separate from course/OSM registration.

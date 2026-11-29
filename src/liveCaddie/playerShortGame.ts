@@ -12,6 +12,7 @@
  * launch to a thousandth and speed to many places, so a real swing almost never lands on both tenths.
  */
 import { getCurrentLooperUser, getSupabaseClient, isSupabaseConfigured } from '../cloud/supabaseClient'
+import { MUNI_ROUND_ID_BASE } from '../muni/muniRounds'
 import { CHIP_LAUNCH_DEG, CHIP_TYPES, WEDGE_TYPES, type ChipType, type ShotFamily } from './chipOptions'
 
 export type PlayerShortGameShot = Readonly<{
@@ -157,6 +158,8 @@ export const loadPlayerShortGame = async (): Promise<PlayerShortGame | null> => 
       .gt('ball_speed_mph', 8)
       .lt('ball_speed_mph', WEDGE_TOP_MPH + 0.01)
       .gt('vertical_launch_angle_degrees', 3)
+      // GSPro rounds only: another sim's chips may fly differently (Muni rounds sit above this id).
+      .lt('gspro_round_id', MUNI_ROUND_ID_BASE)
       .order('observed_at', { ascending: false })
       .limit(SHOTS_READ)
     if (error) throw new Error(error.message)

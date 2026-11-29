@@ -704,7 +704,8 @@ export type LiveCourseShotRow = {
 
 export const recordFromCloudRow = (row: LiveCourseShotRow): RoundShotRecord => {
   const raw = row.raw_metrics ?? {}
-  const armed = row.club_source === 'user' && row.actual_club != null
+  // 'sim': the club the player picked in the sim itself (Muni writes it on every shot).
+  const armed = (row.club_source === 'user' || row.club_source === 'sim') && row.actual_club != null
   return {
     roundId: row.gspro_round_id,
     courseKey: row.course_key,
