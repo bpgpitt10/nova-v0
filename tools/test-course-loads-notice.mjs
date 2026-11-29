@@ -15,7 +15,7 @@ try {
   assert.deepEqual(unseenCourseLoads(rows).map((r) => r.id), ['k', 's', 'c', 'r'], 'acknowledged loads stay away; running ones show')
   const [kenai, saguaro, club, running] = unseenCourseLoads(rows).map(myLoadLine)
   assert.equal(kenai.icon, '❌')
-  assert.equal(kenai.text, "Kenai Golf Course can't load yet: it isn't fully on the map. You can still play it with the basic caddie.")
+  assert.equal(kenai.text, "Kenai Golf Course can't load yet: OpenStreetMap doesn't have all its holes and greens. You can still play it with the basic caddie.")
   assert.match(kenai.text, /basic caddie/)
   assert.doesNotMatch(kenai.text, /validate|FAIL/)
   assert.equal(saguaro.icon, '✅')

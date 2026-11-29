@@ -56,48 +56,59 @@ export type LoadOutcome = Readonly<{
 
 /** What a load came to, in plain words (24 Nov: Kenai showed the validator's text after 12 minutes). */
 const SUPPORT_EMAIL = 'thelooper.golf.admin@gmail.com'
-const BASIC_CADDIE = 'You can still play it with the basic caddie: yardages and club picks from what GSPro knows.'
+const BASIC_CADDIE = "You can still play it with the basic caddie: GSPro's yardages and club picks, no map."
+const OSM = 'OpenStreetMap (the free community map The Looper builds courses from)'
+
+/** Whose problem a failed load was (Brian, 28 Nov: "make it clear when it's not our fault"). */
+export type LoadFailureSource = 'osm' | 'lidar' | 'looper'
 
 /**
  * A failed load's error in plain words (Brian, 28 Nov: the sign-in box showed blocks of red worker
  * text: script names, file paths, Python tracebacks, server lists). The worker's raw text never
- * reaches the player; it's matched to one of a few reasons a load fails.
+ * reaches the player; it's matched to one of a few reasons a load fails, and says whose it was:
+ * OpenStreetMap's map, the public LiDAR height data, or The Looper itself.
  */
-export const explainLoadFailure = (error: string | null | undefined, errorCode?: string | null): Omit<LoadOutcome, 'tone'> & { tone: 'note' | 'bad' } => {
+export const explainLoadFailure = (error: string | null | undefined, errorCode?: string | null): Omit<LoadOutcome, 'tone'> & { tone: 'note' | 'bad'; source: LoadFailureSource } => {
   const raw = error ?? ''
   const greens = raw.match(/area has (\d+) greens?/)
   if (errorCode === 'holes_not_mapped' || errorCode === 'greens_not_mapped' || greens || /No greens mapped/.test(raw)) {
-    const have = greens ? `OpenStreetMap only has ${greens[1]} of this course's 18 greens` : "OpenStreetMap doesn't have this course's greens and holes"
-    const plain = errorCode && !/failed:|FAIL|Traceback/.test(raw) && raw ? raw : `${have}, so the map can't be built yet.`
-    return { label: "Can't load yet · not fully mapped", tone: 'bad', basicCaddie: true, detail: `${plain} ${BASIC_CADDIE}` }
+    const have = greens ? `${OSM} only has ${greens[1]} of this course's 18 greens` : `${OSM} doesn't have this course's holes and greens yet`
+    const plain = errorCode && raw && !/failed:|FAIL|Traceback/.test(raw) ? raw : `${have}, so the map can't be built.`
+    return { label: 'Not fully on OpenStreetMap', tone: 'bad', basicCaddie: true, source: 'osm',
+      detail: `${plain} Once it's mapped there, it will load. ${BASIC_CADDIE}` }
   }
   if (errorCode === 'multiple_courses') {
-    return { label: 'More than one course here', tone: 'note', basicCaddie: false,
-      detail: raw && !/failed:/.test(raw) ? raw : 'This spot on the map holds more than one course. Search for the one you play and load that.' }
+    return { label: 'More than one course here', tone: 'note', basicCaddie: false, source: 'osm',
+      detail: raw && !/failed:/.test(raw) ? raw : "OpenStreetMap's outline here holds more than one course. Search for the one you play and load that." }
   }
   // Older loads (before the worker's reason codes): the same holes drawn twice on the map.
   if (/mapped twice/.test(raw)) {
-    return { label: "Can't load yet · holes drawn twice", tone: 'bad', basicCaddie: true,
-      detail: `OpenStreetMap has this course's holes drawn twice, so the map can't be built yet. ${BASIC_CADDIE}` }
+    return { label: 'Holes drawn twice on OpenStreetMap', tone: 'bad', basicCaddie: true, source: 'osm',
+      detail: `${OSM} has this course's holes drawn twice, so the map can't be built until that's cleaned up there. ${BASIC_CADDIE}` }
   }
   if (/holes missing/.test(raw)) {
-    return { label: "Can't load yet · only part mapped", tone: 'bad', basicCaddie: true,
-      detail: `OpenStreetMap only has some of this course's holes, so the map can't be built yet. ${BASIC_CADDIE}` }
+    return { label: 'Only part of it is on OpenStreetMap', tone: 'bad', basicCaddie: true, source: 'osm',
+      detail: `${OSM} only has some of this course's holes, so the map can't be built yet. Once the rest are mapped there, it will load. ${BASIC_CADDIE}` }
   }
   if (/HRDEM covers only|covers only 0%/.test(raw)) {
-    return { label: "Can't load yet · no height map", tone: 'bad', basicCaddie: true,
-      detail: `There's no public height map for this area yet, so the course can't be built. ${BASIC_CADDIE}` }
+    return { label: 'No LiDAR height data here', tone: 'bad', basicCaddie: true, source: 'lidar',
+      detail: `The public LiDAR height data The Looper uses for slopes and elevation doesn't cover this area yet, so the course can't be built. ${BASIC_CADDIE}` }
   }
-  if (/overpass|timed out|time-?out|HTTP Error 5\d\d|Bad Gateway|Gateway|Internal Server Error|temporarily/i.test(raw)) {
-    return { label: 'Map service busy', tone: 'note', basicCaddie: false,
-      detail: 'A map service was busy when this ran. Try loading it again in a few minutes.' }
+  const busy = /overpass|timed out|time-?out|HTTP Error 5\d\d|Bad Gateway|Gateway|Internal Server Error|temporarily/i.test(raw)
+  if (busy && /dem|3DEP|USGS|HRDEM|lidar/i.test(raw)) {
+    return { label: 'LiDAR height service busy', tone: 'note', basicCaddie: false, source: 'lidar',
+      detail: "The USGS LiDAR height service didn't answer while this loaded. That's on their end; try again in a few minutes." }
+  }
+  if (busy) {
+    return { label: 'OpenStreetMap busy', tone: 'note', basicCaddie: false, source: 'osm',
+      detail: "OpenStreetMap's servers were too busy to answer while this loaded. That's on their end; try again in a few minutes." }
   }
   if (/no leisure=golf_course|grew bbox|did not close into a polygon|^find failed/.test(raw)) {
-    return { label: "Couldn't find it on the map", tone: 'bad', basicCaddie: false,
-      detail: "Couldn't find this course's outline on OpenStreetMap. Try searching by the course's name and town." }
+    return { label: 'Not found on OpenStreetMap', tone: 'bad', basicCaddie: false, source: 'osm',
+      detail: `${OSM} doesn't have a usable outline for this course. Try searching by the course's name and town.` }
   }
-  return { label: "Didn't load", tone: 'bad', basicCaddie: false,
-    detail: `Something went wrong building this course. Try again, or email ${SUPPORT_EMAIL} if it keeps happening.` }
+  return { label: "Didn't load", tone: 'bad', basicCaddie: false, source: 'looper',
+    detail: `Something went wrong on The Looper's side building this course. Try again, or email ${SUPPORT_EMAIL} if it keeps happening.` }
 }
 
 export const loadOutcome = (row: Pick<CourseLoadRow, 'status' | 'error' | 'mode' | 'error_code'>): LoadOutcome => {
@@ -627,12 +638,19 @@ export const myLoadLine = (row: MyCourseLoad): Readonly<{ icon: string; text: st
   if (row.status === 'ready') {
     return { icon: '✅', tone: 'ok', text: `${name} is ready. Start a round in GSPro and the caddie picks it up.` }
   }
-  // One short sentence per course: the reason, never the worker's own text.
+  // One short sentence per course: the reason and whose it was, never the worker's own text.
   if (outcome.label === 'More than one course here') {
-    return { icon: '⚠️', tone: 'note', text: loadQuestion(row) ? `${name} has more than one course.` : `${name}: ${outcome.detail}` }
+    return { icon: '⚠️', tone: 'note', text: loadQuestion(row) ? `${name} has more than one course on OpenStreetMap.` : `${name}: ${outcome.detail}` }
   }
-  if (outcome.basicCaddie) return { icon: '❌', tone: 'bad', text: `${name} can't load yet: it isn't fully on the map. You can still play it with the basic caddie.` }
-  if (outcome.label === 'Map service busy') return { icon: '⏸️', tone: 'note', text: `${name} didn't finish: a map service was busy. Try it again on the Load page.` }
-  if (outcome.label === "Couldn't find it on the map") return { icon: '❌', tone: 'bad', text: `${name} couldn't be found on the map. Try searching by its name and town.` }
-  return { icon: '❌', tone: 'bad', text: `${name} didn't load. Try again on the Load page.` }
+  const why: Record<string, string> = {
+    'Not fully on OpenStreetMap': "can't load yet: OpenStreetMap doesn't have all its holes and greens.",
+    'Only part of it is on OpenStreetMap': "can't load yet: OpenStreetMap only has some of its holes.",
+    'Holes drawn twice on OpenStreetMap': "can't load yet: its holes are drawn twice on OpenStreetMap.",
+    'No LiDAR height data here': "can't load yet: there's no public LiDAR height data for that area.",
+  }
+  if (outcome.basicCaddie) return { icon: '❌', tone: 'bad', text: `${name} ${why[outcome.label] ?? "can't load yet."} You can still play it with the basic caddie.` }
+  if (outcome.label === 'OpenStreetMap busy') return { icon: '⏸️', tone: 'note', text: `${name} didn't finish: OpenStreetMap's servers were busy. Try again on the Load page.` }
+  if (outcome.label === 'LiDAR height service busy') return { icon: '⏸️', tone: 'note', text: `${name} didn't finish: the USGS LiDAR height service was busy. Try again on the Load page.` }
+  if (outcome.label === 'Not found on OpenStreetMap') return { icon: '❌', tone: 'bad', text: `${name} has no usable outline on OpenStreetMap yet. Try searching by its name and town.` }
+  return { icon: '❌', tone: 'bad', text: `${name} didn't load because of a problem on The Looper's side. Try again on the Load page.` }
 }
