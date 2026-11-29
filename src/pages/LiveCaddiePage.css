@@ -1518,3 +1518,23 @@
 }
 .live-aim-lines button.active b,
 .live-aim-lines button.active span { color: #f4d15d; }
+
+/* The labs are beta: a small tag where the card's label row has room, tap for what that means. */
+.live-beta-tag {
+  padding: 3px 10px;
+  border: 1px solid rgba(234, 179, 8, 0.6);
+  border-radius: 999px;
+  background: rgba(234, 179, 8, 0.12);
+  color: #facc15;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.live-beta-tag:hover,
+.live-beta-tag:focus-visible {
+  background: rgba(234, 179, 8, 0.22);
+  outline: none;
+}
