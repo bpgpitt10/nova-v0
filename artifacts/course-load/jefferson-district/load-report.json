@@ -11,12 +11,12 @@
     "radiusM": 3000
   },
   "ready": false,
-  "totalSeconds": 55.4,
+  "totalSeconds": 49.2,
   "stages": [
     {
       "stage": "find",
       "ok": true,
-      "seconds": 53.7
+      "seconds": 46.7
     },
     {
       "stage": "config",
@@ -27,19 +27,19 @@
     {
       "stage": "import",
       "ok": false,
-      "seconds": 1.7,
+      "seconds": 2.5,
       "error": [
-        "                     ^^^^^^",
-        "  File \"/home/runner/work/nova-v0/nova-v0/tools/diagnose_course_route_orientation.py\", line 133, in main",
+        "    print_tee_ownership(hole, routes, tees, greens, lines, origin)",
+        "  File \"/home/runner/work/nova-v0/nova-v0/tools/diagnose_course_route_orientation.py\", line 92, in print_tee_ownership",
         "    route = routes[hole]",
         "            ~~~~~~^^^^^^",
-        "KeyError: 10",
-        "diagnose_course_route_orientation.py failed: 10"
+        "KeyError: 11",
+        "diagnose_course_route_orientation.py failed: 11"
       ]
     }
   ],
-  "finishedAt": "2026-11-29T12:22:26Z",
-  "runId": "46261797023",
+  "finishedAt": "2026-11-29T12:25:53Z",
+  "runId": "46262098817",
   "osmCourse": {
     "type": "way",
     "id": 51854019,

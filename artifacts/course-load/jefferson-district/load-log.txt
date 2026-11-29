@@ -3,7 +3,7 @@
 OpenStreetMap: 9 greens nearby, holes numbered 9/18
 grew bbox with 1018 vertices from nearby golf features
 {"bboxLonLat": [-77.22132472771818, 38.87540932514927, -77.20884087228181, 38.88408577485073], "crs": "EPSG:26918", "osm": {"type": "way", "id": 51854019, "name": "Jefferson District Golf Course", "areaHa": 17.8, "found": "near"}, "demProvider": "usgs-3dep"} {"name": "USGS_LPC_VA_Fairfax_County_2018", "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_VA_Fairfax_County_2018/ept.json", "count": 46891924084, "year": 2018}
-=== [jefferson-district:find] rc=0 seconds=53.7
+=== [jefferson-district:find] rc=0 seconds=46.7
 === [jefferson-district:import] /opt/hostedtoolcache/Python/3.12.16/x64/bin/python tools/import_course_canonical.py --config config/course-geometry/jefferson-district-v1.json --slug jefferson-district --reason one-click-course-load
 + node tools/generate-imported-course-registry.mjs
 [course-registry] generated 12 canonical imported course registration(s).
@@ -72,13 +72,44 @@ hole,startTeeGap,endTeeGap,startGreenGap,endGreenGap,preferred,forwardScore,reve
 7,0.0,45.6,33.9,1.5,forward,1.5,79.5
 8,0.0,48.5,56.0,4.2,forward,4.2,104.5
 9,0.0,41.9,71.1,1.1,forward,1.1,112.9
+
+TEE OWNERSHIP H1 targetGreenOsmId=761063529
+osmId,startGap,greenDistance,currentRouteGap,nearestRouteHole,nearestRouteGap
+761063526,0.0,249.8,0.0,1,0.0
+761063527,20.3,223.8,1.7,1,1.7
+760945001,9.1,261.8,9.2,1,9.2
+1096487114,72.2,290.9,72.2,5,0.0
+761063531,323.3,93.0,88.7,2,0.5
+761063530,341.2,107.8,98.6,2,0.0
+1096487113,110.1,286.4,106.5,5,24.9
+1096487119,267.6,314.2,217.5,3,0.0
+1096487098,273.4,475.3,273.4,9,0.0
+262298957,429.7,587.3,429.7,6,0.0
+262298958,448.8,603.4,448.8,6,3.5
+
+TEE OWNERSHIP H9 targetGreenOsmId=262298971
+osmId,startGap,greenDistance,currentRouteGap,nearestRouteHole,nearestRouteGap
+1096487098,0.0,209.4,0.0,9,0.0
+1096487114,192.6,46.3,41.8,5,0.0
+760945001,276.8,75.0,64.9,1,9.2
+1096487113,179.5,85.8,73.7,5,24.9
+761063526,296.2,91.3,88.3,1,0.0
+761063527,308.2,112.4,106.8,1,1.7
+262298957,135.1,356.8,135.1,6,0.0
+262298958,151.8,371.2,151.8,6,3.5
+1096487119,219.3,251.8,206.7,3,0.0
+1096487105,383.5,602.5,383.5,7,1.0
+1096487104,390.8,609.3,390.8,7,0.0
+1096487102,396.3,610.2,396.3,8,0.0
 Traceback (most recent call last):
   File "/home/runner/work/nova-v0/nova-v0/tools/diagnose_course_route_orientation.py", line 156, in <module>
     raise SystemExit(main())
                      ^^^^^^
-  File "/home/runner/work/nova-v0/nova-v0/tools/diagnose_course_route_orientation.py", line 133, in main
+  File "/home/runner/work/nova-v0/nova-v0/tools/diagnose_course_route_orientation.py", line 151, in main
+    print_tee_ownership(hole, routes, tees, greens, lines, origin)
+  File "/home/runner/work/nova-v0/nova-v0/tools/diagnose_course_route_orientation.py", line 92, in print_tee_ownership
     route = routes[hole]
             ~~~~~~^^^^^^
-KeyError: 10
-diagnose_course_route_orientation.py failed: 10
-=== [jefferson-district:import] rc=1 seconds=1.7
+KeyError: 11
+diagnose_course_route_orientation.py failed: 11
+=== [jefferson-district:import] rc=1 seconds=2.5
