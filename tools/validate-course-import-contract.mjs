@@ -57,8 +57,10 @@ requireValue(coursePackage.courseName === config.courseName, `${config.courseId}
 requireValue(coursePackage.holes && typeof coursePackage.holes === 'object' && !Array.isArray(coursePackage.holes), `${config.courseId}: package holes must be a keyed object`)
 
 const holeNumbers = Object.keys(coursePackage.holes).map(Number).sort((a, b) => a - b)
-requireValue(holeNumbers.length === 18, `${config.courseId}: package must contain exactly 18 holes`)
-requireValue(holeNumbers.every((hole, index) => hole === index + 1), `${config.courseId}: package hole keys must be exactly 1-18`)
+// 18 holes, or 9 on a nine-hole course (29 Nov).
+const holeCount = coursePackage.holeCount === 9 ? 9 : 18
+requireValue(holeNumbers.length === holeCount, `${config.courseId}: package must contain exactly ${holeCount} holes`)
+requireValue(holeNumbers.every((hole, index) => hole === index + 1), `${config.courseId}: package hole keys must be exactly 1-${holeCount}`)
 
 const hole1 = record(coursePackage.holes['1'])
 const hole1Candidates = Array.isArray(hole1.teeCandidates) ? hole1.teeCandidates.map(record) : []

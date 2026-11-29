@@ -129,7 +129,7 @@ def main() -> int:
     greens = [feature for feature in features if feature["kind"] == "green"]
 
     print("hole,startTeeGap,endTeeGap,startGreenGap,endGreenGap,preferred,forwardScore,reverseScore")
-    for hole in range(1, 19):
+    for hole in sorted(routes):  # 18 holes, or 1-9 on a nine-hole course
         route = routes[hole]
         start = route["geometry"][0]
         end = route["geometry"][-1]

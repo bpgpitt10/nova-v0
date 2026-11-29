@@ -227,7 +227,8 @@ def compose(
     output = copy.deepcopy(geometry)
     merged: list[int] = []
     missing: list[int] = []
-    for hole in range(1, 19):
+    hole_count = 9 if geometry.get("holeCount") == 9 else 18  # nine-hole courses (29 Nov)
+    for hole in range(1, hole_count + 1):
         key = str(hole)
         geometry_hole = output["holes"].get(key)
         if not isinstance(geometry_hole, dict):
@@ -275,7 +276,7 @@ def compose(
         "terrainInputSchema": terrain_schema,
         "terrainHoleCount": len(merged),
         "terrainHoles": merged,
-        "complete": len(merged) == 18,
+        "complete": len(merged) == hole_count,
         **(
             {"terrainSourceVintageYear": source["sourceVintageYear"]}
             if isinstance(source, dict) and isinstance(source.get("sourceVintageYear"), int)
