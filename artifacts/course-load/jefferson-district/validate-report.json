@@ -1,5 +1,97 @@
 [
  {
+  "package": "/home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1.json",
+  "ok": true,
+  "hard": [],
+  "soft": [],
+  "bytes": 124765,
+  "sha256": "0332b41c603edcfa5534fe2e9d6270a083167422f14f3cbb45c4843d5d6c5569",
+  "holes": {
+   "1": {
+    "points": 563,
+    "terrainValid": 1.0
+   },
+   "2": {
+    "points": 634,
+    "terrainValid": 1.0
+   },
+   "3": {
+    "points": 490,
+    "terrainValid": 1.0
+   },
+   "4": {
+    "points": 503,
+    "terrainValid": 1.0
+   },
+   "5": {
+    "points": 722,
+    "terrainValid": 1.0
+   },
+   "6": {
+    "points": 732,
+    "terrainValid": 1.0
+   },
+   "7": {
+    "points": 529,
+    "terrainValid": 1.0
+   },
+   "8": {
+    "points": 740,
+    "terrainValid": 1.0
+   },
+   "9": {
+    "points": 570,
+    "terrainValid": 1.0
+   }
+  }
+ },
+ {
+  "package": "/home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1-lidar.json",
+  "ok": true,
+  "hard": [],
+  "soft": [],
+  "bytes": 619337,
+  "sha256": "e8c15a382cb1e3be66679392327021b982362f9a8914212a6973b3ed800aa603",
+  "holes": {
+   "1": {
+    "points": 1921,
+    "terrainValid": 1.0
+   },
+   "2": {
+    "points": 2098,
+    "terrainValid": 1.0
+   },
+   "3": {
+    "points": 1623,
+    "terrainValid": 1.0
+   },
+   "4": {
+    "points": 2076,
+    "terrainValid": 1.0
+   },
+   "5": {
+    "points": 2304,
+    "terrainValid": 1.0
+   },
+   "6": {
+    "points": 2143,
+    "terrainValid": 1.0
+   },
+   "7": {
+    "points": 1560,
+    "terrainValid": 1.0
+   },
+   "8": {
+    "points": 2537,
+    "terrainValid": 1.0
+   },
+   "9": {
+    "points": 1746,
+    "terrainValid": 1.0
+   }
+  }
+ },
+ {
   "package": "/home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-area-v1.json",
   "ok": false,
   "hard": [

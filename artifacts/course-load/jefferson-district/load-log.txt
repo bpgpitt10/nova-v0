@@ -3,7 +3,7 @@
 OpenStreetMap: 9 greens nearby, holes numbered 9/18
 grew bbox with 1018 vertices from nearby golf features
 {"bboxLonLat": [-77.22132472771818, 38.87540932514927, -77.20884087228181, 38.88408577485073], "crs": "EPSG:26918", "osm": {"type": "way", "id": 51854019, "name": "Jefferson District Golf Course", "areaHa": 17.8, "found": "near"}, "demProvider": "usgs-3dep"} {"name": "USGS_LPC_VA_Fairfax_County_2018", "url": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_VA_Fairfax_County_2018/ept.json", "count": 46891924084, "year": 2018}
-=== [jefferson-district:find] rc=0 seconds=46.7
+=== [jefferson-district:find] rc=0 seconds=66.6
 === [jefferson-district:import] /opt/hostedtoolcache/Python/3.12.16/x64/bin/python tools/import_course_canonical.py --config config/course-geometry/jefferson-district-v1.json --slug jefferson-district --reason one-click-course-load
 + node tools/generate-imported-course-registry.mjs
 [course-registry] generated 12 canonical imported course registration(s).
@@ -101,15 +101,541 @@ osmId,startGap,greenDistance,currentRouteGap,nearestRouteHole,nearestRouteGap
 1096487105,383.5,602.5,383.5,7,1.0
 1096487104,390.8,609.3,390.8,7,0.0
 1096487102,396.3,610.2,396.3,8,0.0
-Traceback (most recent call last):
-  File "/home/runner/work/nova-v0/nova-v0/tools/diagnose_course_route_orientation.py", line 156, in <module>
-    raise SystemExit(main())
-                     ^^^^^^
-  File "/home/runner/work/nova-v0/nova-v0/tools/diagnose_course_route_orientation.py", line 151, in main
-    print_tee_ownership(hole, routes, tees, greens, lines, origin)
-  File "/home/runner/work/nova-v0/nova-v0/tools/diagnose_course_route_orientation.py", line 92, in print_tee_ownership
-    route = routes[hole]
-            ~~~~~~^^^^^^
-KeyError: 11
-diagnose_course_route_orientation.py failed: 11
-=== [jefferson-district:import] rc=1 seconds=2.5
++ /opt/hostedtoolcache/Python/3.12.16/x64/bin/python tools/build_osm_course_package_canonical.py --osm /home/runner/work/nova-v0/nova-v0/artifacts/course-geometry/jefferson-district/osm-snapshot.json --config /home/runner/work/nova-v0/nova-v0/config/course-geometry/jefferson-district-v1.json --output /home/runner/work/nova-v0/nova-v0/.tmp/course-import/jefferson-district/geometry.json --manifest /home/runner/work/nova-v0/nova-v0/artifacts/course-geometry/jefferson-district/validation-v1.json
+{
+  "all_ready": true,
+  "compiler": "build_osm_course_package_v4",
+  "course": "Jefferson District Golf Course",
+  "manifest": "/home/runner/work/nova-v0/nova-v0/artifacts/course-geometry/jefferson-district/validation-v1.json",
+  "output": "/home/runner/work/nova-v0/nova-v0/.tmp/course-import/jefferson-district/geometry.json",
+  "ready_holes": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ]
+}
++ /opt/hostedtoolcache/Python/3.12.16/x64/bin/python tools/fetch_course_dem.py --course-package /home/runner/work/nova-v0/nova-v0/.tmp/course-import/jefferson-district/geometry.json --output /home/runner/work/nova-v0/nova-v0/.tmp/course-import/jefferson-district/course-dem.tif --metadata /home/runner/work/nova-v0/nova-v0/artifacts/course-geometry/jefferson-district/dem-source-v1.json --provider usgs-3dep --resolution-meters 1.0
+{
+  "bytes": 6490002,
+  "courseId": "jefferson-district-golf-course-falls-church-va",
+  "exportResolutionMeters": 1.0,
+  "height": 1068,
+  "output": "/home/runner/work/nova-v0/nova-v0/.tmp/course-import/jefferson-district/course-dem.tif",
+  "provider": "USGS 3DEP",
+  "width": 1291
+}
++ /opt/hostedtoolcache/Python/3.12.16/x64/bin/python tools/build_course_terrain.py --course-package /home/runner/work/nova-v0/nova-v0/.tmp/course-import/jefferson-district/geometry.json --dem /home/runner/work/nova-v0/nova-v0/.tmp/course-import/jefferson-district/course-dem.tif --source-metadata /home/runner/work/nova-v0/nova-v0/artifacts/course-geometry/jefferson-district/dem-source-v1.json --output /home/runner/work/nova-v0/nova-v0/.tmp/course-import/jefferson-district/terrain.json --spacing-yards 10.0
+/home/runner/work/nova-v0/nova-v0/tools/build_course_terrain.py:148: DeprecationWarning: Setting the shape on a NumPy array has been deprecated in NumPy 2.5.
+As an alternative, you can create a new view using np.reshape (with copy=False if needed).
+  dem = ds.read(1).astype(float)
+{
+  "courseId": "jefferson-district-golf-course-falls-church-va",
+  "holes": 9,
+  "output": "/home/runner/work/nova-v0/nova-v0/.tmp/course-import/jefferson-district/terrain.json",
+  "schemaVersion": "looper-course-terrain-v1",
+  "source": {
+    "crs": "EPSG:3857",
+    "dataset": "USGS 3DEP Bare Earth DEM Dynamic Service",
+    "exportUrl": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage?bbox=-8596196.860%2C4703965.804%2C-8594906.429%2C4705033.472&bboxSR=3857&imageSR=3857&size=1291%2C1068&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&returnSquarePixels=true&f=image",
+    "note": "Exported from the USGS 3DEP multi-resolution bare-earth service at the requested/runtime pixel size; the service selects the best available underlying 3DEP source for the location.",
+    "provider": "USGS 3DEP",
+    "sourceResolutionMeters": 1.0,
+    "sourceUrl": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer"
+  },
+  "spacingYds": 10.0
+}
++ /opt/hostedtoolcache/Python/3.12.16/x64/bin/python tools/compose_course_package_canonical.py --geometry /home/runner/work/nova-v0/nova-v0/.tmp/course-import/jefferson-district/geometry.json --terrain /home/runner/work/nova-v0/nova-v0/.tmp/course-import/jefferson-district/terrain.json --output /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1.json --report /home/runner/work/nova-v0/nova-v0/artifacts/course-geometry/jefferson-district/terrain-compose-v1.json
+{
+  "complete": true,
+  "courseId": "jefferson-district-golf-course-falls-church-va",
+  "schemaVersion": "looper-course-package-compose-report-v1",
+  "terrainHoleCount": 9,
+  "terrainHoles": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "terrainInputSchema": "looper-course-terrain-v1",
+  "terrainSourceSummary": "Terrain: USGS 3DEP \u00b7 USGS 3DEP Bare Earth DEM Dynamic Service"
+}
++ /opt/hostedtoolcache/Python/3.12.16/x64/bin/python tools/enrich_worldcover_context.py --package /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1.json --output /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1.json --audit /home/runner/work/nova-v0/nova-v0/artifacts/course-geometry/jefferson-district/worldcover-context-audit-v1.json --source-url https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N36W078_Map.tif
+{
+  "source": "ESA WorldCover 2021 v200",
+  "sourceUrl": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N36W078_Map.tif",
+  "resolutionMeters": 10,
+  "policy": "context-only; OSM surfaces/context win; no tactical surface promotion",
+  "holes": {
+    "1": {
+      "hole": 1,
+      "viewAreaSqYd": 125973.5,
+      "knownAreaSqYd": 11655.2,
+      "classes": {
+        "landcover-woods": {
+          "polygons": 6,
+          "areaSqYd": 38420.2
+        },
+        "landcover-scrub": {
+          "polygons": 0,
+          "areaSqYd": 0
+        },
+        "landcover-grass": {
+          "polygons": 4,
+          "areaSqYd": 76182.6
+        },
+        "landcover-bare": {
+          "polygons": 0,
+          "areaSqYd": 0
+        }
+      }
+    },
+    "2": {
+      "hole": 2,
+      "viewAreaSqYd": 126010.6,
+      "knownAreaSqYd": 11700.7,
+      "classes": {
+        "landcover-woods": {
+          "polygons": 5,
+          "areaSqYd": 55353.3
+        },
+        "landcover-scrub": {
+          "polygons": 0,
+          "areaSqYd": 0
+        },
+        "landcover-grass": {
+          "polygons": 1,
+          "areaSqYd": 59612.8
+        },
+        "landcover-bare": {
+          "polygons": 0,
+          "areaSqYd": 0
+        }
+      }
+    },
+    "3": {
+      "hole": 3,
+      "viewAreaSqYd": 79905.5,
+      "knownAreaSqYd": 4412.8,
+      "classes": {
+        "landcover-woods": {
+          "polygons": 5,
+          "areaSqYd": 38019.7
+        },
+        "landcover-scrub": {
+          "polygons": 0,
+          "areaSqYd": 0
+        },
+        "landcover-grass": {
+          "polygons": 2,
+          "areaSqYd": 39199.8
+        },
+        "landcover-bare": {
+          "polygons": 0,
+          "areaSqYd": 0
+        }
+      }
+    },
+    "4": {
+      "hole": 4,
+      "viewAreaSqYd": 134738.1,
+      "knownAreaSqYd": 11539.2,
+      "classes": {
+        "landcover-woods": {
+          "polygons": 7,
+          "areaSqYd": 33558.5
+        },
+        "landcover-scrub": {
+          "polygons": 0,
+          "areaSqYd": 0
+        },
+        "landcover-grass": {
+          "polygons": 1,
+          "areaSqYd": 110639.1
+        },
+        "landcover-bare": {
+          "polygons": 0,
+          "areaSqYd": 0
+        }
+      }
+    },
+    "5": {
+      "hole": 5,
+      "viewAreaSqYd": 146341.3,
+      "knownAreaSqYd": 16852.0,
+      "classes": {
+        "landcover-woods": {
+          "polygons": 6,
+          "areaSqYd": 43390.5
+        },
+        "landcover-scrub": {
+          "polygons": 0,
+          "areaSqYd": 0
+        },
+        "landcover-grass": {
+          "polygons": 2,
+          "areaSqYd": 108976.3
+        },
+        "landcover-bare": {
+          "polygons": 0,
+          "areaSqYd": 0
+        }
+      }
+    },
+    "6": {
+      "hole": 6,
+      "viewAreaSqYd": 110738.1,
+      "knownAreaSqYd": 8531.6,
+      "classes": {
+        "landcover-woods": {
+          "polygons": 5,
+          "areaSqYd": 46042.2
+        },
+        "landcover-scrub": {
+          "polygons": 0,
+          "areaSqYd": 0
+        },
+        "landcover-grass": {
+          "polygons": 1,
+          "areaSqYd": 59477.7
+        },
+        "landcover-bare": {
+          "polygons": 0,
+          "areaSqYd": 0
+        }
+      }
+    },
+    "7": {
+      "hole": 7,
+      "viewAreaSqYd": 69643.1,
+      "knownAreaSqYd": 3039.9,
+      "classes": {
+        "landcover-woods": {
+          "polygons": 1,
+          "areaSqYd": 47262.2
+        },
+        "landcover-scrub": {
+          "polygons": 0,
+          "areaSqYd": 0
+        },
+        "landcover-grass": {
+          "polygons": 1,
+          "areaSqYd": 17762.4
+        },
+        "landcover-bare": {
+          "polygons": 0,
+          "areaSqYd": 0
+        }
+      }
+    },
+    "8": {
+      "hole": 8,
+      "viewAreaSqYd": 133968.7,
+      "knownAreaSqYd": 10956.0,
+      "classes": {
+        "landcover-woods": {
+          "polygons": 4,
+          "areaSqYd": 71082.1
+        },
+        "landcover-scrub": {
+          "polygons": 0,
+          "areaSqYd": 0
+        },
+        "landcover-grass": {
+          "polygons": 4,
+          "areaSqYd": 42589.7
+        },
+        "landcover-bare": {
+          "polygons": 0,
+          "areaSqYd": 0
+        }
+      }
+    },
+    "9": {
+      "hole": 9,
+      "viewAreaSqYd": 95935.3,
+      "knownAreaSqYd": 8395.3,
+      "classes": {
+        "landcover-woods": {
+          "polygons": 7,
+          "areaSqYd": 32774.1
+        },
+        "landcover-scrub": {
+          "polygons": 0,
+          "areaSqYd": 0
+        },
+        "landcover-grass": {
+          "polygons": 1,
+          "areaSqYd": 42634.1
+        },
+        "landcover-bare": {
+          "polygons": 0,
+          "areaSqYd": 0
+        }
+      }
+    }
+  }
+}
++ /opt/hostedtoolcache/Python/3.12.16/x64/bin/python tools/build_course_green_detail.py --course-package /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1.json --dem /home/runner/work/nova-v0/nova-v0/.tmp/course-import/jefferson-district/course-dem.tif --output /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/green-detail-v1.json --spacing-yards 1.0 --margin-yards 12.0 --dataset-name USGS 3DEP Bare Earth DEM Dynamic Service --source-url https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer --source-resolution-meters 1.0
+/home/runner/work/nova-v0/nova-v0/tools/build_course_green_detail.py:307: DeprecationWarning: Setting the shape on a NumPy array has been deprecated in NumPy 2.5.
+As an alternative, you can create a new view using np.reshape (with copy=False if needed).
+  dem = ds.read(1).astype(float)
+wrote /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/green-detail-v1.json (55,415 bytes)
++ /opt/hostedtoolcache/Python/3.12.16/x64/bin/python tools/validate_course_green_detail.py --package /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/green-detail-v1.json --course-package /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1.json
+{
+  "schemaVersion": "looper-course-green-detail-v1",
+  "courseId": "jefferson-district-golf-course-falls-church-va",
+  "holeCount": 9,
+  "spacingYds": 1.0,
+  "marginYds": 12.0,
+  "warnings": [],
+  "errors": []
+}
++ /opt/hostedtoolcache/Python/3.12.16/x64/bin/python tools/audit_course_green_surface_quality.py --package /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/green-detail-v1.json --course-package /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1.json
+{
+  "contract": {
+    "localRadiusYds": 3.0,
+    "minimumSamples": 8,
+    "trustedRmsFt": 0.35,
+    "maximumSlopePercent": null,
+    "note": "Slope magnitude is diagnostic only; coherent steep banks are valid."
+  },
+  "holes": [
+    {
+      "hole": 1,
+      "candidateOnGreenNodes": 648,
+      "validOnGreenNodes": 648,
+      "greenCoverage": 1.0,
+      "localFitCount": 648,
+      "trustedLocalFitCount": 648,
+      "trustedLocalFitRatio": 1.0,
+      "localRmsP50Ft": 0.039,
+      "localRmsP95Ft": 0.06,
+      "maxTrustedSlopePercent": 7.3
+    },
+    {
+      "hole": 2,
+      "candidateOnGreenNodes": 419,
+      "validOnGreenNodes": 419,
+      "greenCoverage": 1.0,
+      "localFitCount": 419,
+      "trustedLocalFitCount": 419,
+      "trustedLocalFitRatio": 1.0,
+      "localRmsP50Ft": 0.04,
+      "localRmsP95Ft": 0.063,
+      "maxTrustedSlopePercent": 8.9
+    },
+    {
+      "hole": 3,
+      "candidateOnGreenNodes": 585,
+      "validOnGreenNodes": 585,
+      "greenCoverage": 1.0,
+      "localFitCount": 585,
+      "trustedLocalFitCount": 585,
+      "trustedLocalFitRatio": 1.0,
+      "localRmsP50Ft": 0.038,
+      "localRmsP95Ft": 0.071,
+      "maxTrustedSlopePercent": 6.8
+    },
+    {
+      "hole": 4,
+      "candidateOnGreenNodes": 845,
+      "validOnGreenNodes": 845,
+      "greenCoverage": 1.0,
+      "localFitCount": 845,
+      "trustedLocalFitCount": 845,
+      "trustedLocalFitRatio": 1.0,
+      "localRmsP50Ft": 0.035,
+      "localRmsP95Ft": 0.054,
+      "maxTrustedSlopePercent": 7.7
+    },
+    {
+      "hole": 5,
+      "candidateOnGreenNodes": 549,
+      "validOnGreenNodes": 549,
+      "greenCoverage": 1.0,
+      "localFitCount": 549,
+      "trustedLocalFitCount": 549,
+      "trustedLocalFitRatio": 1.0,
+      "localRmsP50Ft": 0.046,
+      "localRmsP95Ft": 0.073,
+      "maxTrustedSlopePercent": 7.9
+    },
+    {
+      "hole": 6,
+      "candidateOnGreenNodes": 737,
+      "validOnGreenNodes": 737,
+      "greenCoverage": 1.0,
+      "localFitCount": 737,
+      "trustedLocalFitCount": 737,
+      "trustedLocalFitRatio": 1.0,
+      "localRmsP50Ft": 0.035,
+      "localRmsP95Ft": 0.056,
+      "maxTrustedSlopePercent": 6.3
+    },
+    {
+      "hole": 7,
+      "candidateOnGreenNodes": 441,
+      "validOnGreenNodes": 441,
+      "greenCoverage": 1.0,
+      "localFitCount": 441,
+      "trustedLocalFitCount": 441,
+      "trustedLocalFitRatio": 1.0,
+      "localRmsP50Ft": 0.044,
+      "localRmsP95Ft": 0.069,
+      "maxTrustedSlopePercent": 6.2
+    },
+    {
+      "hole": 8,
+      "candidateOnGreenNodes": 663,
+      "validOnGreenNodes": 663,
+      "greenCoverage": 1.0,
+      "localFitCount": 663,
+      "trustedLocalFitCount": 663,
+      "trustedLocalFitRatio": 1.0,
+      "localRmsP50Ft": 0.044,
+      "localRmsP95Ft": 0.085,
+      "maxTrustedSlopePercent": 11.2
+    },
+    {
+      "hole": 9,
+      "candidateOnGreenNodes": 582,
+      "validOnGreenNodes": 582,
+      "greenCoverage": 1.0,
+      "localFitCount": 582,
+      "trustedLocalFitCount": 582,
+      "trustedLocalFitRatio": 1.0,
+      "localRmsP50Ft": 0.038,
+      "localRmsP95Ft": 0.08,
+      "maxTrustedSlopePercent": 9.0
+    }
+  ],
+  "warnings": [],
+  "errors": []
+}
++ /opt/hostedtoolcache/Python/3.12.16/x64/bin/python tools/update_course_cache_after_rebuild.py --cache /home/runner/work/nova-v0/nova-v0/artifacts/course-geometry/jefferson-district/cache-v1.json --config /home/runner/work/nova-v0/nova-v0/config/course-geometry/jefferson-district-v1.json --snapshot /home/runner/work/nova-v0/nova-v0/artifacts/course-geometry/jefferson-district/osm-snapshot.json --package /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1.json --manifest /home/runner/work/nova-v0/nova-v0/artifacts/course-geometry/jefferson-district/validation-v1.json --build-reason one-click-course-load --green-detail /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/green-detail-v1.json
+{
+  "builder": "build_osm_course_package_v7",
+  "cacheCreated": true,
+  "courseId": "jefferson-district-golf-course-falls-church-va",
+  "greenDetailSha256": "914c6ceeae09fe3458f545f616cab5613335d0a0711f168a25ffec34adb694e0",
+  "packageSha256": "0332b41c603edcfa5534fe2e9d6270a083167422f14f3cbb45c4843d5d6c5569",
+  "snapshotSha256": "9f4f4934e32daae7a3fea34f11631c41b98d60958f0907f29b68ab50ef034cf4",
+  "sourceBaseTimestamp": null,
+  "sourceProvider": "openstreetmap-core-map",
+  "terrainComposer": "compose_course_package_canonical_v1"
+}
++ node tools/validate-course-import-contract.mjs --package /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1.json --config /home/runner/work/nova-v0/nova-v0/config/course-geometry/jefferson-district-v1.json
+[course-import-contract] jefferson-district-golf-course-falls-church-va: PASS — 18/18 holes satisfy the runtime geometry + tee-set contract.
+[course-import-contract] Round Setup exposes 3 canonical tee set(s): Tee 1 (Back), Tee 2, Tee 3 (Front).
+[course-import-contract] Every canonical tee set resolves exactly once on every hole; 1 GSPro alias(es) declared.
++ node tools/generate-imported-course-registry.mjs --include-pending
+[course-registry] generated 13 canonical imported course registration(s) (including pending runtime validation).
++ node tools/validate-course-runtime.mjs --course jefferson-district-golf-course-falls-church-va
+[runtime-smoke] Jefferson District Golf Course: 3 canonical Round Setup tee set(s) resolve exactly once through CourseHoleGeometry on all 18 holes: Tee 3 (Front), Tee 2, Tee 1 (Back).
+[runtime-smoke] Jefferson District Golf Course runtime terrain validation passed for 9 hole(s).
+┌─────────┬──────────────────────────────────┬──────┬──────────┬───────────────┬───────────────┬─────────────────┬────────────────────────┬───────────────────┬────────────────┬───────────────────┬──────────────────┐
+│ (index) │ course                           │ hole │ surfaces │ contextLayers │ teeCandidates │ teeSetsResolved │ sourceResolutionMeters │ runtimeSpacingYds │ teeElevationFt │ targetElevationFt │ elevationDeltaFt │
+├─────────┼──────────────────────────────────┼──────┼──────────┼───────────────┼───────────────┼─────────────────┼────────────────────────┼───────────────────┼────────────────┼───────────────────┼──────────────────┤
+│ 0       │ 'Jefferson District Golf Course' │ 1    │ 5        │ 3             │ 3             │ 3               │ 1                      │ 10                │ 342.3          │ 325.2             │ -17.1            │
+│ 1       │ 'Jefferson District Golf Course' │ 2    │ 6        │ 3             │ 2             │ 3               │ 1                      │ 10                │ 327.2          │ 341               │ 13.8             │
+│ 2       │ 'Jefferson District Golf Course' │ 3    │ 5        │ 2             │ 1             │ 3               │ 1                      │ 10                │ 357.7          │ 349.7             │ -8               │
+│ 3       │ 'Jefferson District Golf Course' │ 4    │ 5        │ 3             │ 1             │ 3               │ 1                      │ 10                │ 343.8          │ 334.6             │ -9.2             │
+│ 4       │ 'Jefferson District Golf Course' │ 5    │ 5        │ 3             │ 2             │ 3               │ 1                      │ 10                │ 343.2          │ 348.5             │ 5.3              │
+│ 5       │ 'Jefferson District Golf Course' │ 6    │ 6        │ 3             │ 2             │ 3               │ 1                      │ 10                │ 350.8          │ 345.7             │ -5.1             │
+│ 6       │ 'Jefferson District Golf Course' │ 7    │ 5        │ 3             │ 2             │ 3               │ 1                      │ 10                │ 357.3          │ 352.2             │ -5.1             │
+│ 7       │ 'Jefferson District Golf Course' │ 8    │ 6        │ 3             │ 1             │ 3               │ 1                      │ 10                │ 353            │ 345.9             │ -7.1             │
+│ 8       │ 'Jefferson District Golf Course' │ 9    │ 5        │ 3             │ 1             │ 3               │ 1                      │ 10                │ 353.3          │ 345.9             │ -7.4             │
+└─────────┴──────────────────────────────────┴──────┴──────────┴───────────────┴───────────────┴─────────────────┴────────────────────────┴───────────────────┴────────────────┴───────────────────┴──────────────────┘
+[runtime-smoke] jefferson-district-golf-course-falls-church-va passed the generic package + all-hole tee runtime path.
++ node tools/generate-imported-course-registry.mjs
+[course-registry] generated 13 canonical imported course registration(s).
+{
+  "complete": true,
+  "courseId": "jefferson-district-golf-course-falls-church-va",
+  "courseSlug": "jefferson-district",
+  "greenDetail": true,
+  "landcover": true,
+  "package": "public/course-geometry/jefferson-district/course-v1.json",
+  "runtimeReady": true,
+  "runtimeReceipt": "artifacts/course-geometry/jefferson-district/runtime-ready-v1.json",
+  "runtimeRegistry": "src/courseGeometry/generatedImportedCourseRegistry.ts",
+  "terrain": true,
+  "terrainProvider": "usgs-3dep",
+  "validation": "artifacts/course-geometry/jefferson-district/validation-v1.json"
+}
+=== [jefferson-district:import] rc=0 seconds=9.3
+=== [jefferson-district:osm] /opt/hostedtoolcache/Python/3.12.16/x64/bin/python /home/runner/work/nova-v0/nova-v0/tools/course_model/fetch_sources.py osm --dem-source /home/runner/work/nova-v0/nova-v0/.tmp/course-load/jefferson-district/model/course-bbox.json --out /home/runner/work/nova-v0/nova-v0/.tmp/course-load/jefferson-district/model
+overpass ok url=https://overpass-api.de/api/interpreter bytes=3369319 seconds=42.7
+{"elementsByType": {"node": 4332, "way": 720, "relation": 25}, "taggedElements": 845, "compressedBytes": 412285}
+=== [jefferson-district:osm] rc=0 seconds=43.1
+=== [jefferson-district:dem] /opt/hostedtoolcache/Python/3.12.16/x64/bin/python /home/runner/work/nova-v0/nova-v0/tools/course_model/fetch_sources.py dem --dem-source /home/runner/work/nova-v0/nova-v0/.tmp/course-load/jefferson-district/model/course-bbox.json --crs EPSG:26918 --tmp /home/runner/work/nova-v0/nova-v0/.tmp/course-load/jefferson-district/tmp --out /home/runner/work/nova-v0/nova-v0/.tmp/course-load/jefferson-district/model
+/home/runner/work/nova-v0/nova-v0/tools/course_model/fetch_sources.py:171: DeprecationWarning: Setting the shape on a NumPy array has been deprecated in NumPy 2.5.
+As an alternative, you can create a new view using np.reshape (with copy=False if needed).
+  tile = ds.read(1).astype('float64')
+dem tiles=1 seconds=2.3 size=1107x990
+{"width": 1107, "height": 990, "pixel": 1.0, "validCells": 1095930, "elevMin": 95.08661651611328, "elevMax": 116.8558349609375}
+=== [jefferson-district:dem] rc=0 seconds=2.7
+=== [jefferson-district:lidar] /opt/hostedtoolcache/Python/3.12.16/x64/bin/python /home/runner/work/nova-v0/nova-v0/tools/course_model/lidar_pipeline.py --ept https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_VA_Fairfax_County_2018/ept.json --dem-source /home/runner/work/nova-v0/nova-v0/.tmp/course-load/jefferson-district/model/course-bbox.json --dem /home/runner/work/nova-v0/nova-v0/.tmp/course-load/jefferson-district/model/dem-utm-1m.json --out /home/runner/work/nova-v0/nova-v0/.tmp/course-load/jefferson-district/model
+nodes=555 pointsInIntersectingNodes=28223867 hierarchySeconds=1.0
+tiles 25/555 kept=675622 MB=6 seconds=2
+tiles 50/555 kept=1785539 MB=12 seconds=3
+tiles 75/555 kept=3038712 MB=23 seconds=3
+tiles 100/555 kept=4088454 MB=34 seconds=4
+tiles 125/555 kept=4914113 MB=38 seconds=5
+tiles 150/555 kept=5837072 MB=43 seconds=6
+tiles 175/555 kept=7326290 MB=50 seconds=6
+tiles 200/555 kept=9149097 MB=60 seconds=7
+tiles 225/555 kept=10913731 MB=70 seconds=8
+tiles 250/555 kept=11681921 MB=79 seconds=9
+tiles 275/555 kept=12704292 MB=87 seconds=10
+tiles 300/555 kept=13800930 MB=97 seconds=11
+tiles 325/555 kept=14566214 MB=103 seconds=11
+tiles 350/555 kept=15553990 MB=109 seconds=12
+tiles 375/555 kept=16453709 MB=117 seconds=13
+tiles 400/555 kept=17353210 MB=123 seconds=13
+tiles 425/555 kept=18321472 MB=128 seconds=14
+tiles 450/555 kept=19350983 MB=133 seconds=15
+tiles 475/555 kept=20298347 MB=138 seconds=15
+tiles 500/555 kept=21223893 MB=142 seconds=16
+tiles 525/555 kept=22031479 MB=150 seconds=17
+tiles 550/555 kept=23329720 MB=158 seconds=17
+{"schemaVersion": "looper-course-model-lidar-stats-v1", "eptSource": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_VA_Fairfax_County_2018/ept.json", "eptSrs": "3857", "octreeNodesRead": 555, "downloadedMB": 159.4, "pointsKeptInBbox": 23562145, "pointsPerSquareMetre": 21.5, "firstReturnsPerSquareMetre": 13.84, "classificationHistogram": {"1": 16095094, "2": 7422777, "17": 47169}, "chm": {"width": 1107, "height": 990, "pixelMeters": 1.0, "cellsWithReturns": 1037089, "emptyCells": 58841, "cellsOver3m": 505577, "cellsOver10m": 340511, "p50": 2.1599999999999966, "p95": 28.20999999999998, "max": 41.78}, "seconds": 18.2}
+=== [jefferson-district:lidar] rc=0 seconds=18.4
+=== [jefferson-district:trees] /opt/hostedtoolcache/Python/3.12.16/x64/bin/python /home/runner/work/nova-v0/nova-v0/tools/course_model/build_trees.py --chm /home/runner/work/nova-v0/nova-v0/.tmp/course-load/jefferson-district/model/chm-utm-1m.json --osm /home/runner/work/nova-v0/nova-v0/.tmp/course-load/jefferson-district/model/osm-full.json.gz --out /home/runner/work/nova-v0/nova-v0/.tmp/course-load/jefferson-district/model
+{"schemaVersion": "looper-course-model-trees-v1", "crs": "EPSG:26918", "treeCount": 4385, "heightM": {"p10": 5.5, "p50": 14.6, "p90": 30.2, "max": 39.4}, "crownRadiusM": {"p10": 1.4, "p50": 4.4, "p90": 8.65999999999999}, "woodlandPolygons": 550, "woodlandAreaHa": 35.47, "maskedCellsBuildingsAndPower": 228162, "parameters": {"minTreeM": 3.0, "minCrownM": 2.0, "smoothingSigmaPx": 0.8, "windowBands": [[3.0, 6.0, 1], [6.0, 12.0, 2], [12.0, 20.0, 3], [20.0, 99.0, 4]], "minWoodAreaM2": 25.0}, "seconds": 0.8}
+=== [jefferson-district:trees] rc=0 seconds=1.3
+=== [jefferson-district:enrich] /opt/hostedtoolcache/Python/3.12.16/x64/bin/python /home/runner/work/nova-v0/nova-v0/tools/course_model/build_enriched_package.py --package /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1.json --model-dir /home/runner/work/nova-v0/nova-v0/.tmp/course-load/jefferson-district/model --out /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1-lidar.json
+{
+ "bytes": 619337,
+ "originalBytes": 124765,
+ "holes": {
+  "woodsPolygons": 81,
+  "bunker": "5->5",
+  "water": "2->3",
+  "mapFeatures": {
+   "road": 17,
+   "building": 36,
+   "cartpath": 17
+  },
+  "terrainCells": 32096
+ },
+ "woodsTotal": 689
+}
+=== [jefferson-district:enrich] rc=0 seconds=3.0
+=== [jefferson-district:validate] /opt/hostedtoolcache/Python/3.12.16/x64/bin/python /home/runner/work/nova-v0/nova-v0/tools/course_model/validate_package.py --report /home/runner/work/nova-v0/nova-v0/artifacts/course-load/jefferson-district/validate-report.json /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1.json /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1-lidar.json /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-area-v1.json
+OK   /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1.json (0.1 MB)
+OK   /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1-lidar.json (0.6 MB)
+FAIL /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-area-v1.json (0.6 MB)
+   hard: area has 9 greens (min 18)
+=== [jefferson-district:validate] rc=1 seconds=0.1

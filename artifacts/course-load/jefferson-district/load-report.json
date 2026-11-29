@@ -11,12 +11,12 @@
     "radiusM": 3000
   },
   "ready": false,
-  "totalSeconds": 49.2,
+  "totalSeconds": 144.5,
   "stages": [
     {
       "stage": "find",
       "ok": true,
-      "seconds": 46.7
+      "seconds": 66.6
     },
     {
       "stage": "config",
@@ -26,20 +26,48 @@
     },
     {
       "stage": "import",
+      "ok": true,
+      "seconds": 9.3
+    },
+    {
+      "stage": "osm",
+      "ok": true,
+      "seconds": 43.1
+    },
+    {
+      "stage": "dem",
+      "ok": true,
+      "seconds": 2.7
+    },
+    {
+      "stage": "lidar",
+      "ok": true,
+      "seconds": 18.4
+    },
+    {
+      "stage": "trees",
+      "ok": true,
+      "seconds": 1.3
+    },
+    {
+      "stage": "enrich",
+      "ok": true,
+      "seconds": 3.0
+    },
+    {
+      "stage": "validate",
       "ok": false,
-      "seconds": 2.5,
+      "seconds": 0.1,
       "error": [
-        "    print_tee_ownership(hole, routes, tees, greens, lines, origin)",
-        "  File \"/home/runner/work/nova-v0/nova-v0/tools/diagnose_course_route_orientation.py\", line 92, in print_tee_ownership",
-        "    route = routes[hole]",
-        "            ~~~~~~^^^^^^",
-        "KeyError: 11",
-        "diagnose_course_route_orientation.py failed: 11"
+        "OK   /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1.json (0.1 MB)",
+        "OK   /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1-lidar.json (0.6 MB)",
+        "FAIL /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-area-v1.json (0.6 MB)",
+        "   hard: area has 9 greens (min 18)"
       ]
     }
   ],
-  "finishedAt": "2026-11-29T12:25:53Z",
-  "runId": "46262098817",
+  "finishedAt": "2026-11-29T12:29:38Z",
+  "runId": "46262294178",
   "osmCourse": {
     "type": "way",
     "id": 51854019,
@@ -73,5 +101,195 @@
       9
     ],
     "holesTwice": []
+  },
+  "validation": [
+    {
+      "package": "/home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1.json",
+      "ok": true,
+      "hard": [],
+      "soft": [],
+      "bytes": 124765,
+      "sha256": "0332b41c603edcfa5534fe2e9d6270a083167422f14f3cbb45c4843d5d6c5569",
+      "holes": {
+        "1": {
+          "points": 563,
+          "terrainValid": 1.0
+        },
+        "2": {
+          "points": 634,
+          "terrainValid": 1.0
+        },
+        "3": {
+          "points": 490,
+          "terrainValid": 1.0
+        },
+        "4": {
+          "points": 503,
+          "terrainValid": 1.0
+        },
+        "5": {
+          "points": 722,
+          "terrainValid": 1.0
+        },
+        "6": {
+          "points": 732,
+          "terrainValid": 1.0
+        },
+        "7": {
+          "points": 529,
+          "terrainValid": 1.0
+        },
+        "8": {
+          "points": 740,
+          "terrainValid": 1.0
+        },
+        "9": {
+          "points": 570,
+          "terrainValid": 1.0
+        }
+      }
+    },
+    {
+      "package": "/home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1-lidar.json",
+      "ok": true,
+      "hard": [],
+      "soft": [],
+      "bytes": 619337,
+      "sha256": "e8c15a382cb1e3be66679392327021b982362f9a8914212a6973b3ed800aa603",
+      "holes": {
+        "1": {
+          "points": 1921,
+          "terrainValid": 1.0
+        },
+        "2": {
+          "points": 2098,
+          "terrainValid": 1.0
+        },
+        "3": {
+          "points": 1623,
+          "terrainValid": 1.0
+        },
+        "4": {
+          "points": 2076,
+          "terrainValid": 1.0
+        },
+        "5": {
+          "points": 2304,
+          "terrainValid": 1.0
+        },
+        "6": {
+          "points": 2143,
+          "terrainValid": 1.0
+        },
+        "7": {
+          "points": 1560,
+          "terrainValid": 1.0
+        },
+        "8": {
+          "points": 2537,
+          "terrainValid": 1.0
+        },
+        "9": {
+          "points": 1746,
+          "terrainValid": 1.0
+        }
+      }
+    },
+    {
+      "package": "/home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-area-v1.json",
+      "ok": false,
+      "hard": [
+        "area has 9 greens (min 18)"
+      ],
+      "soft": [],
+      "bytes": 625782,
+      "sha256": "abf8e60a81cb87f6ca6e46c0191a964dbf8506bf187ada60a8865a929b6cf568",
+      "greens": 9,
+      "points": 962
+    }
+  ],
+  "errorCode": "greens_not_mapped",
+  "errorMessage": "OpenStreetMap only has 9 of this course's 18 greens and none of its holes, so the map can't be built yet.",
+  "lidar-stats": {
+    "schemaVersion": "looper-course-model-lidar-stats-v1",
+    "eptSource": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_VA_Fairfax_County_2018/ept.json",
+    "eptSrs": "3857",
+    "octreeNodesRead": 555,
+    "downloadedMB": 159.4,
+    "pointsKeptInBbox": 23562145,
+    "pointsPerSquareMetre": 21.5,
+    "firstReturnsPerSquareMetre": 13.84,
+    "classificationHistogram": {
+      "1": 16095094,
+      "2": 7422777,
+      "17": 47169
+    },
+    "chm": {
+      "width": 1107,
+      "height": 990,
+      "pixelMeters": 1.0,
+      "cellsWithReturns": 1037089,
+      "emptyCells": 58841,
+      "cellsOver3m": 505577,
+      "cellsOver10m": 340511,
+      "p50": 2.1599999999999966,
+      "p95": 28.20999999999998,
+      "max": 41.78
+    },
+    "seconds": 18.2
+  },
+  "trees-summary": {
+    "schemaVersion": "looper-course-model-trees-v1",
+    "crs": "EPSG:26918",
+    "treeCount": 4385,
+    "heightM": {
+      "p10": 5.5,
+      "p50": 14.6,
+      "p90": 30.2,
+      "max": 39.4
+    },
+    "crownRadiusM": {
+      "p10": 1.4,
+      "p50": 4.4,
+      "p90": 8.65999999999999
+    },
+    "woodlandPolygons": 550,
+    "woodlandAreaHa": 35.47,
+    "maskedCellsBuildingsAndPower": 228162,
+    "parameters": {
+      "minTreeM": 3.0,
+      "minCrownM": 2.0,
+      "smoothingSigmaPx": 0.8,
+      "windowBands": [
+        [
+          3.0,
+          6.0,
+          1
+        ],
+        [
+          6.0,
+          12.0,
+          2
+        ],
+        [
+          12.0,
+          20.0,
+          3
+        ],
+        [
+          20.0,
+          99.0,
+          4
+        ]
+      ],
+      "minWoodAreaM2": 25.0
+    },
+    "seconds": 0.8
+  },
+  "publishedBytes": {
+    "green-detail-v1.json": 55415,
+    "course-v1.json": 124765,
+    "course-v1-lidar.json": 619337,
+    "course-area-v1.json": 625782
   }
 }
