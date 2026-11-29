@@ -1,16 +1,16 @@
 {
-  "finishedAt": "2026-11-29T03:27:40Z",
-  "runId": "46220179444",
+  "finishedAt": "2026-11-29T12:22:26Z",
+  "runId": "46261797023",
   "courses": [
     {
       "slug": "jefferson-district",
       "ready": false,
-      "totalSeconds": 145.4,
+      "totalSeconds": 55.4,
       "stages": [
         {
           "stage": "find",
           "ok": true,
-          "seconds": 62.2
+          "seconds": 53.7
         },
         {
           "stage": "config",
@@ -20,51 +20,15 @@
         },
         {
           "stage": "import",
-          "ok": true,
-          "seconds": 1.7,
-          "mode": "area",
-          "note": "OpenStreetMap doesn't have usable holes for this course: packaging the course area instead",
-          "importError": [
-            "    holes = fetcher.validate_holes(payload)",
-            "            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
-            "  File \"/home/runner/work/nova-v0/nova-v0/tools/fetch_osm_course_snapshot.py\", line 382, in validate_holes",
-            "    raise ValueError(",
-            "ValueError: OpenStreetMap doesn't have exactly one route per hole 1-18 inside the course boundary; holes missing: [10, 11, 12, 13, 14, 15, 16, 17, 18]. (missing=[10, 11, 12, 13, 14, 15, 16, 17, 18]; duplicates={})",
-            "fetch_osm_course_snapshot_core.py failed: OpenStreetMap doesn't have exactly one route per hole 1-18 inside the course boundary; holes missing: [10, 11, 12, 13, 14, 15, 16, 17, 18]. (missing=[10, 11, 12, 13, 14, 15, 16, 17, 18]; duplicates={})"
-          ]
-        },
-        {
-          "stage": "osm",
-          "ok": true,
-          "seconds": 42.1
-        },
-        {
-          "stage": "dem",
-          "ok": true,
-          "seconds": 4.6
-        },
-        {
-          "stage": "lidar",
-          "ok": true,
-          "seconds": 31.0
-        },
-        {
-          "stage": "trees",
-          "ok": true,
-          "seconds": 1.5
-        },
-        {
-          "stage": "area",
-          "ok": true,
-          "seconds": 2.1
-        },
-        {
-          "stage": "validate",
           "ok": false,
-          "seconds": 0.1,
+          "seconds": 1.7,
           "error": [
-            "FAIL /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-area-v1.json (0.6 MB)",
-            "   hard: area has 9 greens (min 18)"
+            "                     ^^^^^^",
+            "  File \"/home/runner/work/nova-v0/nova-v0/tools/diagnose_course_route_orientation.py\", line 133, in main",
+            "    route = routes[hole]",
+            "            ~~~~~~^^^^^^",
+            "KeyError: 10",
+            "diagnose_course_route_orientation.py failed: 10"
           ]
         }
       ]
