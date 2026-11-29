@@ -173,10 +173,11 @@ def read_courses(logs: Path | None) -> dict[str, dict[str, Any]]:
             continue
         for index, line in enumerate(lines):
             match = _COURSE_REQUEST.search(line)
-            if not match or index + 1 >= len(lines):
+            if not match:
                 continue
-            body = lines[index + 1]
-            if '"Response"' not in body and "Response:" not in body:
+            # The response is the next line Muni wrote (blank lines skipped: CRLF logs can split oddly).
+            body = next((later for later in lines[index + 1:index + 4] if later.strip()), "")
+            if "Response:" not in body:
                 continue
             course_id = match.group(1)
             pars = {int(h): int(p) for h, p in _HOLE_PAR.findall(body)}

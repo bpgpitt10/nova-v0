@@ -53,7 +53,7 @@ def make_store(root: Path) -> Path:
         '[x]LogApi:   Response: {"id":"%s","name":"Jefferson District Golf Course","city":"Falls Church","lat":38.8799,'
         '"lon":-77.2151,"osm":{"osmType":"way","osmId":"51854019"},"holes":[{"number":1,"par":4,"handicapIndex":7},'
         '{"number":2,"par":4,"handicapIndex":5},{"number":3,"par":3,"ha... (7429 chars)\r\n' % COURSE,
-        encoding="utf-8")
+        encoding="utf-8", newline="")
     return db
 
 
