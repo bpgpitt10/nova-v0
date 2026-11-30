@@ -133,6 +133,32 @@
     display: none;
   }
 
+  /* The sim tag sits on the kicker's line: LIVE CADDIE [Muni Golf], above the course name. */
+  .live-caddie-header .live-caddie-course-context {
+    display: flex;
+    flex-flow: row nowrap;
+    align-items: center;
+    gap: 10px;
+    top: 5px;
+    height: 20px;
+    white-space: nowrap;
+  }
+
+  .live-caddie-header .live-caddie-course-context > div {
+    display: block;
+    line-height: 1;
+  }
+
+  .live-caddie-course-context .live-sim-tag {
+    align-self: center;
+    margin: 0;
+  }
+
+  .live-caddie-course-context .live-sim-tag select {
+    padding: 0 8px;
+    line-height: 16px;
+  }
+
   .live-caddie-setup-row {
     position: absolute;
     top: 34px;

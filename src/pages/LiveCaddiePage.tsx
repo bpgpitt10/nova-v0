@@ -1862,6 +1862,10 @@ export default function LiveCaddiePage() {
         ? priceAimError({ candidates: snap.aimCandidates, chosenOffsetYds: snap.chosenAimOffsetYds, errorYds: estimated.errorYds })
         : null
       const aimErrorAffordable = estimated != null && (estimated.allowed || priced?.affordable === true)
+      if (snap.sim === 'muni') {
+        finish({ outcome: 'not-sent', message: "Aim by hand: Auto Aim isn't on Muni Golf yet." })
+        return
+      }
       if (!snap.pinExact && !aimErrorAffordable) {
         const spread = estimated && Number.isFinite(estimated.errorYds) ? Math.ceil(estimated.errorYds) : null
         const cost = priced?.reason === 'too-costly' && Number.isFinite(priced.strokes)
@@ -1872,10 +1876,6 @@ export default function LiveCaddiePage() {
             ? `Aim by hand: GSPro hasn't reported this pin yet (it does after your first shot), and an estimated pin could put this aim ${spread} yd off.${cost}`
             : "Aim by hand: GSPro hasn't reported this hole's pin yet (it does after your first shot).",
         })
-        return
-      }
-      if (snap.sim === 'muni') {
-        finish({ outcome: 'not-sent', message: "Aim by hand: Auto Aim isn't on Muni Golf yet." })
         return
       }
       if (!snap.companionCanAim) {
@@ -2510,7 +2510,8 @@ export default function LiveCaddiePage() {
             ) : null}
           </div>
         </section>
-        {courseId !== UNSELECTED_COURSE_ID ? (
+        {/* GSPro's course-file status: nothing to say beside another sim. */}
+        {courseId !== UNSELECTED_COURSE_ID && sim === 'gspro' ? (
           <NativePositionsBetaPanel
             courseId={courseId}
             courseKey={liveSnapshot?.courseKey ?? null}
