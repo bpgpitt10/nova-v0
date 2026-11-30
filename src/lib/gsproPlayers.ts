@@ -239,6 +239,28 @@ export const myGsproPlayerNames = async (): Promise<string[]> => {
   return [...claims.values()].filter((claim) => claim.verdict === 'mine').flatMap((claim) => (claim.name ? [claim.name] : []))
 }
 
+/**
+ * Names of the players this account said are not theirs (lower case), unless the same name is also
+ * claimed. Rounds saved before the choice changed still hold those players' shots; the round pages
+ * leave them out (Brian, 29 Nov: switching from Brian to Miranda kept showing Brian's rounds).
+ * Nothing is deleted, so switching back shows them again.
+ */
+export const notMinePlayerNames = (claims: PlayerClaims): ReadonlySet<string> => {
+  const mine = new Set<string>(), notMine = new Set<string>()
+  claims.forEach((claim) => {
+    const name = claim.name?.trim().toLowerCase()
+    if (name) (claim.verdict === 'mine' ? mine : notMine).add(name)
+  })
+  mine.forEach((name) => notMine.delete(name))
+  return notMine
+}
+
+export const isOtherPlayersShot = (rawMetrics: unknown, notMine: ReadonlySet<string>) => {
+  if (notMine.size === 0 || !rawMetrics || typeof rawMetrics !== 'object') return false
+  const name = (rawMetrics as { gsproPlayer?: unknown }).gsproPlayer
+  return typeof name === 'string' && notMine.has(name.trim().toLowerCase())
+}
+
 /** "Not you?": forget this account's players; the next round claims or asks again. */
 export const resetPlayerClaims = async () => {
   const user = await getCurrentLooperUser()
