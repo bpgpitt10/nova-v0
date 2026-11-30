@@ -22,6 +22,7 @@ import { gsproOnlyCourseKey } from '../courseGeometry/gsproOnlyCourse'
 import { loadActiveLiveCaddieRound } from '../liveCaddie/roundRuntime'
 import { surfaceFromGsproRaw } from './gsproSurfaceCodes'
 import { advanceLogWatch, parseGsproLogConditions, publishGsproLogConditions, type LogWatch } from './gsproLogConditions'
+import { readGsproVersionFromLog } from '../lib/gsproVersion'
 import {
   learnedCodeLies,
   learnedSurfaceFactors,
@@ -324,6 +325,8 @@ export const __resetPlayerLogWatchForTests = () => {
  */
 export const readPlayerLog = async (file: File | null) => {
   if (!file) return
+  // Which GSPro version is running (every saved shot carries it).
+  void readGsproVersionFromLog(file)
   try {
     const signature = `${file.size}:${file.lastModified}`
     if (signature === playerLogSignature) return

@@ -54,6 +54,7 @@ type CloudShotRow = {
   shot_name: string | null
   shot_ranking: string | null
   open_golf_coach: Record<string, unknown> | null
+  gspro_version?: string | null
 }
 
 type CloudBagRow = {
@@ -115,6 +116,7 @@ const cloudShotToShot = (row: CloudShotRow): Shot => ({
   shotName: nullable(row.shot_name),
   shotRanking: nullable(row.shot_ranking),
   openGolfCoach: nullable(row.open_golf_coach),
+  gsproVersion: row.gspro_version ?? undefined,
 })
 
 // The auth gate has already established the account and allowlist before calling
