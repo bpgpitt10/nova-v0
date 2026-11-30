@@ -70,6 +70,9 @@
   cursor: pointer;
 }
 
+.looper-notice__choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.looper-notice__ok.is-quiet { background: transparent; color: inherit; border: 1px solid rgba(255, 255, 255, 0.28); }
+
 .looper-notice__ok:focus-visible { outline: 3px solid #eab308; outline-offset: 2px; }
 
 @media (max-width: 520px) {

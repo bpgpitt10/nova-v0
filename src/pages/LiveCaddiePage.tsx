@@ -2394,6 +2394,13 @@ export default function LiveCaddiePage() {
           <p><strong>They adapt to you.</strong> After a couple of rounds, the labs use your own wedge launch angle, spin and carry instead of averages, and the picks get sharper.</p>
         </LooperNoticeModal>
       ) : null}
+      {/* End round asks in the middle of the screen (Brian, 29 Nov: the small header prompt read as "nothing happened"). */}
+      {confirmEndRound ? (
+        <LooperNoticeModal title="End this round?" action="End round" cancel="Keep playing"
+          onAction={endRound} onClose={() => setConfirmEndRound(false)}>
+          <p>Your shots are saved. You'll go to Rounds, where this round is ready to review.</p>
+        </LooperNoticeModal>
+      ) : null}
       {fidelityOpen && fidelity === 'basic' ? (
         <LooperNoticeModal tone="basic" title="Basic caddie on this course" onClose={closeFidelity}>
           <p className="looper-notice__why">
@@ -2462,18 +2469,12 @@ export default function LiveCaddiePage() {
                 {voiceNote ?? voiceLabel}
               </button>
             ) : null}
-            {captureRoundId ? (confirmEndRound ? (
-              <span className="live-end-round-confirm" role="group" aria-label="End this round?">
-                <span>End round?</span>
-                <button type="button" className="live-diagnostics-toggle live-end-round-yes" onClick={endRound}>Yes, end it</button>
-                <button type="button" className="live-diagnostics-toggle" onClick={() => setConfirmEndRound(false)}>Keep playing</button>
-              </span>
-            ) : (
+            {captureRoundId ? (
               <button type="button" className="live-diagnostics-toggle" onClick={() => setConfirmEndRound(true)}
                 title="Stop this round. Your shots are saved and it shows in Rounds.">
                 End round
               </button>
-            )) : null}
+            ) : null}
             {/* Diagnostics remain available at /dev/aim-lab, without a primary Live Caddie header link. */}
             <button type="button" className="live-diagnostics-toggle" onClick={toggleDiagnostics}
               aria-pressed={showDiagnostics}>
