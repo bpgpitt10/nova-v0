@@ -114,6 +114,13 @@ const CHIP_FIT = {
   rollShare: { at30Deg: 4.71498, per10Deg: 2.16021 },
 } as const
 const CHIP_LIMITS = { speedMph: [8, 46], descentDeg: [6, 50], spinRpm: [0, 6000] } as const
+/**
+ * A chip checks; it doesn't spin back. The fit's spin term (spin^4) was measured up to about 5,600 rpm
+ * and runs away past it: Brian's flops at 5,500 to 6,150 rpm (29 Nov, 28 to 30 mph landing) were
+ * given 2 to 6 yd of spin-back and stopped about a yard forward. None of the 82 lab chips or his 47
+ * came back.
+ */
+const CHIP_LEAST_RELEASE_YDS = 0.5
 
 type Landing = { speedMph: number; descentDeg: number; spinRpm: number }
 
@@ -127,7 +134,8 @@ export const chipReleaseLevel11 = (landing: Landing, conditions: GreenConditions
   const forward = speed * Math.cos(rad(descent))
   const down = speed * Math.sin(rad(descent))
   const left = forward - settingValue(CHIP_FIT.grab, type, firmness) * down - CHIP_FIT.bite * spin ** CHIP_FIT.spinPower
-  const releaseYds = Math.exp(settingValue(CHIP_FIT.lnRun, type, firmness)) * Math.sign(left) * Math.abs(left) ** CHIP_FIT.power
+  const fitted = Math.exp(settingValue(CHIP_FIT.lnRun, type, firmness)) * Math.sign(left) * Math.abs(left) ** CHIP_FIT.power
+  const releaseYds = Math.max(CHIP_LEAST_RELEASE_YDS, fitted)
   const rollShare = 1 / (1 + Math.exp(-(CHIP_FIT.rollShare.at30Deg + CHIP_FIT.rollShare.per10Deg * (descent - 30) / 10)))
   return { releaseYds, rollShare }
 }
