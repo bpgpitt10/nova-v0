@@ -85,6 +85,28 @@ try {
   assert.equal(muniPitch.swingLikeYds, null, 'a lie that keeps 92% needs no bigger-swing note')
   const sandPitch = pitchOf({ fromSand: true, lieFactors: { speed: 0.7, spin: 0.8 } })
   assert.ok(sandPitch.swingLikeYds > sandPitch.flight.carryYds * 1.5, `greenside sand keeps 70%: a much bigger swing (${sandPitch.swingLikeYds} for ${sandPitch.flight.carryYds})`)
+  // The screen (30 Nov): the slope under the ball and the wind right now, off Muni's own window.
+  const { muniLieObservation, muniScreenShowsLie, muniWindNow } = await server.ssrLoadModule('/src/muni/muniScreen.ts')
+  const screen = { status: 'ok', lie: { status: 'READY', lie: 'semi-rough', sidehillDegrees: 1.7, slopeDegrees: 1.1 }, wind: { status: 'READY', speedMph: 9, cardinal: 'N' } }
+  assert.equal(c.lieAngleStrength, 1)
+  const slope = muniLieObservation(screen, c)
+  assert.deepEqual([slope.status, slope.upDownDegrees, slope.leftRightDegrees], ['READY', 1.1, 1.7], 'up is +, Right is +, as GSPro words it')
+  assert.equal(muniLieObservation(screen, { ...c, lieAngleStrength: 0.5 }).upDownDegrees, 0.55, "Muni's lie angle strength scales it")
+  const anglesOff = muniConditions({ ...live, conditions: { ...live.conditions, round: { ...live.conditions.round, enable_lie_angles: 0 } } })
+  assert.equal(muniLieObservation(screen, anglesOff).leftRightDegrees, 0, 'lie angles switched off in Muni: flat')
+  assert.equal(muniLieObservation({ status: 'ok', lie: { status: 'UNAVAILABLE', lie: 'rough', sidehillDegrees: null, slopeDegrees: null } }, c), null)
+  assert.equal(muniLieObservation({ status: 'unavailable' }, c), null)
+  assert.equal(muniLieObservation(null, c), null)
+  // The panel still showing the last ball's lie is not this ball's slope.
+  assert.equal(muniScreenShowsLie(screen, 'semi_rough'), true)
+  assert.equal(muniScreenShowsLie(screen, 'deep_rough'), false)
+  assert.equal(muniScreenShowsLie({ ...screen, lie: { ...screen.lie, lie: null } }, 'rough'), true, 'a name that could not be read does not block the numbers')
+  // Wind on refresh: the screen's speed from the round's direction; the middle when it can't be read or is a misread.
+  assert.deepEqual(muniWindNow(screen, c), { speedMph: 9, fromDeg: 180, fromScreen: true })
+  assert.deepEqual(muniWindNow({ status: 'unavailable' }, c), { speedMph: 10, fromDeg: 180, fromScreen: false })
+  assert.deepEqual(muniWindNow(null, c), { speedMph: 10, fromDeg: 180, fromScreen: false })
+  assert.equal(muniWindNow({ ...screen, wind: { status: 'READY', speedMph: 90 } }, c).fromScreen, false, '90 mph in a breeze is a misread')
+  assert.equal(muniWindNow(screen, { ...c, wind: null }), null)
   console.log('muni conditions ok', clean.toFixed(0), muniSemi.toFixed(0), muniRough.toFixed(0), muniDeep.toFixed(0), 'gspro deep', gsproDeep.toFixed(0))
 } finally {
   await server.close()

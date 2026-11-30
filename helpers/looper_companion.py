@@ -77,6 +77,7 @@ COMPANION_MUNI_ROUNDS_PATH = "/companion/v1/muni-rounds"
 COMPANION_READ_PATHS = (*COMPANION_READ_PATHS, COMPANION_MUNI_ROUNDS_PATH)
 # EXPERIMENTAL (29 Nov): the Muni round in progress (ball, pins, aim, settings) and whether Muni is running.
 COMPANION_MUNI_LIVE_PATH = "/companion/v1/muni-live"
+COMPANION_MUNI_SCREEN_PATH = "/companion/v1/muni-screen"  # EXPERIMENTAL: the slope under the ball and the wind, from Muni's screen
 COMPANION_READ_PATHS = (*COMPANION_READ_PATHS, COMPANION_MUNI_LIVE_PATH)
 # EXPERIMENTAL: press one of GSPro's own shortcuts (flyover, scorecard...).
 # POST only, explicit intent header, allowlisted Origin: the aim-click rules.
@@ -380,6 +381,7 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
                     "gsproKeys": sorted(hotkeys.HOTKEYS),
                     "muniRounds": True,
                     "muniLive": True,
+                    "muniScreen": True,
                 },
             })
             return
@@ -454,6 +456,18 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
             self._send_companion(200, {"service": "looper-companion", "version": COMPANION_VERSION,
                                        "schemaVersion": "looper-companion-muni-live-v1",
                                        "muniRunning": _muni_running(), **payload})
+            return
+        if urlsplit(self.path).path == COMPANION_MUNI_SCREEN_PATH:
+            if not self._companion_authorized():
+                self._send_companion(403, {"error": "origin_or_host_forbidden"})
+                return
+            try:
+                import muni_screen
+                payload = muni_screen.read_muni_screen(wind="wind=1" in urlsplit(self.path).query)
+            except Exception as error:  # a Muni read must never take the companion down
+                payload = {"status": "error", "detail": type(error).__name__}
+            self._send_companion(200, {"service": "looper-companion", "version": COMPANION_VERSION,
+                                       "schemaVersion": "looper-companion-muni-screen-v1", **payload})
             return
         if urlsplit(self.path).path == COMPANION_MUNI_ROUNDS_PATH:
             if not self._companion_authorized():

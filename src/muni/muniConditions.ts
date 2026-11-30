@@ -23,6 +23,8 @@ export type MuniConditions = Readonly<{
   lies: Readonly<Record<string, MuniLieFactors>>
   /** False when the round has lie penalties switched off. */
   liePenaltiesOn: boolean
+  /** How much of the slope under the ball Muni applies: its "lie angle strength", 0 (off) to 1 and over. */
+  lieAngleStrength: number
 }>
 
 const num = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null)
@@ -67,6 +69,8 @@ export const muniConditions = (payload: MuniLivePayload | null | undefined): Mun
     wind,
     lies,
     liePenaltiesOn: !(penalties === 0 || penalties === false),
+    lieAngleStrength: round.enable_lie_angles === 0 || round.enable_lie_angles === false ? 0
+      : Math.min(2, Math.max(0, (num(round.lie_angle_strength_pct) ?? 100) / 100)),
   }
 }
 

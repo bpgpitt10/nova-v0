@@ -146,5 +146,43 @@ class MuniFilesTests(unittest.TestCase):
         self.assertEqual(muni_files.read_muni(str(self.root))["status"], "ok")
 
 
+class MuniScreenTest(unittest.TestCase):
+    """What Muni's lie panel and wind chip say (Jefferson 2, 29 Nov: "Semi-Rough", "1.7° Right", "1.1° Up", "9 MPH N")."""
+
+    def test_lie_panel(self):
+        import muni_screen
+        read = muni_screen.parse_lie_panel("Semi-Rough | 1.7° Right | 1.1° Up")
+        self.assertEqual(read, {"status": "READY", "lie": "semi-rough", "sidehillDegrees": 1.7, "slopeDegrees": 1.1})
+        other = muni_screen.parse_lie_panel("Deep Rough | 3.0° Left | 2.5° Down")
+        self.assertEqual((other["lie"], other["sidehillDegrees"], other["slopeDegrees"]), ("deep rough", -3.0, -2.5))
+        self.assertEqual(muni_screen.parse_lie_panel("Tee | 0.0° Right | 0.0° Up")["slopeDegrees"], 0.0)
+        # One side unread: nothing is used (never half a lie).
+        self.assertEqual(muni_screen.parse_lie_panel("Rough |  | 1.1° Up")["status"], "UNAVAILABLE")
+        self.assertEqual(muni_screen.parse_lie_panel("")["status"], "UNAVAILABLE")
+
+    def test_wind_chip(self):
+        import muni_screen
+        self.assertEqual(muni_screen.parse_wind_chip("9 mph | N"), {"status": "READY", "speedMph": 9, "cardinal": "N"})
+        self.assertEqual(muni_screen.parse_wind_chip("10 mph | \\")["cardinal"], None)
+        self.assertEqual(muni_screen.parse_wind_chip("")["status"], "UNAVAILABLE")
+
+    def test_degree_ring_is_cut_from_the_number(self):
+        import cv2
+        import numpy as np
+        import muni_screen
+        ink = np.zeros((60, 400), np.uint8)
+        cv2.putText(ink, "1.7", (10, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.6, 255, 3)
+        cv2.circle(ink, (120, 16), 6, 255, 2)
+        cv2.putText(ink, "Right", (160, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.6, 255, 3)
+        number, word = muni_screen.split_number_and_word(ink)
+        self.assertLess(number.shape[1], 120)
+        self.assertFalse(word[:30, :30].any(), "the ring is in neither half")
+        self.assertTrue(word.any())
+
+    def test_not_running_off_windows(self):
+        import muni_screen
+        self.assertIn(muni_screen.read_muni_screen()["status"], ("not-running", "unavailable"))
+
+
 if __name__ == "__main__":
     unittest.main()

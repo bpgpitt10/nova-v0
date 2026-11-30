@@ -78,7 +78,7 @@ const LOCAL_BASE = 'http://127.0.0.1:8787/companion/v1'
 export const LOOPER_COMPANION_STATUS_URL = `${LOCAL_BASE}/status`
 
 const getCompanionReadOnly = async <T>(
-  path: 'status' | 'capture-check' | 'observations' | `observations?${string}` | 'course-library' | 'round-pars' | 'muni-rounds' | 'muni-live' | `course-layouts?${string}` | `aim-preview?${string}`,
+  path: 'status' | 'capture-check' | 'observations' | `observations?${string}` | 'course-library' | 'round-pars' | 'muni-rounds' | 'muni-live' | 'muni-screen' | 'muni-screen?wind=1' | `course-layouts?${string}` | `aim-preview?${string}`,
   timeoutMs: number,
 ): Promise<T> => {
   if (!Number.isFinite(timeoutMs) || timeoutMs < 200) {
@@ -333,6 +333,16 @@ export const readLooperCompanionMuniLive = async (timeoutMs = 4000) => {
     'muni-live', timeoutMs)
   if (data.schemaVersion !== 'looper-companion-muni-live-v1') {
     throw new Error('This Looper Companion does not follow Muni Golf (experimental build needed).')
+  }
+  return data
+}
+
+/** EXPERIMENTAL (30 Nov): the slope under the ball (and, when asked, the wind) off Muni's own screen (helpers/muni_screen.py). */
+export const readLooperCompanionMuniScreen = async (wind: boolean, timeoutMs = 30000) => {
+  const data = await getCompanionReadOnly<{ schemaVersion?: string; status: string } & Record<string, unknown>>(
+    wind ? 'muni-screen?wind=1' : 'muni-screen', timeoutMs)
+  if (data.schemaVersion !== 'looper-companion-muni-screen-v1') {
+    throw new Error("This Looper Companion does not read Muni Golf's screen (experimental build needed).")
   }
   return data
 }

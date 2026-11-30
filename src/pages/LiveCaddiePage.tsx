@@ -14,6 +14,7 @@ import {
 } from '../adapters/browserGsproVisualCapture'
 import {
   readLooperCompanionStatus,
+  readLooperCompanionMuniScreen,
   readLooperCompanionObservations,
   connectToLooperNativeObservations,
   type LooperNativeObservationConnection,
@@ -156,6 +157,7 @@ import LiveFollowDetails from './LiveFollowDetails'
 import './LiveCaddiePage.css'
 import { connectToMuniCourseState, muniRawLieForNextShot, type MuniCourseState } from '../muni/muniLiveState'
 import { muniConditions, muniLieFactors, type MuniConditions } from '../muni/muniConditions'
+import { muniLieObservation, muniScreenShowsLie, muniWindNow, type MuniScreenRead } from '../muni/muniScreen'
 import { SIM_LABEL, loadSimChoice, resolveSim, saveSimChoice, type SimChoice } from '../muni/simChoice'
 import { outcomeTiles } from '../liveCaddie/outcomeShares'
 import { aimClickPoint } from '../liveCaddie/aimClickPoint'
@@ -322,7 +324,22 @@ export default function LiveCaddiePage() {
   const [windRefreshing, setWindRefreshing] = useState(false)
   // "Refresh wind": GSPro's gusty wind swirls between shots (Brian, 11/4).
   const refreshWind = () => {
-    if (windRefreshing || simRef.current !== 'gspro') return
+    if (windRefreshing) return
+    if (simRef.current === 'muni') {
+      // Muni moves the wind shot to shot: the speed on its screen right now, else the middle of the round's range.
+      const conditions = muniConditionsRef.current
+      if (!conditions?.wind) return
+      setWindRefreshing(true)
+      void readLooperCompanionMuniScreen(true)
+        .catch(() => null)
+        .then((read) => {
+          const wind = muniWindNow(read as MuniScreenRead | null, conditions)
+          if (wind) requestGsproWindRefresh({ status: 'READY', speedMph: wind.speedMph, directionDegrees: wind.fromDeg, convention: 'from', referenceFrame: 'compass' })
+        })
+        .finally(() => setWindRefreshing(false))
+      return
+    }
+    if (simRef.current !== 'gspro') return
     setWindRefreshing(true)
     void readLooperCompanionObservations(45000)
       .then((obs) => {
@@ -334,7 +351,7 @@ export default function LiveCaddiePage() {
       .catch((error: unknown) => console.warn('[Live Caddie] Wind refresh failed.', error))
       .finally(() => setWindRefreshing(false))
   }
-  const [lieObservation, setLieObservation] = useState<GsproLieObservation | null>(null)
+  const [gsproLieObservation, setLieObservation] = useState<GsproLieObservation | null>(null)
   const [manualShotLie, setManualShotLie] = useState<ManualLieSelection | null>(null)
   const [visualCaptureStatus, setVisualCaptureStatus] = useState<BrowserGsproVisualCaptureStatus>('idle')
   const [visualCaptureError, setVisualCaptureError] = useState<string | null>(null)
@@ -352,6 +369,10 @@ export default function LiveCaddiePage() {
   // Muni's own numbers for the round in progress, and its name for the lie the ball is in.
   const [muniRound, setMuniRound] = useState<{ conditions: MuniConditions | null; rawLie: string | null } | null>(null)
   const muniNow = sim === 'muni' ? muniRound : null
+  const muniConditionsRef = useRef<MuniConditions | null>(null)
+  muniConditionsRef.current = muniNow?.conditions ?? null
+  // The slope under the ball, read off Muni's lie panel for the shot it belongs to (`shot`).
+  const [muniScreenLie, setMuniScreenLie] = useState<{ shot: string; lie: GsproLieObservation } | null>(null)
   // Beside Muni the round's settings are Muni's own (green speed, firmness, altitude). Muni has no grass
   // type; Bermuda stands in. Beside GSPro: its log, or what was picked at Start a Round.
   const muniStimp = muniNow?.conditions?.stimp ?? null
@@ -1181,6 +1202,47 @@ export default function LiveCaddiePage() {
   const layupPin = useMemo<CoursePointYds | null>(() =>
     layupPinX != null && layupPinY != null ? [layupPinX, layupPinY] : null,
   [layupPinX, layupPinY, ball])
+  // Beside Muni the slope under the ball is on its screen only (the lie panel). The save lands before
+  // the camera reaches the ball, so the first read waits, the panel must name the lie Muni saved, and
+  // a second read confirms. Tee and green take none. Beside GSPro: its own lie read, as before.
+  const muniShot = sim === 'muni' && liveMatchesHole && liveSnapshot?.nextShotNumber != null
+    && !['tee', 'green'].includes((liveSnapshot.surface ?? '').trim().toLowerCase())
+    ? `${holeNumber}|${liveSnapshot.nextShotNumber}|${Math.round(ball[0])}|${Math.round(ball[1])}` : null
+  const muniSavedLie = muniNow?.rawLie ?? null
+  useEffect(() => {
+    if (!muniShot) return
+    let active = true
+    let timer = 0
+    let good = 0
+    const read = (attempt: number) => {
+      void readLooperCompanionMuniScreen(false)
+        .catch(() => null)
+        .then((data) => {
+          if (!active) return
+          const screen = data as MuniScreenRead | null
+          const lie = muniScreenShowsLie(screen, muniSavedLie) ? muniLieObservation(screen, muniConditionsRef.current) : null
+          if (lie) {
+            good += 1
+            setMuniScreenLie((held) => (held && held.shot === muniShot && held.lie.upDownDegrees === lie.upDownDegrees
+              && held.lie.leftRightDegrees === lie.leftRightDegrees ? held : { shot: muniShot, lie }))
+          }
+          if (good < 2 && attempt < 6) timer = window.setTimeout(() => read(attempt + 1), 4000)
+        })
+    }
+    timer = window.setTimeout(() => read(1), 2500)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [muniShot, muniSavedLie])
+  // A wind read off the screen belongs to one shot: the next starts from the middle of the round's range again.
+  const muniWindShot = sim === 'muni' && liveMatchesHole ? `${holeNumber}|${liveSnapshot?.nextShotNumber ?? ''}` : null
+  useEffect(() => {
+    const wind = muniWindShot ? muniConditionsRef.current?.wind : null
+    if (wind) requestGsproWindRefresh({ status: 'READY', speedMph: wind.speedMph, directionDegrees: wind.fromDeg, convention: 'from', referenceFrame: 'compass' })
+  }, [muniWindShot])
+  const lieObservation: GsproLieObservation | null = sim !== 'muni' ? gsproLieObservation
+    : muniShot && muniScreenLie && muniScreenLie.shot === muniShot ? muniScreenLie.lie : null
   const liveLieSurface = lieObservation?.status === 'READY' && lieObservation.surface?.trim()
     ? lieObservation.surface.trim()
     : null
@@ -3141,7 +3203,7 @@ export default function LiveCaddiePage() {
                     leavesYds={inspectedCandidate && aimPin
                       ? Math.hypot(inspectedCandidate.meanLanding[0] - aimPin[0], inspectedCandidate.meanLanding[1] - aimPin[1])
                       : null}
-                    onRefreshWind={companionStatus?.gspro.status === 'connected' ? refreshWind : undefined}
+                    onRefreshWind={companionStatus?.gspro.status === 'connected' || (sim === 'muni' && muniNow?.conditions?.wind) ? refreshWind : undefined}
                     windRefreshing={windRefreshing}
                     decisionOptions={decisionOptionsJson}
                     altitudeSource={gsproAltitudeFt != null ? 'gspro' : airAltitudeFt != null ? 'map' : null}

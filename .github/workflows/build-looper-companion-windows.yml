@@ -67,6 +67,7 @@ on:
       - "helpers/looper_voice.py"
       - "helpers/gspro_hotkeys.py"
       - "helpers/muni_files.py"
+      - "helpers/muni_screen.py"
       - "tests/test_muni_companion.py"
       - ".github/workflows/build-looper-companion-windows.yml"
 
