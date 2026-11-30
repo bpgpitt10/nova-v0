@@ -140,6 +140,29 @@ try {
   assert.ok(chipReleaseLevel11({ speedMph: 35, descentDeg: 30, spinRpm: 5500 }, bermuda).releaseYds
     < chipReleaseLevel11({ speedMph: 35, descentDeg: 30, spinRpm: 3000 }, bermuda).releaseYds)
 
+  // Brian's 47 real chips (29 Nov, FarmLinks, practice mode): uphill and downhill, soft and medium greens,
+  // bump to flop, each with GSPro's own landing numbers. Looper had the green at stimp 11 and ran every
+  // low chip 25 to 50% long. Nothing in the roll model was wrong: at stimp 9 it fits all of them to
+  // well under a yard, uphill and down, and better than at 8.5, 9.5, 10 or 11. The greens were slower
+  // than Looper was told.
+  const real = JSON.parse(readFileSync(new URL('./fixtures/chips-2026-11-29.json', import.meta.url), 'utf8'))
+  const onGreen = real.shots.filter((shot) => shot.landsOn === 'green')
+  assert.equal(real.shots.length, 47)
+  const realMiss = (stimp) => mean(onGreen.map((shot) => {
+    const conditions = { courseType: real.courseType, greenFirmness: shot.greenFirmness, stimp }
+    const level = greenReleaseFromLanding(shot.landing, conditions)
+    return Math.abs(greenReleaseOnSlope(level, shot.grade, stimp, greenReleaseShape(shot.landing, conditions)) - shot.runYds)
+  }))
+  assert.ok(realMiss(9) < 0.8, `real chips at stimp 9: ${realMiss(9)}`)
+  assert.ok(realMiss(11) > 3.5, `real chips at stimp 11: ${realMiss(11)}`)
+  for (const other of [8.5, 9.5, 10, 11]) assert.ok(realMiss(9) < realMiss(other), `stimp 9 fits better than ${other}`)
+  // A chip checks, it doesn't spin back: his 5,500 to 6,150 rpm flops stopped about a yard forward.
+  for (const shot of onGreen) {
+    const conditions = { courseType: real.courseType, greenFirmness: shot.greenFirmness, stimp: 9 }
+    assert.ok(greenReleaseFromLanding(shot.landing, conditions) > 0, `no spin-back: ${JSON.stringify(shot.landing)}`)
+  }
+  console.log(`real chips ok (${onGreen.length} on the green: ${realMiss(9).toFixed(2)} yd at stimp 9, ${realMiss(11).toFixed(2)} at 11)`)
+
   console.log(`wedges ok (${wedges.green.length} on the green: ${mean(wedgeMiss.green).toFixed(2)} yd, worst ${Math.max(...wedgeMiss.green).toFixed(2)}; ${wedges.fairway.length} landing in the fairway ${mean(wedgeMiss.fairway).toFixed(2)})`)
   console.log(`chips ok (${chips.green.length} on the green: ${mean(chipMiss.clean).toFixed(2)} yd; rough ${mean(chipMiss.rough).toFixed(2)}; `
     + `${chips.fairway.length} landing in the fairway ${mean(chipMiss.fairway).toFixed(2)}; approach stimp shots ${mean(stimpMiss).toFixed(2)})`)
