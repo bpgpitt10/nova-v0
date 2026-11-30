@@ -1375,27 +1375,6 @@
   border-color: rgba(134, 239, 172, 0.5);
 }
 
-/* End round: a second tap confirms, so a stray click can't end it. */
-.live-end-round-confirm {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: #e7ece6;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.live-diagnostics-toggle.live-end-round-yes {
-  color: #fecaca;
-  border-color: rgba(248, 113, 113, 0.55);
-}
-
-.live-diagnostics-toggle.live-end-round-yes:hover {
-  color: #ffffff;
-  background: rgba(239, 68, 68, 0.22);
-  border-color: rgba(248, 113, 113, 0.8);
-}
-
 /* EXPERIMENTAL voice: a command that didn't land keeps the green outline and
    shows a faint red fill for a moment. */
 .live-diagnostics-toggle[data-voice-miss='true'] {
@@ -1559,4 +1538,24 @@
 
 .live-muni-course-note a {
   color: #86efac;
+}
+
+/* The labs are beta: a small tag where the card's label row has room, tap for what that means. */
+.live-beta-tag {
+  padding: 3px 10px;
+  border: 1px solid rgba(234, 179, 8, 0.6);
+  border-radius: 999px;
+  background: rgba(234, 179, 8, 0.12);
+  color: #facc15;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.live-beta-tag:hover,
+.live-beta-tag:focus-visible {
+  background: rgba(234, 179, 8, 0.22);
+  outline: none;
 }

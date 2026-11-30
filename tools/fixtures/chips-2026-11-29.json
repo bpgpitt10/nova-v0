@@ -1,0 +1,759 @@
+{
+ "about": "47 chips in GSPro practice mode, FarmLinks holes 1 and 2, 29 Nov 2026. Stimp 11, medium course. Landing facts are GSPro's own (finalSpeed, descentAngle, finalSpin); carry, run and grade are from the start, touchdown and finish positions.",
+ "stimp": 11,
+ "courseType": "medium",
+ "shots": [
+  {
+   "set": "uphill-soft",
+   "ballSpeedMph": 27.9,
+   "launchDeg": 31.6,
+   "launchSpinRpm": 2628,
+   "landing": {
+    "speedMph": 25.75,
+    "descentDeg": 31.5,
+    "spinRpm": 2505
+   },
+   "landsOn": "fairway",
+   "greenFirmness": "soft",
+   "carryYds": 14.52,
+   "runYds": 6.2,
+   "grade": 0.0178
+  },
+  {
+   "set": "uphill-soft",
+   "ballSpeedMph": 34.6,
+   "launchDeg": 30.6,
+   "launchSpinRpm": 4928,
+   "landing": {
+    "speedMph": 29.58,
+    "descentDeg": 32.5,
+    "spinRpm": 4651
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 22.08,
+   "runYds": 5.65,
+   "grade": 0.0182
+  },
+  {
+   "set": "uphill-soft",
+   "ballSpeedMph": 39.3,
+   "launchDeg": 29.4,
+   "launchSpinRpm": 5324,
+   "landing": {
+    "speedMph": 33.13,
+    "descentDeg": 32.1,
+    "spinRpm": 4973
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 27.76,
+   "runYds": 4.72,
+   "grade": 0.0234
+  },
+  {
+   "set": "uphill-soft",
+   "ballSpeedMph": 38.9,
+   "launchDeg": 38.8,
+   "launchSpinRpm": 5478,
+   "landing": {
+    "speedMph": 32.89,
+    "descentDeg": 43,
+    "spinRpm": 5048
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 29.21,
+   "runYds": 0.86,
+   "grade": 0.0446
+  },
+  {
+   "set": "uphill-soft",
+   "ballSpeedMph": 32.2,
+   "launchDeg": 45.1,
+   "launchSpinRpm": 4092,
+   "landing": {
+    "speedMph": 28.32,
+    "descentDeg": 47.6,
+    "spinRpm": 3809
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 20.57,
+   "runYds": 0.99,
+   "grade": 0.0276
+  },
+  {
+   "set": "uphill-soft",
+   "ballSpeedMph": 31.9,
+   "launchDeg": 22.9,
+   "launchSpinRpm": 3480,
+   "landing": {
+    "speedMph": 28.58,
+    "descentDeg": 22.3,
+    "spinRpm": 3341
+   },
+   "landsOn": "fairway",
+   "greenFirmness": "soft",
+   "carryYds": 15.71,
+   "runYds": 10.1,
+   "grade": 0.014
+  },
+  {
+   "set": "uphill-soft",
+   "ballSpeedMph": 37.1,
+   "launchDeg": 24.3,
+   "launchSpinRpm": 3237,
+   "landing": {
+    "speedMph": 32.09,
+    "descentDeg": 25.1,
+    "spinRpm": 3076
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 22.37,
+   "runYds": 9.64,
+   "grade": 0.0186
+  },
+  {
+   "set": "uphill-soft",
+   "ballSpeedMph": 35.4,
+   "launchDeg": 28.8,
+   "launchSpinRpm": 2892,
+   "landing": {
+    "speedMph": 31.31,
+    "descentDeg": 30,
+    "spinRpm": 2729
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 22.34,
+   "runYds": 8.08,
+   "grade": 0.0185
+  },
+  {
+   "set": "uphill-soft",
+   "ballSpeedMph": 37.4,
+   "launchDeg": 29.2,
+   "launchSpinRpm": 3391,
+   "landing": {
+    "speedMph": 32.15,
+    "descentDeg": 31,
+    "spinRpm": 3189
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 25.11,
+   "runYds": 7.18,
+   "grade": 0.0207
+  },
+  {
+   "set": "uphill-soft",
+   "ballSpeedMph": 36.3,
+   "launchDeg": 22.7,
+   "launchSpinRpm": 2889,
+   "landing": {
+    "speedMph": 32.03,
+    "descentDeg": 22.8,
+    "spinRpm": 2755
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 20.38,
+   "runYds": 10.68,
+   "grade": 0.0163
+  },
+  {
+   "set": "uphill-soft",
+   "ballSpeedMph": 38.1,
+   "launchDeg": 24.3,
+   "launchSpinRpm": 2651,
+   "landing": {
+    "speedMph": 33.45,
+    "descentDeg": 25.1,
+    "spinRpm": 2510
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 23.55,
+   "runYds": 9.66,
+   "grade": 0.019
+  },
+  {
+   "set": "uphill-soft",
+   "ballSpeedMph": 34.2,
+   "launchDeg": 19.1,
+   "launchSpinRpm": 1851,
+   "landing": {
+    "speedMph": 31.29,
+    "descentDeg": 17.7,
+    "spinRpm": 1783
+   },
+   "landsOn": "fairway",
+   "greenFirmness": "soft",
+   "carryYds": 15.56,
+   "runYds": 12.49,
+   "grade": 0.0144
+  },
+  {
+   "set": "uphill-soft",
+   "ballSpeedMph": 38.1,
+   "launchDeg": 20.3,
+   "launchSpinRpm": 1747,
+   "landing": {
+    "speedMph": 34.04,
+    "descentDeg": 19.9,
+    "spinRpm": 1672
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 20.66,
+   "runYds": 12.38,
+   "grade": 0.017
+  },
+  {
+   "set": "uphill-soft",
+   "ballSpeedMph": 39.7,
+   "launchDeg": 20.2,
+   "launchSpinRpm": 2158,
+   "landing": {
+    "speedMph": 34.99,
+    "descentDeg": 20.2,
+    "spinRpm": 2058
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 22.51,
+   "runYds": 11.92,
+   "grade": 0.0185
+  },
+  {
+   "set": "uphill-soft",
+   "ballSpeedMph": 40.9,
+   "launchDeg": 19.8,
+   "launchSpinRpm": 2161,
+   "landing": {
+    "speedMph": 35.76,
+    "descentDeg": 20,
+    "spinRpm": 2060
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 23.71,
+   "runYds": 12.04,
+   "grade": 0.0191
+  },
+  {
+   "set": "uphill-soft",
+   "ballSpeedMph": 32,
+   "launchDeg": 18.3,
+   "launchSpinRpm": 1046,
+   "landing": {
+    "speedMph": 29.82,
+    "descentDeg": 16.7,
+    "spinRpm": 1015
+   },
+   "landsOn": "fairway",
+   "greenFirmness": "soft",
+   "carryYds": 12.83,
+   "runYds": 11.22,
+   "grade": 0.0189
+  },
+  {
+   "set": "downhill-soft",
+   "ballSpeedMph": 28.9,
+   "launchDeg": 20.9,
+   "launchSpinRpm": 1675,
+   "landing": {
+    "speedMph": 26.85,
+    "descentDeg": 21.7,
+    "spinRpm": 1619
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 12.51,
+   "runYds": 15.77,
+   "grade": -0.0155
+  },
+  {
+   "set": "downhill-soft",
+   "ballSpeedMph": 32.7,
+   "launchDeg": 22.4,
+   "launchSpinRpm": 2261,
+   "landing": {
+    "speedMph": 30.02,
+    "descentDeg": 25,
+    "spinRpm": 2163
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 17.47,
+   "runYds": 12.42,
+   "grade": -0.0012
+  },
+  {
+   "set": "downhill-soft",
+   "ballSpeedMph": 31.4,
+   "launchDeg": 20.1,
+   "launchSpinRpm": 2398,
+   "landing": {
+    "speedMph": 28.84,
+    "descentDeg": 22.2,
+    "spinRpm": 2310
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 14.91,
+   "runYds": 14.66,
+   "grade": -0.0078
+  },
+  {
+   "set": "downhill-soft",
+   "ballSpeedMph": 30.4,
+   "launchDeg": 23.2,
+   "launchSpinRpm": 2467,
+   "landing": {
+    "speedMph": 27.85,
+    "descentDeg": 25.5,
+    "spinRpm": 2368
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 15.35,
+   "runYds": 12.96,
+   "grade": -0.0073
+  },
+  {
+   "set": "downhill-soft",
+   "ballSpeedMph": 31.6,
+   "launchDeg": 18.9,
+   "launchSpinRpm": 1679,
+   "landing": {
+    "speedMph": 29.74,
+    "descentDeg": 20.4,
+    "spinRpm": 1618
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 14.27,
+   "runYds": 15.94,
+   "grade": -0.008
+  },
+  {
+   "set": "downhill-soft",
+   "ballSpeedMph": 33.2,
+   "launchDeg": 20.2,
+   "launchSpinRpm": 2268,
+   "landing": {
+    "speedMph": 30.38,
+    "descentDeg": 22.7,
+    "spinRpm": 2177
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 16.85,
+   "runYds": 13.48,
+   "grade": -0.0019
+  },
+  {
+   "set": "downhill-soft",
+   "ballSpeedMph": 31.7,
+   "launchDeg": 21.3,
+   "launchSpinRpm": 2424,
+   "landing": {
+    "speedMph": 29.2,
+    "descentDeg": 23.6,
+    "spinRpm": 2327
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 15.81,
+   "runYds": 13.65,
+   "grade": -0.0053
+  },
+  {
+   "set": "downhill-soft",
+   "ballSpeedMph": 28.6,
+   "launchDeg": 22,
+   "launchSpinRpm": 4346,
+   "landing": {
+    "speedMph": 26.24,
+    "descentDeg": 23.4,
+    "spinRpm": 4186
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 12.89,
+   "runYds": 13.2,
+   "grade": -0.0167
+  },
+  {
+   "set": "downhill-soft",
+   "ballSpeedMph": 26,
+   "launchDeg": 19.5,
+   "launchSpinRpm": 1079,
+   "landing": {
+    "speedMph": 24.5,
+    "descentDeg": 17.6,
+    "spinRpm": 1050
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 8.98,
+   "runYds": 18.12,
+   "grade": -0.0214
+  },
+  {
+   "set": "downhill-soft",
+   "ballSpeedMph": 29.7,
+   "launchDeg": 20.8,
+   "launchSpinRpm": 1558,
+   "landing": {
+    "speedMph": 28.05,
+    "descentDeg": 22,
+    "spinRpm": 1500
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 13.35,
+   "runYds": 15.59,
+   "grade": -0.0121
+  },
+  {
+   "set": "downhill-soft",
+   "ballSpeedMph": 27.2,
+   "launchDeg": 19.2,
+   "launchSpinRpm": 1468,
+   "landing": {
+    "speedMph": 25.82,
+    "descentDeg": 17,
+    "spinRpm": 1423
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 9.65,
+   "runYds": 18.45,
+   "grade": -0.0192
+  },
+  {
+   "set": "downhill-soft",
+   "ballSpeedMph": 25.9,
+   "launchDeg": 36.2,
+   "launchSpinRpm": 5394,
+   "landing": {
+    "speedMph": 23.98,
+    "descentDeg": 38.9,
+    "spinRpm": 5125
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 13.62,
+   "runYds": 5.12,
+   "grade": -0.0258
+  },
+  {
+   "set": "downhill-soft",
+   "ballSpeedMph": 34.1,
+   "launchDeg": 39.6,
+   "launchSpinRpm": 6312,
+   "landing": {
+    "speedMph": 30.44,
+    "descentDeg": 44.9,
+    "spinRpm": 5857
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 23.55,
+   "runYds": 0.77,
+   "grade": 0.0268
+  },
+  {
+   "set": "downhill-soft",
+   "ballSpeedMph": 33.7,
+   "launchDeg": 37.4,
+   "launchSpinRpm": 6606,
+   "landing": {
+    "speedMph": 30.05,
+    "descentDeg": 42.7,
+    "spinRpm": 6150
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 22.98,
+   "runYds": 1.09,
+   "grade": 0.0191
+  },
+  {
+   "set": "downhill-soft",
+   "ballSpeedMph": 24.8,
+   "launchDeg": 40.7,
+   "launchSpinRpm": 3645,
+   "landing": {
+    "speedMph": 22.78,
+    "descentDeg": 42.8,
+    "spinRpm": 3464
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 12.8,
+   "runYds": 5.57,
+   "grade": -0.0307
+  },
+  {
+   "set": "downhill-soft",
+   "ballSpeedMph": 26.9,
+   "launchDeg": 37.3,
+   "launchSpinRpm": 4670,
+   "landing": {
+    "speedMph": 25.03,
+    "descentDeg": 40.3,
+    "spinRpm": 4423
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 14.92,
+   "runYds": 4.82,
+   "grade": -0.019
+  },
+  {
+   "set": "downhill-soft",
+   "ballSpeedMph": 37.5,
+   "launchDeg": 43.5,
+   "launchSpinRpm": 4841,
+   "landing": {
+    "speedMph": 32.55,
+    "descentDeg": 48.9,
+    "spinRpm": 4446
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 27.86,
+   "runYds": 0.64,
+   "grade": 0.0412
+  },
+  {
+   "set": "downhill-soft",
+   "ballSpeedMph": 30.9,
+   "launchDeg": 40.9,
+   "launchSpinRpm": 5885,
+   "landing": {
+    "speedMph": 28.06,
+    "descentDeg": 45.4,
+    "spinRpm": 5498
+   },
+   "landsOn": "green",
+   "greenFirmness": "soft",
+   "carryYds": 19.56,
+   "runYds": 1.16,
+   "grade": 0.0075
+  },
+  {
+   "set": "downhill-medium",
+   "ballSpeedMph": 27.8,
+   "launchDeg": 21.3,
+   "launchSpinRpm": 1712,
+   "landing": {
+    "speedMph": 26.05,
+    "descentDeg": 21.5,
+    "spinRpm": 1655
+   },
+   "landsOn": "green",
+   "greenFirmness": "medium",
+   "carryYds": 11.58,
+   "runYds": 17.39,
+   "grade": -0.0152
+  },
+  {
+   "set": "downhill-medium",
+   "ballSpeedMph": 27.1,
+   "launchDeg": 21.4,
+   "launchSpinRpm": 1133,
+   "landing": {
+    "speedMph": 25.93,
+    "descentDeg": 20.1,
+    "spinRpm": 1095
+   },
+   "landsOn": "green",
+   "greenFirmness": "medium",
+   "carryYds": 10.61,
+   "runYds": 18.46,
+   "grade": -0.0182
+  },
+  {
+   "set": "downhill-medium",
+   "ballSpeedMph": 26.4,
+   "launchDeg": 22,
+   "launchSpinRpm": 1769,
+   "landing": {
+    "speedMph": 25.07,
+    "descentDeg": 20.6,
+    "spinRpm": 1710
+   },
+   "landsOn": "green",
+   "greenFirmness": "medium",
+   "carryYds": 10.28,
+   "runYds": 17.84,
+   "grade": -0.0198
+  },
+  {
+   "set": "downhill-medium",
+   "ballSpeedMph": 27.3,
+   "launchDeg": 21.7,
+   "launchSpinRpm": 1636,
+   "landing": {
+    "speedMph": 25.71,
+    "descentDeg": 21.7,
+    "spinRpm": 1581
+   },
+   "landsOn": "green",
+   "greenFirmness": "medium",
+   "carryYds": 11.24,
+   "runYds": 17.23,
+   "grade": -0.0166
+  },
+  {
+   "set": "downhill-medium",
+   "ballSpeedMph": 29.1,
+   "launchDeg": 23.1,
+   "launchSpinRpm": 1876,
+   "landing": {
+    "speedMph": 27.55,
+    "descentDeg": 24,
+    "spinRpm": 1801
+   },
+   "landsOn": "green",
+   "greenFirmness": "medium",
+   "carryYds": 13.56,
+   "runYds": 16.39,
+   "grade": -0.0095
+  },
+  {
+   "set": "downhill-medium",
+   "ballSpeedMph": 29.1,
+   "launchDeg": 21.4,
+   "launchSpinRpm": 2334,
+   "landing": {
+    "speedMph": 27.2,
+    "descentDeg": 22.6,
+    "spinRpm": 2248
+   },
+   "landsOn": "green",
+   "greenFirmness": "medium",
+   "carryYds": 13.06,
+   "runYds": 16.77,
+   "grade": -0.0112
+  },
+  {
+   "set": "downhill-medium",
+   "ballSpeedMph": 23.7,
+   "launchDeg": 22,
+   "launchSpinRpm": 1305,
+   "landing": {
+    "speedMph": 22.2,
+    "descentDeg": 19.6,
+    "spinRpm": 1270
+   },
+   "landsOn": "fairway",
+   "greenFirmness": "medium",
+   "carryYds": 8.1,
+   "runYds": 15.75,
+   "grade": -0.0251
+  },
+  {
+   "set": "downhill-medium",
+   "ballSpeedMph": 25.6,
+   "launchDeg": 22.8,
+   "launchSpinRpm": 2457,
+   "landing": {
+    "speedMph": 24.23,
+    "descentDeg": 21.3,
+    "spinRpm": 2374
+   },
+   "landsOn": "green",
+   "greenFirmness": "medium",
+   "carryYds": 9.91,
+   "runYds": 16.74,
+   "grade": -0.0203
+  },
+  {
+   "set": "downhill-medium",
+   "ballSpeedMph": 28.5,
+   "launchDeg": 36.2,
+   "launchSpinRpm": 5215,
+   "landing": {
+    "speedMph": 26.53,
+    "descentDeg": 39.8,
+    "spinRpm": 4921
+   },
+   "landsOn": "green",
+   "greenFirmness": "medium",
+   "carryYds": 16.57,
+   "runYds": 5.4,
+   "grade": -0.0107
+  },
+  {
+   "set": "downhill-medium",
+   "ballSpeedMph": 34.5,
+   "launchDeg": 39.9,
+   "launchSpinRpm": 5428,
+   "landing": {
+    "speedMph": 30.6,
+    "descentDeg": 45,
+    "spinRpm": 5036
+   },
+   "landsOn": "green",
+   "greenFirmness": "medium",
+   "carryYds": 24.07,
+   "runYds": 1.66,
+   "grade": 0.0119
+  },
+  {
+   "set": "downhill-medium",
+   "ballSpeedMph": 26.3,
+   "launchDeg": 40.9,
+   "launchSpinRpm": 4132,
+   "landing": {
+    "speedMph": 25.2,
+    "descentDeg": 43.4,
+    "spinRpm": 3900
+   },
+   "landsOn": "green",
+   "greenFirmness": "medium",
+   "carryYds": 14.34,
+   "runYds": 5.68,
+   "grade": -0.0208
+  },
+  {
+   "set": "downhill-medium",
+   "ballSpeedMph": 31.5,
+   "launchDeg": 42.6,
+   "launchSpinRpm": 4723,
+   "landing": {
+    "speedMph": 29.04,
+    "descentDeg": 46.8,
+    "spinRpm": 4397
+   },
+   "landsOn": "green",
+   "greenFirmness": "medium",
+   "carryYds": 20.31,
+   "runYds": 1.85,
+   "grade": 0.0053
+  },
+  {
+   "set": "downhill-medium",
+   "ballSpeedMph": 30.3,
+   "launchDeg": 43.7,
+   "launchSpinRpm": 5581,
+   "landing": {
+    "speedMph": 27.21,
+    "descentDeg": 48,
+    "spinRpm": 5214
+   },
+   "landsOn": "green",
+   "greenFirmness": "medium",
+   "carryYds": 18.81,
+   "runYds": 1.53,
+   "grade": 0.0021
+  }
+ ]
+}

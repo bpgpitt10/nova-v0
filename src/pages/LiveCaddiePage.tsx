@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
 import {
   connectBrowserGsproCourseStateFolder,
   connectToBrowserGsproCourseState,
@@ -55,6 +56,9 @@ import { priceAimError } from '../liveCaddie/aimErrorCost'
 import { estimatedPinAim, type EstimatedPinAim } from '../liveCaddie/pinUncertainty'
 import { rerankClubs } from '../liveCaddie/clubRerank'
 import { BasicCaddieChip } from '../components/BasicCaddieChip'
+import { LooperNoticeModal } from '../components/LooperNoticeModal'
+import { markSeen, seenOnce } from '../lib/seenOnce'
+import { BASIC_CADDIE_MISSING, BASIC_CADDIE_WORKS } from '../lib/basicCaddie'
 import { matchProvisionalOsmTeeByDistance } from '../courseGeometry/liveSupportedTee'
 import { resolveLiveFirstTeeDisplay } from '../courseGeometry/liveFirstUseTeeState'
 import { loadLiveTeeSessionAnchor, saveLiveTeeSessionAnchor } from '../courseGeometry/liveTeeSessionAnchor'
@@ -155,6 +159,8 @@ import { SIM_LABEL, loadSimChoice, resolveSim, saveSimChoice, type SimChoice } f
 import { outcomeTiles } from '../liveCaddie/outcomeShares'
 import { aimClickPoint } from '../liveCaddie/aimClickPoint'
 import { reconcilePinWithHud } from '../liveCaddie/pinReconcile'
+
+const round1 = (value: number) => Math.round(value * 10) / 10
 
 const AIM_WIDTH_FACT = /^(Fairway|Green) width: /
 
@@ -257,6 +263,8 @@ const chooseLiveLandingTarget = (
 
 const LIVE_DIAGNOSTICS_KEY = 'looper.live-diagnostics.v1'
 const LIVE_DEV_DIAGNOSTICS_KEY = 'looper.live-dev-diagnostics.v1'
+const LABS_BETA_SEEN_KEY = 'looper.labs-beta-seen.v1'
+const COURSE_FIDELITY_SEEN_KEY = 'looper.course-fidelity-seen.v1:'
 // Lies GSPro's file code identifies reliably; anything else asks the golfer.
 const KNOWN_LIES = new Set(['tee', 'fairway', 'rough', 'deep-rough', 'sand', 'green'])
 
@@ -449,6 +457,16 @@ export default function LiveCaddiePage() {
   // Holes from GSPro's course file (GSPro-only or a map area): ground the map
   // doesn't cover is unmapped, not trouble.
   const gsproOnlyCourse = selectedCourse?.source === 'gspro-only' || selectedCourse?.packageKind === 'area'
+  // What to expect on a course with less than a full map, once per course (Brian, 28 Nov). Full maps say nothing.
+  const fidelity = selectedCourse?.source === 'gspro-only' ? 'basic' : selectedCourse?.packageKind === 'area' ? 'area' : null
+  const [fidelityOpen, setFidelityOpen] = useState<string | null>(null)
+  useEffect(() => {
+    if (fidelity && selectedCourse && !seenOnce(`${COURSE_FIDELITY_SEEN_KEY}${selectedCourse.id}`)) setFidelityOpen(selectedCourse.id)
+  }, [fidelity, selectedCourse])
+  const closeFidelity = useCallback(() => {
+    if (fidelityOpen) markSeen(`${COURSE_FIDELITY_SEEN_KEY}${fidelityOpen}`)
+    setFidelityOpen(null)
+  }, [fidelityOpen])
 
   // The Live Caddie page stays mounted while navigating. Start Round emits
   // several bootstrap events for the same Looper round, so reset ONLY when
@@ -1660,11 +1678,57 @@ export default function LiveCaddiePage() {
     ? buildShortGame('wedge', hole, pinEstimate, chipDistanceYds)
     : null
   const chipLab = chipZoneLab ?? wedgeLab
+  // The labs are beta (Brian, 28 Nov): say so the first time a player reaches one, and keep a tag on the card.
+  const [labsInfoOpen, setLabsInfoOpen] = useState(false)
+  const inLab = chipLab != null
+  useEffect(() => {
+    if (inLab && !seenOnce(LABS_BETA_SEEN_KEY)) setLabsInfoOpen(true)
+  }, [inLab])
+  const closeLabsInfo = useCallback(() => { markSeen(LABS_BETA_SEEN_KEY); setLabsInfoOpen(false) }, [])
   const isWedgeLab = chipLab?.family === 'wedge'
   // Wind, height and air, from the same ledger Shot Strategy shows: the carry to swing for, and the aim.
   const wedgePlayRatio = isWedgeLab && shotStrategy && shotStrategy.targetDistanceYds > 1
     ? shotStrategy.effectiveDistanceYds / shotStrategy.targetDistanceYds : 1
   const wedgeWindAimLeftFt = isWedgeLab && shotStrategy ? shotStrategy.effectiveLateralChangeYds * 3 : 0
+  // What the chip or wedge card shows, sampled with the recommendation so each real chip keeps the
+  // carry and run the card expected next to what GSPro did (28 Nov).
+  const shownShortGameCard: Omit<ShownShortGameCard, 'seenAt'> | null = chipLab && chipDistanceYds != null ? {
+    family: chipLab.family,
+    distanceYds: round1(chipDistanceYds),
+    shown: chipLab.shown,
+    picked: Boolean(armedChip && armedChip.shot === chipShotKey && armedChip.type === chipLab.shown),
+    conditions: {
+      courseType: greenConditions?.courseType ?? 'medium',
+      greenFirmness: greenConditions?.greenFirmness ?? 'medium',
+      fairwayFirmness: fairwayConditions?.fairwayFirmness ?? 'medium',
+      stimp: greenConditions?.stimp ?? null,
+      fromRough: !chipFromSand && normalizedCurrentSurface.includes('rough'),
+      fromSand: chipFromSand,
+    },
+    playsLikeRatio: round1(wedgePlayRatio * 100) / 100,
+    riseFt: chipLab.riseFt == null ? null : round1(chipLab.riseFt),
+    riseSource: chipLab.riseSource,
+    greenEdgeUncertain: chipLab.greenEdgeUncertain,
+    options: chipLab.options.map((o) => ({
+      type: o.type,
+      launchDeg: round1(o.launchDeg),
+      carryYds: round1(o.flight.carryYds),
+      levelCarryYds: round1(o.levelCarryYds),
+      runYds: round1(o.runYds),
+      landsOn: o.landsOn,
+      verdict: o.verdict,
+      ballSpeedMph: round1(o.swingFlight.ballSpeedMph),
+      spinRpm: Math.round(o.swingFlight.spinRpm),
+      ownFlight: o.ownFlight,
+      runGrade: o.runGrade == null ? null : Math.round(o.runGrade * 1000) / 1000,
+    })),
+  } : null
+  const shownShortGameCardRef = useRef(shownShortGameCard)
+  useEffect(() => { shownShortGameCardRef.current = shownShortGameCard })
+  useEffect(() => {
+    setShortGameCardSource(() => shownShortGameCardRef.current)
+    return () => setShortGameCardSource(null)
+  }, [])
   const recommendation = isShotStrategy ? null : evaluations[0] ?? null
   // Caddie vs you: what the engine saw for its pick and the alternatives, kept
   // with the Arm so Rounds can price a club change in strokes, not just name it.
@@ -2385,6 +2449,46 @@ export default function LiveCaddiePage() {
   return (
     <main className="live-caddie-page">
       <div className="live-caddie-backdrop" />
+      {labsInfoOpen ? (
+        <LooperNoticeModal tone="beta" title="Chipping and Wedge Labs are in beta" onClose={closeLabsInfo}>
+          <p>Inside about 40 yards, the labs pick your shot: which flight, where to land it and how far it runs.</p>
+          <p>These are the hardest shots to get right. <strong>Spin changes everything</strong>: how high it flies, how far it carries and how much it releases. I'm still improving the labs, so treat a pick as a strong starting point.</p>
+          <p><strong>They adapt to you.</strong> After a couple of rounds, the labs use your own wedge launch angle, spin and carry instead of averages, and the picks get sharper.</p>
+        </LooperNoticeModal>
+      ) : null}
+      {/* End round asks in the middle of the screen (Brian, 29 Nov: the small header prompt read as "nothing happened"). */}
+      {confirmEndRound ? (
+        <LooperNoticeModal title="End this round?" action="End round" cancel="Keep playing"
+          onAction={endRound} onClose={() => setConfirmEndRound(false)}>
+          <p>Your shots are saved. You'll go to Rounds, where this round is ready to review.</p>
+        </LooperNoticeModal>
+      ) : null}
+      {fidelityOpen && fidelity === 'basic' ? (
+        <LooperNoticeModal tone="basic" title="Basic caddie on this course" onClose={closeFidelity}>
+          <p className="looper-notice__why">
+            {/\bfictional\b/i.test(selectedCourse?.location ?? '')
+              ? "This course was designed for GSPro and doesn't exist in the real world, "
+              : "This course isn't mapped on OpenStreetMap yet, "}
+            so there's no OpenStreetMap or LiDAR map of its fairways, bunkers, trees or green slopes. The caddie works from what GSPro itself knows.
+          </p>
+          <div className="looper-notice__cols">
+            <div><strong>What you get</strong><ul>{BASIC_CADDIE_WORKS.map((line) => <li key={line}>{line}</li>)}</ul></div>
+            <div><strong>What's missing</strong><ul className="is-missing">{BASIC_CADDIE_MISSING.map((line) => <li key={line}>{line}</li>)}</ul></div>
+          </div>
+          <p><strong>How to use it:</strong> trust the yardage and the club, and pick your own line around bunkers and trees.</p>
+          <p>Every shot is still saved: strokes gained, club stats and your round review work the same as on any course.</p>
+        </LooperNoticeModal>
+      ) : null}
+      {fidelityOpen && fidelity === 'area' ? (
+        <LooperNoticeModal tone="basic" title="Partly mapped course" onClose={closeFidelity}>
+          <p className="looper-notice__why">
+            OpenStreetMap has this course's fairways, bunkers and trees, but not its holes, so The Looper places GSPro's own holes on that map.
+            Where the map has no green, the caddie uses GSPro's green.
+          </p>
+          <p><strong>What to expect:</strong> club picks, hazards and trees work as usual. Green slopes and putt reads can be rough or missing, and a hazard the map doesn't have won't be avoided.</p>
+          <p>Every shot is still saved: strokes gained, club stats and your round review work the same as on any course.</p>
+        </LooperNoticeModal>
+      ) : null}
       <div className="live-caddie-shell">
         <header className="live-caddie-header">
           <a className="live-caddie-logo-link" href="/bag" aria-label="Looper dashboard">
@@ -2436,18 +2540,12 @@ export default function LiveCaddiePage() {
                 {voiceNote ?? voiceLabel}
               </button>
             ) : null}
-            {captureRoundId ? (confirmEndRound ? (
-              <span className="live-end-round-confirm" role="group" aria-label="End this round?">
-                <span>End round?</span>
-                <button type="button" className="live-diagnostics-toggle live-end-round-yes" onClick={endRound}>Yes, end it</button>
-                <button type="button" className="live-diagnostics-toggle" onClick={() => setConfirmEndRound(false)}>Keep playing</button>
-              </span>
-            ) : (
+            {captureRoundId ? (
               <button type="button" className="live-diagnostics-toggle" onClick={() => setConfirmEndRound(true)}
                 title="Stop this round. Your shots are saved and it shows in Rounds.">
                 End round
               </button>
-            )) : null}
+            ) : null}
             {/* Diagnostics remain available at /dev/aim-lab, without a primary Live Caddie header link. */}
             <button type="button" className="live-diagnostics-toggle" onClick={toggleDiagnostics}
               aria-pressed={showDiagnostics}>
@@ -2857,7 +2955,11 @@ export default function LiveCaddiePage() {
                           ? `USER SELECTED${viewedClubRank ? ` · #${viewedClubRank} CLUB` : ''}`
                           : 'RECOMMENDED · #1 CLUB'}
                     </span>
-                    {!isShotStrategy && isAlternateClub && recommendation ? (
+                    {chipLab ? (
+                      <button type="button" className="live-beta-tag" onClick={() => setLabsInfoOpen(true)} title="The chipping and wedge labs are in beta. What that means">
+                        Beta
+                      </button>
+                    ) : !isShotStrategy && isAlternateClub && recommendation ? (
                       <span style={{ color: '#9fb09f', fontSize: '10px' }}>
                         Looper recommends {recommendation.club}
                       </span>

@@ -5,7 +5,7 @@ import { createServer } from 'vite'
 
 const server = await createServer({ appType: 'custom', logLevel: 'silent', server: { middlewareMode: true } })
 try {
-  const { chipOptions, chipFlight, levelCarryFor, defaultChip } = await server.ssrLoadModule('/src/liveCaddie/chipOptions.ts')
+  const { chipOptions, chipFlight, chipClubHint, levelCarryFor, defaultChip } = await server.ssrLoadModule('/src/liveCaddie/chipOptions.ts')
   const setting = { green: { courseType: 'medium', greenFirmness: 'medium', stimp: 11 }, fairway: { courseType: 'medium', fairwayFirmness: 'medium' }, fromRough: false }
   const line = (greenStarts, before, grade) => (carry) => ({ surface: carry < greenStarts ? before : 'green', gradeToHole: grade })
   const byType = (options) => Object.fromEntries(options.map((o) => [o.type, o]))
@@ -19,7 +19,20 @@ try {
   assert.ok(levelCarryFor(29, pitchDescent, -2.5) < 29 - 0.8)
   assert.ok(levelCarryFor(29, pitchDescent, 15) > 38, 'five yards up is a much bigger swing')
   assert.equal(levelCarryFor(29, pitchDescent, null), 29)
-  assert.ok(Math.abs(chipFlight('bump', 10.98).landing.descentDeg - 11.27) < 0.05)
+  // The bump and run is offered at a 7 or 8 iron's launch (16 deg), read halfway between GSPro's 12 deg
+  // and 20 deg test shots: speed, landing and spin per mph all between the two (Brian, 29 Nov).
+  const bump11 = chipFlight('bump', 10.98)
+  assert.ok(bump11.landing.descentDeg > 13 && bump11.landing.descentDeg < 18, `bump descent ${bump11.landing.descentDeg}`)
+  assert.ok(bump11.ballSpeedMph > 28 && bump11.ballSpeedMph < 34, `bump speed ${bump11.ballSpeedMph}`)
+  const bumpPerMph = bump11.spinRpm / bump11.ballSpeedMph
+  assert.ok(bumpPerMph > 50 && bumpPerMph < 62, `bump spin per mph ${bumpPerMph}`)
+  // The pitch and flop are still GSPro's own test shots, untouched.
+  assert.ok(Math.abs(chipFlight('flop', 10.27).landing.descentDeg - 40.65) < 0.05)
+  assert.equal(chipClubHint(16), '7 or 8 iron')
+  assert.equal(chipClubHint(12), 'hybrid to 6 iron')
+  assert.equal(chipClubHint(21), '9 iron or PW')
+  assert.equal(chipClubHint(28), 'GW or SW')
+  assert.equal(chipClubHint(40), 'LW or open SW')
 
   // Open green, gentle upslope (Briarwood): every option finishes at the hole. Landing on the green
   // comes first (Brian, 21 Nov): the chip is the lowest shot that lands on it and stops; the bump would

@@ -486,8 +486,93 @@ export const shownRecommendationBefore = (
   return null
 }
 
+// --------------------------------------------------------------------------
+// The chip or wedge card on screen when a shot was hit (28 Nov): which flight it
+// showed, and the carry and run it expected for every flight, so real chips can
+// be checked against the card. Sampled with the recommendation above.
+export type ShownShortGameOption = {
+  type: string
+  launchDeg: number
+  carryYds: number
+  levelCarryYds: number
+  runYds: number
+  landsOn: string
+  verdict: string
+  ballSpeedMph: number
+  spinRpm: number
+  ownFlight: boolean
+  runGrade: number | null
+}
+
+export type ShownShortGameCard = {
+  seenAt: string
+  family: 'chip' | 'wedge'
+  distanceYds: number
+  /** The flight on show: the player's tap, else Looper's pick. */
+  shown: string | null
+  /** True when the player tapped that flight. */
+  picked: boolean
+  conditions: {
+    courseType: string
+    greenFirmness: string
+    fairwayFirmness: string
+    stimp: number | null
+    fromRough: boolean
+    fromSand: boolean
+  }
+  /** Wedges: the card's "plays like" over the real distance (wind, height, air); 1 for chips. */
+  playsLikeRatio: number
+  /** Pin above (+) the ball, feet, and where that came from. */
+  riseFt: number | null
+  riseSource: string | null
+  greenEdgeUncertain: boolean
+  options: ShownShortGameOption[]
+}
+
+let shortGameCardSource: (() => Omit<ShownShortGameCard, 'seenAt'> | null) | null = null
+const shownCards: ShownShortGameCard[] = []
+
+/** Live Caddie registers what its chip or wedge card shows; null when it isn't showing one. */
+export const setShortGameCardSource = (source: (() => Omit<ShownShortGameCard, 'seenAt'> | null) | null) => {
+  shortGameCardSource = source
+}
+
+export const noteShownShortGameCard = (card: ShownShortGameCard) => {
+  shownCards.push(card)
+  if (shownCards.length > SHOWN_KEEP) shownCards.splice(0, shownCards.length - SHOWN_KEEP)
+}
+
+/** The chip or wedge card on screen just before `observedAt`, by the same rules as the recommendation. */
+export const shownShortGameCardBefore = (
+  observedAt: string,
+  notBefore: string | null = null,
+  samples: readonly ShownShortGameCard[] = shownCards,
+): ShownShortGameCard | null => {
+  const at = Date.parse(observedAt)
+  if (!Number.isFinite(at)) return null
+  const floor = notBefore ? Date.parse(notBefore) : Number.NEGATIVE_INFINITY
+  for (let index = samples.length - 1; index >= 0; index -= 1) {
+    const seen = Date.parse(samples[index].seenAt)
+    if (!Number.isFinite(seen) || seen > at) continue
+    if (at - seen > SHOWN_MAX_AGE_MS || seen < floor) return null
+    return samples[index]
+  }
+  return null
+}
+
+const sampleShortGameCard = () => {
+  if (!shortGameCardSource) return
+  try {
+    const card = shortGameCardSource()
+    if (card) noteShownShortGameCard({ ...card, seenAt: new Date().toISOString() })
+  } catch {
+    // A card that can't be read is simply not recorded.
+  }
+}
+
 const sampleShownRecommendation = () => {
   if (typeof document === 'undefined' || document.visibilityState === 'hidden') return
+  sampleShortGameCard()
   const recommendedClub = recommendedClubFromUi()
   if (!recommendedClub) return
   noteShownRecommendation({

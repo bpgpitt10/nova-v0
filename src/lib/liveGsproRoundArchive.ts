@@ -27,6 +27,8 @@ import {
   loadArmedLiveClub,
   type ClubInferenceResult,
   shownRecommendationBefore,
+  shownShortGameCardBefore,
+  type ShownShortGameCard,
 } from './liveClubAttribution'
 import {
   LIVE_GSPRO_ROUND_ARCHIVE_STORAGE_KEY,
@@ -51,6 +53,8 @@ export type ArchivedGsproCourseShot = BrowserGsproCourseArchiveShot & {
   paperCostStrokes?: number | null
   /** What the recommendation's club numbers rested on (Quick Bag prior, blend, range data). */
   modelBasis?: ModelBasis | null
+  /** The chip or wedge card on screen when it was hit (live shots only); saved into raw_metrics.shownCard. */
+  shownCard?: ShownShortGameCard | null
 }
 
 export type ArchivedGsproRound = {
@@ -198,6 +202,7 @@ const archivedFromIncoming = (
   paperCostStrokes: prior?.paperCostStrokes ?? null,
   modelBasis: prior?.modelBasis ?? null,
   clubInference: prior?.clubInference ?? null,
+  shownCard: prior?.shownCard ?? null,
 })
 
 export const upsertLiveGsproRoundArchive = ({
@@ -332,10 +337,15 @@ const annotateNewShots = ({
       && archived.startingSurfaceRaw !== 5
       ? shownRecommendationBefore(observedAt)
       : null
+    // The chip or wedge card, whether or not a club was armed: what it expected this shot to do.
+    const shownCard = allowArm && archived.startingSurfaceRaw !== 5 && archived.shownCard == null
+      ? shownShortGameCardBefore(observedAt)
+      : null
 
     const next: ArchivedGsproCourseShot = {
       ...archived,
       clubInference: inference,
+      ...(shownCard ? { shownCard } : {}),
       ...(shouldApplyArm ? {
         actualClub: usableArmed.club,
         recommendedClub: usableArmed.recommendedClub,
@@ -450,7 +460,7 @@ export const shotUploadBatches = (
     back_spin_rpm: shot.backSpinRpm,
     side_spin_rpm: shot.sideSpinRpm,
     gspro_club_index: shot.gsproClubIndex,
-    raw_metrics: shot.rawMetrics,
+    raw_metrics: shot.shownCard ? { ...shot.rawMetrics, shownCard: shot.shownCard } : shot.rawMetrics,
     inferred_club: shot.clubInference?.predictedClub ?? null,
     inference_confidence: shot.clubInference?.confidence ?? null,
     inference_alternatives: shot.clubInference?.alternatives ?? [],

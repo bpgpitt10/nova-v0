@@ -32,9 +32,36 @@ export const CHIP_TYPES: readonly ChipType[] = ['bump', 'chip', 'pitch', 'flop']
 export const WEDGE_TYPES: readonly WedgeType[] = ['runner', 'flighted', 'standard', 'high']
 export const familyOf = (type: ChipType): ShotFamily => ((WEDGE_TYPES as readonly ChipType[]).includes(type) ? 'wedge' : 'chip')
 const typesOf = (family: ShotFamily): readonly ChipType[] => (family === 'wedge' ? WEDGE_TYPES : CHIP_TYPES)
+/**
+ * The launch each flight is offered at until the player's own replaces it. The chips are the shots
+ * golfers actually play (Brian, 29 Nov: a bump and run is a 7 or 8 iron, about 16°, not the 12° of a
+ * hybrid or a 5 iron; his 8 iron came off at 18° to 23°). Other players' short shots agree: about
+ * one in nine launches under 14°.
+ */
 export const CHIP_LAUNCH_DEG: Readonly<Record<ChipType, number>> = {
+  bump: 16, chip: 21, pitch: 28, flop: 40, runner: 16, flighted: 23, standard: 29, high: 36,
+}
+/** The launch GSPro's test shots below were hit at. A flight offered between two is read between them. */
+const MEASURED_LAUNCH_DEG: Readonly<Record<ChipType, number>> = {
   bump: 12, chip: 20, pitch: 28, flop: 40, runner: 16, flighted: 23, standard: 29, high: 36,
 }
+/** What each chip is (a description, never a pick). */
+export const CHIP_NOTE: Readonly<Record<'bump' | 'chip' | 'pitch' | 'flop', string>> = {
+  bump: 'Low, lands just on and runs like a putt',
+  chip: 'A little air, more run than carry',
+  pitch: 'About as much air as run',
+  flop: 'High, lands soft, stops',
+}
+/**
+ * The club a chip at this launch usually is, so "bump and run" reads as the 7 or 8 iron it is. Goes
+ * by the launch shown, so a player whose own bump comes off at 12° is told a longer club.
+ */
+export const chipClubHint = (launchDeg: number): string =>
+  launchDeg < 13 ? 'hybrid to 6 iron'
+    : launchDeg < 19 ? '7 or 8 iron'
+      : launchDeg < 25 ? '9 iron or PW'
+        : launchDeg < 35 ? 'GW or SW'
+          : 'LW or open SW'
 export const CHIP_LABEL: Readonly<Record<ChipType, string>> = {
   bump: 'Bump and run', chip: 'Chip', pitch: 'Pitch', flop: 'Flop',
   runner: 'Runner', flighted: 'Flighted', standard: 'Standard', high: 'High',
@@ -116,28 +143,44 @@ export type ChipFlight = Readonly<{
  * this shot's own (per mph), since the swing hasn't changed.
  */
 export const chipFlight = (type: ChipType, carryYds: number, launchDeltaDeg = 0): ChipFlight => {
-  const base = measuredChipFlight(type, carryYds)
-  if (Math.abs(launchDeltaDeg) < 0.25) return base
-  const types = typesOf(familyOf(type))
+  const family = familyOf(type)
+  const carry = measuredChipFlight(type, carryYds).carryYds
+  const stock = flightAtLaunch(family, CHIP_LAUNCH_DEG[type], carry)
+  if (Math.abs(launchDeltaDeg) < 0.25) return stock
+  const moved = flightAtLaunch(family, CHIP_LAUNCH_DEG[type] + launchDeltaDeg, carry)
+  if (!(stock.ballSpeedMph > 0)) return moved
+  return {
+    ...moved,
+    spinRpm: (stock.spinRpm / stock.ballSpeedMph) * moved.ballSpeedMph,
+    landing: { ...moved.landing, spinRpm: (stock.landing.spinRpm / stock.ballSpeedMph) * moved.ballSpeedMph },
+  }
+}
+
+/**
+ * The family's flight at this launch, read between the two measured flights either side of it:
+ * speed, landing and spin per mph all move together, as they do from one club to the next.
+ */
+const flightAtLaunch = (family: ShotFamily, launchDeg: number, carryYds: number): ChipFlight => {
+  const types = typesOf(family)
   const highest = types[types.length - 1]
-  const launch = Math.max(CHIP_LAUNCH_DEG[types[0]], Math.min(CHIP_LAUNCH_DEG[highest], CHIP_LAUNCH_DEG[type] + launchDeltaDeg))
-  const upper = types.find((t) => CHIP_LAUNCH_DEG[t] >= launch) ?? highest
+  const launch = Math.max(MEASURED_LAUNCH_DEG[types[0]], Math.min(MEASURED_LAUNCH_DEG[highest], launchDeg))
+  const upper = types.find((t) => MEASURED_LAUNCH_DEG[t] >= launch) ?? highest
   const lower = types[Math.max(0, types.indexOf(upper) - 1)]
-  if (upper === lower) return base
-  const a = measuredChipFlight(lower, base.carryYds)
-  const b = measuredChipFlight(upper, base.carryYds)
-  const t = (launch - CHIP_LAUNCH_DEG[lower]) / (CHIP_LAUNCH_DEG[upper] - CHIP_LAUNCH_DEG[lower])
+  const b = measuredChipFlight(upper, carryYds)
+  if (upper === lower || launch >= MEASURED_LAUNCH_DEG[upper]) return { ...b, carryYds }
+  const a = measuredChipFlight(lower, carryYds)
+  const t = (launch - MEASURED_LAUNCH_DEG[lower]) / (MEASURED_LAUNCH_DEG[upper] - MEASURED_LAUNCH_DEG[lower])
+  if (t <= 0) return { ...a, carryYds }
   const mix = (x: number, y: number) => x + (y - x) * t
   const ballSpeedMph = mix(a.ballSpeedMph, b.ballSpeedMph)
-  const spinPerMph = base.spinRpm / base.ballSpeedMph
   return {
-    carryYds: base.carryYds,
+    carryYds,
     ballSpeedMph,
-    spinRpm: spinPerMph * ballSpeedMph,
+    spinRpm: mix(a.spinRpm / a.ballSpeedMph, b.spinRpm / b.ballSpeedMph) * ballSpeedMph,
     landing: {
       speedMph: mix(a.landing.speedMph, b.landing.speedMph),
       descentDeg: mix(a.landing.descentDeg, b.landing.descentDeg),
-      spinRpm: (base.landing.spinRpm / base.ballSpeedMph) * ballSpeedMph,
+      spinRpm: mix(a.landing.spinRpm / a.ballSpeedMph, b.landing.spinRpm / b.ballSpeedMph) * ballSpeedMph,
     },
   }
 }

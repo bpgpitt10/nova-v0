@@ -1,4 +1,4 @@
-import { CHIP_LABEL, WEDGE_NOTE, chipLieRead, defaultChip, familyOf, type ChipOption, type ChipType, type LandingSurface, type WedgeType } from '../liveCaddie/chipOptions'
+import { CHIP_LABEL, CHIP_NOTE, WEDGE_NOTE, chipClubHint, chipLieRead, defaultChip, familyOf, type ChipOption, type ChipType, type LandingSurface, type WedgeType } from '../liveCaddie/chipOptions'
 import './ChipOptionsCard.css'
 
 /**
@@ -196,7 +196,7 @@ export default function ChipOptionsCard({
               className={`chip-row is-${option.verdict}${edgeUnclear(option) ? ' is-edge-unclear' : ''}${option === nearest ? ' is-nearest' : ''}${option.type === shown ? ' is-shown' : ''}`}
               onClick={() => onShow(option.type)}
             >
-              <span className="chip-row__name">{CHIP_LABEL[option.type]}<small>{option.launchDeg}&deg;</small></span>
+              <span className="chip-row__name">{CHIP_LABEL[option.type]}<small>{option.launchDeg}&deg;{wedge ? null : <> · {chipClubHint(option.launchDeg)}</>}</small></span>
               <span className="chip-row__num">{yd(playsFor(option))}</span>
               <span className="chip-row__num">{yd(option.runYds)}</span>
               <span className="chip-row__tag">{tagFor(option)}</span>
@@ -319,6 +319,9 @@ export default function ChipOptionsCard({
           {/* In the same faded text: what the flight is, and why it is or isn't the shot here. */}
           {wedge && current ? (
             <em>{WEDGE_NOTE[current.type as WedgeType].what} · usually {WEDGE_NOTE[current.type as WedgeType].usually}</em>
+          ) : null}
+          {!wedge && current ? (
+            <em>{CHIP_NOTE[current.type as keyof typeof CHIP_NOTE]} · usually a {chipClubHint(current.launchDeg + (lie?.launchDeltaDeg ?? 0))}</em>
           ) : null}
           {current && current.reason && (current.verdict === 'not-needed' || current.verdict === 'short' || current.verdict === 'good') ? (
             <em>{current.reason}</em>

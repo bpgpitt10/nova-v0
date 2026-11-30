@@ -1,6 +1,7 @@
 import { CompanionChip } from './CompanionChip'
 import { CompanionUpdateNotice } from './CompanionUpdateNotice'
 import { CourseLoadsNotice } from './CourseLoadsNotice'
+import { CompanionDownloadHeadsUp } from './CompanionDownloadHeadsUp'
 import { AccountGsproPlayer, useKnownGsproPlayers } from './AccountGsproPlayer'
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import looperLogo from '../assets/LooperLogo.webp'
@@ -465,6 +466,7 @@ export default function LooperAuthGate({ children }: Props) {
     const myName = (gsproPlayers ?? []).filter((player) => player.mine).map((player) => player.name).filter(Boolean).join(', ') || null
     return (
       <>
+        <CompanionDownloadHeadsUp />
         {user ? <CompanionUpdateNotice /> : null}
         {user ? <CourseLoadsNotice /> : null}
         {user ? (

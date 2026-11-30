@@ -1,3 +1,4 @@
+import { GSPRO_PLAYER_EVENT } from '../lib/gsproPlayers'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { BagTopBar } from '../components/BagNav'
 import GsproPlayerLine from '../components/GsproPlayerLine'
@@ -185,6 +186,13 @@ type LoadState =
 
 function useRoundData() {
   const [state, setState] = useState<LoadState>({ status: 'loading' })
+  // Changing "your GSPro player" changes whose rounds these are: load again.
+  const [playerNonce, setPlayerNonce] = useState(0)
+  useEffect(() => {
+    const onPlayers = () => setPlayerNonce((value) => value + 1)
+    window.addEventListener(GSPRO_PLAYER_EVENT, onPlayers)
+    return () => window.removeEventListener(GSPRO_PLAYER_EVENT, onPlayers)
+  }, [])
   useEffect(() => {
     let cancelled = false
     void (async () => {
@@ -205,7 +213,7 @@ function useRoundData() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [playerNonce])
   return state
 }
 
