@@ -21,6 +21,7 @@ import { myPartOfRound } from './gsproPlayers'
 import { syncRoundSettingsToCloud } from './roundSettings'
 import type { Club } from './bagConfig'
 import { loadSavedSessions } from './sessions'
+import { loadQuickBagPrior } from './quickBagStore'
 import {
   clearArmedLiveClub,
   inferClubForGsproShot,
@@ -312,6 +313,7 @@ const annotateNewShots = ({
   if (newShots.length === 0) return { round, changed: false, consumedArmedClub: false }
 
   const sessions = loadSavedSessions()
+  const quickBag = loadQuickBagPrior()
   const armed = allowArm ? loadArmedLiveClub() : null
   const usableArmed = armed && isFreshArmedSelection(armed.armedAt, observedAt) ? armed : null
   if (armed && !usableArmed) clearArmedLiveClub()
@@ -324,7 +326,7 @@ const annotateNewShots = ({
   const shots = round.shots.map((archived) => {
     if (!orderedNewKeys.has(archived.key)) return archived
     const raw = rawShotPayload(archived)
-    const inference = inferClubForGsproShot(sessions, raw, observedAt)
+    const inference = inferClubForGsproShot(sessions, raw, observedAt, quickBag)
     const shouldApplyArm = mayConsumeArm && usableArmed != null
     if (shouldApplyArm) {
       mayConsumeArm = false
