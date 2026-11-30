@@ -10,7 +10,8 @@ import {
   LIVE_CADDIE_ARMED_CLUB_STORAGE_KEY,
   persistWorkingCacheValueForActiveUser,
 } from './localUserScope'
-import { buildShotProfilesForIdentity } from './shotProfiles'
+import { buildShotProfilesForIdentity, type ShotProfileSnapshot } from './shotProfiles'
+import type { QuickBagPrior } from './quickBag'
 import { parseDecisionOptions, type DecisionOption } from '../liveCaddie/decisionOptions'
 
 export const LIVE_CADDIE_ARMED_CLUB_UPDATED_EVENT = 'looper-live-caddie-armed-club-updated'
@@ -235,10 +236,39 @@ const emptyInference = (evaluatedAt: string): ClubInferenceResult => ({
   metricsUsed: [],
 })
 
+/**
+ * A bag club with too few shots of its own is compared with its Quick Bag
+ * numbers, counted as this many shots (as the engine counts the prior).
+ */
+const QUICK_BAG_SUPPORT_SHOTS = 4
+
+const quickBagProfile = (prior: QuickBagPrior | null, club: Club): ShotProfileSnapshot | null => {
+  const clubPrior = prior?.clubs.find((candidate) => candidate.club === club)
+  if (!clubPrior) return null
+  return {
+    key: 'likely',
+    carry: clubPrior.carryYds,
+    carryVariability: clubPrior.carrySigmaYds,
+    total: clubPrior.totalYds,
+    totalVariability: clubPrior.totalSigmaYds,
+    ballSpeed: clubPrior.launch.ballSpeedMph,
+    launch: clubPrior.launch.vlaDeg,
+    spin: clubPrior.launch.totalSpinRpm,
+  }
+}
+
+/**
+ * `quickBag`: the player's Quick Bag. Without it, only clubs with 3+ shots of
+ * their own could be guessed, so a player with history for 3 of 14 clubs had
+ * every swing put on one of those 3 (29 Nov: Driver, 6i or GW for 458 shots,
+ * GW for carries from 24 to 238 yd). With it, the other bag clubs compete on
+ * their Quick Bag numbers.
+ */
 export const inferClubForGsproShot = (
   sessions: readonly SavedSession[],
   shot: BrowserGsproCourseArchiveShot,
   evaluatedAt = new Date().toISOString(),
+  quickBag: QuickBagPrior | null = null,
 ): ClubInferenceResult => {
   // A putt is a putt; GSPro repeats the previous swing's numbers on its record,
   // which made a wedge the guess for every putt.
@@ -255,12 +285,10 @@ export const inferClubForGsproShot = (
 
   const candidates = configuredClubs().flatMap((club) => {
     const historicalShots = sessionShotsForClub(sessions, club)
-    if (historicalShots.length < 3) return []
-
-    const profile = buildShotProfilesForIdentity({
-      shots: historicalShots,
-      club,
-    }).mostLikely
+    const measured = historicalShots.length >= 3
+    const profile = measured
+      ? buildShotProfilesForIdentity({ shots: historicalShots, club }).mostLikely
+      : quickBagProfile(quickBag, club)
     if (!profile) return []
 
     const result = inferenceScore([
@@ -309,18 +337,21 @@ export const inferClubForGsproShot = (
 
     // Slightly temper tiny historical samples without allowing support volume
     // to overwhelm the actual launch/distance similarity.
-    const supportPrior = Math.min(1, Math.sqrt(historicalShots.length / 10))
+    const supportPrior = Math.min(1, Math.sqrt((measured ? historicalShots.length : QUICK_BAG_SUPPORT_SHOTS) / 10))
     const likelihood = Math.exp(-0.5 * result.score) * supportPrior
     return [{
       club,
       score: result.score,
       likelihood,
       supportShots: historicalShots.length,
+      measured,
       metricsUsed: result.metricsUsed,
     }]
   })
 
-  if (candidates.length === 0) return emptyInference(evaluatedAt)
+  // The Quick Bag fills gaps between measured clubs; it doesn't start guessing
+  // for a player with no shots of their own yet (unchanged).
+  if (!candidates.some((candidate) => candidate.measured)) return emptyInference(evaluatedAt)
 
   const denominator = candidates.reduce((sum, candidate) => sum + candidate.likelihood, 0)
   const ranked = candidates
