@@ -27,9 +27,13 @@ import {
   type CourseLoadRow,
   type GolfCourseSearchResult,
 } from '../courseLoading/courseLoads'
-import { crosswalkDecision, crosswalkForGsproKey, crosswalkForGsproKeys, type CrosswalkDecision, type CrosswalkRow } from '../courseLoading/courseCrosswalk'
+import {
+  crosswalkDecision, crosswalkForGsproKey, crosswalkForGsproKeys, crosswalkForOutlines, yourGsproCourseForOutline,
+  type CrosswalkDecision, type CrosswalkRow, type OutlineCrosswalkRow,
+} from '../courseLoading/courseCrosswalk'
 import './LoadCoursePage.css'
 import { LooperTagline } from '../components/LooperTagline'
+import { gsproCoursesToAsk } from '../courseLoading/gsproLinkQuestion'
 import { BASIC_CADDIE_MISSING, BASIC_CADDIE_WORKS } from '../lib/basicCaddie'
 
 const ACTIVE = new Set(['queued', 'running', 'publishing'])
@@ -182,6 +186,66 @@ function LinkToLoaded({ course, onLinked }: Readonly<{
   )
 }
 
+const NOT_MINE_KEY = 'looper.load-course.not-my-gspro-course.v1'
+
+const readNotMine = (): string[] => {
+  try {
+    const raw = window.localStorage.getItem(NOT_MINE_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * A course loaded by name that none of the player's GSPro courses leads to: ask which one it
+ * is and save the answer as a GSPro link, so rounds there use the loaded map.
+ */
+function WhichGsproCourse({ load, options, onDone }: Readonly<{
+  load: Readonly<{ id: string; slug: string; course_name: string }>
+  options: readonly LooperCompanionInstalledCourse[]
+  onDone: (message: string | null) => void
+}>) {
+  const best = options[0] && courseNameMatchScore(options[0].courseName, load.course_name) >= 0.3 ? options[0].courseKey : ''
+  const [choice, setChoice] = useState(best)
+  const [saving, setSaving] = useState(false)
+  const save = async () => {
+    const course = options.find((o) => o.courseKey === choice)
+    if (!course) return
+    setSaving(true)
+    try {
+      await linkGsproCourse({ gsproCourseKey: course.courseKey, gsproCourseName: course.courseName, courseSlug: load.slug })
+      onDone(`Linked your GSPro course ${course.courseName || course.courseKey} to ${load.course_name}.`)
+    } catch (error) {
+      onDone(`Couldn't save the link: ${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      setSaving(false)
+    }
+  }
+  const notMine = () => {
+    try {
+      window.localStorage.setItem(NOT_MINE_KEY, JSON.stringify([...readNotMine(), load.id].slice(-50)))
+    } catch {
+      // Asked again next time; nothing else lost.
+    }
+    onDone(null)
+  }
+  return (
+    <span className="load-course-link">
+      <span className="load-course-outcome">Which of your GSPro courses is this?</span>
+      <select value={choice} onChange={(event) => setChoice(event.target.value)} aria-label="Your GSPro course">
+        <option value="">Pick a course…</option>
+        {options.map((o) => <option key={o.courseKey} value={o.courseKey}>{o.courseName || o.courseKey}</option>)}
+      </select>
+      <button type="button" disabled={!choice || saving} onClick={() => { void save() }}>
+        {saving ? 'Linking…' : 'Link'}
+      </button>
+      <button type="button" className="load-course-unlink" onClick={notMine}>Not one of mine</button>
+    </span>
+  )
+}
+
 // Courses with a loaded map. A course that only plays from GSPro's own file
 // (no map yet) is not loaded: it keeps its Load button (11/4, Brian: "it
 // doesn't let me load anything").
@@ -303,6 +367,8 @@ export default function LoadCoursePage() {
 
   // The course crosswalk for the installed courses: which ones are on the map at all.
   const [crosswalk, setCrosswalk] = useState<Map<string, CrosswalkRow>>(() => new Map())
+  // The crosswalk rows on the search results' map outlines.
+  const [outlineCrosswalk, setOutlineCrosswalk] = useState<readonly OutlineCrosswalkRow[]>([])
   useEffect(() => {
     if (!library?.length) return
     void crosswalkForGsproKeys(library.map((course) => course.courseKey))
@@ -311,6 +377,13 @@ export default function LoadCoursePage() {
   }, [library])
 
   const latestFor = (slug: string) => loads.find((row) => row.slug === slug) ?? null
+  const [notMine, setNotMine] = useState<ReadonlySet<string>>(() => new Set(readNotMine()))
+  const askFor = (row: CourseLoadRow) => {
+    if (notMine.has(row.id)) return null
+    return gsproCoursesToAsk(row, library ?? [],
+      (key) => resolveCourseIdFromGsproName(key, { includeGsproOnly: false }),
+      (slug) => courseRegistry.find((entry) => entry.slug === slug && entry.source !== 'gspro-only')?.id ?? null)
+  }
   const courseIdFor = (slug: string): CourseId | null =>
     (courseRegistry.find((entry) => entry.slug === slug)?.id as CourseId | undefined) ?? null
 
@@ -465,7 +538,12 @@ export default function LoadCoursePage() {
   const runSearch = async (text = query) => {
     setSearching(true)
     try {
-      setResults(await searchGolfCourses(text))
+      const found = await searchGolfCourses(text)
+      setResults(found)
+      setOutlineCrosswalk([])
+      // Which of these are one of the player's GSPro courses (27 Nov: Wildwood Green, loaded by
+      // name, never got linked to WildwoodGreen_GSP, so its rounds ran without the map).
+      void crosswalkForOutlines(found).then(setOutlineCrosswalk).catch(() => undefined)
     } catch (error) {
       setMessage(error instanceof CourseSearchBusyError
         ? 'Course search is busy right now. Wait a minute and search again.'
@@ -641,15 +719,18 @@ export default function LoadCoursePage() {
           {(results ?? []).map((result) => {
             const slug = courseSlugFromName(result.name)
             const key = `${result.osmType}/${result.osmId}`
+            const yours = linkedGspro ? null : yourGsproCourseForOutline(outlineCrosswalk, result, library ?? [])
             return (
               <li key={key}>
                 <div>
                   <strong>{result.name}</strong>
                   <span>{result.location}</span>
+                  {yours ? <span className="load-course-yours">This is your GSPro course {yours.courseName}</span> : null}
                 </div>
                 {rowAction(slug, key, () => {
                   void queue(key, { name: result.name, location: result.location, lat: result.lat, lon: result.lon,
-                    osmType: result.osmType, osmId: result.osmId, gsproCourseKey: linkedGspro?.courseKey ?? null })
+                    osmType: result.osmType, osmId: result.osmId,
+                    gsproCourseKey: linkedGspro?.courseKey ?? yours?.courseKey ?? null })
                   // One link, one load.
                   setLinkedGspro(null)
                 })}
@@ -722,6 +803,19 @@ export default function LoadCoursePage() {
                   <strong>{row.course_name}</strong>
                   <span>{row.location ?? ''}</span>
                   {loadOutcome(row).detail && !ACTIVE.has(row.status) ? <span className="load-course-outcome">{loadOutcome(row).detail}</span> : null}
+                  {(() => {
+                    const options = askFor(row)
+                    return options && row.slug ? (
+                      <WhichGsproCourse
+                        load={{ id: row.id, slug: row.slug, course_name: row.course_name }}
+                        options={options}
+                        onDone={(text) => {
+                          if (text) setMessage(text)
+                          else setNotMine(new Set(readNotMine()))
+                        }}
+                      />
+                    ) : null
+                  })()}
                 </div>
                 <span className={row.status === 'failed' ? 'load-course-failed' : row.status === 'ready' ? 'load-course-ready' : 'load-course-progress'}>
                   {statusText(row)}

@@ -195,6 +195,11 @@
   font-size: 13px;
 }
 
+.load-course-list li > div .load-course-yours {
+  color: #8fd19e;
+  font-weight: 600;
+}
+
 .load-course-list button,
 .load-course-search button {
   padding: 7px 16px;
