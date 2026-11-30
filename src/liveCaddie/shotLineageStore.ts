@@ -367,9 +367,15 @@ const handleArmedClubChanged = () => {
     if (!armed) return
     const store = loadLiveCaddieLineageStore()
     const lineageRoundId = ensureActiveRound(store, armed.armedAt)
+    // A spot rebuilt for a shot already hit ('gspro-inferred-pre', usually the
+    // holing putt) is written after the next tee's spot, so it is the newest
+    // record but never where the ball is now. Picks on the next tee were saved
+    // on it: 24 tee picks in 30 days sat on the last hole's green, under 2 yd out.
     const currentState = newestRecord(
       store,
-      (record) => record.lineageRoundId === lineageRoundId && record.recordType === 'state',
+      (record) => record.lineageRoundId === lineageRoundId
+        && record.recordType === 'state'
+        && record.payload.source !== 'gspro-inferred-pre',
     )
     if (!currentState) return
 
