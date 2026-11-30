@@ -242,6 +242,51 @@ LIVE_SETTINGS = (
 )
 MAX_GROUND_POINTS = 600
 
+# What Muni saved for the round itself (30 Nov): the green speed, firmness, wind and what each lie takes
+# off the ball. The live snapshot only has the names ("Breezy"); these are the numbers.
+ROUND_CONDITION_COLUMNS = (
+    "green_stimp", "green_firmness", "fairway_firmness", "altitude_feet", "temperature",
+    "wind_direction", "wind_speed", "wind_speed_mph", "wind_toward_deg", "wind_speed_min_mph", "wind_speed_max_mph",
+    "wind_direction_range_deg", "wind_gust_mph", "enable_surface_penalties", "enable_lie_angles",
+    "lie_angle_strength_pct", "putt_roll_percent", "turf_wetness_pct",
+)
+SURFACE_COLUMNS = ("firmness_in", "speed_ft", "grass_mm", "lie_speed_kept_pct", "lie_spin_kept_pct")
+
+
+def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    try:
+        return {row[1] for row in conn.execute(f"pragma table_info({table})")}
+    except sqlite3.Error:
+        return set()
+
+
+def _round_conditions(conn: sqlite3.Connection, round_id: str | None, settings: dict[str, Any]) -> dict[str, Any]:
+    """The round's own settings and per-lie penalties. Older Muni stores without a column just leave it out."""
+    out: dict[str, Any] = {"round": {}, "surfaces": {}}
+    if round_id:
+        have = _columns(conn, "rounds")
+        wanted = [name for name in ROUND_CONDITION_COLUMNS if name in have]
+        if wanted:
+            row = conn.execute(f"select {', '.join(wanted)} from rounds where id = ?", (round_id,)).fetchone()
+            if row is not None:
+                out["round"] = {name: row[index] for index, name in enumerate(wanted) if row[index] is not None}
+        have = _columns(conn, "round_surface_settings")
+        wanted = [name for name in SURFACE_COLUMNS if name in have]
+        if wanted and "surface" in have:
+            for row in conn.execute(f"select surface, {', '.join(wanted)} from round_surface_settings where round_id = ?", (round_id,)):
+                out["surfaces"][str(row[0])] = {name: row[index + 1] for index, name in enumerate(wanted) if row[index + 1] is not None}
+    # Not in the tables (an older store): the snapshot's own copy.
+    if not out["surfaces"] and isinstance(settings.get("turf"), dict):
+        for surface, values in settings["turf"].items():
+            if isinstance(values, dict) and "lieSpeedKeptPct" in values:
+                out["surfaces"][surface] = {"lie_speed_kept_pct": values.get("lieSpeedKeptPct"), "lie_spin_kept_pct": values.get("lieSpinKeptPct")}
+    if "wind_speed_min_mph" not in out["round"] and isinstance(settings.get("wind"), dict):
+        wind = settings["wind"]
+        for source, name in (("speedMinMph", "wind_speed_min_mph"), ("speedMaxMph", "wind_speed_max_mph"), ("directionRangeDeg", "wind_direction_range_deg")):
+            if wind.get(source) is not None:
+                out["round"][name] = wind[source]
+    return out
+
 
 def _xyz(value: Any) -> list[float] | None:
     try:
@@ -313,6 +358,7 @@ def read_live(db_copy: Path) -> dict[str, Any] | None:
             "settings": {key: settings.get(key) for key in LIVE_SETTINGS if key in settings},
             "lastShot": last,
             "groundPoints": ground,
+            "conditions": _round_conditions(conn, round_id, settings),
         }
     finally:
         conn.close()

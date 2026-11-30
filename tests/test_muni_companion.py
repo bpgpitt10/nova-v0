@@ -24,7 +24,11 @@ def make_store(root: Path) -> Path:
     conn = sqlite3.connect(db)
     conn.executescript("""
         create table rounds (id text primary key, profile_id text, course_id text, tee_id text, green_stimp real,
-            gimme_radius text, started_at text not null, completed_at text, sync_status text);
+            gimme_radius text, started_at text not null, completed_at text, sync_status text,
+            green_firmness text, wind_direction text, wind_speed text, wind_toward_deg real,
+            wind_speed_min_mph real, wind_speed_max_mph real, wind_direction_range_deg real);
+        create table round_surface_settings (round_id text, surface text, firmness_in real, speed_ft real, grass_mm real,
+            lie_speed_kept_pct real, lie_spin_kept_pct real);
         create table round_holes (id text primary key, round_id text, hole_number integer, pin_x real, pin_y real, pin_z real);
         create table shots (id text primary key, round_id text, round_hole_id text, shot_number integer, is_putt integer,
             is_auto integer, is_mulligan integer, club_used text, ball_speed real, hla real, start_x real, start_y real,
@@ -34,7 +38,10 @@ def make_store(root: Path) -> Path:
         create table round_sessions (id text primary key, status text, course_id text, course_display_name text,
             current_hole_number integer, snapshot text, created_at text, updated_at text);
     """)
-    conn.execute("insert into rounds values (?,?,?,?,?,?,?,?,?)", (ROUND, "p1", COURSE, "Blue", 10, "autoPutt", "1795921822", None, "synced"))
+    conn.execute("insert into rounds values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                 (ROUND, "p1", COURSE, "Blue", 10, "autoPutt", "1795921822", None, "synced", "normal", "north", "breezy", 0.0, 8.0, 12.0, 22.5))
+    conn.execute("insert into round_surface_settings values (?, 'semiRough', 0.47, 2.77, 25, 97, 95)", (ROUND,))
+    conn.execute("insert into round_surface_settings values (?, 'rough', 0.62, 1.52, 50, 92, 85)", (ROUND,))
     conn.execute("insert into round_holes values ('h1', ?, 1, 92581, 35715, 582)", (ROUND,))
     conn.execute("insert into shots values ('s1', ?, 'h1', 1, 0, 0, 0, 'DR', 120.9, 1.2, 66338, 37757, 1101, 84706, 37463, 900,"
                  " 'tee', 'rough', 287.9, 88.2, '1795921854', 0, null)", (ROUND,))
@@ -111,6 +118,13 @@ class MuniFilesTests(unittest.TestCase):
         self.assertEqual(live["lastShot"]["end_surface"], "rough")
         self.assertEqual(live["course"]["osm"], {"type": "way", "id": "51854019"})
         self.assertTrue(len(live["groundPoints"]) >= 2)
+        # The round's own numbers: green speed, the wind's range and what each lie takes off the ball.
+        self.assertEqual(live["conditions"]["round"]["green_stimp"], 10)
+        self.assertEqual(live["conditions"]["round"]["wind_speed_min_mph"], 8.0)
+        self.assertEqual(live["conditions"]["round"]["wind_speed_max_mph"], 12.0)
+        self.assertEqual(live["conditions"]["round"]["wind_toward_deg"], 0.0)
+        self.assertEqual(live["conditions"]["surfaces"]["semiRough"]["lie_speed_kept_pct"], 97)
+        self.assertEqual(live["conditions"]["surfaces"]["rough"]["lie_spin_kept_pct"], 85)
         text = json.dumps(live)
         self.assertNotIn("someone@example.com", text)
         self.assertNotIn("secret-token", text)
