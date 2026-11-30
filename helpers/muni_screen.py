@@ -206,12 +206,14 @@ def read_muni_frame(frame: np.ndarray, ocr: Ocr, *, wind: bool = True) -> dict[s
 
 
 def _ocr(png: bytes, whitelist: str) -> str:
-    """Numbers: the bundled reader, told they are numbers. Words: Windows' own reader first."""
+    """Numbers: the bundled reader first, told they are numbers. Words: Windows' own reader first."""
     import gspro_native_wind_ocr as wind
-    result = {"status": "error"} if whitelist else wind._ocr_png_with_windows(png)
-    if result.get("status") != "ok" or not result.get("rawText"):
-        result = wind._ocr_png_with_tesseract(png, psm=7, whitelist=whitelist)
-    return str(result.get("rawText") or "") if result.get("status") == "ok" else ""
+    readers = (lambda: wind._ocr_png_with_tesseract(png, psm=7, whitelist=whitelist), lambda: wind._ocr_png_with_windows(png))
+    for reader in (readers if whitelist else readers[::-1]):
+        result = reader()
+        if result.get("status") == "ok" and result.get("rawText"):
+            return str(result["rawText"])
+    return ""
 
 
 def read_muni_screen(*, wind: bool = True) -> dict[str, Any]:
