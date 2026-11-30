@@ -14,6 +14,7 @@ import { NativeGkdError, parseGkdLayout } from '../courseGeometry/nativeGkd'
 import { getActiveBagClubIds } from './bagConfig'
 import { buildYardageBook } from './bagYardageBook'
 import { getActiveLocalUserId } from './localUserScope'
+import { isOtherPlayersShot, loadPlayerClaims, notMinePlayerNames } from './gsproPlayers'
 import { loadLiveGsproRoundArchive, removeRoundsFromLiveGsproArchive } from './liveGsproRoundArchive'
 import {
   recordFromArchivedShot,
@@ -68,12 +69,15 @@ type RoundCountState = RoundCountChoice | 'deleted'
 type CloudRoundRow = { gspro_round_id: number; count_state?: RoundCountState | null }
 
 let cloudRoundRows: CloudRoundRow[] = []
+// Players this account said are not theirs: their shots, saved before that choice, are left out.
+let otherPlayers: ReadonlySet<string> = new Set()
 
 const loadCloudRecords = async (): Promise<RoundShotRecord[] | null> => {
   if (!isSupabaseConfigured()) return null
   const user = await getCurrentLooperUser()
   if (!user) return null
   const client = await getSupabaseClient()
+  otherPlayers = notMinePlayerNames(await loadPlayerClaims(user.id, { fresh: true }).catch(() => new Map()))
   const rounds = await awaitQuery<CloudRoundRow[]>(
     client
       .from<CloudRoundRow[]>('live_course_rounds')
@@ -93,18 +97,17 @@ const loadCloudRecords = async (): Promise<RoundShotRecord[] | null> => {
         .eq('user_id', user.id)
         .in('gspro_round_id', chunk),
     )
-    rows.forEach((row) => records.push(recordFromCloudRow(row)))
+    rows.forEach((row) => { if (!isOtherPlayersShot(row.raw_metrics, otherPlayers)) records.push(recordFromCloudRow(row)) })
   }
   return records
 }
 
 const loadLocalRecords = (): RoundShotRecord[] =>
   loadLiveGsproRoundArchive().rounds.flatMap((round) =>
-    round.shots.map((shot) => recordFromArchivedShot(shot)),
+    round.shots.filter((shot) => !isOtherPlayersShot(shot.rawMetrics, otherPlayers)).map((shot) => recordFromArchivedShot(shot)),
   )
 
 export const loadRoundRecords = async (): Promise<RoundRecordsResult> => {
-  let local = loadLocalRecords()
   let cloud: RoundShotRecord[] | null = null
   let cloudError: string | null = null
   try {
@@ -112,6 +115,8 @@ export const loadRoundRecords = async (): Promise<RoundRecordsResult> => {
   } catch (error) {
     cloudError = error instanceof Error ? error.message : 'Could not load rounds.'
   }
+  // After the cloud: it also learns which players are not this account's.
+  let local = loadLocalRecords()
   if (!cloud) return { records: local, source: 'local', cloudError, countStates: new Map(), cloudRoundIds: new Set() }
   const deleted = new Set(cloudRoundRows.filter((row) => row.count_state === 'deleted').map((row) => row.gspro_round_id))
   const countStates = new Map<number, RoundCountChoice>()
