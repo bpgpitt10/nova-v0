@@ -63,6 +63,30 @@ export const muniLieForNextShot = (payload: MuniLivePayload): string | null => {
 const osmCourseCache = new Map<string, CourseId | null>()
 
 /** Looper's load of the OpenStreetMap course Muni is playing, if the player has one. Never loads. */
+// Words that say nothing about which course it is.
+const GENERIC_COURSE_WORDS = new Set(['golf', 'club', 'course', 'country', 'the', 'at', 'of', 'and', 'resort', 'gc', 'cc', 'links', 'municipal', 'public'])
+const courseWords = (name: string) =>
+  name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter((word) => word && !GENERIC_COURSE_WORDS.has(word))
+
+/**
+ * A mapped course whose name says the same thing once "Golf Club" and the like are dropped: Muni's
+ * "Farmlinks Golf Club" is Looper's "FarmLinks at Pursell Farms" (alias "FarmLinks"). Only when
+ * exactly one course fits; the pins-on-greens fit afterwards refuses a wrong one.
+ */
+export const looperCourseByLooseName = (name: string): CourseId | null => {
+  const wanted = courseWords(name)
+  if (wanted.length === 0) return null
+  const fits = courseRegistry.filter((course) => {
+    if (course.source === 'gspro-only') return false
+    const names = [course.name, ...((course as { gsproAliases?: readonly string[] }).gsproAliases ?? [])]
+    return names.some((candidate) => {
+      const words = courseWords(candidate)
+      return words.length > 0 && words.length === wanted.length && words.every((word) => wanted.includes(word))
+    })
+  })
+  return fits.length === 1 ? fits[0].id as CourseId : null
+}
+
 export const looperCourseForMuni = async (payload: MuniLivePayload): Promise<CourseId | null> => {
   const osm = payload.course?.osm
   const name = payload.course?.name ?? payload.courseName ?? ''
@@ -83,7 +107,7 @@ export const looperCourseForMuni = async (payload: MuniLivePayload): Promise<Cou
   }
   if (!found && name) found = resolveCourseIdFromGsproName(name, { includeGsproOnly: false })
     ?? (courseRegistry.find((c) => c.source !== 'gspro-only' && c.name.trim().toLowerCase() === name.trim().toLowerCase())?.id as CourseId | undefined)
-    ?? null
+    ?? looperCourseByLooseName(name)
   osmCourseCache.set(key, found)
   return found
 }
