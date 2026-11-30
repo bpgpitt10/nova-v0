@@ -7,6 +7,7 @@
  * round's pins (muniCourseMatch), and publishes the same snapshot Live Caddie gets from GSPro's
  * files, with the ball and pin exact. Nothing here writes to Muni or to the player's rounds.
  */
+import { muniLieLabel } from './muniConditions'
 import { readLooperCompanionMuniLive } from '../adapters/looperCompanion'
 import type { BrowserGsproCourseSnapshot } from '../adapters/browserGsproCourseState'
 import type { BrowserGsproCourseStatus } from '../adapters/browserGsproCourseStateCore'
@@ -36,6 +37,8 @@ export type MuniLivePayload = {
   pins?: Record<string, MuniCm>
   settings?: Record<string, unknown>
   lastShot?: { id?: string; hole_number?: number; shot_number?: number; end_surface?: string | null } | null
+  /** The round's own numbers (companion from 30 Nov): rounds columns, and each lie's speed and spin kept. */
+  conditions?: { round?: Record<string, unknown>; surfaces?: Record<string, Record<string, unknown>> } | null
   groundPoints?: MuniCm[]
   course?: { name?: string | null; osm?: { type: string; id: string } | null } | null
 }
@@ -54,10 +57,19 @@ const SURFACE_LABEL: Readonly<Record<number, string>> = { 18: 'tee', 2: 'fairway
 /** The lie for the next shot: the tee on shot 1, else where the last shot of this hole ended. */
 export const muniLieForNextShot = (payload: MuniLivePayload): string | null => {
   if ((payload.shotNumber ?? 1) <= 1) return 'tee'
+  const raw = muniRawLieForNextShot(payload)
+  if (!raw) return null
+  // Muni's own name first (semi-rough is its own lie), then the surface code.
+  const code = muniSurfaceCode(raw)
+  return muniLieLabel(raw) ?? (code == null ? null : SURFACE_LABEL[code] ?? null)
+}
+
+/** Muni's own name for the lie the next shot is hit from ("semi_rough"); null on the tee or unknown. */
+export const muniRawLieForNextShot = (payload: MuniLivePayload): string | null => {
+  if ((payload.shotNumber ?? 1) <= 1) return null
   const last = payload.lastShot
   if (!last || last.hole_number !== payload.holeNumber) return null
-  const code = muniSurfaceCode(last.end_surface)
-  return code == null ? null : SURFACE_LABEL[code] ?? null
+  return last.end_surface ?? null
 }
 
 const osmCourseCache = new Map<string, CourseId | null>()

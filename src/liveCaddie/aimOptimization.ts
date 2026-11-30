@@ -1,3 +1,4 @@
+import type { GivenSurfaceFactors } from './surfaceResponse'
 import { classifyPoint, fairwayCorridorAtForwardY } from '../courseGeometry/geometry'
 import { classifyTacticalLandingPoint } from '../courseGeometry/tacticalClassification'
 import { makeRollLandingTransform } from './rollModel'
@@ -94,6 +95,8 @@ export type AimLabEnvironment = {
   airAltitudeSource?: string
   /** Authoritative current GSPro lie surface. OSM remains the landing-outcome classifier. */
   surfaceOverride?: string | null
+  /** The sim's own lie penalty for the ball's lie (Muni Golf), in place of GSPro's measured ones. */
+  surfaceLaunchFactors?: GivenSurfaceFactors | null
   /** Driver and Mini Driver are eligible ONLY when the tee shot is affirmed.
    * Live callers MUST pass the actual GSPro tee/shot state explicitly. */
   shotOrigin?: ShotOriginEligibility
@@ -484,6 +487,7 @@ const modelClubCarryAt = (
     {
       targetDistanceYds,
       surface: ballSurface,
+      surfaceFactors: environment.surfaceLaunchFactors ?? null,
       windMph: environment.windMph ?? 0,
       windRelativeDeg: environment.windRelativeDeg ?? 0,
       elevationDeltaFt: environment.elevationDeltaFt ?? 0,

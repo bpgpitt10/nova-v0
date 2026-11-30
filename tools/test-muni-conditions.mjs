@@ -1,0 +1,91 @@
+// EXPERIMENTAL Muni Golf (30 Nov): the round's own green speed, wind and lie penalties, as Brian's
+// first Muni round saved them (Jefferson District, Breezy from the south, greens at 10).
+import assert from 'node:assert/strict'
+import { createServer } from 'vite'
+
+const server = await createServer({ appType: 'custom', logLevel: 'silent', server: { middlewareMode: true } })
+try {
+  const { muniConditions, muniLieFactors, muniLieLabel } = await server.ssrLoadModule('/src/muni/muniConditions.ts')
+  const { muniLieForNextShot, muniRawLieForNextShot } = await server.ssrLoadModule('/src/muni/muniLiveState.ts')
+  const { surfaceResponseFromFactors, getSurfaceResponse } = await server.ssrLoadModule('/src/liveCaddie/surfaceResponse.ts')
+  const { modelShotContext } = await server.ssrLoadModule('/src/liveCaddie/shotContextModel.ts')
+  const { chipOptions } = await server.ssrLoadModule('/src/liveCaddie/chipOptions.ts')
+
+  const live = {
+    status: 'live', holeNumber: 2, shotNumber: 2,
+    settings: { windDirection: 'North', windSpeed: 'Breezy', greenStimp: 10, greenFirmness: 'Normal', fairwayFirmness: 'Normal' },
+    lastShot: { id: 's', hole_number: 2, shot_number: 1, end_surface: 'semi_rough' },
+    conditions: {
+      round: { green_stimp: 10, green_firmness: 'normal', fairway_firmness: 'normal', altitude_feet: 357, wind_direction: 'north', wind_speed: 'breezy',
+        wind_speed_mph: 10, wind_toward_deg: 0, wind_speed_min_mph: 8, wind_speed_max_mph: 12, wind_direction_range_deg: 22.5, enable_surface_penalties: 1 },
+      surfaces: {
+        fairway: { lie_speed_kept_pct: 100, lie_spin_kept_pct: 100 }, semiRough: { lie_speed_kept_pct: 97, lie_spin_kept_pct: 95 },
+        rough: { lie_speed_kept_pct: 92, lie_spin_kept_pct: 85 }, deepRough: { lie_speed_kept_pct: 84, lie_spin_kept_pct: 75 },
+        sand: { lie_speed_kept_pct: 95, lie_spin_kept_pct: 95 }, greensideSand: { lie_speed_kept_pct: 70, lie_spin_kept_pct: 80 },
+      },
+    },
+  }
+  const c = muniConditions(live)
+  assert.equal(c.stimp, 10)
+  assert.equal(c.greenFirmness, 'medium', "Muni's Normal is Looper's medium")
+  assert.equal(c.fairwayFirmness, 'medium')
+  assert.equal(c.altitudeFt, 357)
+  // Breezy: the middle of 8 to 12 mph. Muni's direction is where the wind blows TO (its HUD arrow on
+  // Jefferson 2, playing 51 deg, pointed up and left for "N"): north is a wind FROM the south.
+  assert.deepEqual(c.wind, { speedMph: 10, fromDeg: 180, speedRangeMph: [8, 12], directionRangeDeg: 22.5 })
+  // Lie: Muni's own name, Looper's label, Muni's own numbers.
+  assert.equal(muniRawLieForNextShot(live), 'semi_rough')
+  assert.equal(muniLieForNextShot(live), 'semi-rough')
+  assert.deepEqual(muniLieFactors(c, 'semi_rough'), { speed: 0.97, spin: 0.95 })
+  assert.deepEqual(muniLieFactors(c, 'deep_rough'), { speed: 0.84, spin: 0.75 })
+  assert.deepEqual(muniLieFactors(c, 'greenside_sand'), { speed: 0.7, spin: 0.8 })
+  assert.equal(muniLieFactors(c, 'fairway'), null, 'a clean lie has nothing to apply')
+  assert.equal(muniLieFactors(c, 'pine_straw'), null, "a lie Muni didn't list")
+  assert.equal(muniLieLabel('deep_rough'), 'deep-rough')
+  assert.equal(muniLieForNextShot({ ...live, shotNumber: 1 }), 'tee')
+  assert.equal(muniLieForNextShot({ ...live, lastShot: { ...live.lastShot, end_surface: 'rough' } }), 'rough')
+
+  // No wind, the name only (an older companion): still known. A name nobody has seen: unknown.
+  assert.equal(muniConditions({ status: 'live', settings: { windSpeed: 'NoWind', windDirection: 'North' } }).wind.speedMph, 0)
+  assert.equal(muniConditions({ status: 'live', settings: { windSpeed: 'Breezy', windDirection: 'SouthWest' } }).wind.fromDeg, 45)
+  assert.equal(muniConditions({ status: 'live', settings: { windSpeed: 'Hurricane', windDirection: 'North' } }).wind, null)
+  assert.equal(muniConditions({ status: 'idle' }), null)
+  // Penalties switched off in Muni: nothing to apply.
+  const off = muniConditions({ ...live, conditions: { ...live.conditions, round: { ...live.conditions.round, enable_surface_penalties: 0 } } })
+  assert.equal(muniLieFactors(off, 'rough'), null)
+
+  // Full shots: Muni's rough (92% speed, 85% spin) costs far less than GSPro's deep rough, and its
+  // semi-rough a little. The given numbers are used as they are.
+  const given = surfaceResponseFromFactors('rough', { speed: 0.92, spin: 0.85, source: 'Muni' })
+  assert.deepEqual(given.factors, { speed: 0.92, spin: 0.85, vla: 1 })
+  assert.equal(given.kind, 'rough')
+  assert.equal(surfaceResponseFromFactors('fairway', { speed: 1, spin: 1, source: 'Muni' }).kind, 'baseline')
+  const seven = { club: '7i', variant: 'Stock', stockCarryYds: 160, carrySigmaYds: 6, lateralBiasYds: 0, lateralSigmaYds: 8, supportShots: 30,
+    launchBallSpeedMph: 118, launchVlaDeg: 17.5, launchHlaDeg: 0, launchSpinRpm: 6400, launchSpinAxisDeg: 0 }
+  const carry = (surface, surfaceFactors) => modelShotContext(seven, { targetDistanceYds: 160, surface, surfaceFactors, windMph: 0, windRelativeDeg: 0, elevationDeltaFt: 0 }).modeledCarryYds
+  const clean = carry('fairway', null)
+  const muniSemi = carry('semi-rough', { speed: 0.97, spin: 0.95, source: 'Muni' })
+  const muniRough = carry('rough', { speed: 0.92, spin: 0.85, source: 'Muni' })
+  const muniDeep = carry('deep-rough', { speed: 0.84, spin: 0.75, source: 'Muni' })
+  const gsproDeep = carry('deep-rough', null)
+  assert.ok(clean - muniSemi > 1 && clean - muniSemi < 9, `semi-rough costs a few yards (${clean} -> ${muniSemi})`)
+  assert.ok(muniSemi > muniRough && muniRough > muniDeep, 'the deeper the lie, the shorter')
+  assert.ok(muniDeep > gsproDeep + 10, `Muni's deep rough (84%) is kinder than GSPro's to a 7 iron (${muniDeep} vs ${gsproDeep})`)
+  assert.ok(getSurfaceResponse('rough', { ballSpeedMph: 118, vlaDeg: 17.5 }).factors.spin < 0.85, "GSPro's own rough is untouched")
+
+  // Chips: the sim's own lie numbers in place of GSPro's rough (a third of the spin gone).
+  const setting = { green: { courseType: 'medium', greenFirmness: 'medium', stimp: 10 }, fairway: { courseType: 'medium', fairwayFirmness: 'medium' }, fromRough: false }
+  const probe = (at) => ({ surface: at < 4 ? 'fairway' : 'green', gradeToHole: 0 })
+  const pitchOf = (extra) => chipOptions(18, probe, { ...setting, ...extra }, 14).find((o) => o.type === 'pitch')
+  const cleanPitch = pitchOf({}), muniPitch = pitchOf({ lieFactors: { speed: 0.92, spin: 0.85 } }), gsproPitch = pitchOf({ fromRough: true })
+  assert.ok(muniPitch.runYds >= cleanPitch.runYds - 0.05, 'less spin never runs less')
+  // A little less spin barely moves a pitch: both sims' rough stay within a couple of yards of clean.
+  assert.ok(Math.abs(muniPitch.runYds - cleanPitch.runYds) < 2 && Math.abs(gsproPitch.runYds - cleanPitch.runYds) < 2,
+    `${cleanPitch.runYds} clean, ${muniPitch.runYds} Muni rough, ${gsproPitch.runYds} GSPro rough`)
+  assert.equal(muniPitch.swingLikeYds, null, 'a lie that keeps 92% needs no bigger-swing note')
+  const sandPitch = pitchOf({ fromSand: true, lieFactors: { speed: 0.7, spin: 0.8 } })
+  assert.ok(sandPitch.swingLikeYds > sandPitch.flight.carryYds * 1.5, `greenside sand keeps 70%: a much bigger swing (${sandPitch.swingLikeYds} for ${sandPitch.flight.carryYds})`)
+  console.log('muni conditions ok', clean.toFixed(0), muniSemi.toFixed(0), muniRough.toFixed(0), muniDeep.toFixed(0), 'gspro deep', gsproDeep.toFixed(0))
+} finally {
+  await server.close()
+}

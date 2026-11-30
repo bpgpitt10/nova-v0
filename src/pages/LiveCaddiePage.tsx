@@ -154,7 +154,8 @@ import {
 } from '../liveCaddie/voiceCommands'
 import LiveFollowDetails from './LiveFollowDetails'
 import './LiveCaddiePage.css'
-import { connectToMuniCourseState, type MuniCourseState } from '../muni/muniLiveState'
+import { connectToMuniCourseState, muniRawLieForNextShot, type MuniCourseState } from '../muni/muniLiveState'
+import { muniConditions, muniLieFactors, type MuniConditions } from '../muni/muniConditions'
 import { SIM_LABEL, loadSimChoice, resolveSim, saveSimChoice, type SimChoice } from '../muni/simChoice'
 import { outcomeTiles } from '../liveCaddie/outcomeShares'
 import { aimClickPoint } from '../liveCaddie/aimClickPoint'
@@ -310,7 +311,7 @@ export default function LiveCaddiePage() {
   const quickBagPrior = useQuickBagPrior()
   // Course type and firmness for the roll and green models: picked at Start a
   // Round, then GSPro's own once it has logged a shot of this round.
-  const { fairwayConditions, greenConditions, gsproAltitudeFt } = useGsproRoundConditions()
+  const gsproRoundConditions = useGsproRoundConditions()
   const [applyFairwayRoll] = useState(() => fairwayRollModelOn())
   const [livePrepared, setLivePrepared] = useState(false)
   const [liveStatus, setLiveStatus] = useState<BrowserGsproCourseStatus>('idle')
@@ -321,7 +322,7 @@ export default function LiveCaddiePage() {
   const [windRefreshing, setWindRefreshing] = useState(false)
   // "Refresh wind": GSPro's gusty wind swirls between shots (Brian, 11/4).
   const refreshWind = () => {
-    if (windRefreshing) return
+    if (windRefreshing || simRef.current !== 'gspro') return
     setWindRefreshing(true)
     void readLooperCompanionObservations(45000)
       .then((obs) => {
@@ -345,7 +346,26 @@ export default function LiveCaddiePage() {
     muniRunning: companionStatus?.muniRunning === true,
     gsproRunning: companionStatus?.gspro.status === 'connected',
   })
+  const simRef = useRef(sim)
+  simRef.current = sim
   const [muniCourse, setMuniCourse] = useState<MuniCourseState | null>(null)
+  // Muni's own numbers for the round in progress, and its name for the lie the ball is in.
+  const [muniRound, setMuniRound] = useState<{ conditions: MuniConditions | null; rawLie: string | null } | null>(null)
+  const muniNow = sim === 'muni' ? muniRound : null
+  // Beside Muni the round's settings are Muni's own (green speed, firmness, altitude). Muni has no grass
+  // type; Bermuda stands in. Beside GSPro: its log, or what was picked at Start a Round.
+  const muniStimp = muniNow?.conditions?.stimp ?? null
+  const muniGreenFirmness = muniNow?.conditions?.greenFirmness ?? null
+  const muniFairwayFirmness = muniNow?.conditions?.fairwayFirmness ?? null
+  const muniAltitudeFt = muniNow?.conditions?.altitudeFt ?? null
+  const { fairwayConditions, greenConditions, gsproAltitudeFt } = useMemo(() => (sim === 'muni'
+    ? {
+        fairwayConditions: { courseType: 'medium' as const, fairwayFirmness: muniFairwayFirmness ?? 'medium' as const },
+        greenConditions: { courseType: 'medium' as const, greenFirmness: muniGreenFirmness ?? 'medium' as const, stimp: muniStimp },
+        gsproAltitudeFt: muniAltitudeFt,
+      }
+    : gsproRoundConditions),
+  [sim, gsproRoundConditions, muniStimp, muniGreenFirmness, muniFairwayFirmness, muniAltitudeFt])
   const pickSim = (choice: SimChoice) => {
     saveSimChoice(choice)
     setSimChoice(choice)
@@ -355,7 +375,10 @@ export default function LiveCaddiePage() {
   }
   const [nativeVisualActive, setNativeVisualActive] = useState(false)
   const [nativeVisualMessage, setNativeVisualMessage] = useState<string | null>(null)
-  const [nativeObservations, setNativeObservations] = useState<LooperCompanionLiveObservations | null>(null)
+  const [gsproObservations, setNativeObservations] = useState<LooperCompanionLiveObservations | null>(null)
+  // GSPro's screen says nothing about a Muni round (29 Nov: GSPro open behind Muni gave the tee shot
+  // its own 250 yd for a 288 yd hole).
+  const nativeObservations = sim === 'gspro' ? gsproObservations : null
   const nativeVisualRef = useRef<LooperNativeObservationConnection | null>(null)
   // The companion is required, so its wind/lie read starts on its own; only an
   // explicit "Stop Native Observations" (or a shared GSPro screen) keeps it off.
@@ -658,7 +681,8 @@ export default function LiveCaddiePage() {
   useEffect(() => {
     if (sim !== 'muni') return
     setLiveError(null)
-    let noWindSent = false
+    let windSent: string | null = null
+    let roundSeen: string | null = null
     const connection = connectToMuniCourseState({
       onStatusChange: setLiveStatus,
       onError: (error) => setLiveError(error instanceof Error ? error.message : String(error)),
@@ -669,10 +693,19 @@ export default function LiveCaddiePage() {
         }
       },
       onLive: (payload) => {
-        // Muni set to no wind: say so once, so the card doesn't wait on a wind reading.
-        if (!noWindSent && payload.status === 'live' && payload.settings?.windSpeed === 'NoWind') {
-          noWindSent = true
-          requestGsproWindRefresh({ status: 'READY', speedMph: 0, directionDegrees: 0, convention: 'from', referenceFrame: 'compass' })
+        const conditions = muniConditions(payload)
+        const rawLie = payload.status === 'live' ? muniRawLieForNextShot(payload) : null
+        const seen = JSON.stringify([conditions, rawLie])
+        if (seen !== roundSeen) {
+          roundSeen = seen
+          setMuniRound({ conditions, rawLie })
+        }
+        // Muni's wind for the round (the middle of its range): the card doesn't wait on a screen read.
+        const wind = conditions?.wind
+        const windKey = wind ? `${wind.speedMph}|${wind.fromDeg}` : null
+        if (wind && windKey !== windSent) {
+          windSent = windKey
+          requestGsproWindRefresh({ status: 'READY', speedMph: wind.speedMph, directionDegrees: wind.fromDeg, convention: 'from', referenceFrame: 'compass' })
         }
       },
       onSnapshot: (snapshot) => {
@@ -805,6 +838,7 @@ export default function LiveCaddiePage() {
     if (!hole || !liveSnapshot || liveSnapshot.holeNumber !== holeNumber
       || liveSnapshot.teePlacement !== 'provisional'
       || liveSnapshot.nextShotNumber !== 1
+      || sim !== 'gspro'
       || companionStatus?.gspro.status !== 'connected'
       || nativeVisualActive) return
     const key = teeCaptureKey
@@ -838,7 +872,7 @@ export default function LiveCaddiePage() {
     hole, courseId, holeNumber, liveSnapshot?.holeNumber,
     liveSnapshot?.nextShotNumber, liveSnapshot?.teePlacement,
     companionStatus?.gspro.status, nativeVisualActive,
-    teeCaptureKey, captureRetryNonce,
+    teeCaptureKey, captureRetryNonce, sim,
   ])
 
   // Wind and lie for every other shot. The tee capture above only runs for a
@@ -849,6 +883,7 @@ export default function LiveCaddiePage() {
   const hudShotNumber = liveSnapshot?.nextShotNumber ?? null
   useEffect(() => {
     if (!liveSnapshot || liveSnapshot.holeNumber !== holeNumber || hudShotNumber == null
+      || sim !== 'gspro'
       || companionStatus?.gspro.status !== 'connected'
       || nativeVisualActive || visualCaptureStatus === 'connected') return
     // The provisional first-tee capture above covers that case.
@@ -886,7 +921,7 @@ export default function LiveCaddiePage() {
     }
   }, [
     liveSnapshot?.holeNumber, liveSnapshot?.teePlacement, holeNumber, hudShotNumber,
-    companionStatus?.gspro.status, nativeVisualActive, visualCaptureStatus, captureRoundId, courseId,
+    companionStatus?.gspro.status, nativeVisualActive, visualCaptureStatus, captureRoundId, courseId, sim,
   ])
 
   // The ball and pin plus a native waypoint scale produce a STRAIGHT distance,
@@ -1257,6 +1292,14 @@ export default function LiveCaddiePage() {
           : `${selectedCourse?.name ?? 'Course'} terrain proxy`
     : 'No absolute terrain elevation'
   const surfaceOverride = confirmedCurrentLie ?? liveLieSurface
+  // Muni's own penalty for the lie the ball is in (what it keeps of speed and spin this round), unless
+  // the player corrected the lie on the card.
+  const muniLie = confirmedCurrentLie ? null : muniLieFactors(muniNow?.conditions ?? null, muniNow?.rawLie)
+  const muniLieSpeed = muniLie?.speed ?? null
+  const muniLieSpin = muniLie?.spin ?? null
+  const surfaceLaunchFactors = useMemo(() => (muniLieSpeed != null && muniLieSpin != null
+    ? { speed: muniLieSpeed, spin: muniLieSpin, source: "Muni Golf's lie penalty for this round" } : null),
+  [muniLieSpeed, muniLieSpin])
     ?? (liveMatchesHole ? liveSnapshot?.surface ?? null : null)
   const localAimBearingDeg = localShotBearingDegrees(ball, target)
   const currentShotCompassBearingDeg = shotCompassBearingDegrees(
@@ -1387,7 +1430,8 @@ export default function LiveCaddiePage() {
           chipDistanceYds,
           (carry) => ({ surface: surfaceAt(carry), gradeToHole: gradeToHole(carry), sideTrouble: sideTrouble(carry), riseFt: sizeForHeight ? landingRiseFt(carry) : null }),
           {
-            green, fairway, fromRough, fromSand: chipFromSand, lieUpDownDeg: chipLieUpDownDeg,
+            green, fairway, fromRough: muniLie ? false : fromRough, fromSand: chipFromSand, lieUpDownDeg: chipLieUpDownDeg,
+            lieFactors: muniLie,
             player: playerShortGame?.[family] ?? null,
             ...(family === 'wedge' ? { flightTrees: flightTreesFor(hole, ball, pinEstimate) } : {}),
           },
@@ -1600,6 +1644,7 @@ export default function LiveCaddiePage() {
         airAltitudeFt,
         airAltitudeSource,
         surfaceOverride,
+        surfaceLaunchFactors,
         shotOrigin,
         lieUpDownDeg,
         lieLeftRightDeg,
@@ -1649,6 +1694,7 @@ export default function LiveCaddiePage() {
     airAltitudeFt,
     airAltitudeSource,
     surfaceOverride,
+    surfaceLaunchFactors,
     shotOrigin,
     lieUpDownDeg,
     lieLeftRightDeg,
@@ -2980,6 +3026,7 @@ export default function LiveCaddiePage() {
                       conditions={chipLab.conditions}
                       hasGreenMap={chipLab.hasGreenMap}
                       fromSand={chipFromSand}
+                      lieFactors={muniLie}
                       lieLeftRightDeg={hasLiveLie ? lieLeftRightDeg : null}
                       lieUpDownDeg={hasLiveLie ? lieUpDownDeg : null}
                       surface={normalizedCurrentSurface}
