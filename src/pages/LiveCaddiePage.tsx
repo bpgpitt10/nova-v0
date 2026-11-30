@@ -1,3 +1,4 @@
+import { chipHeights, landingRiseFt as landingRiseOnLine, runGrade as chipRunGrade } from '../liveCaddie/chipHeights'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
 import {
@@ -1287,18 +1288,21 @@ export default function LiveCaddiePage() {
           && typeof hudReading.elevationFt === 'number' && Number.isFinite(hudReading.elevationFt)
           ? hudReading.elevationFt : null
         const mapRiseFt = pinElevation != null && ballTerrain ? pinElevation - ballTerrain.elevationFt : null
-        const riseFt = hudRiseFt ?? mapRiseFt
+        // GSPro's height is the total; the map gives the shape; what they disagree by is one even tilt
+        // along the line (liveCaddie/chipHeights).
+        const heights = chipHeights(hudRiseFt, mapRiseFt, chipDistanceYds)
+        const riseFt = heights.riseFt
         // A wedge's height is in its "plays like" number (with the wind and the air), not here.
         const sizeForHeight = family === 'chip'
         // GSPro's green against Looper's map on the same line: where the map is steeper than GSPro's
         // green (Royal New Kent 2, 21 Nov: 2.5 times), its break is too big by about the same share.
         const heightScale = hudRiseFt != null && mapRiseFt != null && Math.abs(mapRiseFt) >= 0.3 && Math.sign(hudRiseFt) === Math.sign(mapRiseFt)
           ? Math.min(1.5, Math.max(0.35, hudRiseFt / mapRiseFt)) : 1
-        // How far above (+) the ball the landing spot is: the map's shape, held to GSPro's height;
-        // with no map there, GSPro's height spread evenly along the line.
+        // How far above (+) the ball the landing spot is; with no map there, GSPro's height spread
+        // evenly along the line.
         const landingRiseFt = (carry: number): number | null => {
           const z = greenDetail ? sampleCourseGreenElevation(greenDetail, along(carry)) : null
-          if (z != null && ballTerrain) return (z - ballTerrain.elevationFt) * heightScale
+          if (z != null && ballTerrain) return landingRiseOnLine(heights, z - ballTerrain.elevationFt, carry, chipDistanceYds)
           return riseFt != null ? riseFt * (carry / chipDistanceYds) : null
         }
         const gradeToHole = (carry: number) => {
@@ -1307,7 +1311,7 @@ export default function LiveCaddiePage() {
           if (!greenDetail || pinElevation == null) return null
           const at = sampleCourseGreenElevation(greenDetail, along(carry))
           const runFt = (chipDistanceYds - carry) * 3
-          return at != null && runFt > 1 ? (pinElevation - at) / runFt : null
+          return at != null && runFt > 1 ? chipRunGrade(heights, (pinElevation - at) / runFt) : null
         }
         let greenStarts: number | null = null
         for (let carry = 0; carry <= chipDistanceYds; carry += 0.5) {
@@ -1356,6 +1360,7 @@ export default function LiveCaddiePage() {
           riseFt,
           breakScale: heightScale,
           riseSource: hudRiseFt != null ? 'GSPro' as const : mapRiseFt != null ? 'green map' as const : null,
+          mapRiseFt,
           family,
           // In mapped trees: the card says so and leaves the line out to the player.
           inTrees: ballInTrees(hole, ball, pinEstimate),
@@ -1651,6 +1656,7 @@ export default function LiveCaddiePage() {
     playsLikeRatio: round1(wedgePlayRatio * 100) / 100,
     riseFt: chipLab.riseFt == null ? null : round1(chipLab.riseFt),
     riseSource: chipLab.riseSource,
+    mapRiseFt: chipLab.mapRiseFt == null ? null : round1(chipLab.mapRiseFt),
     greenEdgeUncertain: chipLab.greenEdgeUncertain,
     options: chipLab.options.map((o) => ({
       type: o.type,
