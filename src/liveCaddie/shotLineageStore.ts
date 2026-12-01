@@ -485,7 +485,9 @@ const handleArmedClubChanged = () => {
         yardageAdjustmentYds: carryAdjustmentFromStockYds,
         shotMode: variant,
         aimOffsetYds,
-        intentSource: intent?.source ?? 'legacy-ui-fallback',
+        // No intent: the club was armed before Looper had a pick on screen (the player's own choice,
+        // nothing recommended). Saved as 'legacy-ui-fallback' until 1 Dec.
+        intentSource: intent?.source ?? 'armed-before-pick',
         modeledSurface,
         modeledSurfaceSource: currentState.payload.surfaceSource ?? 'live-caddie',
         armedAt: armed.armedAt,
@@ -557,7 +559,12 @@ const shownDecisionForState = (
   const payload: Record<string, unknown> = {
     stateId: preState.id,
     recommendedClub: shown.recommendedClub,
-    recommendedStockCarryYds: shown.intent?.stockCarryYds ?? null,
+    // The card's stock carry is for the club on screen, which can be an alternate the
+    // player tapped to look at (30 Nov: a Driver pick saved with the 3H's 208 yd).
+    // Use it only when the card showed the pick; otherwise the pick's own profile carry.
+    recommendedStockCarryYds: shown.shownClub === shown.recommendedClub
+      ? shown.intent?.stockCarryYds ?? null
+      : profileStockCarry(shown.recommendedClub),
     recommendedExpectedStrokes: recommendedOption?.expectedStrokes ?? null,
     recommendedCatastrophe: recommendedOption?.catastrophe ?? null,
     recommendedConfidence: recommendedOption?.confidence ?? null,
