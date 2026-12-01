@@ -442,7 +442,7 @@ function RootRouter() {
       <LiveGsproRoundArchiveBridge />
       <GsproPlayerQuestion />
       {/* Never mid-round: the question waits until the player is off Live Caddie. */}
-      <BagRescalePrompt paused={showLiveCaddie || showDevPage} />
+      <BagRescalePrompt paused={showLiveCaddie || showDevPage || pathname === '/quick-bag'} />
       {(showDevPage || showFaq) && !showLiveCaddie
         ? view
         : <BrowserGsproSetupGate>{normalContent}</BrowserGsproSetupGate>}

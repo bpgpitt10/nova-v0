@@ -78,7 +78,9 @@ export default function BagRescalePrompt({ paused = false }: Readonly<{ paused?:
             <li key={row.club}><strong>{row.club}</strong>: {row.fromYds} → {row.toYds} yd</li>
           ))}
         </ul>
-        <p><small>Clubs you&rsquo;ve measured on the range aren&rsquo;t changed. You can still type a carry for any club in Quick Bag.</small></p>
+        <p><small>Clubs you&rsquo;ve measured on the range aren&rsquo;t changed.</small></p>
+        {/* Going to type them counts as "Leave it" for now, so the question isn't waiting on top of Quick Bag. */}
+        <p><a className="looper-notice__link" href="/quick-bag" onClick={() => answer('leave')}>Or edit the numbers yourself</a></p>
       </LooperNoticeModal>
     )
   }
@@ -108,7 +110,8 @@ export default function BagRescalePrompt({ paused = false }: Readonly<{ paused?:
             <li key={row.club}><strong>{row.club}</strong>: {row.fromYds} → {row.toYds} yd</li>
           ))}
         </ul>
-        <p><small>Hit a club on the range and its own numbers take over. To set one yourself, type its carry in Quick Bag.</small></p>
+        <p><small>Hit a club on the range and its own numbers take over.</small></p>
+        <p><a className="looper-notice__link" href="/quick-bag" onClick={done}>Or edit the numbers yourself</a></p>
       </LooperNoticeModal>
     )
   }
