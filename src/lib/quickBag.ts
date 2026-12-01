@@ -38,6 +38,8 @@ export type QuickBagInput = Readonly<{
   carryOverrides?: Readonly<Partial<Record<Club, number>>>
   handed: 'right' | 'left'
   savedAt: string
+  /** The player's answer to adjusting the unmeasured clubs to their range numbers (lib/quickBagRescale). */
+  rescale?: Readonly<{ choice: 'adjust' | 'leave'; clubs: readonly string[]; at: string }> | null
 }>
 
 export type QuickBagClubPrior = Readonly<{

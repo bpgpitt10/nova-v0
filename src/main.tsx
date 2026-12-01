@@ -35,6 +35,7 @@ import PuttReadPreviewPage from './dev/PuttReadPreviewPage.tsx'
 import ChipLabPreviewPage from './dev/ChipLabPreviewPage.tsx'
 import BrowserGsproSetupGate from './components/BrowserGsproSetupGate.tsx'
 import LooperAuthGate from './components/LooperAuthGate.tsx'
+import BagRescalePrompt from './components/BagRescalePrompt.tsx'
 import GsproPlayerQuestion from './components/GsproPlayerQuestion.tsx'
 import { signOutLooper } from './cloud/supabaseClient.ts'
 import {
@@ -440,6 +441,8 @@ function RootRouter() {
     <LooperAuthGate>
       <LiveGsproRoundArchiveBridge />
       <GsproPlayerQuestion />
+      {/* Never mid-round: the question waits until the player is off Live Caddie. */}
+      <BagRescalePrompt paused={showLiveCaddie || showDevPage} />
       {(showDevPage || showFaq) && !showLiveCaddie
         ? view
         : <BrowserGsproSetupGate>{normalContent}</BrowserGsproSetupGate>}

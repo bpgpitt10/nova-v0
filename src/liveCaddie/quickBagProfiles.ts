@@ -8,6 +8,7 @@ import {
 } from '../lib/quickBag'
 import type { DecisionPlayerClubModel, DecisionPlayerSample } from './decisionEngine'
 import type { LiveCaddieClubProfile, LiveCaddieProfileSet } from './types'
+import { bagEvidence, rescaleApplies, rescaleQuickBagPrior, type MeasuredClub } from '../lib/quickBagRescale'
 
 /**
  * Lays the Quick Bag prior under the player's range data for the engine.
@@ -34,6 +35,8 @@ export type StartingBagMark = Readonly<{
    * when the starting-bag carry stands as gapped.
    */
   carryShiftYds?: number
+  /** The starting-bag carry was multiplied by this to follow the player's measured clubs. */
+  rescaleRatio?: number
 }>
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
@@ -172,7 +175,16 @@ const keepStartingBagInOrder = (
 
 export type QuickBagProfileSet = LiveCaddieProfileSet & {
   starting_bag: Readonly<Record<string, StartingBagMark>>
+  /** The starting bag these profiles were built on: as typed, or adjusted to the measured clubs. */
+  starting_bag_prior?: QuickBagPrior
 }
+
+/** Clubs whose carry is all range data: what the starting bag is checked against. */
+export const measuredClubsOf = (profileSet: LiveCaddieProfileSet): MeasuredClub[] =>
+  profileSet.club_support.flatMap((support) => {
+    const carry = profileSet.clubs.find((profile) => profile.club === support.club)?.stock_carry_yds
+    return finite(carry) ? [{ club: support.club as string, carryYds: carry, shots: support.included_stock_shots }] : []
+  })
 
 /**
  * Profile set with the Quick Bag underneath: clubs with no range data get the
@@ -185,6 +197,12 @@ export const applyQuickBagToProfileSet = (
 ): QuickBagProfileSet => {
   const marks: Record<string, StartingBagMark> = {}
   if (!prior) return { ...profileSet, starting_bag: marks }
+  // The clubs the player hasn't hit follow the ones they have, once they've agreed or three clubs
+  // say the same thing (lib/quickBagRescale). `given` is the bag as typed at signup.
+  const given = prior
+  const evidence = bagEvidence(given, measuredClubsOf(profileSet))
+  const rescaled = rescaleApplies(evidence, given.input.rescale) ? rescaleQuickBagPrior(given, evidence) : null
+  prior = rescaled?.prior ?? given
   const clubs: LiveCaddieClubProfile[] = profileSet.clubs.map((profile) => ({ ...profile }))
   const support = profileSet.club_support.map((item) => ({ ...item }))
   for (const clubPrior of prior.clubs) {
@@ -192,7 +210,11 @@ export const applyQuickBagToProfileSet = (
     const supportIndex = support.findIndex((item) => item.club === clubPrior.club)
     const shots = supportIndex >= 0 ? support[supportIndex].included_stock_shots : 0
     if (shots >= BLEND_RULES.mishit.fullAt) continue
-    marks[clubPrior.club] = { shots, carryWeight: rangeWeight(shots, BLEND_RULES.carry) }
+    marks[clubPrior.club] = {
+      shots,
+      carryWeight: rangeWeight(shots, BLEND_RULES.carry),
+      ...(rescaled?.ratios[clubPrior.club] != null ? { rescaleRatio: rescaled.ratios[clubPrior.club] } : {}),
+    }
     if (index >= 0) {
       clubs[index] = blendProfile(clubs[index], clubPrior, shots)
     } else {
@@ -214,7 +236,7 @@ export const applyQuickBagToProfileSet = (
     }
   }
   keepStartingBagInOrder(clubs, marks, prior)
-  return { ...profileSet, clubs, club_support: support, starting_bag: marks }
+  return { ...profileSet, clubs, club_support: support, starting_bag: marks, starting_bag_prior: prior }
 }
 
 // ---------------------------------------------------------------- decision players
@@ -321,6 +343,8 @@ export const applyQuickBagToPlayers = (
   nowMs: number,
 ): DecisionPlayerClubModel[] => {
   if (!prior) return [...players]
+  // The same starting bag the profiles were built on (adjusted to the measured clubs, if it was).
+  prior = profileSet.starting_bag_prior ?? prior
   const nowIso = new Date(nowMs).toISOString()
   const out: DecisionPlayerClubModel[] = players.map((player) => ({ ...player }))
   for (const clubPrior of prior.clubs) {
