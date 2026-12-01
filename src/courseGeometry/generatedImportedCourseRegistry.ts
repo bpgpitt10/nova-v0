@@ -37,7 +37,7 @@ export const generatedImportedCourseRegistry = [
     name: 'FarmLinks at Pursell Farms',
     location: 'Sylacauga, AL',
     slug: 'farmlinks',
-    gsproAliases: ['FarmLinks', 'FarmLinks at Pursell Farms', 'Pursell Farms', 'farmlinks_al_2_7_gsp'],
+    gsproAliases: ['FarmLinks', 'FarmLinks at Pursell Farms', 'Pursell Farms', 'farmlinks_al_2_7_gsp', 'farmlinks_hd'],
     staticPackageUrl: '/course-geometry/farmlinks/course-v1.json',
     status: 'validated',
     packageStatus: 'ready',
