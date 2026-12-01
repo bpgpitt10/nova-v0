@@ -591,9 +591,26 @@ export const publishedRegistrationFor = async (courseId: CourseId, courseKey: st
   const url = registrationUrl(courseId)
   const response = url ? await fetch(url, { cache: 'force-cache' }).catch(() => null) : null
   const published = response?.ok ? parseNativeRegistration(await response.json().catch(() => null)) : null
+  if (published && courseKey && isOtherSceneOfCourse(courseId, courseKey, published)) {
+    // Fitted here for that scene; the published one shares GSPro's world frame (FarmLinks HD).
+    return (await loadCachedRegistration(courseId, courseKey)) ?? published
+  }
   if (published) return published
   return courseKey ? loadCachedRegistration(courseId, courseKey) : null
 }
+
+/**
+ * GSPro's course key names a second scene of this course (an alias of the
+ * course, but not the scene the published registration was made from):
+ * FarmLinks comes as farmlinks_al_2_7_gsp and, in the HD version,
+ * farmlinks_hd. That scene has its own course files, so it is found and
+ * fitted under its own key instead of being sent to the published scene's.
+ * A GKDalt layout name is not an alias, so alternate layouts of the
+ * published scene still use the published registration.
+ */
+export const isOtherSceneOfCourse = (courseId: CourseId, courseKey: string, registration: NativeRegistration) =>
+  !sameName(courseKey, registration.gsproCourseKey)
+  && courseGsproAliases(getCourseCatalogEntry(courseId)).some((alias) => sameName(alias, courseKey))
 
 const loadContext = async (courseId: CourseId, courseKey: string | null): Promise<LoadResult> => {
   if (isGsproOnlyCourseId(courseId)) return loadGsproOnlyContext(courseId, courseKey)
@@ -601,6 +618,8 @@ const loadContext = async (courseId: CourseId, courseKey: string | null): Promis
   const url = registrationUrl(courseId)
   const response = url ? await fetch(url, { cache: 'no-cache' }).catch(() => null) : null
   let registration = response?.ok ? parseNativeRegistration(await response.json().catch(() => null)) : null
+  if (registration && courseKey && isOtherSceneOfCourse(courseId, courseKey, registration)) registration = null
+  const usingPublished = registration != null
   let fitted = false
   let fitDetail: string | undefined
   // Not in GSPro yet (Round Setup): find the course in the companion's library
@@ -670,7 +689,7 @@ const loadContext = async (courseId: CourseId, courseKey: string | null): Promis
   if (layouts.length === 0) {
     // A course update can change the greens; a locally fitted registration is
     // then refitted on the next load.
-    if (!response?.ok && courseKey) await saveCachedRegistration(courseId, courseKey, null)
+    if (!usingPublished && courseKey) await saveCachedRegistration(courseId, courseKey, null)
     return { context: null, status: { state: 'layout-mismatch', courseKey: key } }
   }
   // GSPro's CourseKey is the scene key for the main layout. If it names one of
