@@ -29,7 +29,16 @@ export const RESCALE_AUTO_YDS = 5
 const MIN_RATIO = 0.75
 const MAX_RATIO = 1.25
 
-export type MeasuredClub = Readonly<{ club: string; carryYds: number; shots: number }>
+/**
+ * A club whose range shots are scattered (a few of them poor: the stock number already leaves out
+ * what the mishit check catches, from ball speed, launch and spin, but with few shots it can't call
+ * them yet) needs more shots before it says anything about the bag (Brian, 1 Dec: "one shot
+ * shouldn't move it").
+ */
+export const RESCALE_SCATTERED_SHARE = 0.1
+export const RESCALE_SCATTERED_MIN_SHOTS = 10
+
+export type MeasuredClub = Readonly<{ club: string; carryYds: number; shots: number; carrySigmaYds?: number | null }>
 export type BagEvidenceClub = Readonly<{ club: string; expectedYds: number; measuredYds: number; diffYds: number; ratio: number; shots: number }>
 export type BagEvidence = Readonly<{
   /** Every measured club the starting bag also covers, longest first. */
@@ -47,6 +56,8 @@ export const bagEvidence = (prior: QuickBagPrior | null | undefined, measured: r
   const clubs: BagEvidenceClub[] = []
   for (const m of measured) {
     if (m.shots < RESCALE_MIN_SHOTS || !finite(m.carryYds) || m.carryYds <= 0) continue
+    const scattered = finite(m.carrySigmaYds) && m.carrySigmaYds > m.carryYds * RESCALE_SCATTERED_SHARE
+    if (scattered && m.shots < RESCALE_SCATTERED_MIN_SHOTS) continue
     const expected = prior.clubs.find((c) => c.club === m.club)?.carryYds
     if (!finite(expected) || expected <= 0) continue
     clubs.push({ club: m.club, expectedYds: expected, measuredYds: m.carryYds, diffYds: m.carryYds - expected, ratio: m.carryYds / expected, shots: m.shots })

@@ -182,8 +182,11 @@ export type QuickBagProfileSet = LiveCaddieProfileSet & {
 /** Clubs whose carry is all range data: what the starting bag is checked against. */
 export const measuredClubsOf = (profileSet: LiveCaddieProfileSet): MeasuredClub[] =>
   profileSet.club_support.flatMap((support) => {
-    const carry = profileSet.clubs.find((profile) => profile.club === support.club)?.stock_carry_yds
-    return finite(carry) ? [{ club: support.club as string, carryYds: carry, shots: support.included_stock_shots }] : []
+    const profile = profileSet.clubs.find((candidate) => candidate.club === support.club)
+    const carry = profile?.stock_carry_yds
+    return finite(carry)
+      ? [{ club: support.club as string, carryYds: carry, shots: support.included_stock_shots, carrySigmaYds: profile?.carry_sigma_yds ?? null }]
+      : []
   })
 
 /**

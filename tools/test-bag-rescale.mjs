@@ -32,6 +32,10 @@ try {
   assert.equal(r.bagEvidence(prior, [{ club: '6i', carryYds: 160.5, shots: 4 }]).verdict, 'none')
   assert.equal(r.bagEvidence(prior, [{ club: '6i', carryYds: expected6 - 5, shots: 19 }]).verdict, 'none')
   assert.equal(r.bagEvidence(null, one).verdict, 'none')
+  // Scattered shots (a couple of poor ones among few): not evidence yet. Ten shots, or a tight group, is.
+  assert.equal(r.bagEvidence(prior, [{ club: '6i', carryYds: 160.5, shots: 6, carrySigmaYds: 19 }]).verdict, 'none')
+  assert.equal(r.bagEvidence(prior, [{ club: '6i', carryYds: 160.5, shots: 10, carrySigmaYds: 19 }]).verdict, 'ask')
+  assert.equal(r.bagEvidence(prior, [{ club: '6i', carryYds: 160.5, shots: 6, carrySigmaYds: 7 }]).verdict, 'ask')
 
   // Adjust: the rest of the bag moves by the same share; the measured club and a typed carry don't.
   const ratio = 160.5 / expected6
@@ -69,7 +73,7 @@ try {
   const set = (rows) => ({ schema_version: 'x', generated_at: '', source: '', historical_model_now: '', session_count: 1, shot_count: 0,
     clubs: rows.map((m) => ({ club: m.club, stock_carry_yds: m.carryYds, stock_total_yds: m.carryYds + 8, carry_sigma_yds: 7, total_sigma_yds: 8, lateral_bias_yds: 0, lateral_sigma_yds: 9 })),
     club_support: rows.map((m) => ({ club: m.club, included_stock_shots: m.shots, sessions: 1, pure_tagged_shots: 0 })) })
-  assert.deepEqual(measuredClubsOf(set(one)), one)
+  assert.deepEqual(measuredClubsOf(set(one)), [{ ...one[0], carrySigmaYds: 7 }])
   const stock = (profiles, club) => profiles.clubs.find((c) => c.club === club).stock_carry_yds
   const unanswered = applyQuickBagToProfileSet(set(one), prior)
   assert.equal(stock(unanswered, '5i'), carry(prior, '5i'))
