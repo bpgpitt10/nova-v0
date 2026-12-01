@@ -28,6 +28,12 @@ export type StartingBagMark = Readonly<{
   shots: number
   /** Weight on the range data for the carry (0 = all prior, 1 = all range). */
   carryWeight: number
+  /**
+   * Yards the starting-bag carry was moved to keep the bag in order around
+   * the clubs the player has measured (see keepStartingBagInOrder). Absent
+   * when the starting-bag carry stands as gapped.
+   */
+  carryShiftYds?: number
 }>
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
@@ -83,6 +89,87 @@ const blendProfile = (
   }
 }
 
+/** Least gap kept between neighbouring clubs when the starting bag is fitted around measured ones (as gapCarries). */
+export const STARTING_BAG_MIN_GAP_YDS = 4
+
+const validTypedCarry = (typed: number | undefined): boolean =>
+  typed != null && Number.isFinite(typed) && typed >= 20 && typed <= 350
+
+/**
+ * The starting bag is gapped from three typed carries, so a club with no
+ * range shots of its own can come out longer than (or level with) a longer
+ * club the player has measured: a measured 6i at 160 and a starting-bag 7i
+ * at 162, or a measured 3W at 212 and a starting-bag 5W at 213. Live Caddie
+ * then offers both as if the shorter club went farther.
+ *
+ * Only clubs that are still pure starting bag (no range shots, no carry the
+ * player typed) move, and only when the order is broken. Each run of them
+ * between measured neighbours is pushed below the longer neighbour and above
+ * the shorter one with at least STARTING_BAG_MIN_GAP_YDS between clubs; when
+ * the measured neighbours are too close for that, the run is spaced evenly
+ * between them. Measured clubs never move.
+ */
+const keepStartingBagInOrder = (
+  clubs: LiveCaddieClubProfile[],
+  marks: Record<string, StartingBagMark>,
+  prior: QuickBagPrior,
+): void => {
+  const overrides = prior.input.carryOverrides ?? {}
+  const entries = prior.clubs
+    .map((clubPrior) => {
+      const index = clubs.findIndex((profile) => profile.club === clubPrior.club)
+      const carry = index >= 0 ? clubs[index].stock_carry_yds : NaN
+      const mark = marks[clubPrior.club]
+      const movable = mark != null && mark.carryWeight <= 0 && !validTypedCarry(overrides[clubPrior.club])
+      return { club: clubPrior.club as string, index, carry, movable }
+    })
+    .filter((entry) => entry.index >= 0 && finite(entry.carry))
+  const gap = STARTING_BAG_MIN_GAP_YDS
+  let start = 0
+  while (start < entries.length) {
+    if (!entries[start].movable) { start += 1; continue }
+    let end = start
+    while (end + 1 < entries.length && entries[end + 1].movable) end += 1
+    const longer = start > 0 ? entries[start - 1].carry : null
+    const shorter = end + 1 < entries.length ? entries[end + 1].carry : null
+    const run = entries.slice(start, end + 1).map((entry) => entry.carry)
+    // Down from the longer measured club, then up from the shorter one.
+    let ceiling = longer ?? Number.POSITIVE_INFINITY
+    for (let i = 0; i < run.length; i += 1) {
+      run[i] = Math.min(run[i], ceiling - gap)
+      ceiling = run[i]
+    }
+    let floor = shorter ?? Number.NEGATIVE_INFINITY
+    for (let i = run.length - 1; i >= 0; i -= 1) {
+      run[i] = Math.max(run[i], floor + gap)
+      floor = run[i]
+    }
+    const sequence = [longer ?? Number.POSITIVE_INFINITY, ...run, shorter ?? Number.NEGATIVE_INFINITY]
+    const ordered = sequence.every((carry, i) => i === 0 || carry <= sequence[i - 1] - gap + 1e-9)
+    if (!ordered) {
+      if (longer != null && shorter != null && longer > shorter) {
+        // Squeezed: share the measured gap evenly.
+        for (let i = 0; i < run.length; i += 1) run[i] = longer - (longer - shorter) * (i + 1) / (run.length + 1)
+      } else {
+        for (let i = 0; i < run.length; i += 1) run[i] = entries[start + i].carry
+      }
+    }
+    for (let i = 0; i < run.length; i += 1) {
+      const entry = entries[start + i]
+      const shift = run[i] - entry.carry
+      if (Math.abs(shift) < 1e-9) continue
+      const profile = clubs[entry.index]
+      clubs[entry.index] = {
+        ...profile,
+        stock_carry_yds: run[i],
+        ...(finite(profile.stock_total_yds) ? { stock_total_yds: profile.stock_total_yds + shift } : {}),
+      }
+      marks[entry.club] = { ...marks[entry.club], carryShiftYds: shift }
+    }
+    start = end + 1
+  }
+}
+
 export type QuickBagProfileSet = LiveCaddieProfileSet & {
   starting_bag: Readonly<Record<string, StartingBagMark>>
 }
@@ -126,6 +213,7 @@ export const applyQuickBagToProfileSet = (
       support.push({ club: clubPrior.club, included_stock_shots: phantom, sessions: 1, pure_tagged_shots: 0 })
     }
   }
+  keepStartingBagInOrder(clubs, marks, prior)
   return { ...profileSet, clubs, club_support: support, starting_bag: marks }
 }
 
@@ -243,7 +331,12 @@ export const applyQuickBagToPlayers = (
     const index = out.findIndex((player) => player.club === clubPrior.club)
     const existing = index >= 0 ? out[index] : null
     const realWeight = existing ? existing.samples.reduce((sum, s) => sum + Math.max(0, s.weight), 0) : 0
-    const synthetic = syntheticPriorSamples(clubPrior, mark.shots, realWeight, nowIso)
+    // A starting-bag club moved to keep the bag in order replays its shots from where it now sits.
+    const shift = mark.carryShiftYds ?? 0
+    const fitted = shift === 0
+      ? clubPrior
+      : { ...clubPrior, carryYds: clubPrior.carryYds + shift, totalYds: clubPrior.totalYds + shift }
+    const synthetic = syntheticPriorSamples(fitted, mark.shots, realWeight, nowIso)
     const model: DecisionPlayerClubModel = {
       club: clubPrior.club,
       variantId: existing?.variantId ?? 'stock',
