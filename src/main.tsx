@@ -35,7 +35,7 @@ import PuttReadPreviewPage from './dev/PuttReadPreviewPage.tsx'
 import ChipLabPreviewPage from './dev/ChipLabPreviewPage.tsx'
 import BrowserGsproSetupGate from './components/BrowserGsproSetupGate.tsx'
 import LooperAuthGate from './components/LooperAuthGate.tsx'
-import BagRescalePrompt from './components/BagRescalePrompt.tsx'
+import BagRescalePrompt, { BagRescalePreview } from './components/BagRescalePrompt.tsx'
 import GsproPlayerQuestion from './components/GsproPlayerQuestion.tsx'
 import { signOutLooper } from './cloud/supabaseClient.ts'
 import {
@@ -435,6 +435,8 @@ function RootRouter() {
   )
 
   if (showInsights) return <InsightsPage />
+  // The bag adjustment pop-ups with made-up numbers: no account, nothing saved.
+  if (pathname === '/dev/bag-rescale') return <BagRescalePreview />
   if (showTour) return <IntroTour audience="visitor" />
 
   return (

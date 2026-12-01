@@ -5,6 +5,7 @@ import { bagEvidence, rescalePreview, rescaleQuestion, type BagEvidence } from '
 import { saveQuickBagRescale } from '../lib/quickBagStore'
 import { SESSION_HISTORY_UPDATED_EVENT, loadSavedSessions } from '../lib/sessions'
 import { useQuickBagPrior } from '../lib/useQuickBag'
+import { buildQuickBagPrior, type QuickBagPrior } from '../lib/quickBag'
 import { LooperNoticeModal } from './LooperNoticeModal'
 
 /**
@@ -56,33 +57,12 @@ export default function BagRescalePrompt({ paused = false }: Readonly<{ paused?:
   if (rescaleQuestion(evidence, prior.input.rescale)) {
     const key = `ask:${evidence.off.map((c) => c.club).join(',')}`
     if (closed === key) return null
-    // The club furthest off leads; the others are listed.
-    const worst = [...evidence.off].sort((a, b) => Math.abs(b.diffYds) - Math.abs(a.diffYds))[0]
-    const preview = rescalePreview(prior, evidence)
-    if (preview.length === 0) return null
+    if (rescalePreview(prior, evidence).length === 0) return null
     const answer = (choice: 'adjust' | 'leave') => {
       saveQuickBagRescale(choice, evidence.off.map((c) => c.club))
       setClosed(key)
     }
-    return (
-      <LooperNoticeModal
-        title={`Your ${clubName(worst.club)} is carrying ${Math.round(worst.measuredYds)}, not the ${Math.round(worst.expectedYds)} we expected.`}
-        action="Adjust my bag"
-        cancel="Leave it"
-        onAction={() => answer('adjust')}
-        onClose={() => answer('leave')}
-      >
-        <p>Want The Looper to adjust the rest of your starting bag to match? Your recommendations will fit you better.</p>
-        <ul>
-          {preview.map((row) => (
-            <li key={row.club}><strong>{row.club}</strong>: {row.fromYds} → {row.toYds} yd</li>
-          ))}
-        </ul>
-        <p><small>Clubs you&rsquo;ve measured on the range aren&rsquo;t changed.</small></p>
-        {/* Going to type them counts as "Leave it" for now, so the question isn't waiting on top of Quick Bag. */}
-        <p><a className="looper-notice__link" href="/quick-bag" onClick={() => answer('leave')}>Or edit the numbers yourself</a></p>
-      </LooperNoticeModal>
-    )
+    return <AskNotice prior={prior} evidence={evidence} onAnswer={answer} />
   }
 
   if (evidence.verdict === 'auto') {
@@ -92,28 +72,84 @@ export default function BagRescalePrompt({ paused = false }: Readonly<{ paused?:
     // Told once for this set of clubs (a club added later, or a big move, tells again).
     const toldClubs = new Set((told ?? '').split(',').map((part) => part.split(':')[0]).filter(Boolean))
     const news = evidence.clubs.some((c) => !toldClubs.has(c.club))
-    const preview = rescalePreview(prior, evidence)
-    if (!news || closed === signature || preview.length === 0) return null
+    if (!news || closed === signature || rescalePreview(prior, evidence).length === 0) return null
     const done = () => {
       try { window.localStorage.setItem(TOLD_KEY, signature) } catch { /* shown again next visit */ }
       setClosed(signature)
     }
-    const shorter = evidence.clubs.filter((c) => Math.abs(c.diffYds) >= 5)[0]?.diffYds < 0
-    return (
-      <LooperNoticeModal title="The Looper adjusted your starting bag to your range numbers" onClose={done}>
-        <p>
-          {evidence.clubs.length} of your clubs now have range numbers, and they carry {shorter ? 'shorter' : 'longer'} than
-          your starting bag expected. The clubs you haven&rsquo;t hit yet were moved to match:
-        </p>
-        <ul>
-          {preview.map((row) => (
-            <li key={row.club}><strong>{row.club}</strong>: {row.fromYds} → {row.toYds} yd</li>
-          ))}
-        </ul>
-        <p><small>Hit a club on the range and its own numbers take over.</small></p>
-        <p><a className="looper-notice__link" href="/quick-bag" onClick={done}>Or edit the numbers yourself</a></p>
-      </LooperNoticeModal>
-    )
+    return <AutoNotice prior={prior} evidence={evidence} onDone={done} />
   }
   return null
+}
+
+type NoticeProps = Readonly<{ prior: QuickBagPrior; evidence: BagEvidence }>
+
+const Moves = ({ prior, evidence }: NoticeProps) => (
+  <ul>
+    {rescalePreview(prior, evidence).map((row) => (
+      <li key={row.club}><strong>{row.club}</strong>: {row.fromYds} → {row.toYds} yd</li>
+    ))}
+  </ul>
+)
+
+function AskNotice({ prior, evidence, onAnswer }: NoticeProps & { onAnswer: (choice: 'adjust' | 'leave') => void }) {
+  // The club furthest off leads.
+  const worst = [...evidence.off].sort((a, b) => Math.abs(b.diffYds) - Math.abs(a.diffYds))[0]
+  return (
+    <LooperNoticeModal
+      title={`Your ${clubName(worst.club)} is carrying ${Math.round(worst.measuredYds)}, not the ${Math.round(worst.expectedYds)} we expected.`}
+      action="Adjust my bag"
+      cancel="Leave it"
+      onAction={() => onAnswer('adjust')}
+      onClose={() => onAnswer('leave')}
+    >
+      <p>Want The Looper to adjust the rest of your starting bag to match? Your recommendations will fit you better.</p>
+      <Moves prior={prior} evidence={evidence} />
+      <p><small>Clubs you&rsquo;ve measured on the range aren&rsquo;t changed.</small></p>
+      {/* Going to type them counts as "Leave it" for now, so the question isn't waiting on top of Quick Bag. */}
+      <p><a className="looper-notice__link" href="/quick-bag" onClick={() => onAnswer('leave')}>Or edit the numbers yourself</a></p>
+    </LooperNoticeModal>
+  )
+}
+
+function AutoNotice({ prior, evidence, onDone }: NoticeProps & { onDone: () => void }) {
+  const shorter = evidence.clubs.filter((c) => Math.abs(c.diffYds) >= 5)[0]?.diffYds < 0
+  return (
+    <LooperNoticeModal title="The Looper adjusted your starting bag to your range numbers" onClose={onDone}>
+      <p>
+        {evidence.clubs.length} of your clubs now have range numbers, and they carry {shorter ? 'shorter' : 'longer'} than
+        your starting bag expected. The clubs you haven&rsquo;t hit yet were moved to match:
+      </p>
+      <Moves prior={prior} evidence={evidence} />
+      <p><small>Hit a club on the range and its own numbers take over.</small></p>
+      <p><a className="looper-notice__link" href="/quick-bag" onClick={onDone}>Or edit the numbers yourself</a></p>
+    </LooperNoticeModal>
+  )
+}
+
+/**
+ * /dev/bag-rescale: both pop-ups with made-up numbers, to look at from any computer or phone
+ * (no account, nothing saved). `?case=auto` shows the three-club notice.
+ */
+export function BagRescalePreview() {
+  const auto = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('case') === 'auto'
+  const [answer, setAnswer] = useState<string | null>(null)
+  const prior = useMemo(() => buildQuickBagPrior({
+    version: 1, handicap: 12, handed: 'right', savedAt: new Date(0).toISOString(),
+    anchors: { Driver: { carryYds: 255, shape: 'neutral' }, '7i': { carryYds: 162, shape: 'neutral' }, PW: { carryYds: 125, shape: 'neutral' } },
+    clubs: ['Driver', '3W', '5W', '4H', '5i', '6i', '7i', '8i', '9i', 'PW', 'GW', 'SW', 'LW'],
+  }), [])
+  const evidence = bagEvidence(prior, auto
+    ? [{ club: 'Driver', carryYds: 230, shots: 8 }, { club: '6i', carryYds: 160.5, shots: 19 }, { club: 'PW', carryYds: 118, shots: 10 }]
+    : [{ club: '6i', carryYds: 160.5, shots: 19 }])
+  return (
+    <main style={{ minHeight: '100vh', padding: 24, background: '#0f1a14', color: '#ffffff', fontFamily: 'system-ui, sans-serif' }}>
+      <h1 style={{ fontSize: 20 }}>Bag adjustment pop-up (preview, made-up numbers)</h1>
+      <p><a style={{ color: '#e8c547' }} href={auto ? '/dev/bag-rescale' : '/dev/bag-rescale?case=auto'}>Show the {auto ? 'one-club question' : 'three-club notice'}</a></p>
+      {answer ? <p>You tapped: <strong>{answer}</strong>. <button type="button" onClick={() => setAnswer(null)}>Show it again</button></p> : null}
+      {answer ? null : auto
+        ? <AutoNotice prior={prior} evidence={evidence} onDone={() => setAnswer('Got it')} />
+        : <AskNotice prior={prior} evidence={evidence} onAnswer={(choice) => setAnswer(choice === 'adjust' ? 'Adjust my bag' : 'Leave it')} />}
+    </main>
+  )
 }
