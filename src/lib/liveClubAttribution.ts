@@ -482,6 +482,11 @@ const armFromCurrentUi = (
 export type ShownRecommendation = {
   recommendedClub: Club
   intent: ArmedLiveShotIntent | null
+  /**
+   * The club the card's numbers (`intent`) are for. It can be an alternate the
+   * player tapped to look at rather than the pick; null when the page didn't say.
+   */
+  shownClub?: Club | null
   seenAt: string
 }
 
@@ -606,9 +611,11 @@ const sampleShownRecommendation = () => {
   sampleShortGameCard()
   const recommendedClub = recommendedClubFromUi()
   if (!recommendedClub) return
+  const shownClubText = document.querySelector<HTMLElement>('.live-expected-shot-block')?.dataset.club?.trim()
   noteShownRecommendation({
     recommendedClub,
     intent: shotIntentFromUi('live-caddie-recommendation'),
+    shownClub: isClub(shownClubText) ? shownClubText : null,
     seenAt: new Date().toISOString(),
   })
 }

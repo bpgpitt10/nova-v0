@@ -557,7 +557,12 @@ const shownDecisionForState = (
   const payload: Record<string, unknown> = {
     stateId: preState.id,
     recommendedClub: shown.recommendedClub,
-    recommendedStockCarryYds: shown.intent?.stockCarryYds ?? null,
+    // The card's stock carry is for the club on screen, which can be an alternate the
+    // player tapped to look at (30 Nov: a Driver pick saved with the 3H's 208 yd).
+    // Use it only when the card showed the pick; otherwise the pick's own profile carry.
+    recommendedStockCarryYds: shown.shownClub === shown.recommendedClub
+      ? shown.intent?.stockCarryYds ?? null
+      : profileStockCarry(shown.recommendedClub),
     recommendedExpectedStrokes: recommendedOption?.expectedStrokes ?? null,
     recommendedCatastrophe: recommendedOption?.catastrophe ?? null,
     recommendedConfidence: recommendedOption?.confidence ?? null,

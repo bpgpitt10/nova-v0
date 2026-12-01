@@ -279,6 +279,7 @@ export default function ConditionsMathPanel({
       <section
         className={`live-expected-shot-block${strategyMode ? ' live-strategy-shot-block' : ''}`}
         data-shot-variant={strategyMode ? 'strategy' : evaluation?.variant ?? undefined}
+        data-club={!strategyMode && evaluation ? evaluation.club : undefined}
         data-stock-carry-yds={!strategyMode && evaluation ? String(evaluation.stockCarryYds) : undefined}
         data-planned-carry-yds={!strategyMode && evaluation ? String(evaluation.stockCarryYds) : undefined}
         data-modeled-carry-yds={!strategyMode && evaluation ? String(evaluation.modeledCarryYds) : undefined}
