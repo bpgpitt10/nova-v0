@@ -1,3 +1,4 @@
+import { noteLivePickTiming } from '../liveCaddie/shotLineageStore'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
 import {
@@ -1519,12 +1520,17 @@ export default function LiveCaddiePage() {
       const t = shotTimingRef.current
       // The first recommendation for a shot is the one that matters; later
       // recalculations (another aim inspected) don't reset the clock.
-      if (!t.recorded) setRecTiming({
-        conditionsMs: t.conditionsAt != null ? t.conditionsAt - t.shotAt : null,
-        recMs: done - recStartAt,
-        totalMs: done - t.shotAt,
-        workers: groups.length,
-      })
+      if (!t.recorded) {
+        const timing = {
+          conditionsMs: t.conditionsAt != null ? t.conditionsAt - t.shotAt : null,
+          recMs: done - recStartAt,
+          totalMs: done - t.shotAt,
+          workers: groups.length,
+        }
+        setRecTiming(timing)
+        // Saved with the shot that's hit next, so the wait can be measured on real rounds.
+        noteLivePickTiming(timing)
+      }
       t.recorded = true
       setEvaluationPending(false)
     }
@@ -1766,6 +1772,10 @@ export default function LiveCaddiePage() {
   const displayedClub = isShotStrategy
     ? eligibleArmedClub
     : chosenClub ?? viewedEvaluation?.club ?? recommendation?.club ?? null
+  // Looper hasn't produced a pick for this shot yet (reading wind and lie, or calculating).
+  const pickPending = evaluationPending && !isShotStrategy && !recommendation
+  // How long the last pick took, rounded up, so the wait has an end in sight.
+  const usualPickSeconds = recTiming && recTiming.totalMs >= 1500 ? Math.min(30, Math.ceil(recTiming.totalMs / 1000)) : null
   const isAlternateClub = Boolean(
     !isShotStrategy && chosenClub && recommendation?.club
       && chosenClub !== recommendation.club,
@@ -2919,7 +2929,19 @@ export default function LiveCaddiePage() {
                       windAimLeftFt={wedgeWindAimLeftFt}
                     />
                   ) : (<>
-                  <div className="live-club-hero">{isShotStrategy && shotStrategy
+                  {/* Still working (1 Dec): nothing here may look like a pick. A club the player tapped while
+                      waiting used to fill this spot in the same big type as a recommendation. */}
+                  {pickPending ? (
+                    <div className="live-pick-waiting" role="status" aria-live="polite">
+                      <strong>{waitingForConditions ? 'Reading wind and lie…' : 'Working out your pick…'}</strong>
+                      <span className="live-pick-waiting-bar" aria-hidden="true"><i /></span>
+                      <span>
+                        {usualPickSeconds ? `Usually about ${usualPickSeconds} seconds. ` : ''}
+                        {chosenClub ? <>You chose <b>{chosenClub}</b>. That&rsquo;s your pick, not Looper&rsquo;s.</> : 'No pick yet.'}
+                      </span>
+                    </div>
+                  ) : null}
+                  <div className="live-club-hero" hidden={pickPending}>{isShotStrategy && shotStrategy
                     ? `PLAY ${Math.round(shotStrategy.effectiveDistanceYds)} YDS`
                     : displayedClub ?? '—'}
                     {closeCall && !isShotStrategy && (displayedClub === closeCall.club || displayedClub === closeCall.pick.club) ? (
@@ -3047,6 +3069,8 @@ export default function LiveCaddiePage() {
                                 ? `${displayedClub} ARMED · ${aimShort}`
                                 : displayedClub && inTrees
                                   ? `HITTING ${displayedClub} · AUTO AIM OFF · TAP TO RECORD`
+                                : displayedClub && pickPending
+                                  ? `YOUR PICK ${displayedClub} · LOOPER STILL WORKING · TAP TO ARM`
                                 : displayedClub
                                   ? `HITTING ${displayedClub} · TAP TO ARM`
                                   : evaluationPending

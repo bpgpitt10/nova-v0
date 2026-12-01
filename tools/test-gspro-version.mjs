@@ -34,6 +34,21 @@ try {
   assert.equal(v.versionAt(spans, t0 + 2 * DAY), '4.1.9', 'older shots keep the older version')
   assert.equal(v.versionAt(spans, NaN), null)
 
+  // When this opening of GSPro started: the first dated line after the version line (the sim PC's own clock and style).
+  const now = new Date(2026, 10, 19, 22, 0, 0).getTime()
+  const launched = 'GSPro Version: 4.1.9\nSetting Course API Prod\n11/19/2026 8:43:57 PMStarting: https://api\n11/19/2026 8:43:58 PMEnding\n'
+  assert.equal(v.parseGsproLaunchMs(launched, now), new Date(2026, 10, 19, 20, 43, 57).getTime())
+  assert.equal(v.parseGsproLaunchMs('GSPro Version: 4.1.9\n19/11/2026 20:43:57Starting\n', now), new Date(2026, 10, 19, 20, 43, 57).getTime(), 'day first, 24 hour')
+  assert.equal(v.parseGsproLaunchMs('GSPro Version: 4.1.9\n2026-11-19 20:43:57 Starting\n', now), new Date(2026, 10, 19, 20, 43, 57).getTime())
+  assert.equal(v.parseGsproLaunchMs('GSPro Version: 4.1.9\n19.11.2026 20:43:57\n', now), new Date(2026, 10, 19, 20, 43, 57).getTime())
+  // 3/4 or 4/3: the one that isn't in the future.
+  assert.equal(v.parseGsproLaunchMs('GSPro Version: 4.2.1\n12/3/2026 9:00:00 AM\n', new Date(2026, 11, 3, 10, 0, 0).getTime()), new Date(2026, 11, 3, 9, 0, 0).getTime())
+  assert.equal(v.parseGsproLaunchMs('GSPro Version: 4.2.1\n3/12/2026 09:00:00\n', new Date(2026, 11, 3, 10, 0, 0).getTime()), new Date(2026, 11, 3, 9, 0, 0).getTime(), 'the March reading is 9 months old')
+  assert.equal(v.parseGsproLaunchMs('GSPro Version: 4.2.1\n11/12/2026 09:00:00\n', new Date(2026, 11, 12, 10, 0, 0).getTime()), new Date(2026, 11, 11, 9, 0, 0).getTime(), 'both readings possible: the later one (never claims more time than is sure)')
+  assert.equal(v.parseGsproLaunchMs('11/19/2026 8:43:57 PM\nno version here\n', now), null)
+  assert.equal(v.parseGsproLaunchMs('GSPro Version: 4.1.9\n11/19/2027 8:43:57 PM\n', now), null, 'a date in the future is not a launch')
+  assert.equal(v.parseGsproLaunchMs('GSPro Version: 4.1.9\nno dates\n', now), null)
+
   // Reading the log: the top once, then only kept alive; a shorter log is GSPro reopened.
   v.__resetGsproVersionForTests()
   let reads = 0
@@ -48,6 +63,15 @@ try {
   assert.equal(v.gsproVersionAt(Date.now() + 1000), '4.2.0')
   assert.equal(await v.readGsproVersionFromLog(null), null)
   assert.equal(v.gsproVersionAt(null), null)
+
+  // A shot the companion kept an hour before this page opened, in the same opening of GSPro: this version.
+  v.__resetGsproVersionForTests()
+  const pad = (n) => String(n).padStart(2, '0')
+  const opened = new Date(Date.now() - 2 * HOUR)
+  const stamp = `${opened.getMonth() + 1}/${opened.getDate()}/${opened.getFullYear()} ${opened.getHours() % 12 || 12}:${pad(opened.getMinutes())}:${pad(opened.getSeconds())} ${opened.getHours() < 12 ? 'AM' : 'PM'}`
+  assert.equal(await v.readGsproVersionFromLog(file(`GSPro Version: 4.2.1\n${stamp}Starting\n`)), '4.2.1')
+  assert.equal(v.gsproVersionAt(Date.now() - HOUR), '4.2.1')
+  assert.equal(v.gsproVersionAt(Date.now() - 3 * HOUR), null, 'before GSPro opened: a different opening, not known')
 
   // A round shot carries it into the row that is saved, and keeps it once known.
   v.__resetGsproVersionForTests()
