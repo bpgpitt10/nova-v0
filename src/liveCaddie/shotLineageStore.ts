@@ -485,7 +485,9 @@ const handleArmedClubChanged = () => {
         yardageAdjustmentYds: carryAdjustmentFromStockYds,
         shotMode: variant,
         aimOffsetYds,
-        intentSource: intent?.source ?? 'legacy-ui-fallback',
+        // No intent: the club was armed before Looper had a pick on screen (the player's own choice,
+        // nothing recommended). Saved as 'legacy-ui-fallback' until 1 Dec.
+        intentSource: intent?.source ?? 'armed-before-pick',
         modeledSurface,
         modeledSurfaceSource: currentState.payload.surfaceSource ?? 'live-caddie',
         armedAt: armed.armedAt,

@@ -407,9 +407,12 @@ const recommendedClubFromUi = (): Club | null => {
     ?.textContent
     ?.trim()
   if (isClub(recommendationText)) return recommendationText
+  // No marked club in the strip means Looper has no pick yet. The big club on the card is then
+  // whatever the player tapped: it used to be read here and saved as Looper's recommendation
+  // (30 Nov, Big Met 15 to 18: 17 arms before the pick was ready, each saved as agreeing with it).
+  if (document.querySelector('.live-club-strip')) return null
 
-  // Fallback for older Live Caddie markup where the club strip did not expose
-  // a dedicated recommendation marker.
+  // Older Live Caddie markup with no club strip.
   const heroText = document.querySelector('.live-club-hero')?.textContent?.trim()
   return isClub(heroText) ? heroText : null
 }
