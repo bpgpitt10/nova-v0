@@ -1,3 +1,4 @@
+import { refreshGsproVersion } from '../adapters/gsproVersionWatch'
 import { gsproVersionAt } from './gsproVersion'
 import {
   archiveRoundsFromRecords,
@@ -595,6 +596,8 @@ export const ingestCompanionRoundBacklog = async (nowMs = Date.now()) => {
   backlogBusy = true
   try {
     if (!(await isCompanionGsproFilesAvailable())) return { rounds: 0 }
+    // Which GSPro version is running and since when, before the shots are filed (each carries it).
+    await refreshGsproVersion()
     const user = await getCurrentLooperUser()
     if (!user || !(await getAllowedUserRecord(user))) return { rounds: 0 }
 
