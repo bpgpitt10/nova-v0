@@ -35,6 +35,7 @@ import PuttReadPreviewPage from './dev/PuttReadPreviewPage.tsx'
 import ChipLabPreviewPage from './dev/ChipLabPreviewPage.tsx'
 import BrowserGsproSetupGate from './components/BrowserGsproSetupGate.tsx'
 import LooperAuthGate from './components/LooperAuthGate.tsx'
+import BagRescalePrompt, { BagRescalePreview } from './components/BagRescalePrompt.tsx'
 import GsproPlayerQuestion from './components/GsproPlayerQuestion.tsx'
 import { signOutLooper } from './cloud/supabaseClient.ts'
 import {
@@ -434,12 +435,16 @@ function RootRouter() {
   )
 
   if (showInsights) return <InsightsPage />
+  // The bag adjustment pop-ups with made-up numbers: no account, nothing saved.
+  if (pathname === '/dev/bag-rescale') return <BagRescalePreview />
   if (showTour) return <IntroTour audience="visitor" />
 
   return (
     <LooperAuthGate>
       <LiveGsproRoundArchiveBridge />
       <GsproPlayerQuestion />
+      {/* Never mid-round: the question waits until the player is off Live Caddie. */}
+      <BagRescalePrompt paused={showLiveCaddie || showDevPage || pathname === '/quick-bag'} />
       {(showDevPage || showFaq) && !showLiveCaddie
         ? view
         : <BrowserGsproSetupGate>{normalContent}</BrowserGsproSetupGate>}
