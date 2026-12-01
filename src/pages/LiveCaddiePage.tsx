@@ -1,3 +1,4 @@
+import { noteLivePickTiming } from '../liveCaddie/shotLineageStore'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
 import {
@@ -1519,12 +1520,17 @@ export default function LiveCaddiePage() {
       const t = shotTimingRef.current
       // The first recommendation for a shot is the one that matters; later
       // recalculations (another aim inspected) don't reset the clock.
-      if (!t.recorded) setRecTiming({
-        conditionsMs: t.conditionsAt != null ? t.conditionsAt - t.shotAt : null,
-        recMs: done - recStartAt,
-        totalMs: done - t.shotAt,
-        workers: groups.length,
-      })
+      if (!t.recorded) {
+        const timing = {
+          conditionsMs: t.conditionsAt != null ? t.conditionsAt - t.shotAt : null,
+          recMs: done - recStartAt,
+          totalMs: done - t.shotAt,
+          workers: groups.length,
+        }
+        setRecTiming(timing)
+        // Saved with the shot that's hit next, so the wait can be measured on real rounds.
+        noteLivePickTiming(timing)
+      }
       t.recorded = true
       setEvaluationPending(false)
     }

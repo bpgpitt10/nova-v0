@@ -26,6 +26,39 @@ import {
   type LiveCaddieStartRoundDetail,
 } from './roundRuntime'
 
+/**
+ * How long each pick took to appear (1 Dec). Live Caddie reports it when a shot's first
+ * recommendation lands; the shot hit next carries it in its shot_attempt record, so the wait can be
+ * measured on real rounds: `conditionsMs` is the wait for the wind and lie read, `recMs` the math.
+ */
+export type LivePickTiming = { conditionsMs: number | null; recMs: number; totalMs: number; workers: number }
+const pickTimings: (LivePickTiming & { notedAt: string })[] = []
+
+export const noteLivePickTiming = (timing: LivePickTiming, notedAt = new Date().toISOString()) => {
+  const whole = (value: number | null) => (value == null || !Number.isFinite(value) ? null : Math.round(value))
+  pickTimings.push({
+    conditionsMs: whole(timing.conditionsMs),
+    recMs: whole(timing.recMs) ?? 0,
+    totalMs: whole(timing.totalMs) ?? 0,
+    workers: timing.workers,
+    notedAt,
+  })
+  if (pickTimings.length > 24) pickTimings.splice(0, pickTimings.length - 24)
+}
+
+/** The pick that landed after the ball stopped (`fromIso`) and before the shot was hit (`toIso`). */
+export const pickTimingBetween = (fromIso: string, toIso: string): LivePickTiming | null => {
+  const from = Date.parse(fromIso), to = Date.parse(toIso)
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null
+  // The first one: later recalculations (another aim inspected) aren't the wait the player sat through.
+  const found = pickTimings.find((timing) => {
+    const at = Date.parse(timing.notedAt)
+    return at >= from - 1000 && at <= to + 1000
+  })
+  if (!found) return null
+  return { conditionsMs: found.conditionsMs, recMs: found.recMs, totalMs: found.totalMs, workers: found.workers }
+}
+
 export type LiveCaddieLineageRecordType =
   | 'round'
   | 'state'
@@ -867,6 +900,9 @@ const processPhysicalShot = (store: LiveCaddieLineageStore, shot: ArchivedGsproC
       inferenceModelVersion: inference?.modelVersion ?? null,
       inferenceEvaluatedAt: inference?.evaluatedAt ?? null,
       inferenceMetricsUsed: inference?.metricsUsed ?? [],
+      // How long the pick for this shot took to appear, split into the wait for wind and lie and the
+      // math (1 Dec). Null: no pick was ready before the shot (or the shot wasn't played beside Live Caddie).
+      pickTiming: isPutt ? null : pickTimingBetween(preState.createdAt, shot.observedAt),
       modeledSurface: isPutt ? 'green' : spec?.payload.modeledSurface ?? preState.payload.surface ?? null,
       modeledSurfaceSource: isPutt
         ? 'gspro-starting-surface'
