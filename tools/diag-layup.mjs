@@ -18,7 +18,7 @@ try {
   const runtime = await vite.ssrLoadModule('/src/courseGeometry/runtimeCourses.ts')
   const { loadCourseHoleGeometry } = await vite.ssrLoadModule('/src/courseGeometry/courseProvider.ts')
   const { evaluateAimLab } = await vite.ssrLoadModule('/src/liveCaddie/aimOptimization.ts')
-  const { nextStateValueForAimCandidate } = await vite.ssrLoadModule('/src/liveCaddie/nextStateValue.ts')
+  const { nextStateValueForAimCandidate } = await vite.ssrLoadModule('/src/liveCaddie/aimDecisionRanking.ts')
   const { buildQuickBagPrior } = await vite.ssrLoadModule('/src/lib/quickBag.ts')
   const store = 'https://kdjfdchzfemjpmaqpobn.supabase.co/storage/v1/object/public/course-packages'
   runtime.applyLoadedCourseRows([
@@ -53,9 +53,11 @@ try {
     const kinds = {}
     for (const s of hole.surfaces) kinds[s.kind] = (kinds[s.kind] ?? 0) + s.polygons.length
     const contexts = {}
-    for (const c of hole.context ?? hole.contexts ?? []) contexts[c.kind ?? c.type ?? '?'] = (contexts[c.kind ?? c.type ?? '?'] ?? 0) + 1
-    console.log(`\\n=== ${catalog.getCourseCatalogEntry(courseId).name} hole ${holeNumber}, ${surface}, ${recordedPin} yd recorded (${Math.round(toPin)} yd to the map's pin). Looper picked ${picked}. ${note}`)
-    console.log(`    surfaces ${JSON.stringify(kinds)} context ${JSON.stringify(contexts)} hole keys: ${Object.keys(hole).join(',')}`)
+    for (const c of hole.contextLayers ?? []) contexts[c.kind ?? c.type ?? '?'] = (contexts[c.kind ?? c.type ?? '?'] ?? 0) + (c.polygons?.length ?? 1)
+    const feats = {}
+    for (const f of hole.mapFeatures ?? []) feats[f.kind ?? f.type ?? '?'] = (feats[f.kind ?? f.type ?? '?'] ?? 0) + 1
+    console.log(`\n=== ${catalog.getCourseCatalogEntry(courseId).name} hole ${holeNumber}, ${surface}, ${recordedPin} yd recorded (${Math.round(toPin)} yd to the map's pin). Looper picked ${picked}. ${note}`)
+    console.log(`    surfaces ${JSON.stringify(kinds)} context ${JSON.stringify(contexts)} features ${JSON.stringify(feats)} availability ${JSON.stringify(hole.availability)}`)
     const run = (skipFlightCheck) => evaluateAimLab([], hole, ball, pin, {
       windMph: 0, windRelativeDeg: 0, surfaceOverride: surface, shotOrigin: surface === 'tee' ? 'tee' : 'non-tee', exactPinLocalYds: pin,
       quickBag: bags[bagName], aimScreening: false, skipFlightCheck,
