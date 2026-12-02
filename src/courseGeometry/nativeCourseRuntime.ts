@@ -431,8 +431,11 @@ const registerInBrowser = async (
   }
   // The LiDAR package's 2-yd terrain comes from the 1 m DEM; the older 10-yd
   // terrain is too coarse (FarmLinks: grade C with it, grade A with LiDAR).
-  const packageJson = await fetchJson(packageUrl.replace(/course-v1\.json$/, 'course-v1-lidar.json'))
+  let packageJson = await fetchJson(packageUrl.replace(/course-v1\.json$/, 'course-v1-lidar.json'))
   if (!packageJson) return { registration: null, reason: 'this course has no LiDAR package yet' }
+  // A height map flattened by the old loader cap (terrainSanity.ts): fit to the base package's heights.
+  const { packageTerrainLooksFlat } = await import('./terrainSanity')
+  if (await packageTerrainLooksFlat(packageJson)) packageJson = await fetchJson(packageUrl) ?? packageJson
   const { fitRegistrationFromPackage } = await import('./nativeRegistrationAuto')
   const result = await fitRegistrationFromPackage({ courseId, gsproCourseKey: courseKey, layout: main.layout, packageJson })
   if (!result.registration) {

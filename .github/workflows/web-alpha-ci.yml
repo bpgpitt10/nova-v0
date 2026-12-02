@@ -46,6 +46,9 @@ jobs:
       - name: Test shared-sim GSPro player claims (only this account's shots)
         run: node tools/test-gspro-players.mjs
 
+      - name: Flattened LiDAR packages are set aside
+        run: node tools/test-flat-terrain.mjs
+
       - name: Test FarmLinks physical GSPro world movement and round tee session isolation
         run: node tools/test-unified-gspro-world-projection.mjs
 
