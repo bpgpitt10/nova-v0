@@ -58,6 +58,8 @@ export type RiskRankableAim = {
   modeledSamples?: readonly ModeledAimSample[]
   /** Optional precomputed value, useful for proofs and diagnostics. */
   stateValue?: CandidateNextStateValue | null
+  /** The player's handicap, when known: the shot left over is then valued for an amateur of that level. */
+  valueHandicap?: number | null
   /** Legacy V0 utility is diagnostic only and is never used for authoritative ranking. */
   score: number | null
 }
@@ -72,7 +74,7 @@ export type RankedAimChoice<T extends RiskRankableAim> = {
 export const nextStateValueForAimCandidate = (candidate: RiskRankableAim): CandidateNextStateValue | null => {
   if (typeof candidate.stateValue !== 'undefined') return candidate.stateValue
   if (!candidate.riskProfile || !candidate.modeledSamples) return null
-  return evaluateCandidateNextStateValue(candidate.modeledSamples, candidate.riskProfile)
+  return evaluateCandidateNextStateValue(candidate.modeledSamples, candidate.riskProfile, candidate.valueHandicap ?? null)
 }
 
 const compareAimValue = <T extends RiskRankableAim>(
