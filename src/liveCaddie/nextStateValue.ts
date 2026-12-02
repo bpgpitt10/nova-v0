@@ -2,6 +2,7 @@ import type { CourseSurfaceClassification } from '../courseGeometry/types'
 import type { ModeledAimSample } from './aimOutcomeSampling'
 import type { DecisionLandingState } from './decisionLandingState'
 import type { DecisionRiskProfile } from './decisionRiskProfile'
+import { amateurExtraPutts, amateurExtraStrokes } from './amateurStrokes'
 
 export type NextStateValueCondition =
   | 'green'
@@ -236,8 +237,14 @@ const conditionForState = (
   }
 }
 
-const offGreenValue = (condition: Exclude<NextStateValueCondition, 'green'>, distanceYds: number) =>
-  interpolate(distanceYds, BROADIE_2012_OFF_GREEN_TABLE.map((row) => ({ x: row.distanceYds, y: row[condition] })))
+/**
+ * The tour table, plus what a player of this handicap gives up to a tour player from there
+ * (amateurStrokes.ts). No handicap known: the tour table as it is.
+ */
+const offGreenValue = (condition: Exclude<NextStateValueCondition, 'green'>, distanceYds: number, handicap?: number | null) => {
+  const tour = interpolate(distanceYds, BROADIE_2012_OFF_GREEN_TABLE.map((row) => ({ x: row.distanceYds, y: row[condition] })))
+  return handicap == null ? tour : { ...tour, value: tour.value + amateurExtraStrokes(handicap, condition, distanceYds) }
+}
 
 const replayCondition = (from: CourseSurfaceClassification | null | undefined): Exclude<NextStateValueCondition, 'green'> =>
   from === 'fairway' || from === 'tee' || from === 'green'
@@ -251,13 +258,13 @@ const replayCondition = (from: CourseSurfaceClassification | null | undefined): 
  * rough on a hole with no fairway) at the distance where the ball went out
  * (the Rules' local rule E-5).
  */
-const outOfBoundsValue = (state: DecisionLandingState, replayDistanceYds: number): NextStateValueResult => {
+const outOfBoundsValue = (state: DecisionLandingState, replayDistanceYds: number, handicap?: number | null): NextStateValueResult => {
   const rehitCondition = replayCondition(state.replaySurface)
-  const rehit = offGreenValue(rehitCondition, replayDistanceYds)
+  const rehit = offGreenValue(rehitCondition, replayDistanceYds, handicap)
   const dropDistance = state.dropDistanceToPinYds
   const dropCondition = state.dropSurface ?? 'rough'
   const drop = typeof dropDistance === 'number' && Number.isFinite(dropDistance)
-    ? offGreenValue(dropCondition, dropDistance)
+    ? offGreenValue(dropCondition, dropDistance, handicap)
     : null
   const useDrop = drop != null && drop.value + 2 < rehit.value + 1
   const chosen = useDrop ? drop! : rehit
@@ -280,6 +287,8 @@ const outOfBoundsValue = (state: DecisionLandingState, replayDistanceYds: number
 
 export const evaluateDecisionLandingStateValue = (
   state: DecisionLandingState,
+  /** The player's handicap, for amateur values; null or absent values the next shot as a tour player's. */
+  handicap?: number | null,
 ): NextStateValueResult => {
   const distanceToPinYds = state.distanceToPinYds
   if (typeof distanceToPinYds !== 'number' || !Number.isFinite(distanceToPinYds)) {
@@ -298,7 +307,7 @@ export const evaluateDecisionLandingStateValue = (
     }
   }
 
-  if (state.outOfBounds) return outOfBoundsValue(state, distanceToPinYds)
+  if (state.outOfBounds) return outOfBoundsValue(state, distanceToPinYds, handicap)
 
   const mapping = conditionForState(state)
   const penaltyStrokes = state.penaltyStrokeCount
@@ -320,10 +329,11 @@ export const evaluateDecisionLandingStateValue = (
         note: null,
       }
     }
-    const result = interpolate(
+    const tourPutts = interpolate(
       feet,
       PGA_TOUR_PUTTING_TABLE.map((row) => ({ x: row.distanceFeet, y: row.expectedPutts })),
     )
+    const result = handicap == null ? tourPutts : { ...tourPutts, value: tourPutts.value + amateurExtraPutts(handicap, feet) }
     const clampAssumption: NextStateValueAssumption =
       result.clamped === 'low'
         ? 'distance-clamped-low'
@@ -346,17 +356,13 @@ export const evaluateDecisionLandingStateValue = (
   }
 
   const offGreenCondition = mapping.condition as Exclude<NextStateValueCondition, 'green'>
-  const rows = BROADIE_2012_OFF_GREEN_TABLE.map((row) => ({
-    x: row.distanceYds,
-    y: row[offGreenCondition],
-  }))
-  const tabled = interpolate(distanceToPinYds, rows)
+  const tabled = offGreenValue(offGreenCondition, distanceToPinYds, handicap)
   const share = mapping.recoveryShare
   const result = share != null && share < 1 && offGreenCondition === 'recovery'
     ? {
       ...tabled,
       value: tabled.value * share
-        + interpolate(distanceToPinYds, BROADIE_2012_OFF_GREEN_TABLE.map((row) => ({ x: row.distanceYds, y: row.rough }))).value * (1 - share),
+        + offGreenValue('rough', distanceToPinYds, handicap).value * (1 - share),
     }
     : tabled
   const clampAssumption: NextStateValueAssumption =
@@ -395,6 +401,7 @@ type WeightedState = {
 export const evaluateCandidateNextStateValue = (
   coreSamples: readonly ModeledAimSample[],
   riskProfile: DecisionRiskProfile,
+  handicap?: number | null,
 ): CandidateNextStateValue => {
   const weightedStates: WeightedState[] = []
   if (coreSamples.length > 0 && riskProfile.coreProbability > 0) {
@@ -416,7 +423,7 @@ export const evaluateCandidateNextStateValue = (
   const byCondition: CandidateNextStateValue['byCondition'] = {}
 
   weightedStates.forEach((item) => {
-    const value = evaluateDecisionLandingStateValue(item.state)
+    const value = evaluateDecisionLandingStateValue(item.state, handicap)
     if (value.expectedStrokes == null || value.condition == null) {
       unresolvedProbability += item.weight
       return

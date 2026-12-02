@@ -87,6 +87,11 @@ export type AimLabEnvironment = {
    * to their own range data by shot count (lib/quickBag BLEND_RULES).
    */
   quickBag?: QuickBagPrior | null
+  /**
+   * false: value the shot left over as a tour player's even when the player's handicap is known
+   * (the behavior before 2 Dec 2026). Default: amateur values from the Quick Bag's handicap.
+   */
+  amateurValues?: boolean
   windMph?: number
   windRelativeDeg?: number
   elevationDeltaFt?: number | null
@@ -161,6 +166,8 @@ export type AimCandidateEvaluation = {
    * empirically learned planning-excluded tail.
    */
   riskProfile: DecisionRiskProfile | null
+  /** The player's handicap when known: the shot left over is valued for an amateur of that level. */
+  valueHandicap?: number | null
   /** Weighted historical Stock shots, including the observed mishit tail, replayed at this aim. */
   empiricalAllShots: EmpiricalAimSurfaceDistribution | null
   empiricalShotCount: number
@@ -719,6 +726,7 @@ export const evaluateAimLab = (
 
     // GSPro's own word for the lie: when it says the ball is on a playable lie, mapped trees at that spot are the map's mistake.
     const ballOnPlayableLie = PLAYABLE_LIES.has((environment.surfaceOverride ?? '').trim().toLowerCase())
+    const valueHandicap = environment.amateurValues === false ? null : environment.quickBag?.handicap ?? null
     const ballOnFairway = (environment.surfaceOverride ?? '').trim().toLowerCase() === 'fairway'
     const candidates = aimOffsetsYds.map((aimOffsetYds): AimCandidateEvaluation => {
       const aimPoint = aimPointAtOffset(ball, planningTarget, aimOffsetYds)
@@ -798,6 +806,7 @@ export const evaluateAimLab = (
         modeledSamples: sampled.samples,
         probabilityContours: sampled.probabilityContours,
         riskProfile,
+        valueHandicap,
         empiricalAllShots,
         empiricalShotCount: empiricalShots.length,
         pureFinish,
