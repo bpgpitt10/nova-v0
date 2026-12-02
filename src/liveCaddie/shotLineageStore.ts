@@ -31,7 +31,27 @@ import {
  * recommendation lands; the shot hit next carries it in its shot_attempt record, so the wait can be
  * measured on real rounds: `conditionsMs` is the wait for the wind and lie read, `recMs` the math.
  */
-export type LivePickTiming = { conditionsMs: number | null; recMs: number; totalMs: number; workers: number }
+/**
+ * `read` (2 Dec): what the companion's wind and lie read looked like when the pick was calculated,
+ * to tell a read that fails from one that is slow. Statuses are the companion's own (READY,
+ * UNAVAILABLE, ...); the times are how long its last read took, whole and by part.
+ */
+export type LivePickRead = {
+  wind: string | null
+  lie: string | null
+  /** Did Live Caddie have a usable wind / lie when it calculated? */
+  hadWind: boolean
+  hadLie: boolean
+  /** Companion reads that came back while waiting for this shot. */
+  reads: number
+  companionMs: number | null
+  captureMs: number | null
+  minimapMs: number | null
+  windMs: number | null
+  hudMs: number | null
+  lieMs: number | null
+}
+export type LivePickTiming = { conditionsMs: number | null; recMs: number; totalMs: number; workers: number; read?: LivePickRead | null }
 const pickTimings: (LivePickTiming & { notedAt: string })[] = []
 
 export const noteLivePickTiming = (timing: LivePickTiming, notedAt = new Date().toISOString()) => {
@@ -41,6 +61,13 @@ export const noteLivePickTiming = (timing: LivePickTiming, notedAt = new Date().
     recMs: whole(timing.recMs) ?? 0,
     totalMs: whole(timing.totalMs) ?? 0,
     workers: timing.workers,
+    read: timing.read
+      ? {
+        ...timing.read,
+        companionMs: whole(timing.read.companionMs), captureMs: whole(timing.read.captureMs), minimapMs: whole(timing.read.minimapMs),
+        windMs: whole(timing.read.windMs), hudMs: whole(timing.read.hudMs), lieMs: whole(timing.read.lieMs),
+      }
+      : null,
     notedAt,
   })
   if (pickTimings.length > 24) pickTimings.splice(0, pickTimings.length - 24)
@@ -56,7 +83,7 @@ export const pickTimingBetween = (fromIso: string, toIso: string): LivePickTimin
     return at >= from - 1000 && at <= to + 1000
   })
   if (!found) return null
-  return { conditionsMs: found.conditionsMs, recMs: found.recMs, totalMs: found.totalMs, workers: found.workers }
+  return { conditionsMs: found.conditionsMs, recMs: found.recMs, totalMs: found.totalMs, workers: found.workers, read: found.read ?? null }
 }
 
 export type LiveCaddieLineageRecordType =

@@ -392,6 +392,7 @@ export type LooperCompanionLiveObservations = {
     zoomRegistration?: number | null
     windOcr?: number
     lieOcr?: number
+    hudOcr?: number
     total?: number
   }
   ocr?: {
