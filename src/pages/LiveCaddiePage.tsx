@@ -1,4 +1,5 @@
 import { noteLiveAutoAim, noteLivePickTiming, noteLiveShotWind } from '../liveCaddie/shotLineageStore'
+import { nextShotWind, type HoleWind, type ShotWind } from '../liveCaddie/windAnchor'
 import { GIVE_UP_AFTER_MS, afterWindRead, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait } from '../liveCaddie/windWait'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
@@ -1217,14 +1218,33 @@ export default function LiveCaddiePage() {
     : liveMatchesHole && liveSnapshot?.gsproSceneRotationDeg != null
       ? { rotationDeg: liveSnapshot.gsproSceneRotationDeg, mirrored: liveSnapshot.gsproSceneMirrored === true }
       : null
+  // The wind for this shot: this shot's read, or until it comes in, the last read on this hole
+  // (windAnchor.ts). A new hole waits for its own read.
+  const freshTrueWind = useMemo(
+    () => windInTrueCompass(windObservation, sceneTurn?.rotationDeg ?? null, sceneTurn?.mirrored === true),
+    [windObservation, sceneTurn?.rotationDeg, sceneTurn?.mirrored],
+  )
+  const windShotKey = liveMatchesHole
+    ? `${captureRoundId ?? 'round'}|${courseId}|${holeNumber}|${nextShotNumber ?? '?'}|${liveSnapshot?.latestShotKey ?? 'start'}`
+    : null
+  const windHoleKey = liveMatchesHole ? `${captureRoundId ?? 'round'}|${courseId}|${holeNumber}` : null
+  const [windMemory, setWindMemory] = useState<{ shot: ShotWind | null; hole: HoleWind | null }>({ shot: null, hole: null })
+  useEffect(() => {
+    setWindMemory((memory) => {
+      const next = nextShotWind(memory.shot, memory.hole, windShotKey, windHoleKey, freshTrueWind)
+      return next.shot === memory.shot && next.hole === memory.hole ? memory : next
+    })
+  }, [windShotKey, windHoleKey, freshTrueWind])
+  const shotWind = windMemory.shot?.key === windShotKey ? windMemory.shot : null
+  const windFromLastShot = shotWind?.basis === 'same-hole'
   const projectedWind = projectWindObservation(
-    windInTrueCompass(windObservation, sceneTurn?.rotationDeg ?? null, sceneTurn?.mirrored === true),
+    shotWind?.wind ?? freshTrueWind,
     localAimBearingDeg,
     currentShotCompassBearingDeg,
   )
   const hasLiveWind = projectedWind.projection !== null
-  const windMph = hasLiveWind && windObservation?.speedMph != null
-    ? windObservation.speedMph
+  const windMph = hasLiveWind && (shotWind?.wind ?? freshTrueWind)?.speedMph != null
+    ? (shotWind?.wind ?? freshTrueWind)!.speedMph!
     : 0
   // At 0 mph the direction means nothing: keep it 0 so a calm read arriving after a calm pick changes nothing.
   const windRelativeDeg = windMph > 0 ? projectedWind.projection?.relativeFromDegrees ?? 0 : 0
@@ -1469,9 +1489,9 @@ export default function LiveCaddiePage() {
     noteLiveShotWind({
       mph: windMph,
       relativeFromDeg: hasLiveWind && windMph > 0 ? windRelativeDeg : null,
-      basis: hasLiveWind ? 'read' : calmRound ? 'calm-round' : 'not-read',
+      basis: hasLiveWind ? (windFromLastShot ? 'same-hole' : 'read') : calmRound ? 'calm-round' : 'not-read',
     })
-  }, [shotConditionsKey, waitingForConditions, isGreenSurface, hasLiveWind, windMph, windRelativeDeg, calmRound])
+  }, [shotConditionsKey, waitingForConditions, isGreenSurface, hasLiveWind, windMph, windRelativeDeg, calmRound, windFromLastShot])
 
   // For the saved pick timing: the companion's latest read and how many came back for this shot.
   const pickReadRef = useRef<{ key: string | null; reads: number; observation: LooperCompanionLiveObservations | null; hadWind: boolean; hadLie: boolean }>(
