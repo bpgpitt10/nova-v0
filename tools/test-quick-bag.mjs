@@ -41,6 +41,13 @@ try {
   assert.ok(Math.abs(seven(scratch).lateralSigmaYds - 6.2) < 0.5, `scratch 7i ±${seven(scratch).lateralSigmaYds}`)
   assert.ok(Math.abs(seven(twenty).lateralSigmaYds - 11.5) < 0.6, `20 hcp 7i ±${seven(twenty).lateralSigmaYds}`)
   assert.ok(driver(prior).lateralSigmaYds > seven(prior).lateralSigmaYds * 1.8, 'driver sprays far more than a 7i')
+  // 2 Dec: a starting bag must not make a hybrid or wood look much straighter than the Driver
+  // (tracked amateur rounds show 1 to 3% more fairways with a 3-wood). Per yard of carry the
+  // Driver is no wider than the longest hybrid in the bag, so it is wider in yards only by its length.
+  const perYard = (club) => { const c = prior.clubs.find((x) => x.club === club); return c ? c.lateralSigmaYds / c.carryYds : null }
+  const longHybrid = ['2H', '3H', '4H', '5H'].map(perYard).find((v) => v != null)
+  if (longHybrid != null) assert.ok(perYard('Driver') <= longHybrid * 1.1, `driver ${perYard('Driver')} per yard vs hybrid ${longHybrid}`)
+  if (perYard('3W') != null) assert.ok(Math.abs(perYard('Driver') - perYard('3W')) < 0.004, 'driver and 3-wood are as wide per yard')
   assert.ok(scratch.clubs[0].mishitRate < 0.07 && twenty.clubs[0].mishitRate > 0.2)
   assert.ok(driver(prior).lateralBiasYds > 10, `sliced driver finishes right: ${driver(prior).lateralBiasYds}`)
   assert.equal(seven(prior).lateralBiasYds, 0, 'straight irons stay straight')
