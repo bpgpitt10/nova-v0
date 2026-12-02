@@ -1,1 +1,7 @@
-{"note":"Last SGT event The Looper handled, per tour. Updated by the weekly check.","lastProcessed":{}}
+{
+  "note": "Last SGT event The Looper handled, per tour id. Updated by the weekly check.",
+  "lastProcessed": {
+    "3446": { "tournamentId": 86280, "courseName": "Farmlinks Golf Club HD", "handledAt": "2026-12-02", "outcome": "already loaded (FarmLinks, key farmlinks_hd)" },
+    "3458": { "tournamentId": 86282, "courseName": "Farmlinks Golf Club HD", "handledAt": "2026-12-02", "outcome": "already loaded (FarmLinks, key farmlinks_hd)" }
+  }
+}
