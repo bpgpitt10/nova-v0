@@ -45,6 +45,7 @@ CONTEXT_RING_MAX_POINTS = 8000  # context layers (LiDAR woods are detailed); sof
 REACH_BEYOND_VIEW_YDS = 500.0   # soft above this …
 REACH_HARD_YDS = 2000.0         # … hard above this: not hole-scale geometry
 VIEW_MAX_SIDE_YDS = 1500.0
+TERRAIN_MIN_RANGE_FT = 0.5
 TERRAIN_MIN_VALID = 0.60
 AREA_TERRAIN_MIN_VALID = 0.50
 AREA_MIN_GREENS = 18
@@ -161,6 +162,18 @@ def terrain_valid_share(terrain: dict) -> float | None:
     return sum(1 for v in vals if v != nodata) / n
 
 
+def terrain_range_ft(terrain: dict) -> float | None:
+    """Highest minus lowest height on the grid, in feet (encoded packages only)."""
+    if not isinstance(terrain, dict) or not terrain.get('valuesBase64'):
+        return None
+    raw = base64.b64decode(terrain['valuesBase64'])
+    if terrain.get('compression') == 'deflate':
+        raw = zlib.decompress(raw)
+    nodata = terrain.get('nodata', 65535)
+    vals = [v for v in struct.unpack(f'<{len(raw) // 2}H', raw[: len(raw) // 2 * 2]) if v != nodata]
+    return (max(vals) - min(vals)) / 10 if vals else None
+
+
 def check_hole(rep: Report, key: str, hole: dict, expect_lidar_trees: bool) -> None:
     where = f'hole {key}'
     frame = hole.get('coordinateFrame') or {}
@@ -198,6 +211,11 @@ def check_hole(rep: Report, key: str, hole: dict, expect_lidar_trees: bool) -> N
         rep.fail(f'{where}: no terrain grid')
     elif share < TERRAIN_MIN_VALID:
         rep.fail(f'{where}: terrain covers {share:.0%} of the hole (min {TERRAIN_MIN_VALID:.0%})')
+    # A hole that is one height everywhere is a capped or failed height map (Wynn, Dec 2026:
+    # flat at 1,075 ft, 983 ft below its greens), never real ground.
+    span = terrain_range_ft(hole.get('terrain'))
+    if span is not None and span < TERRAIN_MIN_RANGE_FT:
+        rep.fail(f'{where}: terrain is flat ({span:.1f} ft from lowest to highest): a capped or failed height map')
     rep.facts.setdefault('holes', {})[key] = {'points': counts['points'], 'terrainValid': None if share is None else round(share, 3)}
 
 
