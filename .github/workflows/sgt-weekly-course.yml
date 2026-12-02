@@ -1,0 +1,23 @@
+name: SGT weekly course
+
+# Prints the course the Simulator Golf Tour is playing this week (tools/sgt/weekly_course.py).
+# Lives on the sgt-weekly-course branch only and runs when that branch is pushed: The Looper's
+# weekly check pushes a small commit here, then reads the "SGT_WEEKLY_COURSE" line from the log.
+on:
+  push:
+    branches: [sgt-weekly-course]
+
+permissions:
+  contents: read
+
+jobs:
+  course:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install beautifulsoup4
+      - run: python tools/sgt/weekly_course.py
