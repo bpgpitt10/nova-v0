@@ -351,8 +351,12 @@ def work(request: dict, key: str) -> None:
     rid = request['id']
     patch = lambda **fields: rest('PATCH', f'course_load_requests?id=eq.{rid}', fields, key)  # noqa: E731
     slug = request.get('slug') or load_course.slugify(request['course_name'])
-    if ((ROOT / 'public' / 'course-geometry' / slug / 'course-v1-lidar.json').exists() and published(slug)) \
-            or loaded_row_exists(slug, key):
+    # A reload (report {"reload": true}, queued by hand) rebuilds a course that is already loaded,
+    # e.g. the 16 whose heights were capped at 1,075 ft (Dec 2026). Loaded courses only: a course
+    # built into the site is rebuilt through a pull request, never pushed straight to production.
+    reload = bool((request.get('report') or {}).get('reload'))
+    built_in = (ROOT / 'public' / 'course-geometry' / slug / 'course-v1-lidar.json').exists() and published(slug)
+    if built_in or (loaded_row_exists(slug, key) and not reload):
         patch(status='ready', slug=slug, finished_at=now(), stage=None,
               report={'note': 'already loaded'})
         return
