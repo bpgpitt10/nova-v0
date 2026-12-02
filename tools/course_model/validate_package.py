@@ -174,6 +174,22 @@ def terrain_range_ft(terrain: dict) -> float | None:
     return (max(vals) - min(vals)) / 10 if vals else None
 
 
+CAPPED_HEIGHT_FT = 327.67 / 0.3048  # the old grid cap: 32,767 x 1 cm
+
+
+def terrain_capped_share(terrain: dict) -> float:
+    """Share of a hole's cells at exactly the old 1,075 ft cap (Payne's Valley hole 1: 95%)."""
+    if not isinstance(terrain, dict) or not terrain.get('valuesBase64'):
+        return 0.0
+    raw = base64.b64decode(terrain['valuesBase64'])
+    if terrain.get('compression') == 'deflate':
+        raw = zlib.decompress(raw)
+    nodata = terrain.get('nodata', 65535)
+    off = float(terrain.get('elevationOffsetFt') or 0)
+    vals = [off + v / 10 for v in struct.unpack(f'<{len(raw) // 2}H', raw[: len(raw) // 2 * 2]) if v != nodata]
+    return sum(1 for v in vals if abs(v - CAPPED_HEIGHT_FT) < 0.06) / len(vals) if vals else 0.0
+
+
 def check_hole(rep: Report, key: str, hole: dict, expect_lidar_trees: bool) -> None:
     where = f'hole {key}'
     frame = hole.get('coordinateFrame') or {}
@@ -216,6 +232,9 @@ def check_hole(rep: Report, key: str, hole: dict, expect_lidar_trees: bool) -> N
     span = terrain_range_ft(hole.get('terrain'))
     if span is not None and span < TERRAIN_MIN_RANGE_FT:
         rep.fail(f'{where}: terrain is flat ({span:.1f} ft from lowest to highest): a capped or failed height map')
+    capped = terrain_capped_share(hole.get('terrain'))
+    if capped >= 0.01:
+        rep.fail(f'{where}: {capped:.0%} of the terrain sits at exactly 1,075 ft: a height map capped by the old grid format')
     rep.facts.setdefault('holes', {})[key] = {'points': counts['points'], 'terrainValid': None if share is None else round(share, 3)}
 
 
