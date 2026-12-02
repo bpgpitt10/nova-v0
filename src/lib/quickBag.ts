@@ -189,6 +189,24 @@ const LENGTH_FACTOR: Record<Club, number> = {
   PW: 0.85, AW: 0.85, GW: 0.85, SW: 0.85, LW: 0.85,
 }
 
+/**
+ * Sideways spread per yard of carry, against a 7-iron. Its own table since 2 Dec 2026: with
+ * LENGTH_FACTOR a fairway wood or hybrid came out far straighter off the tee than amateurs are.
+ * For a 10 handicap the starting bag had Driver 50% of fairways, 3W 64%, 4H 76%; Shot Scope's
+ * tracked rounds have Driver 50%, 3W 54%, 3H 48%, 4H 53%, and a 3-wood finding only 1 to 3% more
+ * fairways than a Driver at every handicap. So that gap sent new players, who have no shots of
+ * their own yet, to a hybrid off the tee for accuracy they don't have. Woods and hybrids are now
+ * a touch wider per yard than the Driver (the shorter carry still makes them a little narrower
+ * in yards: 3W about 56%, 4H about 60%), and the long irons step down to the 7-iron from there.
+ * A player's own range shots replace all of this as they come in.
+ */
+const LATERAL_FACTOR: Record<Club, number> = {
+  ...LENGTH_FACTOR,
+  'Mini Driver': 1.65, '2W': 1.7, '3W': 1.7, '4W': 1.7, '5W': 1.7, '7W': 1.7, '9W': 1.7,
+  '2H': 1.7, '3H': 1.7, '4H': 1.7, '5H': 1.65, '6H': 1.55, '7H': 1.45,
+  '1i': 1.7, '2i': 1.7, '3i': 1.65, '4i': 1.5, '5i': 1.3, '6i': 1.15,
+}
+
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
 /**
@@ -303,7 +321,7 @@ export const buildQuickBagPrior = (input: QuickBagInput): QuickBagPrior => {
       carrySigmaYds: Math.round(carrySigma * 10) / 10,
       totalSigmaYds: Math.round(carrySigma * 1.15 * 10) / 10,
       lateralBiasYds: Math.round(bias * 10) / 10,
-      lateralSigmaYds: Math.round(lateralSigmaFraction(handicap) * carryYds * length * 10) / 10,
+      lateralSigmaYds: Math.round(lateralSigmaFraction(handicap) * carryYds * LATERAL_FACTOR[club] * 10) / 10,
       mishitRate: Math.round(mishitRate(handicap) * 1000) / 1000,
       severeShare: 0.25,
       launch: scaledLaunch(club, carryYds),
