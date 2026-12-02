@@ -30,6 +30,11 @@ export type DecisionLandingState = {
   obstruction: DecisionLandingObstruction
   /** For unmapped landings: grass (valued as rough) or other (valued as deep rough). */
   unknownGround?: UnknownGround | null
+  /**
+   * This hole's map has no rough at all (loaded courses: fairway, green, sand, water and tree
+   * areas only), so what the map calls trees or leaves blank is where GSPro's rough is.
+   */
+  roughUnmapped?: boolean
   /** Out of bounds (GSPro's OB from the course file). The player chooses, as
    * in real golf: rehit (one stroke, replayed from where the shot was played;
    * distanceToPinYds is then the replay distance and replaySurface its lie) or
@@ -77,6 +82,7 @@ export const buildDecisionLandingState = (
     requiresRelief: penalty,
     obstruction,
     unknownGround: classification.kind === 'unknown' ? unknownGroundAt(hole, landing) : null,
+    ...(hole.availability?.rough === 'unavailable' ? { roughUnmapped: true } : {}),
     ...(outOfBounds ? {
       outOfBounds: true,
       replaySurface: tacticalKindNear(hole, replayFrom!),

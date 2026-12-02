@@ -162,13 +162,32 @@ const interpolate = (
   return { value: last.y, lower: last.x, upper: last.x, clamped: 'high' }
 }
 
+/**
+ * On a hole whose map has no rough (1 Dec, Big Met and True Blue), a ball that comes to rest in a
+ * mapped tree area is valued half as rough, half as a recovery: GSPro plays most of that ground as
+ * ordinary rough with trees to steer round, and players were hitting full shots from it. A flight
+ * that was stopped by the trees (no mapped surface under it) is still a full recovery.
+ */
+export const TREE_AREA_RECOVERY_SHARE_WHERE_ROUGH_UNMAPPED = 0.5
+
 const conditionForState = (
   state: DecisionLandingState,
 ): {
   condition: NextStateValueCondition
   assumption: NextStateValueAssumption
   note: string | null
+  /** Blend toward rough: the share of the value that stays a recovery (1 when absent). */
+  recoveryShare?: number
 } => {
+  const restsInMappedTreesWhereRoughIsUnmapped = state.roughUnmapped === true && state.surface === 'deep-rough' && state.surfaceId != null
+  if (restsInMappedTreesWhereRoughIsUnmapped) {
+    return {
+      condition: 'recovery',
+      assumption: 'none',
+      note: 'This map has no rough: a mapped tree area is valued half as rough, half as a recovery.',
+      recoveryShare: TREE_AREA_RECOVERY_SHARE_WHERE_ROUGH_UNMAPPED,
+    }
+  }
   if (state.obstruction === 'woods-or-scrub') {
     return { condition: 'recovery', assumption: 'none', note: null }
   }
@@ -205,6 +224,10 @@ const conditionForState = (
       assumption: 'unknown-as-deep-rough',
       note: `Unmapped ground outside mapped grass is valued as deep rough (recovery) plus a ${UNKNOWN_GEOMETRY_EXPECTED_STROKES_PENALTY.toFixed(2)}-stroke uncertainty adjustment.`,
     }
+  }
+  // Where the map has no rough, the unmapped grass beside the fairway IS the rough: no extra charge.
+  if (state.roughUnmapped === true) {
+    return { condition: 'rough', assumption: 'none', note: 'This map has no rough: unmapped grass is valued as rough.' }
   }
   return {
     condition: 'rough',
@@ -327,7 +350,15 @@ export const evaluateDecisionLandingStateValue = (
     x: row.distanceYds,
     y: row[offGreenCondition],
   }))
-  const result = interpolate(distanceToPinYds, rows)
+  const tabled = interpolate(distanceToPinYds, rows)
+  const share = mapping.recoveryShare
+  const result = share != null && share < 1 && offGreenCondition === 'recovery'
+    ? {
+      ...tabled,
+      value: tabled.value * share
+        + interpolate(distanceToPinYds, BROADIE_2012_OFF_GREEN_TABLE.map((row) => ({ x: row.distanceYds, y: row.rough }))).value * (1 - share),
+    }
+    : tabled
   const clampAssumption: NextStateValueAssumption =
     mapping.assumption !== 'none'
       ? mapping.assumption
