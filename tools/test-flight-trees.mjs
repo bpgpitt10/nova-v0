@@ -62,7 +62,30 @@ try {
     totalMeanYds: 258, lateralMeanYds: 0, carrySigmaYds: 8, lateralSigmaYds: 10, pinLocalYds: [0, 420],
     flightCheck: { descentDeg: 38 } })
   const share = (s) => s.samples.filter((q) => q.flightTag === 'trees-early').length / s.samples.length
-  assert.ok(share(sample(boxedIn)) > 0.95)
+  // Boxed in (a wall 15 to 45 yd ahead: two of the three launch points): most of them.
+  const boxedShare = share(sample(boxedIn))
+  assert.ok(boxedShare > 0.8 && boxedShare < 0.9, `boxed in: ${boxedShare}`)
+
+  // Mapped trees are a chance of trouble that grows with how much of them the flight crosses (1 Dec).
+  assert.equal(blocked.certainty, 0.85, 'trees at two of the three launch points')
+  const allThree = { ...boxedIn, contextLayers: [woodsLayer([[[-60, 8], [60, 8], [60, 45], [-60, 45]]])] }
+  assert.equal(flightBlockedAt(allThree, [0, 0], [0, 240], 38).certainty, 0.95)
+  const patch = flightBlockedAt(stand(50, 62), [0, 0], [0, 240], 38, 30)   // 12 yd of trees: two points in a row
+  const pines = flightBlockedAt(stand(50, 90), [0, 0], [0, 240], 38, 30)   // 40 yd: the Georgia stand
+  assert.equal(patch.tag, 'trees-mid')
+  assert.ok(patch.certainty <= 0.35 && pines.certainty >= 0.75, `a patch ${patch.certainty}, a stand ${pines.certainty}`)
+  assert.ok(Math.abs(flightBlockedAt(stand(40, 100), [0, 0], [0, 240], 38, 30).certainty - 0.9) < 1e-9, 'a deep stand: about as sure as it gets')
+  const midShare = (hole) => { const out = sampleModeledAimDistribution({ hole, ball: [0, 0], aimPoint: [0, 240], carryMeanYds: 240, totalMeanYds: 258, lateralMeanYds: 0, carrySigmaYds: 8, lateralSigmaYds: 10, pinLocalYds: [0, 420], flightCheck: { descentDeg: 38, peakHeightYds: 30 } }); return out.samples.filter((q) => q.flightTag).length / out.samples.length }
+  assert.ok(midShare(stand(50, 62)) < 0.4 && midShare(stand(50, 90)) > 0.7, `through the sampler: patch ${midShare(stand(50, 62))}, stand ${midShare(stand(50, 90))}`)
+
+  // GSPro says the ball is on a playable lie, the map has that spot in trees: the map is wrong here,
+  // so its trees just ahead don't block the launch (Big Met 9, 1 Dec). The mid and late checks still run.
+  const inMapTrees = { ...boxedIn, surfaces: [fairway], contextLayers: [woodsLayer([[[-60, -10], [60, -10], [60, 45], [-60, 45]]])] }
+  assert.equal(flightBlockedAt(inMapTrees, [0, 0], [0, 240], 38)?.tag, 'trees-early', 'with no word from GSPro the map stands')
+  assert.equal(flightBlockedAt(inMapTrees, [0, 0], [0, 240], 38, 30, true), null)
+  assert.equal(flightBlockedAt(boxedIn, [0, 0], [0, 240], 38, 30, true)?.tag, 'trees-early', 'a ball clear of the trees with a wall ahead is still blocked')
+  const deepInTrees = { ...boxedIn, surfaces: [fairway], contextLayers: [woodsLayer([[[-60, -10], [60, -10], [60, 100], [-60, 100]]])] }
+  assert.equal(flightBlockedAt(deepInTrees, [0, 0], [0, 240], 38, 30, true)?.tag, 'trees-mid', 'and 100 yd of trees ahead still counts in flight')
   assert.equal(share(sample(open)), 0)
   const blockedSample = sample(boxedIn).samples.find((q) => q.flightTag)
   assert.equal(blockedSample.kind, 'deep-rough')

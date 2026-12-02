@@ -201,7 +201,7 @@ export const buildDecisionRiskProfile = ({
   /** Same destination-terrain transform used by the modeled core cloud. */
   landingTransform?: LandingTransform
   /** Same flight check as the core cloud: mishits through trees end in the trees. */
-  flightCheck?: Readonly<{ descentDeg: number | null; peakHeightYds?: number | null }> | null
+  flightCheck?: Readonly<{ descentDeg: number | null; peakHeightYds?: number | null; ballOnPlayableLie?: boolean }> | null
 }): DecisionRiskProfile => {
   const historicalSamples = player?.samples ?? []
   const totalHistoricalWeight = historicalSamples.reduce(
@@ -261,13 +261,17 @@ export const buildDecisionRiskProfile = ({
     const forward = unit(vector(ball, aimPoint))
     const right = rightOf(forward)
 
-    tailSamples.forEach((sample) => {
+    tailSamples.forEach((sample, sampleIndex) => {
       const carry = Math.max(0, sample.carryYds + carryAdjustmentYds)
       const finalDistance = carry + coreRolloutYds
       const offline = sample.offlineYds + lateralAdjustmentYds
       const carryLanding = addScaled(ball, forward, carry, right, offline)
       const baselineLanding = addScaled(ball, forward, finalDistance, right, offline)
-      const blocked = flightCheck ? flightBlockedAt(hole, ball, carryLanding, flightCheck.descentDeg, flightCheck.peakHeightYds) : null
+      // Crossing mapped trees is a chance of hitting them (aimOutcomeSampling), spread evenly over the tail shots.
+      const crossing = flightCheck
+        ? flightBlockedAt(hole, ball, carryLanding, flightCheck.descentDeg, flightCheck.peakHeightYds, flightCheck.ballOnPlayableLie === true)
+        : null
+      const blocked = crossing && ((sampleIndex + 0.5) * 0.6180339887498949) % 1 < crossing.certainty ? crossing : null
       const resolved = blocked ? null : resolveLanding(landingTransform, carryLanding, baselineLanding)
       const { landing, classification } = blocked
         ? { landing: blocked.point, classification: { kind: 'deep-rough' as const, surfaceId: null, confidence: 'medium' as const } }
