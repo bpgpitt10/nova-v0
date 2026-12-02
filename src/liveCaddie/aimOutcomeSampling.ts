@@ -270,6 +270,13 @@ export const flightBlockedAt = (
    * the launch check is skipped (Big Met 9: a ball in GSPro's rough, 93% "blocked at launch").
    */
   ballOnPlayableLie = false,
+  /**
+   * GSPro has the ball on the fairway. From there the line to the target is the hole's own line:
+   * trees just ahead aren't in play, and trees in flight only when it is a real stand (four
+   * points in a row), at half the chance (Brian, 1 Dec: "that should be damn rare"). A shot
+   * that comes down in trees wide of the target is still counted.
+   */
+  ballOnFairway = false,
 ): { point: CoursePointYds; tag: FlightTreeTag; certainty: number } | null => {
   const dx = carryLanding[0] - ball[0]
   const dy = carryLanding[1] - ball[1]
@@ -279,7 +286,7 @@ export const flightBlockedAt = (
   const at = (d: number): CoursePointYds => [ball[0] + ux * d, ball[1] + uy * d]
   // Trees whatever the ground under them (trees on mapped rough used to be missed), or mapped deep rough/scrub.
   const woods = (p: CoursePointYds) => woodsNear(hole, p) || tacticalKindNear(hole, p) === 'deep-rough'
-  if (!(ballOnPlayableLie && woods(ball))) {
+  if (!ballOnFairway && !(ballOnPlayableLie && woods(ball))) {
     const early = LAUNCH_CHECK_YDS.filter((d) => d < carry - 10).map((d) => ({ d, hit: woods(at(d)) }))
     const hits = early.filter((e) => e.hit).length
     if (hits >= 2) {
@@ -313,6 +320,9 @@ export const flightBlockedAt = (
     } else {
       run = 0
     }
+  }
+  if (ballOnFairway) {
+    return longest >= 4 && longestStart !== null ? { point: at(longestStart), tag: 'trees-mid', certainty: midCertainty(longest) / 2 } : null
   }
   if (longest >= 2 && longestStart !== null) return { point: at(longestStart), tag: 'trees-mid', certainty: midCertainty(longest) }
   return null
@@ -349,7 +359,7 @@ export const sampleModeledAimDistribution = ({
   /** Optional destination-terrain transform applied after baseline rollout. */
   landingTransform?: LandingTransform
   /** Check the flight against woods right after launch and on the way down (spec piece 3). */
-  flightCheck?: Readonly<{ descentDeg: number | null; peakHeightYds?: number | null; ballOnPlayableLie?: boolean }> | null
+  flightCheck?: Readonly<{ descentDeg: number | null; peakHeightYds?: number | null; ballOnPlayableLie?: boolean; ballOnFairway?: boolean }> | null
   /**
    * The player's own shot shape (empiricalShotCore). When present these draws
    * replace the bell curve; carry/lateral sigmas still size the map's rings.
@@ -410,7 +420,7 @@ export const sampleModeledAimDistribution = ({
     const carryLanding = addScaled(ball, forward, carry, right, offline)
     const baselineLanding = addScaled(ball, forward, total, right, offline)
     const crossing = flightCheck
-      ? flightBlockedAt(hole, ball, carryLanding, flightCheck.descentDeg, flightCheck.peakHeightYds, flightCheck.ballOnPlayableLie === true)
+      ? flightBlockedAt(hole, ball, carryLanding, flightCheck.descentDeg, flightCheck.peakHeightYds, flightCheck.ballOnPlayableLie === true, flightCheck.ballOnFairway === true)
       : null
     // Crossing mapped trees is a chance of hitting them, not a certainty: this share of the
     // flights that cross are stopped (the same ones every run: an even spread by draw number).

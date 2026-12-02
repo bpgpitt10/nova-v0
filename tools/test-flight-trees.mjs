@@ -78,12 +78,21 @@ try {
   const midShare = (hole) => { const out = sampleModeledAimDistribution({ hole, ball: [0, 0], aimPoint: [0, 240], carryMeanYds: 240, totalMeanYds: 258, lateralMeanYds: 0, carrySigmaYds: 8, lateralSigmaYds: 10, pinLocalYds: [0, 420], flightCheck: { descentDeg: 38, peakHeightYds: 30 } }); return out.samples.filter((q) => q.flightTag).length / out.samples.length }
   assert.ok(midShare(stand(50, 62)) < 0.4 && midShare(stand(50, 90)) > 0.7, `through the sampler: patch ${midShare(stand(50, 62))}, stand ${midShare(stand(50, 90))}`)
 
+  const shortTreesForFairway = () => ({ ...boxedIn, contextLayers: [woodsLayer([[[-60, 222], [60, 222], [60, 236], [-60, 236]]])], surfaces: [tee] })
   // GSPro says the ball is on a playable lie, the map has that spot in trees: the map is wrong here,
   // so its trees just ahead don't block the launch (Big Met 9, 1 Dec). The mid and late checks still run.
   const inMapTrees = { ...boxedIn, surfaces: [fairway], contextLayers: [woodsLayer([[[-60, -10], [60, -10], [60, 45], [-60, 45]]])] }
   assert.equal(flightBlockedAt(inMapTrees, [0, 0], [0, 240], 38)?.tag, 'trees-early', 'with no word from GSPro the map stands')
   assert.equal(flightBlockedAt(inMapTrees, [0, 0], [0, 240], 38, 30, true), null)
   assert.equal(flightBlockedAt(boxedIn, [0, 0], [0, 240], 38, 30, true)?.tag, 'trees-early', 'a ball clear of the trees with a wall ahead is still blocked')
+  // GSPro has the ball on the fairway (1 Dec): trees just ahead and patches in flight aren't in play;
+  // a real stand is, at half the chance; coming down in trees wide of the target still counts.
+  assert.equal(flightBlockedAt(boxedIn, [0, 0], [0, 240], 38, 30, true, true), null)
+  assert.equal(flightBlockedAt(stand(50, 62), [0, 0], [0, 240], 38, 30, true, true), null)
+  assert.equal(flightBlockedAt(stand(50, 70), [0, 0], [0, 240], 38, 30, true, true), null, 'three points in a row is not yet a stand')
+  const fromFairway = flightBlockedAt(stand(50, 90), [0, 0], [0, 240], 38, 30, true, true)
+  assert.ok(fromFairway?.tag === 'trees-mid' && Math.abs(fromFairway.certainty - pines.certainty / 2) < 1e-9)
+  assert.equal(flightBlockedAt(shortTreesForFairway(), [0, 0], [0, 240], 38, 30, true, true)?.tag, 'trees-late')
   const deepInTrees = { ...boxedIn, surfaces: [fairway], contextLayers: [woodsLayer([[[-60, -10], [60, -10], [60, 100], [-60, 100]]])] }
   assert.equal(flightBlockedAt(deepInTrees, [0, 0], [0, 240], 38, 30, true)?.tag, 'trees-mid', 'and 100 yd of trees ahead still counts in flight')
   assert.equal(share(sample(open)), 0)

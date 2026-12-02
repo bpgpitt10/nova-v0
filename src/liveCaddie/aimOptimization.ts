@@ -719,6 +719,7 @@ export const evaluateAimLab = (
 
     // GSPro's own word for the lie: when it says the ball is on a playable lie, mapped trees at that spot are the map's mistake.
     const ballOnPlayableLie = PLAYABLE_LIES.has((environment.surfaceOverride ?? '').trim().toLowerCase())
+    const ballOnFairway = (environment.surfaceOverride ?? '').trim().toLowerCase() === 'fairway'
     const candidates = aimOffsetsYds.map((aimOffsetYds): AimCandidateEvaluation => {
       const aimPoint = aimPointAtOffset(ball, planningTarget, aimOffsetYds)
       const empiricalAllShots = evaluateEmpiricalAimDistribution(
@@ -741,7 +742,7 @@ export const evaluateAimLab = (
         lateralSigmaYds: profile.lateral_sigma_yds,
         pinLocalYds: exactPinLocalYds,
         landingTransform: greenLandingTransform,
-        flightCheck: { descentDeg: typeof descentDeg === 'number' && Number.isFinite(descentDeg) ? descentDeg : null, peakHeightYds: profile.launch_profile?.peak_height_yds ?? null, ballOnPlayableLie },
+        flightCheck: { descentDeg: typeof descentDeg === 'number' && Number.isFinite(descentDeg) ? descentDeg : null, peakHeightYds: profile.launch_profile?.peak_height_yds ?? null, ballOnPlayableLie, ballOnFairway },
         shotDraws: shotCore?.draws ?? null,
       })
       const pureFinish = pureCarryYds != null
@@ -785,7 +786,7 @@ export const evaluateAimLab = (
         lateralAdjustmentYds: empiricalLateralAdjustmentYds,
         pinLocalYds: exactPinLocalYds,
         landingTransform: greenLandingTransform,
-        flightCheck: { descentDeg: typeof descentDeg === 'number' && Number.isFinite(descentDeg) ? descentDeg : null, peakHeightYds: profile.launch_profile?.peak_height_yds ?? null, ballOnPlayableLie },
+        flightCheck: { descentDeg: typeof descentDeg === 'number' && Number.isFinite(descentDeg) ? descentDeg : null, peakHeightYds: profile.launch_profile?.peak_height_yds ?? null, ballOnPlayableLie, ballOnFairway },
       })
       const scored = scoreCandidate(sampled.distribution, carryGapYds)
       return {

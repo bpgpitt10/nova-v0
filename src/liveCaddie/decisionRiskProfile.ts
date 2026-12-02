@@ -201,7 +201,7 @@ export const buildDecisionRiskProfile = ({
   /** Same destination-terrain transform used by the modeled core cloud. */
   landingTransform?: LandingTransform
   /** Same flight check as the core cloud: mishits through trees end in the trees. */
-  flightCheck?: Readonly<{ descentDeg: number | null; peakHeightYds?: number | null; ballOnPlayableLie?: boolean }> | null
+  flightCheck?: Readonly<{ descentDeg: number | null; peakHeightYds?: number | null; ballOnPlayableLie?: boolean; ballOnFairway?: boolean }> | null
 }): DecisionRiskProfile => {
   const historicalSamples = player?.samples ?? []
   const totalHistoricalWeight = historicalSamples.reduce(
@@ -269,7 +269,7 @@ export const buildDecisionRiskProfile = ({
       const baselineLanding = addScaled(ball, forward, finalDistance, right, offline)
       // Crossing mapped trees is a chance of hitting them (aimOutcomeSampling), spread evenly over the tail shots.
       const crossing = flightCheck
-        ? flightBlockedAt(hole, ball, carryLanding, flightCheck.descentDeg, flightCheck.peakHeightYds, flightCheck.ballOnPlayableLie === true)
+        ? flightBlockedAt(hole, ball, carryLanding, flightCheck.descentDeg, flightCheck.peakHeightYds, flightCheck.ballOnPlayableLie === true, flightCheck.ballOnFairway === true)
         : null
       const blocked = crossing && ((sampleIndex + 0.5) * 0.6180339887498949) % 1 < crossing.certainty ? crossing : null
       const resolved = blocked ? null : resolveLanding(landingTransform, carryLanding, baselineLanding)
