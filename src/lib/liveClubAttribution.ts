@@ -564,6 +564,8 @@ export type ShownShortGameCard = {
   /** Pin above (+) the ball, feet, and where that came from. */
   riseFt: number | null
   riseSource: string | null
+  /** The same height by Looper's map alone (feet), to check GSPro's against as chips accumulate. */
+  mapRiseFt?: number | null
   greenEdgeUncertain: boolean
   options: ShownShortGameOption[]
 }

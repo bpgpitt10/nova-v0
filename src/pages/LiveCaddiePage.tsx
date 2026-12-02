@@ -1359,6 +1359,8 @@ export default function LiveCaddiePage() {
           riseFt,
           breakScale: heightScale,
           riseSource: hudRiseFt != null ? 'GSPro' as const : mapRiseFt != null ? 'green map' as const : null,
+          // Saved beside GSPro's height so the two can be checked against how chips really ran.
+          mapRiseFt,
           family,
           // In mapped trees: the card says so and leaves the line out to the player.
           inTrees: ballInTrees(hole, ball, pinEstimate),
@@ -1719,6 +1721,7 @@ export default function LiveCaddiePage() {
     playsLikeRatio: round1(wedgePlayRatio * 100) / 100,
     riseFt: chipLab.riseFt == null ? null : round1(chipLab.riseFt),
     riseSource: chipLab.riseSource,
+    mapRiseFt: chipLab.mapRiseFt == null ? null : round1(chipLab.mapRiseFt),
     greenEdgeUncertain: chipLab.greenEdgeUncertain,
     options: chipLab.options.map((o) => ({
       type: o.type,
