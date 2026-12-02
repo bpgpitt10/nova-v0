@@ -1,5 +1,5 @@
 import { noteLivePickTiming, noteLiveShotWind } from '../liveCaddie/shotLineageStore'
-import { FAILED_READS_NEEDED, noteRoundWindRead, roundPlaysCalm, windReadFailed } from '../liveCaddie/windWait'
+import { GIVE_UP_AFTER_MS, afterWindRead, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait } from '../liveCaddie/windWait'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
 import {
@@ -1436,33 +1436,31 @@ export default function LiveCaddiePage() {
     && companionStatus?.gspro.status === 'connected'
   // Two ways to stop waiting for the wind (see windWait.ts): the round has none, or the
   // companion has twice said it can't read it for this shot. Reads carry on in the background.
-  const [windWait, setWindWait] = useState<{ key: string | null; failed: number; calmRound: boolean }>({ key: null, failed: 0, calmRound: false })
+  const [windWait, setWindWait] = useState<ShotWindWait>({ key: null, failed: 0, calmRound: false })
+  const [windMinWaitKey, setWindMinWaitKey] = useState<string | null>(null)
   const windWaitStartRef = useRef<{ key: string | null; atMs: number }>({ key: null, atMs: 0 })
   if (windWaitStartRef.current.key !== shotConditionsKey) windWaitStartRef.current = { key: shotConditionsKey, atMs: Date.now() }
   useEffect(() => {
-    setWindWait({ key: shotConditionsKey, failed: 0, calmRound: roundPlaysCalm(captureRoundId ?? null) })
+    setWindWait(startShotWindWait(captureRoundId ?? null, shotConditionsKey))
+    if (!shotConditionsKey) return
+    const timer = window.setTimeout(() => setWindMinWaitKey(shotConditionsKey), GIVE_UP_AFTER_MS)
+    return () => window.clearTimeout(timer)
   }, [shotConditionsKey, captureRoundId])
   useEffect(() => {
     if (!nativeObservations || !shotConditionsKey) return
     // A read taken before this shot became current says nothing about this shot's wind.
     const seenAt = Date.parse(nativeObservations.observedAt ?? '')
-    if (Number.isFinite(seenAt) && seenAt < windWaitStartRef.current.atMs) return
+    if (!Number.isFinite(seenAt) || seenAt < windWaitStartRef.current.atMs) return
     const read = nativeObservations.ocr?.wind ?? null
     if (read) noteRoundWindRead(captureRoundId ?? null, shotConditionsKey, read)
-    const failed = windReadFailed(read)
-    setWindWait((current) => current.key !== shotConditionsKey ? current : {
-      key: current.key,
-      failed: failed ? current.failed + 1 : current.failed,
-      calmRound: current.calmRound && (failed || read?.speedMph === 0),
-    })
+    setWindWait((current) => afterWindRead(current, shotConditionsKey, read))
   }, [nativeObservations, shotConditionsKey, captureRoundId])
-  const windIsForThisShot = windWait.key === shotConditionsKey
-  const calmRound = windIsForThisShot && windWait.calmRound
-  const windReadGivenUp = windIsForThisShot && windWait.failed >= FAILED_READS_NEEDED
+  const calmRound = windWait.key === shotConditionsKey && windWait.calmRound
+  const windWaitDone = windWaitOver(windWait, shotConditionsKey, windMinWaitKey === shotConditionsKey)
   const waitingForConditions = companionReadsConditions
     && shotConditionsKey != null
     && !(conditionsWait?.key === shotConditionsKey && conditionsWait.expired)
-    && !((hasLiveWind || calmRound || windReadGivenUp) && hasLiveLie)
+    && !((hasLiveWind || windWaitDone) && hasLiveLie)
   // Saved with the shot that's hit next: the wind the pick had, and whether GSPro's was read.
   useEffect(() => {
     if (!shotConditionsKey || waitingForConditions || isGreenSurface) return
