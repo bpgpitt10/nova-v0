@@ -1437,6 +1437,18 @@ export default function LiveCaddiePage() {
     && !(conditionsWait?.key === shotConditionsKey && conditionsWait.expired)
     && !(hasLiveWind && hasLiveLie)
 
+  // For the saved pick timing: the companion's latest read and how many came back for this shot.
+  const pickReadRef = useRef<{ key: string | null; reads: number; observation: LooperCompanionLiveObservations | null; hadWind: boolean; hadLie: boolean }>(
+    { key: null, reads: 0, observation: null, hadWind: false, hadLie: false })
+  if (pickReadRef.current.key !== shotConditionsKey) pickReadRef.current = { key: shotConditionsKey, reads: 0, observation: null, hadWind: false, hadLie: false }
+  pickReadRef.current.hadWind = hasLiveWind
+  pickReadRef.current.hadLie = hasLiveLie
+  useEffect(() => {
+    if (!nativeObservations) return
+    pickReadRef.current.reads += 1
+    pickReadRef.current.observation = nativeObservations
+  }, [nativeObservations])
+
   const needsWaypointsRef = useRef(true)
   needsWaypointsRef.current = !liveSnapshot
     || (liveSnapshot.teePlacement === 'provisional' && liveSnapshot.nextShotNumber === 1)
@@ -1528,8 +1540,24 @@ export default function LiveCaddiePage() {
           workers: groups.length,
         }
         setRecTiming(timing)
+        // Which read was missing, and how long the companion's read takes on this PC.
+        const seen = pickReadRef.current
+        const ms = seen.observation?.timingMs
+        const read = {
+          wind: seen.observation?.ocr?.wind?.status ?? null,
+          lie: seen.observation?.ocr?.lie?.status ?? null,
+          hadWind: seen.hadWind,
+          hadLie: seen.hadLie,
+          reads: seen.reads,
+          companionMs: ms?.total ?? null,
+          captureMs: ms?.nativeCapture ?? null,
+          minimapMs: ms?.minimapTotal ?? null,
+          windMs: ms?.windOcr ?? null,
+          hudMs: ms?.hudOcr ?? null,
+          lieMs: ms?.lieOcr ?? null,
+        }
         // Saved with the shot that's hit next, so the wait can be measured on real rounds.
-        noteLivePickTiming(timing)
+        noteLivePickTiming({ ...timing, read })
       }
       t.recorded = true
       setEvaluationPending(false)
