@@ -27,6 +27,32 @@
   background-size: cover;
 }
 
+/* The golf scene across the top (2 Dec 2026). The full-page painting puts its lit green and flag
+   behind the map card; this strip shows them above the cards, fading into the page. */
+.live-caddie-scene {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 0;
+  height: 12vw;
+  pointer-events: none;
+  background-image: url('../assets/Backgrounds/golfscene1.png');
+  /* The painting at 62% of the page's width, its green and flag in the open middle of the header. */
+  background-position: 3.5vw -6.9vw;
+  background-repeat: no-repeat;
+  background-size: 62vw auto;
+  -webkit-mask-image: radial-gradient(ellipse 15vw 6vw at 48% 45%, #000 45%, transparent 100%);
+  mask-image: radial-gradient(ellipse 15vw 6vw at 48% 45%, #000 45%, transparent 100%);
+}
+
+/* Phones and narrow windows stack the header: no room for the scene there. */
+@media (max-width: 1099px) {
+  .live-caddie-scene {
+    display: none;
+  }
+}
+
 .live-caddie-shell {
   position: relative;
   z-index: 1;

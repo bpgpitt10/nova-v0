@@ -2493,6 +2493,8 @@ export default function LiveCaddiePage() {
   return (
     <main className="live-caddie-page">
       <div className="live-caddie-backdrop" />
+      {/* The painting's lit green and flag, across the top: the rest of the page is cards (Brian, 2 Dec). */}
+      <div className="live-caddie-scene" aria-hidden="true" />
       {labsInfoOpen ? (
         <LooperNoticeModal tone="beta" title="Chipping and Wedge Labs are in beta" onClose={closeLabsInfo}>
           <p>Inside about 40 yards, the labs pick your shot: which flight, where to land it and how far it runs.</p>

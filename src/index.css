@@ -51,7 +51,9 @@ p {
    not disappear behind compounded alpha gradients. */
 .live-caddie-backdrop {
   background-image: url('./assets/Backgrounds/golfscene1.png') !important;
-  background-position: center !important;
+  /* Top-anchored so the painting's own flag stays behind the map card on every screen; the scene
+     strip (LiveCaddiePage.css) shows the green and flag in the header instead. */
+  background-position: center top !important;
   background-repeat: no-repeat !important;
   background-size: cover !important;
   opacity: 0.42;
