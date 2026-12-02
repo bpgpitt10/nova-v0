@@ -5,7 +5,8 @@
   "courseName": "Valhalla Golf Club",
   "greenDetailReady": true,
   "gsproAliases": [
-    "Valhalla Golf Club"
+    "Valhalla Golf Club",
+    "valhalla_v3_gsp"
   ],
   "location": "Louisville, KY",
   "packagePath": "public/course-geometry/valhalla/course-v1.json",
