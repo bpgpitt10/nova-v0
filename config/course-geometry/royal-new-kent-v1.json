@@ -5,7 +5,8 @@
   "location": "Providence Forge, VA",
   "slug": "royal-new-kent",
   "gsproAliases": [
-    "Royal New Kent Golf Club"
+    "Royal New Kent Golf Club",
+    "royal_new_kent_gsp"
   ],
   "osmCourseElement": {
     "type": "relation",
