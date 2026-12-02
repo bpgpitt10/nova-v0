@@ -3,43 +3,60 @@ import assert from 'node:assert/strict'
 import { createServer } from 'vite'
 const server = await createServer({ appType: 'custom', logLevel: 'silent', server: { middlewareMode: true } })
 try {
-  const { nextShotWind, windsClose } = await server.ssrLoadModule('/src/liveCaddie/windAnchor.ts')
-  const wind = (speedMph, directionDegrees, extra = {}) => ({ speedMph, directionDegrees, convention: 'from', referenceFrame: 'compass', status: 'READY', observedAt: '2026-12-02T20:00:00Z', source: 'test', ...extra })
+  const { nextWindMemory, ANCHOR_MAX_AGE_MS } = await server.ssrLoadModule('/src/liveCaddie/windAnchor.ts')
+  const T0 = Date.parse('2026-12-02T20:00:00Z')
+  const wind = (speedMph, directionDegrees, extra = {}) => ({ speedMph, directionDegrees, convention: 'from', referenceFrame: 'compass', status: 'READY', observedAt: new Date(T0).toISOString(), source: 'test', ...extra })
+  const stale = (w) => ({ ...w, status: 'STALE' })
   const H1 = 'r|c|1', H2 = 'r|c|2'
   let m = { shot: null, hole: null }
-  const step = (shotKey, holeKey, fresh) => { m = nextShotWind(m.shot, m.hole, shotKey, holeKey, fresh); return m.shot }
+  const step = (shotKey, holeKey, fresh, { isTee = false, canAnchor = true, nowMs = T0 } = {}) => {
+    const before = m
+    m = nextWindMemory(m, { shotKey, holeKey, fresh, isTee, canAnchor, nowMs })
+    // The same input twice changes nothing (no render loop).
+    assert.equal(nextWindMemory(m, { shotKey, holeKey, fresh, isTee, canAnchor, nowMs }), m)
+    void before
+    return m.shot
+  }
 
-  // Tee of hole 1: nothing to start from, so no wind until the read comes in.
-  assert.equal(step('1-1', H1, null), null)
-  assert.deepEqual(step('1-1', H1, wind(8, 200)), { key: '1-1', wind: wind(8, 200), basis: 'read' })
-  // Shot 2 on the same hole: starts from the tee's wind straight away.
-  assert.equal(step('1-2', H1, null).basis, 'same-hole')
-  assert.equal(m.shot.wind.speedMph, 8)
-  // A read that agrees (1 mph and 10 degrees off) keeps the pick as it was.
-  assert.equal(step('1-2', H1, wind(9, 210)).basis, 'same-hole')
-  assert.equal(m.shot.wind.speedMph, 8)
-  assert.equal(m.hole.wind.speedMph, 9, 'the hole remembers the newest read')
-  // A read that's really different replaces it.
-  assert.deepEqual(step('1-2', H1, wind(13, 210)), { key: '1-2', wind: wind(13, 210), basis: 'read' })
+  // Tee of hole 1: nothing until the read; the read is used.
+  assert.equal(step('1-1', H1, null, { isTee: true }).wind, null)
+  const w8 = wind(8, 200)
+  assert.equal(step('1-1', H1, w8, { isTee: true }).wind, w8)
+  assert.equal(m.shot.basis, 'read')
+  // The shot changes: the connection marks the read STALE. Shot 2 starts from the tee's wind.
+  assert.equal(step('1-2', H1, stale(w8)).wind, w8)
+  assert.equal(m.shot.basis, 'same-hole')
+  // This shot's own read replaces it, whatever it says.
+  const w9 = wind(9, 210)
+  assert.equal(step('1-2', H1, w9).wind, w9)
+  assert.equal(m.shot.basis, 'read')
   // Shot 3 starts from the newest read on the hole.
-  assert.equal(step('1-3', H1, null).wind.speedMph, 13)
-  // A direction swing of 40 degrees is a real change; 25 isn't.
-  assert.equal(step('1-3', H1, wind(13, 235)).basis, 'same-hole')
-  assert.equal(step('1-3', H1, wind(13, 255)).basis, 'read')
-  // A new hole starts with nothing: the wind can have swung round.
-  assert.equal(step('2-1', H2, null), null)
-  // A failed read doesn't count, and doesn't wipe what the hole has.
-  step('2-1', H2, wind(6, 90))
-  assert.equal(step('2-2', H2, wind(null, null, { status: 'UNKNOWN' })).basis, 'same-hole')
-  assert.equal(m.hole.wind.speedMph, 6)
-  // Light winds: direction hardly matters.
-  assert.equal(windsClose(wind(1, 0), wind(2, 180)), true)
-  assert.equal(windsClose(wind(6, 0), wind(6, 180)), false)
-  // "toward" and "from" are the same wind turned round.
-  assert.equal(windsClose(wind(10, 0), { ...wind(10, 180), convention: 'toward' }), true)
-  // No shot (not following GSPro): nothing.
-  assert.equal(nextShotWind(null, null, null, null, wind(5, 5)).shot, null)
-  console.log('PASS: the last wind on a hole starts the next shot; a close read keeps it, a different one replaces it; a new hole waits.')
+  assert.equal(step('1-3', H1, stale(w9)).wind, w9)
+  // A failed read doesn't count and doesn't wipe it.
+  assert.equal(step('1-3', H1, wind(null, null, { status: 'UNKNOWN' })).wind, w9)
+  // A new hole: the tee waits for its own read, even though hole 1 had wind.
+  assert.equal(step('2-1', H2, stale(w9), { isTee: true }).wind, null)
+  // A new hole's second shot with no read on that hole yet: nothing to start from.
+  assert.equal(step('2-2', H2, stale(w9)).wind, null)
+  // Without the course matched to GSPro, no anchor is kept (the bearing isn't known).
+  const w5 = wind(5, 90)
+  step('3-1', 'r|c|3', w5, { isTee: true, canAnchor: false })
+  assert.equal(step('3-2', 'r|c|3', stale(w5), { canAnchor: false }).wind, null)
+  // A tee never anchors, even on a hole that has wind (a new round on the same hole number).
+  step('1-4', H1, null)
+  assert.equal(step('x-1', H1, null, { isTee: true }).wind, null)
+  // An anchor older than 15 minutes is dropped.
+  m = { shot: null, hole: null }
+  step('4-1', 'r|c|4', w8, { isTee: true })
+  assert.equal(step('4-2', 'r|c|4', stale(w8), { nowMs: T0 + ANCHOR_MAX_AGE_MS - 1000 }).wind, w8)
+  assert.equal(step('4-3', 'r|c|4', stale(w8), { nowMs: T0 + ANCHOR_MAX_AGE_MS + 1000 }).wind, null)
+  // Not following GSPro: nothing kept.
+  assert.equal(nextWindMemory({ shot: null, hole: null }, { shotKey: null, holeKey: null, fresh: w8, isTee: false, canAnchor: true, nowMs: T0 }).shot, null)
+  // A shot-relative read (old capture path) is never kept as a hole's wind.
+  m = { shot: null, hole: null }
+  step('5-1', 'r|c|5', wind(7, 0, { referenceFrame: 'shot-relative' }), { isTee: true })
+  assert.equal(step('5-2', 'r|c|5', null).wind, null)
+  console.log('PASS: the last wind on a hole starts the next shot until its own read; tees, new holes, old or unmatched winds never carry over.')
 } finally {
   await server.close()
 }
