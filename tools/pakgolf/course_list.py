@@ -8,7 +8,7 @@ designer, and flags made-up courses. It has no map position and no GSPro file na
 Used when SGT's weekly course isn't in the crosswalk (a new release, or a re-release such as
 "Farmlinks Golf Club HD"): give the names in tools/pakgolf/query.txt, one per line, and this
 prints the matching rows, the other versions of the same course, and where the map thinks the
-course is. One page request a run, plus at most three map lookups. Credit: PakGolf Studios.
+course is. One page request a run, plus at most two map lookups a name. Credit: PakGolf Studios.
 """
 from __future__ import annotations
 
@@ -74,15 +74,25 @@ def find(rows: list[dict], query: str) -> dict:
 
 
 def geocode(name: str, location: str) -> list[dict]:
-    text = " ".join([" ".join(words(name, drop_filler=False)), "golf", location]).strip()
-    url = "https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode({"q": text, "format": "jsonv2", "limit": 5})
-    try:
-        found = json.loads(get(url))
-    except Exception as error:  # noqa: BLE001
-        return [{"error": f"{type(error).__name__}: {error}"[:160], "asked": text}]
-    return [{"asked": text, "name": place.get("display_name", "")[:140], "lat": float(place["lat"]), "lon": float(place["lon"]),
-             "osmType": place.get("osm_type"), "osmId": place.get("osm_id"), "kind": f"{place.get('category')}={place.get('type')}"}
-            for place in found]
+    """Where the map thinks the course is: the full name first, then just its own words and the town."""
+    plain = " ".join(t for t in re.sub(r"[^A-Za-z0-9&' ]+", " ", name).split() if t.lower() not in VARIANT_WORDS)
+    town = location.split(",")[0].strip()
+    asked = []
+    for text in (f"{plain}, {location}", f"{' '.join(words(name))} golf, {town}"):
+        if text in asked:
+            continue
+        asked.append(text)
+        url = "https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode({"q": text, "format": "jsonv2", "limit": 5})
+        try:
+            found = json.loads(get(url))
+        except Exception as error:  # noqa: BLE001
+            return [{"error": f"{type(error).__name__}: {error}"[:160], "asked": text}]
+        time.sleep(1.1)  # the map service asks for no more than one request a second
+        if found:
+            return [{"asked": text, "name": place.get("display_name", "")[:140], "lat": float(place["lat"]),
+                     "lon": float(place["lon"]), "osmType": place.get("osm_type"), "osmId": place.get("osm_id"),
+                     "kind": f"{place.get('category')}={place.get('type')}"} for place in found]
+    return [{"asked": " | ".join(asked), "note": "the map found nothing by that name"}]
 
 
 def main() -> int:
@@ -98,7 +108,6 @@ def main() -> int:
         best = (result["exact"] or result["sameCourse"] or [None])[0]
         if best and best.get("Location"):
             result["map"] = geocode(best["Name"], best["Location"])
-            time.sleep(1.1)  # the map service asks for no more than one request a second
         results.append(result)
     print("PAKGOLF_COURSES " + json.dumps({
         "source": "PakGolf Studios GSPro Master Course List", "url": URL,
