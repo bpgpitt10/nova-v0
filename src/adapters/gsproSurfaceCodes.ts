@@ -10,6 +10,9 @@
  * Do NOT extend mappings merely from one screen shot without a paired
  * currentRound EndingSurfaceRaw and observed GSPro HUD lie label. Codes not
  * listed (e.g. semi-rough, pine straw) stay unknown until paired.
+ *
+ * Every code seen so far, the unconfirmed ones and the courses and holes they
+ * were found on: docs/gspro-surface-evidence-library.md ("the living table").
  */
 export type GsproSurfaceCodeEvidence = Readonly<{
   rawCode: number
