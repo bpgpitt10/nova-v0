@@ -202,9 +202,8 @@ const LENGTH_FACTOR: Record<Club, number> = {
  */
 const LATERAL_FACTOR: Record<Club, number> = {
   ...LENGTH_FACTOR,
-  'Mini Driver': 1.65, '2W': 1.7, '3W': 1.7, '4W': 1.7, '5W': 1.7, '7W': 1.7, '9W': 1.7,
-  '2H': 1.7, '3H': 1.7, '4H': 1.7, '5H': 1.65, '6H': 1.55, '7H': 1.45,
-  '1i': 1.7, '2i': 1.7, '3i': 1.65, '4i': 1.5, '5i': 1.3, '6i': 1.15,
+  Driver: 1.3, 'Mini Driver': 1.3, '2W': 1.3, '3W': 1.3, '4W': 1.3, '5W': 1.25, '7W': 1.25, '9W': 1.2,
+  '2H': 1.25, '3H': 1.25, '1i': 1.25, '2i': 1.25,
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
