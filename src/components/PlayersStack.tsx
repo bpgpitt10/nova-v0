@@ -15,7 +15,6 @@ export default function PlayersStack({ players, upId, onPick }: Props) {
     <div className="live-players-stack" role="group" aria-label="Whose turn">
       {players.map((player) => {
         const up = player.id === upId
-        const tag = player.kind === 'you' ? 'you' : player.kind === 'guest' ? 'guest' : null
         return (
           <button
             key={player.id}
@@ -28,7 +27,6 @@ export default function PlayersStack({ players, upId, onPick }: Props) {
           >
             <i aria-hidden="true" />
             <span>{player.name}</span>
-            {up && tag ? <small>{tag}</small> : null}
           </button>
         )
       })}

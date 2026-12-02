@@ -56,14 +56,6 @@
   opacity: 1;
 }
 
-.live-player-pill.up small {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  opacity: 0.72;
-}
-
 /* Wide two-column card: in the table's column, from the top; the table keeps to the bottom and
    never runs up into the stack (the card grows instead, as the labs already do). */
 @media (min-width: 1260px) {
