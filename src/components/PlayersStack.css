@@ -1,0 +1,117 @@
+/* Whose turn (multiplayer, Dec 2026): top-right of the pick card, above the adjustments table.
+   Fixed order; the player hitting is big and filled in their color, everyone else small and grey. */
+.live-players-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.live-player-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(11, 24, 16, 0.55);
+  color: #8e9b90;
+  font: 500 13px/1 Inter, system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.live-player-pill:hover,
+.live-player-pill:focus-visible {
+  border-color: var(--player-color);
+  color: #cfd8cd;
+  outline: none;
+}
+
+.live-player-pill i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--player-color);
+  opacity: 0.7;
+}
+
+.live-player-pill.up {
+  height: 56px;
+  gap: 10px;
+  padding: 0 22px;
+  border: 2px solid var(--player-color);
+  background: var(--player-color);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+  color: #0e1710;
+  font-size: 21px;
+  font-weight: 700;
+}
+
+.live-player-pill.up i {
+  width: 10px;
+  height: 10px;
+  background: #0e1710;
+  opacity: 1;
+}
+
+.live-player-pill.up small {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.72;
+}
+
+/* Wide two-column card: in the table's column, from the top; the table keeps to the bottom and
+   never runs up into the stack (the card grows instead, as the labs already do). */
+@media (min-width: 1260px) {
+  .live-decision-card > .live-players-stack {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    align-self: start;
+    justify-self: end;
+  }
+
+  .live-decision-card.has-players .live-conditions-panel,
+  .live-decision-card.has-players > .chip-conditions {
+    margin-top: calc(var(--players-stack-space, 0px) + 12px);
+  }
+}
+
+@media (max-width: 1259px) {
+  .live-decision-card > .live-players-stack {
+    margin: 10px 0 4px;
+  }
+}
+
+/* The hitter's color down the left edge and on the club rail. */
+.live-caddie-shell.multiplayer::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 5;
+  width: 8px;
+  background: var(--turn-color);
+  pointer-events: none;
+}
+
+.live-caddie-shell.multiplayer .live-club-strip-card {
+  border-color: var(--turn-color) !important;
+}
+
+.live-caddie-shell.multiplayer .live-club-strip button.recommended {
+  border-color: var(--turn-color) !important;
+}
+
+.live-caddie-shell.multiplayer .live-club-strip button.armed {
+  border-color: var(--turn-color) !important;
+  background: color-mix(in srgb, var(--turn-color) 18%, transparent) !important;
+}
+
+.live-caddie-shell.multiplayer.guest-up .live-club-strip button {
+  opacity: 0.45;
+}

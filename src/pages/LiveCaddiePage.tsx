@@ -126,6 +126,8 @@ import {
 import type { SavedSession } from '../types'
 import ConditionsMathPanel from './ConditionsMathPanel'
 import ScreenOnlyCaddie from '../components/ScreenOnlyCaddie'
+import PlayersStack from '../components/PlayersStack'
+import { demoPlayerCount, demoTurnPlayers, playersStackHeight } from '../liveCaddie/turnPlayers'
 import PuttReadCard from '../components/PuttReadCard'
 import { slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
 import ChipOptionsCard, { type ChipAimState } from '../components/ChipOptionsCard'
@@ -1714,6 +1716,12 @@ export default function LiveCaddiePage() {
   const chipLab = chipZoneLab ?? wedgeLab
   // The labs are beta (Brian, 28 Nov): say so the first time a player reaches one, and keep a tag on the card.
   const [labsInfoOpen, setLabsInfoOpen] = useState(false)
+  // Whose turn, with others in the round (multiplayer, Dec 2026). Made-up players only for now
+  // (?players=2 to 4); solo play has none, and the page is exactly as before.
+  const [turnPlayers] = useState(() => demoTurnPlayers(typeof window === 'undefined' ? null : demoPlayerCount(window.location.search)))
+  const [upPlayerId, setUpPlayerId] = useState<string | null>(null)
+  const multiplayer = turnPlayers.length > 1
+  const upPlayer = multiplayer ? turnPlayers.find((player) => player.id === upPlayerId) ?? turnPlayers[0] : null
   const inLab = chipLab != null
   useEffect(() => {
     if (inLab && !seenOnce(LABS_BETA_SEEN_KEY)) setLabsInfoOpen(true)
@@ -2533,7 +2541,10 @@ export default function LiveCaddiePage() {
           <p>Every shot is still saved: strokes gained, club stats and your round review work the same as on any course.</p>
         </LooperNoticeModal>
       ) : null}
-      <div className="live-caddie-shell">
+      <div
+        className={`live-caddie-shell${upPlayer ? ' multiplayer' : ''}${upPlayer?.kind === 'guest' ? ' guest-up' : ''}`}
+        style={upPlayer ? { '--turn-color': upPlayer.color } as CSSProperties : undefined}
+      >
         <header className="live-caddie-header">
           <a className="live-caddie-logo-link" href="/bag" aria-label="Looper dashboard">
             <img src={looperLogoWhite} className="live-caddie-logo" alt="Looper" />
@@ -2968,7 +2979,10 @@ export default function LiveCaddiePage() {
           <>
             <section className="live-caddie-main-grid">
               <aside className="live-decision-column">
-                <article className={`live-decision-card${isShotStrategy && !chipLab ? ' strategy-mode' : ''}`}>
+                <article
+                  className={`live-decision-card${isShotStrategy && !chipLab ? ' strategy-mode' : ''}${upPlayer ? ' has-players' : ''}`}
+                  style={upPlayer ? { '--players-stack-space': `${playersStackHeight(turnPlayers.length)}px` } as CSSProperties : undefined}
+                >
                   <div className="live-decision-label-row">
                     <span className="live-recommended-pill">
                       {inTrees
@@ -2999,6 +3013,8 @@ export default function LiveCaddiePage() {
                       </button>
                     ) : null}
                   </div>
+
+                  {upPlayer ? <PlayersStack players={turnPlayers} upId={upPlayer.id} onPick={setUpPlayerId} /> : null}
 
                   {/* Around the green the chip options take the shot card's place; the map and the club rail stay. */}
                   {chipLab && chipDistanceYds != null ? (
