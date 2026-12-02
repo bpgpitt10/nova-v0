@@ -86,6 +86,36 @@ export const pickTimingBetween = (fromIso: string, toIso: string): LivePickTimin
   return { conditionsMs: found.conditionsMs, recMs: found.recMs, totalMs: found.totalMs, workers: found.workers, read: found.read ?? null }
 }
 
+/** The wind the pick used: read from GSPro, taken as calm because the round has none, or not read. */
+export type LiveShotWind = { mph: number; relativeFromDeg: number | null; basis: 'read' | 'calm-round' | 'not-read' }
+const shotWinds: (LiveShotWind & { notedAt: string })[] = []
+
+export const noteLiveShotWind = (wind: LiveShotWind, notedAt = new Date().toISOString()) => {
+  const last = shotWinds[shotWinds.length - 1]
+  if (last && last.mph === wind.mph && last.relativeFromDeg === wind.relativeFromDeg && last.basis === wind.basis && Date.parse(notedAt) - Date.parse(last.notedAt) < 1000) return
+  shotWinds.push({
+    mph: Math.round(wind.mph * 10) / 10,
+    relativeFromDeg: wind.relativeFromDeg == null || !Number.isFinite(wind.relativeFromDeg) ? null : Math.round(wind.relativeFromDeg),
+    basis: wind.basis,
+    notedAt,
+  })
+  if (shotWinds.length > 48) shotWinds.splice(0, shotWinds.length - 48)
+}
+
+/** The latest wind Live Caddie had between the ball stopping (`fromIso`) and the shot (`toIso`). */
+export const shotWindBetween = (fromIso: string, toIso: string): LiveShotWind | null => {
+  const from = Date.parse(fromIso), to = Date.parse(toIso)
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null
+  for (let index = shotWinds.length - 1; index >= 0; index -= 1) {
+    const at = Date.parse(shotWinds[index].notedAt)
+    if (at >= from - 1000 && at <= to + 1000) {
+      const { mph, relativeFromDeg, basis } = shotWinds[index]
+      return { mph, relativeFromDeg, basis }
+    }
+  }
+  return null
+}
+
 export type LiveCaddieLineageRecordType =
   | 'round'
   | 'state'
@@ -930,6 +960,7 @@ const processPhysicalShot = (store: LiveCaddieLineageStore, shot: ArchivedGsproC
       // How long the pick for this shot took to appear, split into the wait for wind and lie and the
       // math (1 Dec). Null: no pick was ready before the shot (or the shot wasn't played beside Live Caddie).
       pickTiming: isPutt ? null : pickTimingBetween(preState.createdAt, shot.observedAt),
+      wind: isPutt ? null : shotWindBetween(preState.createdAt, shot.observedAt),
       modeledSurface: isPutt ? 'green' : spec?.payload.modeledSurface ?? preState.payload.surface ?? null,
       modeledSurfaceSource: isPutt
         ? 'gspro-starting-surface'

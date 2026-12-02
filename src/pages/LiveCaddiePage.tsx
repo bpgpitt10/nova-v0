@@ -1,4 +1,5 @@
-import { noteLivePickTiming } from '../liveCaddie/shotLineageStore'
+import { noteLivePickTiming, noteLiveShotWind } from '../liveCaddie/shotLineageStore'
+import { FAILED_READS_NEEDED, noteRoundWindRead, roundPlaysCalm, windReadFailed } from '../liveCaddie/windWait'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
 import {
@@ -1225,7 +1226,8 @@ export default function LiveCaddiePage() {
   const windMph = hasLiveWind && windObservation?.speedMph != null
     ? windObservation.speedMph
     : 0
-  const windRelativeDeg = projectedWind.projection?.relativeFromDegrees ?? 0
+  // At 0 mph the direction means nothing: keep it 0 so a calm read arriving after a calm pick changes nothing.
+  const windRelativeDeg = windMph > 0 ? projectedWind.projection?.relativeFromDegrees ?? 0 : 0
   const authoritativeGsproSurface = liveMatchesHole ? liveSnapshot?.surface ?? null : null
   const normalizedCurrentSurface = (authoritativeGsproSurface ?? surface).trim().toLowerCase()
   const isGreenSurface = normalizedCurrentSurface === 'green'
@@ -1432,10 +1434,44 @@ export default function LiveCaddiePage() {
   }, [shotConditionsKey])
   const companionReadsConditions = Boolean(companionStatus?.capabilities?.liveObservations)
     && companionStatus?.gspro.status === 'connected'
+  // Two ways to stop waiting for the wind (see windWait.ts): the round has none, or the
+  // companion has twice said it can't read it for this shot. Reads carry on in the background.
+  const [windWait, setWindWait] = useState<{ key: string | null; failed: number; calmRound: boolean }>({ key: null, failed: 0, calmRound: false })
+  const windWaitStartRef = useRef<{ key: string | null; atMs: number }>({ key: null, atMs: 0 })
+  if (windWaitStartRef.current.key !== shotConditionsKey) windWaitStartRef.current = { key: shotConditionsKey, atMs: Date.now() }
+  useEffect(() => {
+    setWindWait({ key: shotConditionsKey, failed: 0, calmRound: roundPlaysCalm(captureRoundId ?? null) })
+  }, [shotConditionsKey, captureRoundId])
+  useEffect(() => {
+    if (!nativeObservations || !shotConditionsKey) return
+    // A read taken before this shot became current says nothing about this shot's wind.
+    const seenAt = Date.parse(nativeObservations.observedAt ?? '')
+    if (Number.isFinite(seenAt) && seenAt < windWaitStartRef.current.atMs) return
+    const read = nativeObservations.ocr?.wind ?? null
+    if (read) noteRoundWindRead(captureRoundId ?? null, shotConditionsKey, read)
+    const failed = windReadFailed(read)
+    setWindWait((current) => current.key !== shotConditionsKey ? current : {
+      key: current.key,
+      failed: failed ? current.failed + 1 : current.failed,
+      calmRound: current.calmRound && (failed || read?.speedMph === 0),
+    })
+  }, [nativeObservations, shotConditionsKey, captureRoundId])
+  const windIsForThisShot = windWait.key === shotConditionsKey
+  const calmRound = windIsForThisShot && windWait.calmRound
+  const windReadGivenUp = windIsForThisShot && windWait.failed >= FAILED_READS_NEEDED
   const waitingForConditions = companionReadsConditions
     && shotConditionsKey != null
     && !(conditionsWait?.key === shotConditionsKey && conditionsWait.expired)
-    && !(hasLiveWind && hasLiveLie)
+    && !((hasLiveWind || calmRound || windReadGivenUp) && hasLiveLie)
+  // Saved with the shot that's hit next: the wind the pick had, and whether GSPro's was read.
+  useEffect(() => {
+    if (!shotConditionsKey || waitingForConditions || isGreenSurface) return
+    noteLiveShotWind({
+      mph: windMph,
+      relativeFromDeg: hasLiveWind && windMph > 0 ? windRelativeDeg : null,
+      basis: hasLiveWind ? 'read' : calmRound ? 'calm-round' : 'not-read',
+    })
+  }, [shotConditionsKey, waitingForConditions, isGreenSurface, hasLiveWind, windMph, windRelativeDeg, calmRound])
 
   // For the saved pick timing: the companion's latest read and how many came back for this shot.
   const pickReadRef = useRef<{ key: string | null; reads: number; observation: LooperCompanionLiveObservations | null; hadWind: boolean; hadLie: boolean }>(
