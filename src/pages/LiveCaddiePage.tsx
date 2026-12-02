@@ -1,4 +1,5 @@
 import { noteLiveAutoAim, noteLivePickTiming, noteLiveShotWind } from '../liveCaddie/shotLineageStore'
+import { nextWindMemory, type WindMemory } from '../liveCaddie/windAnchor'
 import { GIVE_UP_AFTER_MS, afterWindRead, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait } from '../liveCaddie/windWait'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
@@ -1217,15 +1218,35 @@ export default function LiveCaddiePage() {
     : liveMatchesHole && liveSnapshot?.gsproSceneRotationDeg != null
       ? { rotationDeg: liveSnapshot.gsproSceneRotationDeg, mirrored: liveSnapshot.gsproSceneMirrored === true }
       : null
+  // The wind for this shot: this shot's own read, or until it comes in, the last read on this
+  // hole (windAnchor.ts). A tee shot waits for its own read, as before.
+  const freshTrueWind = useMemo(
+    () => windInTrueCompass(windObservation, sceneTurn?.rotationDeg ?? null, sceneTurn?.mirrored === true),
+    [windObservation, sceneTurn?.rotationDeg, sceneTurn?.mirrored],
+  )
+  const windShotKey = liveMatchesHole
+    ? `${captureRoundId ?? 'round'}|${courseId}|${holeNumber}|${nextShotNumber ?? '?'}|${liveSnapshot?.latestShotKey ?? 'start'}`
+    : null
+  const windHoleKey = liveMatchesHole ? `${captureRoundId ?? 'round'}|${courseId}|${holeNumber}` : null
+  const windIsTee = nextShotNumber == null || nextShotNumber <= 1
+  const windCanAnchor = sceneTurn != null
+  const [windMemory, setWindMemory] = useState<WindMemory>({ shot: null, hole: null })
+  useEffect(() => {
+    setWindMemory((memory) => nextWindMemory(memory, {
+      shotKey: windShotKey, holeKey: windHoleKey, fresh: freshTrueWind, isTee: windIsTee, canAnchor: windCanAnchor, nowMs: Date.now(),
+    }))
+  }, [windShotKey, windHoleKey, freshTrueWind, windIsTee, windCanAnchor])
+  const shotWind = windMemory.shot?.key === windShotKey ? windMemory.shot : null
+  const windFromLastShot = shotWind?.basis === 'same-hole'
+  // Following GSPro: only the wind kept for this shot. Not following: the read as it is (as before).
+  const windForPick = windShotKey ? shotWind?.wind ?? null : freshTrueWind
   const projectedWind = projectWindObservation(
-    windInTrueCompass(windObservation, sceneTurn?.rotationDeg ?? null, sceneTurn?.mirrored === true),
+    windForPick,
     localAimBearingDeg,
     currentShotCompassBearingDeg,
   )
   const hasLiveWind = projectedWind.projection !== null
-  const windMph = hasLiveWind && windObservation?.speedMph != null
-    ? windObservation.speedMph
-    : 0
+  const windMph = hasLiveWind && windForPick?.speedMph != null ? windForPick.speedMph : 0
   // At 0 mph the direction means nothing: keep it 0 so a calm read arriving after a calm pick changes nothing.
   const windRelativeDeg = windMph > 0 ? projectedWind.projection?.relativeFromDegrees ?? 0 : 0
   const authoritativeGsproSurface = liveMatchesHole ? liveSnapshot?.surface ?? null : null
@@ -1469,9 +1490,9 @@ export default function LiveCaddiePage() {
     noteLiveShotWind({
       mph: windMph,
       relativeFromDeg: hasLiveWind && windMph > 0 ? windRelativeDeg : null,
-      basis: hasLiveWind ? 'read' : calmRound ? 'calm-round' : 'not-read',
+      basis: hasLiveWind ? (windFromLastShot ? 'same-hole' : 'read') : calmRound ? 'calm-round' : 'not-read',
     })
-  }, [shotConditionsKey, waitingForConditions, isGreenSurface, hasLiveWind, windMph, windRelativeDeg, calmRound])
+  }, [shotConditionsKey, waitingForConditions, isGreenSurface, hasLiveWind, windMph, windRelativeDeg, calmRound, windFromLastShot])
 
   // For the saved pick timing: the companion's latest read and how many came back for this shot.
   const pickReadRef = useRef<{ key: string | null; reads: number; observation: LooperCompanionLiveObservations | null; hadWind: boolean; hadLie: boolean }>(
@@ -2819,7 +2840,8 @@ export default function LiveCaddiePage() {
                   ? ` toward ${Math.round(windObservation.directionDegrees)}° from your aim line (GSPro 4 arrow)`
                   : ` from ${Math.round(windObservation.directionDegrees)}° (GSPro compass)`
                 : '')
-              + (sceneTurn?.rotationDeg ? `, course turned ${sceneTurn.rotationDeg.toFixed(1)}°` : '')}
+              + (sceneTurn?.rotationDeg ? `, course turned ${sceneTurn.rotationDeg.toFixed(1)}°` : '')
+              + (windFromLastShot ? ` · pick uses the last wind on this hole (${windForPick?.speedMph} mph) until this shot's read` : '')}
           </div>
         ) : null}
         {devDiagnostics && recTiming ? (
