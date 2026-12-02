@@ -464,15 +464,36 @@ const shotIntentFromUi = (
   }
 }
 
+/**
+ * The club the card is showing, from the same element whose numbers are saved with the arm
+ * (`.live-expected-shot-block`), else the big club text. Only the big club's own text counts:
+ * the card can add a tag after it ("Close call · 3W or Driver"), and the whole text then isn't a
+ * club name. Overnight fix, 2 Dec 2026: 4 of 4 safe-play arms in 30 days were saved under
+ * Looper's pick with the safe club's numbers (True Blue hole 5, 1 Dec: 6i safe play from 175 yd
+ * saved and tagged as LW, and the 162-yd shot went into the bag as a LW).
+ */
+const clubOnCardFromUi = (): Club | null => {
+  const blockClub = document.querySelector<HTMLElement>('.live-expected-shot-block')?.dataset.club?.trim()
+  if (isClub(blockClub)) return blockClub
+  const hero = document.querySelector('.live-club-hero')
+  if (!hero) return null
+  const leading = hero.firstChild && hero.firstChild.nodeType === 3 ? hero.firstChild.textContent?.trim() : null
+  if (isClub(leading)) return leading
+  const whole = hero.textContent?.trim()
+  return isClub(whole) ? whole : null
+}
+
 const armFromCurrentUi = (
   club: Club,
   recommendedClub: Club | null,
   source: ArmedLiveShotIntent['source'],
+  /** Re-read the club when the numbers are read, so the two always describe the same card. */
+  clubAtCapture: (() => Club | null) | null = null,
 ) => {
   // React updates the viewed alternate club before this task runs. Deferring the
   // capture prevents an alternate-club click from freezing the prior club's intent.
   window.setTimeout(() => {
-    armLiveClub(club, recommendedClub, shotIntentFromUi(source))
+    armLiveClub(clubAtCapture?.() ?? club, recommendedClub, shotIntentFromUi(source))
     scheduleVisibleArmedClubSync()
   }, 0)
 }
@@ -662,13 +683,17 @@ const installLiveCaddieClubClickBridge = () => {
     }
 
     if (button.classList.contains('live-arm-recommendation')) {
-      const displayedClubText = document.querySelector('.live-club-hero')?.textContent?.trim()
-      const displayedClub = isClub(displayedClubText) ? displayedClubText : recommendedClub
+      const displayedClub = clubOnCardFromUi() ?? recommendedClub
       if (displayedClub) {
         // The safe play (a second option under the arm button) was chosen: tag the arm so
         // Rounds can compare safe picks with math picks.
         const safeChosen = document.querySelector('.live-safe-pick.is-chosen') != null
-        armFromCurrentUi(displayedClub, recommendedClub, safeChosen ? 'live-caddie-safe-pick' : 'live-caddie-recommendation')
+        armFromCurrentUi(
+          displayedClub,
+          recommendedClub,
+          safeChosen ? 'live-caddie-safe-pick' : 'live-caddie-recommendation',
+          clubOnCardFromUi,
+        )
       }
     }
   })
