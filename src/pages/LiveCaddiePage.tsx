@@ -1,4 +1,4 @@
-import { noteLivePickTiming, noteLiveShotWind } from '../liveCaddie/shotLineageStore'
+import { noteLiveAutoAim, noteLivePickTiming, noteLiveShotWind } from '../liveCaddie/shotLineageStore'
 import { GIVE_UP_AFTER_MS, afterWindRead, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait } from '../liveCaddie/windWait'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
@@ -1924,13 +1924,15 @@ export default function LiveCaddiePage() {
       setArmPhase('aiming')
       const finish = (result: AimInGsproResult) => {
         if (run !== armRunRef.current) return
+        // Saved with the shot: did Looper aim GSPro for it, and did the aim land?
+        noteLiveAutoAim({ outcome: result.outcome, kind: 'full-shot', reason: result.outcome === 'aimed' ? null : result.reason ?? null })
         setAimResult(result)
         setArmedAimKey(snap.aimKey)
         setArmedAimOffsetYds(armedOffset)
         setArmPhase('armed')
       }
       if (snap.inTrees) {
-        finish({ outcome: 'not-sent', message: PUNCH_OUT_AIM_NOTE })
+        finish({ outcome: 'not-sent', message: PUNCH_OUT_AIM_NOTE, reason: 'punch-out' })
         return
       }
       // Auto Aim lines GSPro's minimap up on the ball and the pin. A pin Looper
@@ -1953,6 +1955,7 @@ export default function LiveCaddiePage() {
           message: spread != null
             ? `Aim by hand: GSPro hasn't reported this pin yet (it does after your first shot), and an estimated pin could put this aim ${spread} yd off.${cost}`
             : "Aim by hand: GSPro hasn't reported this hole's pin yet (it does after your first shot).",
+          reason: 'pin-not-reported',
         })
         return
       }
@@ -1962,6 +1965,7 @@ export default function LiveCaddiePage() {
           message: snap.companionConnected
             ? 'Aim by hand: update the Looper Companion so Looper can aim for you.'
             : 'Aim by hand: Looper Companion or GSPro not connected.',
+          reason: snap.companionConnected ? 'companion-needs-update' : 'companion-not-connected',
         })
         return
       }
@@ -1982,15 +1986,18 @@ export default function LiveCaddiePage() {
   const aimChip = (type: ChipType) => {
     const option = chipLab?.options.find((o) => o.type === type)
     if (!option || !pinEstimate || chipDistanceYds == null) return
-    const fail = (message: string) => setChipAim({ shot: chipShotKey, type, state: 'not-aimed', message })
+    const fail = (message: string, reason: string) => {
+      noteLiveAutoAim({ outcome: 'not-sent', kind: 'chip', reason })
+      setChipAim({ shot: chipShotKey, type, state: 'not-aimed', message })
+    }
     const lieOnly = chipLieRead(option, chipDistanceYds, hasLiveLie ? lieLeftRightDeg : null, hasLiveLie ? lieUpDownDeg : null)
     const lieRead = { ...lieOnly, aimLeftFt: lieOnly.aimLeftFt + (chipBreak?.[type] ?? 0) + wedgeWindAimLeftFt }
     // Always click, even for a straight line: GSPro's aim may not be on the pin.
-    if (!trustedLivePin) return fail("Aim by hand: GSPro hasn't reported this pin yet (it does after your first shot).")
+    if (!trustedLivePin) return fail("Aim by hand: GSPro hasn't reported this pin yet (it does after your first shot).", 'pin-not-reported')
     if (!companionCanAim) {
       return fail(companionStatus?.gspro.status === 'connected'
         ? 'Aim by hand: update the Looper Companion so Looper can aim for you.'
-        : 'Aim by hand: Looper Companion or GSPro not connected.')
+        : 'Aim by hand: Looper Companion or GSPro not connected.', companionStatus?.gspro.status === 'connected' ? 'companion-needs-update' : 'companion-not-connected')
     }
     const read = lieRead
     const fx = (trustedLivePin[0] - ball[0]) / chipDistanceYds
@@ -2002,12 +2009,15 @@ export default function LiveCaddiePage() {
       courseId, courseKey: liveSnapshot?.courseKey ?? null, holeNumber,
       ball, pin: trustedLivePin, target,
       shotKey: shotConditionsKey ?? `${courseId}|${holeNumber}`,
-    }).then((result) => setChipAim({
+    }).then((result) => {
+      noteLiveAutoAim({ outcome: result.outcome, kind: 'chip', reason: result.outcome === 'aimed' ? null : result.reason ?? null })
+      setChipAim({
       shot: chipShotKey, type,
       state: result.outcome === 'aimed' ? 'aimed' : result.outcome === 'clicked-unverified' ? 'unconfirmed'
         : result.outcome === 'clicked-mismatch' ? 'mismatch' : 'not-aimed',
       message: result.message,
-    }))
+      })
+    })
   }
 
   const pickClub = (club: string) => {
