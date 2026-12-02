@@ -1,0 +1,25 @@
+name: PakGolf course lookup
+
+# Looks up the names in tools/pakgolf/query.txt in PakGolf Studios' public GSPro course list
+# (tools/pakgolf/course_list.py) and prints one "PAKGOLF_COURSES" line. Runs only when that
+# file changes on this branch: The Looper's weekly SGT check uses it for a course that isn't
+# in its own list yet.
+on:
+  push:
+    branches: [sgt-weekly-course]
+    paths: ['tools/pakgolf/query.txt']
+
+permissions:
+  contents: read
+
+jobs:
+  lookup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install beautifulsoup4
+      - run: python tools/pakgolf/course_list.py
