@@ -2,6 +2,7 @@ import { readLooperCompanionCourseLayouts, readLooperCompanionCourseLibrary } fr
 import {
   courseGsproAliases,
   courseUsesGsproHoles,
+  UNSELECTED_COURSE_ID,
   getCourseCatalogEntry,
   setRuntimeHoleHeadings,
   type CourseId,
@@ -720,6 +721,27 @@ const loadContext = async (courseId: CourseId, courseKey: string | null): Promis
       layoutNames: layouts.map((l) => l.name), via, fittedHere: fitted, ...(fitDetail ? { fitDetail } : {}),
     },
   }
+}
+
+/**
+ * Does GSPro's own course file for this key fit this loaded course's map (greens and heights)?
+ * For a GSPro course Looper doesn't know by name (farmlinks_hd): a fit means it is this course.
+ * 'unknown' when it couldn't be checked: no companion or folder, or the course has no LiDAR.
+ * A fit is kept, so the round that follows doesn't fit it again.
+ */
+export const gsproCourseFitsMap = async (courseId: CourseId, courseKey: string): Promise<'yes' | 'no' | 'unknown'> => {
+  if (isGsproOnlyCourseId(courseId) || courseId === UNSELECTED_COURSE_ID) return 'unknown'
+  const lookup = await findSceneLayouts(courseKey).catch(() => null)
+  if (!lookup?.ok) return 'unknown'
+  if (await loadCachedRegistration(courseId, courseKey)) return 'yes'
+  const result = await registerInBrowser(courseId, courseKey, lookup.sceneLayouts).catch(() => null)
+  if (!result) return 'unknown'
+  if (result.registration) {
+    await saveCachedRegistration(courseId, courseKey, result.registration)
+    return 'yes'
+  }
+  // No package to check against is not a "no".
+  return /no course package|no LiDAR package|map area could not be loaded/i.test(result.reason) ? 'unknown' : 'no'
 }
 
 /** Round tee-set values for an alternate layout read "White (Farmlinks Kids)". */

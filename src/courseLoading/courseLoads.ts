@@ -549,6 +549,9 @@ export const unlinkGsproCourse = async (gsproCourseKey: string) => {
   const { error } = await client.from('course_gspro_links').delete().eq('gspro_course_key', gsproCourseKey)
   if (error) throw new Error(error.message)
   setGsproLinks(gsproLinks().filter((l) => l.gsproCourseKey !== gsproCourseKey))
+  // Only the player who made a link (or an admin) can remove it; a refused removal says
+  // nothing, so read the links back and show what is really there.
+  await refreshGsproLinks().catch(() => undefined)
 }
 
 /** Lat/lon of a place name ("Hollister, MO") via the same spaced Nominatim queue, or null. */
