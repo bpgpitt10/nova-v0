@@ -1,0 +1,6 @@
+== st-andrews-old-course (area-reload)
+  terrain source: srsp-1m; validate ok: True
+  new code vs production code, same inputs: 1 grids, 1023465 cells: identical 100.0000%, changed 0, empty-vs-filled 0, biggest change 0.0 ft
+  spike cells: live 0, production code 0, new code 0
+  greens: live 105, new 105; courseId kept: True; aliases kept: True
+  new vs live: 1 grids, 1023465 cells: identical 0.4729%, changed 1018625, empty-vs-filled 0, biggest change 68.4 ft
