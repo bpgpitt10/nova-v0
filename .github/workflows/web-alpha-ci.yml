@@ -248,6 +248,11 @@ jobs:
           python3 -m pip install --quiet --break-system-packages rasterio affine numpy pytest || python3 -m pip install --quiet rasterio affine numpy pytest
           python3 -m pytest -q tests/test_nrcan_hrdem.py
 
+      - name: England elevation (Environment Agency LiDAR) reads
+        run: |
+          python3 -m pip install --quiet --break-system-packages rasterio affine numpy pyproj pytest || python3 -m pip install --quiet rasterio affine numpy pyproj pytest
+          python3 -m pytest -q tests/test_england_lidar.py
+
       - name: Per-club lay-up targets
         run: node tools/test-club-layup-target.mjs
 
