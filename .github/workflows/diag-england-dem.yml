@@ -12,5 +12,5 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r requirements-course-geometry.txt numpy scipy scikit-image matplotlib affine 'laspy[lazrs]' >/dev/null
-      - run: python tools/course_model/load_course.py --requests tools/diag/england_requests.json || true
+      - run: python tools/course_model/load_course.py --requests tools/diag/england_requests.json --only royal-birkdale royal-st-georges || true
       - run: python tools/diag/england_compare.py
