@@ -147,8 +147,11 @@ const fittedRegistration = async (courseKey: string, courseId: RegisteredCourseI
     if (error instanceof NativeGkdError) return null
     throw error
   }
-  const packageJson = await fetchJson(packageUrl.replace(/course-v1\.json$/, 'course-v1-lidar.json'))
+  let packageJson = await fetchJson(packageUrl.replace(/course-v1\.json$/, 'course-v1-lidar.json'))
   if (!packageJson) return null
+  // A height map flattened by the old loader cap (terrainSanity.ts): fit to the base package's heights.
+  const { packageTerrainLooksFlat } = await import('../courseGeometry/terrainSanity')
+  if (await packageTerrainLooksFlat(packageJson)) packageJson = await fetchJson(packageUrl) ?? packageJson
   const { fitRegistrationFromPackage } = await import('../courseGeometry/nativeRegistrationAuto')
   const result = await fitRegistrationFromPackage({ courseId, gsproCourseKey: courseKey, layout, packageJson })
   return result.registration ?? null
