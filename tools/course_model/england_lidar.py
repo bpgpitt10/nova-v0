@@ -95,7 +95,8 @@ def blocks(box: Sequence[float], size: int = BLOCK_M) -> list[tuple[int, int, in
     return out
 
 
-def _clean(src_path: Path, dst_path: Path) -> None:
+def _clean(src_path: Path, dst_path: Path, lowest: float | None = None, highest: float | None = None,
+           crs: str | None = None) -> None:
     """Rewrite a block with every non-height as NaN nodata. The service marks
     most gaps with its declared nodata, but some (open sea) come back as large
     negative numbers that bilinear resampling would smear into the ground
@@ -107,16 +108,23 @@ def _clean(src_path: Path, dst_path: Path) -> None:
         z = src.read(1, masked=True).astype('float32').filled(np.nan)
         profile = src.profile
     # England's lowest ground is about -4 m (the Fens); its highest under 1,000 m.
-    z[~np.isfinite(z) | (z < LOWEST_M) | (z > HIGHEST_M)] = np.nan
+    lo = LOWEST_M if lowest is None else lowest
+    hi = HIGHEST_M if highest is None else highest
+    z[~np.isfinite(z) | (z < lo) | (z > hi)] = np.nan
     profile.update(dtype='float32', nodata=float('nan'), count=1, compress='deflate')
+    if crs:
+        # Some services write a home-made description of their grid; name it properly.
+        profile.update(crs=crs)
     tmp = dst_path.with_suffix('.part')
     with rasterio.open(tmp, 'w', **profile) as dst:
         dst.write(z, 1)
     tmp.replace(dst_path)
 
 
-def local_copy(url: str, tries: int = 3) -> str:
-    """Download a GetCoverage response once (cached by URL) and return the file path."""
+def local_copy(url: str, tries: int = 3, *, lowest: float | None = None, highest: float | None = None,
+               crs: str | None = None) -> str:
+    """Download a coverage block once (cached by URL) and return the file path. Heights outside
+    lowest..highest metres (default: England's) become nodata; crs, if given, replaces the file's."""
     CACHE.mkdir(parents=True, exist_ok=True)
     path = CACHE / (hashlib.sha256(url.encode()).hexdigest()[:24] + '.tif')
     if path.exists() and path.stat().st_size > 0:
@@ -132,7 +140,7 @@ def local_copy(url: str, tries: int = 3) -> str:
                 raise RuntimeError(f'not a GeoTIFF ({kind}): {body[:200]!r}')
             raw = path.with_suffix('.raw')
             raw.write_bytes(body)
-            _clean(raw, path)
+            _clean(raw, path, lowest, highest, crs)
             raw.unlink(missing_ok=True)
             return str(path)
         except (urllib.error.URLError, TimeoutError, RuntimeError) as exc:
@@ -141,8 +149,9 @@ def local_copy(url: str, tries: int = 3) -> str:
     raise RuntimeError(f'Environment Agency LiDAR: {url}: {last}')
 
 
-def feature_cover(items: list[dict], points_bng: list[tuple[float, float]]) -> float:
-    """Share of the points that land on a real DTM height in the downloaded blocks."""
+def feature_cover(items: list[dict], points_bng: list[tuple[float, float]], fetch=None) -> float:
+    """Share of the points (in the blocks' grid) that land on a real DTM height in the downloaded
+    blocks. fetch downloads a block (default: this module's local_copy)."""
     import numpy as np
     import rasterio
 
@@ -154,7 +163,7 @@ def feature_cover(items: list[dict], points_bng: list[tuple[float, float]]) -> f
         inside = [i for i, (x, y) in enumerate(points_bng) if bx0 <= x < bx1 and by0 <= y < by1 and not hit[i]]
         if not inside:
             continue
-        with rasterio.open(local_copy(item['dtm'])) as src:
+        with rasterio.open((fetch or local_copy)(item['dtm'])) as src:
             values = [v[0] for v in src.sample([points_bng[i] for i in inside], masked=True)]
         for i, v in zip(inside, values):
             ok = not np.ma.is_masked(v) and math.isfinite(float(v)) and -1000 < float(v) < 9000
