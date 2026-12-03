@@ -27,6 +27,7 @@ import {
 } from './roundHistory'
 import { isSessionEligibleForAnalysis, loadSavedSessions } from './sessions'
 import { isBackdrop, type Backdrop } from './roundBackdrop'
+import { syncMuniRounds } from '../muni/muniSync'
 
 /**
  * Where round pages get their data: every captured shot from Supabase (all
@@ -107,7 +108,14 @@ const loadLocalRecords = (): RoundShotRecord[] =>
     round.shots.filter((shot) => !isOtherPlayersShot(shot.rawMetrics, otherPlayers)).map((shot) => recordFromArchivedShot(shot)),
   )
 
+/** EXPERIMENTAL Muni Golf rounds: saved to the account first (at most a few seconds), then read like any round. */
+const MUNI_SYNC_WAIT_MS = 5000
+
 export const loadRoundRecords = async (): Promise<RoundRecordsResult> => {
+  await Promise.race([
+    syncMuniRounds(),
+    new Promise((resolve) => window.setTimeout(resolve, MUNI_SYNC_WAIT_MS)),
+  ])
   let cloud: RoundShotRecord[] | null = null
   let cloudError: string | null = null
   try {

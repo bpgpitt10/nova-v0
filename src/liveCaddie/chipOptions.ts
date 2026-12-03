@@ -238,6 +238,11 @@ export type ChipSetting = Readonly<{
    * shot's speed, so the card says how big a swing it takes; spin is scaled by GSPro's sand numbers.
    */
   fromSand?: boolean
+  /**
+   * The sim's own penalty for the lie (Muni Golf: what it keeps of speed and spin), in place of GSPro's
+   * rough and sand numbers. The flight is still sized by its carry; the spin it lands with follows.
+   */
+  lieFactors?: Readonly<{ speed: number; spin: number }> | null
   /** Slope under the ball along the shot, degrees (+ uphill): changes the launch, so the run. */
   lieUpDownDeg?: number | null
   /**
@@ -404,10 +409,12 @@ const troubleOnTheRun = (carry: number, distanceYds: number, probe: LandingProbe
 const releaseFor = (type: ChipType, carry: number, probe: LandingProbe, setting: ChipSetting) => {
   const flight = flightFor(type, carry, setting)
   // From sand the flight is the ball as it leaves the sand; its spin is GSPro's sand share of the bigger swing's.
-  const sandSpin = setting.fromSand
-    ? (() => { const raw = rawSpeedFromSand(flight.ballSpeedMph); return sandSpinFactor(raw) / sandSpeedFactor(raw) })()
-    : 1
-  const landing = setting.fromSand
+  const own = setting.lieFactors ?? null
+  const sandSpin = own ? own.spin / own.speed
+    : setting.fromSand
+      ? (() => { const raw = rawSpeedFromSand(flight.ballSpeedMph); return sandSpinFactor(raw) / sandSpeedFactor(raw) })()
+      : 1
+  const landing = own || setting.fromSand
     ? { ...flight.landing, spinRpm: flight.landing.spinRpm * sandSpin }
     : setting.fromRough
       ? { speedMph: flight.landing.speedMph * ROUGH.speed, descentDeg: flight.landing.descentDeg, spinRpm: flight.landing.spinRpm * ROUGH.spin }
@@ -617,8 +624,11 @@ export const chipOptions = (
       carries: trouble ? { surface: trouble.surface, overYds: trouble.end, landsPastYds: s.flight.carryYds - trouble.end } : null,
       verdict,
       reason: carryNote && verdict !== 'avoid' ? (reason ? `${reason} ${carryNote}` : carryNote) : reason,
-      swingLikeYds: setting.fromSand && verdict !== 'avoid'
-        ? carryForSpeed(s.type, rawSpeedFromSand(swingFlight.ballSpeedMph)) : null,
+      // How big a swing it takes: only said when the lie takes a tenth or more of the speed.
+      swingLikeYds: verdict === 'avoid' ? null
+        : setting.lieFactors
+          ? (setting.lieFactors.speed < 0.9 ? carryForSpeed(s.type, swingFlight.ballSpeedMph / setting.lieFactors.speed) : null)
+          : setting.fromSand ? carryForSpeed(s.type, rawSpeedFromSand(swingFlight.ballSpeedMph)) : null,
       landingRiseFt,
       treesClose,
       runGrade: s.grade ?? null,

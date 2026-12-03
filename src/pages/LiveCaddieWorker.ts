@@ -545,6 +545,8 @@ const buildEvaluationCacheKey = ({
       elevationDeltaFt: finiteKeyNumber(environment.elevationDeltaFt),
       airAltitudeFt: finiteKeyNumber(environment.airAltitudeFt),
       surfaceOverride: environment.surfaceOverride ?? null,
+      surfaceLaunchFactors: environment.surfaceLaunchFactors
+        ? [environment.surfaceLaunchFactors.speed, environment.surfaceLaunchFactors.spin] : null,
       shotOrigin: environment.shotOrigin ?? null,
       lieUpDownDeg: finiteKeyNumber(environment.lieUpDownDeg),
       lieLeftRightDeg: finiteKeyNumber(environment.lieLeftRightDeg),

@@ -309,6 +309,10 @@ def load_one(request: dict, *, skip_import: bool = False, on_stage=None) -> dict
     # failures fail the load, soft ones ride along in the report.)
     built = [p for p in ((ROOT / 'public' / 'course-geometry' / slug).glob('course-*.json')) if p.is_file()] \
         if ok and (ROOT / 'public' / 'course-geometry' / slug).exists() else []
+    # A hole package this time: an area package left from an earlier load (before OpenStreetMap had
+    # the holes, or before nine-hole courses loaded) isn't this load's output, so don't judge it.
+    if not area_mode:
+        built = [p for p in built if p.name != 'course-area-v1.json']
     if ok and built:
         report_path = report_dir / 'validate-report.json'
         load.stage('validate', py, str(HERE / 'validate_package.py'), '--report', str(report_path), *map(str, built))

@@ -1,0 +1,95 @@
+// EXPERIMENTAL Muni Golf (30 Nov): the round's own settings, in the terms Live Caddie already uses.
+// Muni saves the numbers GSPro keeps to itself: the green speed, the wind's range and direction, and
+// what each lie keeps of the ball's speed and spin (Brian's first Muni round: the card said stimp 11
+// on a 10 green, read no wind in a breeze, and gave the rough GSPro's penalty).
+import type { MuniLivePayload } from './muniLiveState'
+
+type Firmness = 'soft' | 'medium' | 'firm'
+
+export type MuniLieFactors = Readonly<{ speed: number; spin: number }>
+
+export type MuniConditions = Readonly<{
+  stimp: number | null
+  greenFirmness: Firmness | null
+  fairwayFirmness: Firmness | null
+  altitudeFt: number | null
+  /**
+   * The wind for the round: the middle of Muni's range, and where it comes from (compass degrees).
+   * Muni moves it shot to shot inside `speedRangeMph` and `directionRangeDeg` and doesn't save which.
+   * Null when Muni didn't say.
+   */
+  wind: Readonly<{ speedMph: number; fromDeg: number; speedRangeMph: readonly [number, number] | null; directionRangeDeg: number | null }> | null
+  /** What each lie keeps, by Muni's own name for it in lower-case letters only ("semirough"). */
+  lies: Readonly<Record<string, MuniLieFactors>>
+  /** False when the round has lie penalties switched off. */
+  liePenaltiesOn: boolean
+  /** How much of the slope under the ball Muni applies: its "lie angle strength", 0 (off) to 1 and over. */
+  lieAngleStrength: number
+}>
+
+const num = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null)
+const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null)
+const key = (name: string) => name.toLowerCase().replace(/[^a-z]/g, '')
+
+const FIRMNESS: Readonly<Record<string, Firmness>> = { soft: 'soft', normal: 'medium', medium: 'medium', firm: 'firm', hard: 'firm' }
+/** Muni names the way the wind blows TOWARD (its HUD arrow and `wind_toward_deg` agree: north is 0). */
+const TOWARD_DEG: Readonly<Record<string, number>> = {
+  north: 0, northeast: 45, east: 90, southeast: 135, south: 180, southwest: 225, west: 270, northwest: 315,
+}
+/** Presets seen so far, for a store that has only the name. */
+const PRESET_RANGE_MPH: Readonly<Record<string, readonly [number, number]>> = { nowind: [0, 0], breezy: [8, 12] }
+
+export const muniConditions = (payload: MuniLivePayload | null | undefined): MuniConditions | null => {
+  if (!payload || payload.status !== 'live') return null
+  const round = (payload.conditions?.round ?? {}) as Record<string, unknown>
+  const settings = (payload.settings ?? {}) as Record<string, unknown>
+  const firmness = (a: unknown, b: unknown) => FIRMNESS[key(text(a) ?? text(b) ?? '')] ?? null
+
+  const speedName = key(text(round.wind_speed) ?? text(settings.windSpeed) ?? '')
+  const min = num(round.wind_speed_min_mph), max = num(round.wind_speed_max_mph)
+  const range: readonly [number, number] | null = min != null && max != null ? [min, max] : PRESET_RANGE_MPH[speedName] ?? null
+  const toward = num(round.wind_toward_deg) ?? TOWARD_DEG[key(text(round.wind_direction) ?? text(settings.windDirection) ?? '')] ?? null
+  const speedMph = range ? (range[0] + range[1]) / 2 : num(round.wind_speed_mph)
+  const wind = speedMph == null ? null
+    : speedMph <= 0 ? { speedMph: 0, fromDeg: 0, speedRangeMph: range, directionRangeDeg: null }
+      : toward == null ? null
+        : { speedMph, fromDeg: (toward + 180) % 360, speedRangeMph: range, directionRangeDeg: num(round.wind_direction_range_deg) }
+
+  const lies: Record<string, MuniLieFactors> = {}
+  for (const [name, values] of Object.entries(payload.conditions?.surfaces ?? {})) {
+    const speed = num((values as Record<string, unknown>).lie_speed_kept_pct), spin = num((values as Record<string, unknown>).lie_spin_kept_pct)
+    if (speed != null && spin != null && speed > 20 && speed <= 100 && spin > 20 && spin <= 100) lies[key(name)] = { speed: speed / 100, spin: spin / 100 }
+  }
+  const penalties = round.enable_surface_penalties ?? settings.bEnableSurfacePenalties
+  return {
+    stimp: num(round.green_stimp) ?? num(settings.greenStimp),
+    greenFirmness: firmness(round.green_firmness, settings.greenFirmness),
+    fairwayFirmness: firmness(round.fairway_firmness, settings.fairwayFirmness),
+    altitudeFt: num(round.altitude_feet),
+    wind,
+    lies,
+    liePenaltiesOn: !(penalties === 0 || penalties === false),
+    lieAngleStrength: round.enable_lie_angles === 0 || round.enable_lie_angles === false ? 0
+      : Math.min(2, Math.max(0, (num(round.lie_angle_strength_pct) ?? 100) / 100)),
+  }
+}
+
+/** Muni's name for a lie ("semi_rough", "deepRough") to the label Live Caddie uses for it. */
+const LIE_LABEL: Readonly<Record<string, string>> = {
+  tee: 'tee', fairway: 'fairway', fringe: 'fairway', collar: 'fairway', firstcut: 'semi-rough', semirough: 'semi-rough',
+  rough: 'rough', deeprough: 'deep-rough', pinestraw: 'rough', dirt: 'fairway', sand: 'sand', bunker: 'sand',
+  greensidesand: 'sand', fairwaysand: 'sand', green: 'green',
+}
+
+export const muniLieLabel = (surface: string | null | undefined): string | null => (surface ? LIE_LABEL[key(surface)] ?? null : null)
+
+/**
+ * What the lie the ball is in keeps of speed and spin, in Muni's own numbers for this round. Null for
+ * a clean lie, with penalties off, or when Muni didn't say (Live Caddie then has nothing to apply).
+ */
+export const muniLieFactors = (conditions: MuniConditions | null, surface: string | null | undefined): MuniLieFactors | null => {
+  if (!conditions || !surface || !conditions.liePenaltiesOn) return null
+  const name = key(surface)
+  const found = conditions.lies[name] ?? (name === 'bunker' ? conditions.lies.sand : undefined)
+  return found && (found.speed < 0.999 || found.spin < 0.999) ? found : null
+}

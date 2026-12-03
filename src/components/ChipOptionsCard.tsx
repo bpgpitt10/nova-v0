@@ -19,6 +19,8 @@ type Props = {
   /** False: no green map here, so no break. */
   hasGreenMap: boolean
   fromSand?: boolean
+  /** The sim's own penalty for this lie (Muni Golf), shown in place of GSPro's wording. */
+  lieFactors?: Readonly<{ speed: number; spin: number }> | null
   /** GSPro's lie: + starts the ball left, + uphill. Null when it hasn't been read. */
   lieLeftRightDeg?: number | null
   lieUpDownDeg?: number | null
@@ -73,7 +75,7 @@ const feet = (value: number) => (Math.abs(value) >= 9.5 ? `${Math.round(Math.abs
  * Tap a row to put its landing on the map.
  */
 export default function ChipOptionsCard({
-  distanceYds, options, shown, onShow, hasGreenMap, fromSand = false,
+  distanceYds, options, shown, onShow, hasGreenMap, fromSand = false, lieFactors = null,
   lieLeftRightDeg = null, lieUpDownDeg = null, surface = '', onAim, aim = null,
   pinNotes = [], greenEdgeUncertain = false, riseFt = null, riseSource = null, breakLeftFt = null,
   playRatio = 1, windAimLeftFt = null, inTrees = false,
@@ -259,10 +261,12 @@ export default function ChipOptionsCard({
         </div>
         <div className="chip-conditions__row">
           <span>Lie</span>
-          <b>{fromSand ? 'sand' : /rough/.test(surface) ? 'rough' : 'clean'}</b>
+          <b>{fromSand ? 'sand' : /semi/.test(surface) ? 'semi-rough' : /rough/.test(surface) ? 'rough' : 'clean'}</b>
           <em>
-            {fromSand ? 'about a quarter of the speed gone: bigger swing, pitch or flop only'
-              : /rough/.test(surface) ? 'about a third less spin: runs a little more' : 'no change'}
+            {lieFactors
+              ? `keeps ${Math.round(lieFactors.speed * 100)}% of the speed and ${Math.round(lieFactors.spin * 100)}% of the spin${fromSand ? ': pitch or flop only' : ''}`
+              : fromSand ? 'about a quarter of the speed gone: bigger swing, pitch or flop only'
+                : /rough/.test(surface) ? 'about a third less spin: runs a little more' : 'no change'}
           </em>
         </div>
         {wedge ? (
