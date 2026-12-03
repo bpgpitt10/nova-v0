@@ -60,6 +60,7 @@ import { estimatedPinAim, type EstimatedPinAim } from '../liveCaddie/pinUncertai
 import { rerankClubs } from '../liveCaddie/clubRerank'
 import { BasicCaddieChip } from '../components/BasicCaddieChip'
 import { LooperNoticeModal } from '../components/LooperNoticeModal'
+import UnknownCoursePrompt from '../components/UnknownCoursePrompt'
 import { markSeen, seenOnce } from '../lib/seenOnce'
 import { BASIC_CADDIE_MISSING, BASIC_CADDIE_WORKS } from '../lib/basicCaddie'
 import { matchProvisionalOsmTeeByDistance } from '../courseGeometry/liveSupportedTee'
@@ -2505,6 +2506,12 @@ export default function LiveCaddiePage() {
   return (
     <main className="live-caddie-page">
       <div className="live-caddie-backdrop" />
+      <UnknownCoursePrompt
+        gsproCourseKey={liveSnapshot?.courseKey ?? null}
+        roundId={liveSnapshot?.roundId ?? null}
+        latestShotKey={liveSnapshot?.latestShotKey ?? null}
+        selectedCourseId={courseId}
+      />
       {labsInfoOpen ? (
         <LooperNoticeModal tone="beta" title="Chipping and Wedge Labs are in beta" onClose={closeLabsInfo}>
           <p>Inside about 40 yards, the labs pick your shot: which flight, where to land it and how far it runs.</p>
