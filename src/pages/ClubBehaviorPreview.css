@@ -166,11 +166,12 @@
 }
 
 .club-v2-behavior-segment-bar .normal {
-  background: rgba(118, 170, 136, 0.92);
+  background: rgba(234, 179, 8, 0.9);
 }
 
+/* Normal, mishit and severe match the dots on the dispersion chart above (App.tsx STRIKE_DOT). */
 .club-v2-behavior-segment-bar .mishit {
-  background: rgba(244, 206, 96, 0.9);
+  background: rgba(242, 153, 74, 0.92);
 }
 
 .club-v2-behavior-segment-bar .severe {

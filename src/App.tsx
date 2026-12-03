@@ -17,6 +17,7 @@ import {
 import { mapSimReadFinalShotToShot } from './adapters/simreadFinalShot'
 import { watchGsproVersion } from './adapters/gsproVersionWatch'
 import { gsproVersionAt } from './lib/gsproVersion'
+import { getInstalledMishitClassification } from './lib/mishitPlanningPopulation'
 import {
   connectToSimReadEvents,
   dispatchSimReadFinalShotEvent,
@@ -101,6 +102,7 @@ import {
 } from './lib/sessions'
 import {
   isShotIncludedInAnalysis,
+  isShotSourceIncluded,
   sessionHistoricalWeightForClub,
   weightedSessionMetricAverage,
 } from './lib/historicalModel'
@@ -2916,9 +2918,32 @@ function App({
           return []
         }
 
-        return [{ id: shot.id, carry, offline, included: shot.included }]
+        return [{ id: shot.id, carry, offline, included: shot.included, strike: 'normal' as const }]
       }),
     [selectedClubHistoricalShots],
+  )
+
+  // The chart also shows the swings Looper set aside as mishits, coloured by strike, so a player
+  // sees what was left out of Stock and Pure (Brian, 2 Dec). The landing window keeps to the rest.
+  const selectedClubPlotPoints = useMemo(
+    (): DispersionPoint[] => [...selectedClubDispersionPoints, ...(
+      analysisSessions
+        .flatMap((session) =>
+          forceSessionIntelligenceRoute
+            ? shotsForClubVariant(session.shots, sharedProfileClub, selectedShotVariantId)
+            : shotsForClubVariant(session.shots, sharedProfileClub, selectedDetailShotVariantId),
+        )
+        .filter((shot) => isShotSourceIncluded(shot) && !isShotIncludedInAnalysis(shot))
+        .flatMap((shot): DispersionPoint[] => {
+          const carry = carryValue(shot)
+          const offline = offlineValue(shot)
+          if (typeof carry !== 'number' || typeof offline !== 'number') return []
+          const strike = getInstalledMishitClassification(shot.id)?.classification
+          if (strike !== 'mishit' && strike !== 'severe_mishit') return []
+          return [{ id: shot.id, carry, offline, included: true, strike: strike === 'mishit' ? 'mishit' : 'severe' }]
+        }))],
+    [analysisSessions, forceSessionIntelligenceRoute, selectedDetailShotVariantId, selectedShotVariantId,
+      sharedProfileClub, selectedClubDispersionPoints],
   )
 
   const clubDetailLandingPoints = useMemo(
@@ -5949,7 +5974,7 @@ function App({
                         <ClubDispersionPlot
                           fillContainer
                           fixedChartHeight={570}
-                          points={selectedClubDispersionPoints}
+                          points={selectedClubPlotPoints}
                           profileOverlays={[
                             {
                               label: 'Stock',
@@ -6036,7 +6061,7 @@ function App({
                         {selectedClubDispersionPoints.length === 0 ? (
                           <p className="support-card-copy">No shot data available for this club yet</p>
                         ) : (
-                          <ClubDispersionPlot points={selectedClubDispersionPoints} />
+                          <ClubDispersionPlot points={selectedClubPlotPoints} />
                         )}
                       </article>
 
@@ -6319,7 +6344,17 @@ type DispersionPoint = {
   offline: number
   included: boolean
   feltPerfect?: boolean
+  /** How the shot was struck (Looper's mishit classifier); unset is shown as normal. */
+  strike?: 'normal' | 'mishit' | 'severe'
 }
+
+/** Dot and glow colours by strike, the same as the Strike bar under the chart (ClubBehaviorPreview.css). */
+const STRIKE_DOT: Record<'normal' | 'mishit' | 'severe', { dot: string; glow: [number, number, number] }> = {
+  normal: { dot: '#eab308', glow: [255, 215, 0] },
+  mishit: { dot: '#f2994a', glow: [242, 153, 74] },
+  severe: { dot: '#e07466', glow: [224, 116, 102] },
+}
+const strikeOf = (point: DispersionPoint) => STRIKE_DOT[point.strike ?? 'normal']
 
 type DispersionProfileOverlay = {
   label: 'Stock' | 'Pure'
@@ -6450,7 +6485,7 @@ function ClubDispersionPlot({
               stopColor={
                 highlightFeltPerfectShots && point.feltPerfect
                   ? 'rgba(132,204,22,0.3)'
-                  : 'rgba(255,215,0,0.34)'
+                  : `rgba(${strikeOf(point).glow.join(',')},0.34)`
               }
             />
             <stop
@@ -6458,10 +6493,10 @@ function ClubDispersionPlot({
               stopColor={
                 highlightFeltPerfectShots && point.feltPerfect
                   ? 'rgba(132,204,22,0.12)'
-                  : 'rgba(255,215,0,0.14)'
+                  : `rgba(${strikeOf(point).glow.join(',')},0.14)`
               }
             />
-            <stop offset="100%" stopColor="rgba(255,215,0,0)" />
+            <stop offset="100%" stopColor={`rgba(${strikeOf(point).glow.join(',')},0)`} />
           </radialGradient>
         ))}
       </defs>
@@ -6607,7 +6642,7 @@ function ClubDispersionPlot({
                 : isHighlightedLatest
                   ? '#f8edc9'
                   : point.included
-                    ? '#eab308'
+                    ? strikeOf(point).dot
                     : '#c1b06d'
             }
             fillOpacity={isHighlightedLatest ? 1 : point.included ? 0.88 : 0.4}
