@@ -15,8 +15,9 @@ def grid(pkg):
 
 def stats(z):
     v = z[np.isfinite(z)]
+    low = int((v < -50).sum())
     rough = np.nanmean(np.abs(np.diff(z, axis=1)))
-    return f'{v.min():.1f}-{v.max():.1f} ft, valid {np.isfinite(z).mean():.0%}, step-to-step {rough:.2f} ft'
+    return f'{v.min():.1f}-{v.max():.1f} ft, valid {np.isfinite(z).mean():.0%}, step-to-step {rough:.2f} ft, cells below -50 ft: {low}'
 
 
 for slug in ['royal-birkdale', 'royal-liverpool', 'royal-lytham', 'royal-st-georges']:
