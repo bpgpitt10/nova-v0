@@ -1,0 +1,20 @@
+{
+ "royal-lytham": {
+  "kind": "area-reload",
+  "name": "Royal Lytham and St Annes Golf Club",
+  "location": "Lytham St Annes, England",
+  "lat": 53.749,
+  "lon": -3.019,
+  "nameRegex": "Royal.*Lytham"
+ },
+ "evian-resort-golf-club": {
+  "kind": "area-reload",
+  "name": "Evian Resort Golf Club",
+  "location": "Evian-les-Bains, France",
+  "lat": 46.392,
+  "lon": 6.581,
+  "nameRegex": "Evian",
+  "osmId": 54949523,
+  "osmType": "way"
+ }
+}

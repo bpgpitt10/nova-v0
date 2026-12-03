@@ -1,0 +1,55 @@
+name: diag-france-check
+on:
+  push:
+    branches: [diag-france-check]
+    paths: ['tools/diag/**', '.github/workflows/diag-france-check.yml']
+permissions:
+  contents: write
+jobs:
+  course:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        slug: [evian-resort-golf-club, royal-lytham]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: |
+          pip install -r requirements-course-geometry.txt numpy scipy scikit-image matplotlib affine 'laspy[lazrs]' >/dev/null
+          npm ci >/dev/null
+          git worktree add /tmp/old origin/web-alpha-mishits
+      - run: python tools/diag/reload_check.py ${{ matrix.slug }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check-${{ matrix.slug }}
+          path: out/
+          retention-days: 90
+  collect:
+    needs: course
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: collected
+          merge-multiple: true
+      - run: |
+          mkdir -p diag-results && cp -r collected/* diag-results/
+          cat diag-results/*/summary.txt
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add diag-results
+          git commit -m "Throwaway: reload check results, backups and pictures (run ${GITHUB_RUN_ID})" && git push origin HEAD:diag-france-check || true
