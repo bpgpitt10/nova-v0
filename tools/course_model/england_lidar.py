@@ -52,6 +52,7 @@ PAD_M = 10
 MIN_FEATURE_COVER = 0.98
 USER_AGENT = 'the-looper-course-loader/1.0'
 CACHE = Path(tempfile.gettempdir()) / 'looper-ea-lidar'
+LOWEST_M, HIGHEST_M = -100.0, 1100.0
 
 
 def in_great_britain(w: float, s: float, e: float, n: float) -> bool:
@@ -94,6 +95,26 @@ def blocks(box: Sequence[float], size: int = BLOCK_M) -> list[tuple[int, int, in
     return out
 
 
+def _clean(src_path: Path, dst_path: Path) -> None:
+    """Rewrite a block with every non-height as NaN nodata. The service marks
+    most gaps with its declared nodata, but some (open sea) come back as large
+    negative numbers that bilinear resampling would smear into the ground
+    (a -3,000 ft cell at Birkdale's shoreline in the dry run)."""
+    import numpy as np
+    import rasterio
+
+    with rasterio.open(src_path) as src:
+        z = src.read(1, masked=True).astype('float32').filled(np.nan)
+        profile = src.profile
+    # England's lowest ground is about -4 m (the Fens); its highest under 1,000 m.
+    z[~np.isfinite(z) | (z < LOWEST_M) | (z > HIGHEST_M)] = np.nan
+    profile.update(dtype='float32', nodata=float('nan'), count=1, compress='deflate')
+    tmp = dst_path.with_suffix('.part')
+    with rasterio.open(tmp, 'w', **profile) as dst:
+        dst.write(z, 1)
+    tmp.replace(dst_path)
+
+
 def local_copy(url: str, tries: int = 3) -> str:
     """Download a GetCoverage response once (cached by URL) and return the file path."""
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -109,9 +130,10 @@ def local_copy(url: str, tries: int = 3) -> str:
                 body = resp.read()
             if 'tiff' not in kind:
                 raise RuntimeError(f'not a GeoTIFF ({kind}): {body[:200]!r}')
-            tmp = path.with_suffix('.part')
-            tmp.write_bytes(body)
-            tmp.replace(path)
+            raw = path.with_suffix('.raw')
+            raw.write_bytes(body)
+            _clean(raw, path)
+            raw.unlink(missing_ok=True)
             return str(path)
         except (urllib.error.URLError, TimeoutError, RuntimeError) as exc:
             last = exc

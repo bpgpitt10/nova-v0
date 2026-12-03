@@ -92,3 +92,24 @@ def test_dem_stage_reads_local_copies_onto_the_course_grid(tmp_path, monkeypatch
     arr, _, hrefs = fetch_sources._hrdem_grid(source, "dtm", "EPSG:32630", 498000.0, 5941250.0, 50, 40)
     assert hrefs == ["https://example.test/dtm"] and seen == hrefs
     assert np.isfinite(arr).all() and 10 <= np.nanmin(arr) and np.nanmax(arr) < 10 + 0.01 * (box[2] - box[0])
+
+
+def test_downloaded_blocks_drop_sea_fill_values(tmp_path, monkeypatch):
+    """Open sea came back as big negative numbers, not nodata: they must not reach the grid."""
+    np = pytest.importorskip("numpy")
+    rasterio = pytest.importorskip("rasterio")
+    from affine import Affine
+
+    z = np.full((20, 20), 5.0, dtype="float32")
+    z[:, 15:] = -9999.0
+    z[0, 0] = -3.4028234663852886e38
+    raw = tmp_path / "raw.tif"
+    with rasterio.open(raw, "w", driver="GTiff", width=20, height=20, count=1, dtype="float32", crs="EPSG:27700",
+                       transform=Affine(1, 0, 330000, 0, -1, 415020), nodata=-3.4028234663852886e38) as dst:
+        dst.write(z, 1)
+    out = tmp_path / "clean.tif"
+    england_lidar._clean(raw, out)
+    with rasterio.open(out) as src:
+        clean = src.read(1)
+    assert np.isnan(clean[:, 15:]).all() and np.isnan(clean[0, 0])
+    assert np.nanmin(clean) == 5.0 and np.isfinite(clean[1:, :15]).all()
