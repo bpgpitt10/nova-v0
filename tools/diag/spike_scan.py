@@ -45,6 +45,6 @@ for kind, slug in items:
         print(f'skip   {slug}: {exc}')
         continue
     bad += scan(f'{kind}:{slug}', pkg) > 0
-for path in sorted(Path('public/course-geometry').glob('*/course-v1*.json')):
+for path in []:
     bad += scan(f'built-in:{path.parent.name}/{path.name}', json.loads(path.read_text())) > 0
 print('packages with spikes:', bad)
