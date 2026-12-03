@@ -346,12 +346,57 @@ def main() -> int:
         except Exception as exc:  # noqa: BLE001
             print(f'LINZ elevation search failed: {exc}', file=sys.stderr)
 
+    # England: the Environment Agency's 1 m LiDAR composite (DTM + first-return
+    # DSM), read block by block from its coverage service. Only where the
+    # course's own golf features land on real heights (sea is nodata; Wales and
+    # Scotland aren't in it), so anything it can't cover still falls to 30 m.
+    england = None
+    if not hits and not hrdem and not linz:
+        try:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import england_lidar  # noqa: E402
+            england = england_lidar.search((w, s, e, n), list(zip(lons, lats)))
+            if england:
+                print(f"Environment Agency 1 m LiDAR: {len(england['items'])} block(s), "
+                      f"{england['featureCover']:.0%} of the course features covered")
+        except Exception as exc:  # noqa: BLE001
+            print(f'Environment Agency LiDAR search failed: {exc}', file=sys.stderr)
+
+    # France: IGN's 1 m models (LiDAR HD where flown, else RGE ALTI), same rule as England.
+    france = None
+    if not hits and not hrdem and not linz and not england:
+        try:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import france_ign  # noqa: E402
+            france = france_ign.search((w, s, e, n), list(zip(lons, lats)))
+            if france:
+                print(f"{france['collection']}: {len(france['items'])} block(s), "
+                      f"{france['featureCover']:.0%} of the course features covered")
+        except Exception as exc:  # noqa: BLE001
+            print(f'IGN France terrain search failed: {exc}', file=sys.stderr)
+
+    # Scotland: the public LiDAR surveys (newest first), same rule as England.
+    scotland = None
+    if not hits and not hrdem and not linz and not england and not france:
+        try:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import scotland_lidar  # noqa: E402
+            scotland = scotland_lidar.search((w, s, e, n), list(zip(lons, lats)))
+            if scotland:
+                print(f"Scottish LiDAR: {len(scotland['items'])} tile(s) from {', '.join(scotland['programmes'])}, "
+                      f"{scotland['featureCover']:.0%} of the course features covered")
+        except Exception as exc:  # noqa: BLE001
+            print(f'Scottish LiDAR search failed: {exc}', file=sys.stderr)
+
     # Terrain without a LiDAR point cloud (11/4: Pinehurst, Tobacco Road, Cape
     # Kidnappers, Dunstanburgh failed here):
     #   US           USGS 3DEP's nationwide bare-earth service (the dem stage's
     #                default), 1 m where flown; no point cloud means no LiDAR
     #                trees, so the map's woods stand in.
     #   New Zealand  LINZ 1 m DEM; DSM - DEM for trees (loads as a map area).
+    #   England      Environment Agency 1 m DTM; DSM - DTM for trees (map area).
+    #   France       IGN 1 m (LiDAR HD, else RGE ALTI); DSM - DTM for trees (map area).
+    #   Scotland     public LiDAR surveys, newest first; DSM - DTM for trees (map area).
     #   elsewhere    Copernicus GLO-30 (30 m, global): coarse, but plays-like
     #                elevation everywhere. These load as map areas.
     if hits:
@@ -360,6 +405,12 @@ def main() -> int:
         provider = 'nrcan-hrdem'
     elif linz:
         provider = 'linz-1m'
+    elif england:
+        provider = 'ea-1m'
+    elif france:
+        provider = 'ign-1m'
+    elif scotland:
+        provider = 'srsp-1m'
     elif in_usgs_3dep_coverage(w, s, e, n):
         provider = 'usgs-3dep'
         print('no USGS LiDAR point cloud here; terrain from the USGS 3DEP bare-earth service, trees from the map')
@@ -385,6 +436,9 @@ def main() -> int:
         **({'courseChoices': others} if others else {}),
         **({'hrdem': hrdem} if hrdem else {}),
         **({'linz': linz} if linz else {}),
+        **({'england': england} if england else {}),
+        **({'france': france} if france else {}),
+        **({'scotland': scotland} if scotland else {}),
     }
     (out / 'course-bbox.json').write_text(json.dumps(record, indent=2) + '\n')
     print(json.dumps({k: record[k] for k in ('bboxLonLat', 'crs', 'osm', 'demProvider')}), json.dumps(record['ept']['chosen']))

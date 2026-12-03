@@ -376,6 +376,33 @@ const saveCachedRegistration = async (courseId: CourseId, courseKey: string, reg
   }
 }
 
+/** Degrees: a hole frame this close to the package's is the same frame (about 1 cm). */
+const FRAME_SAME_DEG = 1e-7
+const HEADING_SAME_DEG = 0.001
+
+/**
+ * Whether a fit saved on this PC still uses the course package's hole frames. True when the
+ * package can't be read (keep the saved fit) or the frames match; false when any hole moved.
+ */
+const cachedFramesMatchPackage = async (courseId: CourseId, registration: NativeRegistration): Promise<boolean> => {
+  const url = getCourseCatalogEntry(courseId).staticPackageUrl
+  if (!url) return true
+  const pkg = await fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null) as
+    { holes?: Record<string, { coordinateFrame?: { anchorLatLon?: unknown; headingDegreesTrue?: unknown } }> } | null
+  if (!pkg?.holes) return true
+  for (const [key, frame] of Object.entries(registration.holes)) {
+    if (frame.anchorWorldXZ) continue
+    const now = pkg.holes[key]?.coordinateFrame
+    const anchor = now?.anchorLatLon
+    if (!now || !Array.isArray(anchor) || typeof now.headingDegreesTrue !== 'number') return false
+    if (Math.abs(Number(anchor[0]) - frame.anchorLatLon[0]) > FRAME_SAME_DEG
+      || Math.abs(Number(anchor[1]) - frame.anchorLatLon[1]) > FRAME_SAME_DEG) return false
+    const turn = Math.abs((((now.headingDegreesTrue - frame.headingDegreesTrue) % 360) + 540) % 360 - 180)
+    if (turn > HEADING_SAME_DEG) return false
+  }
+  return true
+}
+
 /**
  * No published registration (e.g. a course just loaded): fit the player's
  * GKD to the course's LiDAR terrain in this browser (about a second), and
@@ -432,8 +459,11 @@ const registerInBrowser = async (
   }
   // The LiDAR package's 2-yd terrain comes from the 1 m DEM; the older 10-yd
   // terrain is too coarse (FarmLinks: grade C with it, grade A with LiDAR).
-  const packageJson = await fetchJson(packageUrl.replace(/course-v1\.json$/, 'course-v1-lidar.json'))
+  let packageJson = await fetchJson(packageUrl.replace(/course-v1\.json$/, 'course-v1-lidar.json'))
   if (!packageJson) return { registration: null, reason: 'this course has no LiDAR package yet' }
+  // A height map flattened by the old loader cap (terrainSanity.ts): fit to the base package's heights.
+  const { packageTerrainLooksFlat } = await import('./terrainSanity')
+  if (await packageTerrainLooksFlat(packageJson)) packageJson = await fetchJson(packageUrl) ?? packageJson
   const { fitRegistrationFromPackage } = await import('./nativeRegistrationAuto')
   const result = await fitRegistrationFromPackage({ courseId, gsproCourseKey: courseKey, layout: main.layout, packageJson })
   if (!result.registration) {
@@ -601,6 +631,21 @@ export const publishedRegistrationFor = async (courseId: CourseId, courseKey: st
 }
 
 /**
+ * For placing a ball after the tee when the full course context (course file plus fit) isn't
+ * available: the same registration the tee is placed with (publishedRegistrationFor), but only for
+ * a GSPro key that is this course (its registration's key, or another of its aliases). FarmLinks HD,
+ * 2 Dec: the tee was placed this way and every later shot showed "Mapping pending".
+ */
+export const registrationForShotPositions = async (courseId: CourseId, courseKey: string | null): Promise<NativeRegistration | null> => {
+  if (!courseKey) return null
+  const registration = await publishedRegistrationFor(courseId, courseKey).catch(() => null)
+  if (!registration) return null
+  const thisCourse = sameName(courseKey, registration.gsproCourseKey)
+    || courseGsproAliases(getCourseCatalogEntry(courseId)).some((alias) => sameName(alias, courseKey))
+  return thisCourse ? registration : null
+}
+
+/**
  * GSPro's course key names a second scene of this course (an alias of the
  * course, but not the scene the published registration was made from):
  * FarmLinks comes as farmlinks_al_2_7_gsp and, in the HD version,
@@ -660,7 +705,13 @@ const loadContext = async (courseId: CourseId, courseKey: string | null): Promis
     for (const candidate of candidates) {
       const lookup = await findSceneLayouts(candidate)
       if (!lookup.ok) { failure ??= lookup.status; continue }
-      const cached = await loadCachedRegistration(courseId, candidate)
+      let cached = await loadCachedRegistration(courseId, candidate)
+      // A reloaded course can come back with its holes framed differently; a fit saved on this PC
+      // against the old frames would put the ball in the wrong place, so it is fitted again.
+      if (cached && !(await cachedFramesMatchPackage(courseId, cached))) {
+        await saveCachedRegistration(courseId, candidate, null)
+        cached = null
+      }
       if (cached) {
         registration = cached
       } else {

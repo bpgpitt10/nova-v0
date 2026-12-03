@@ -18,6 +18,7 @@ import {
   persistWorkingCacheValueForActiveUser,
 } from '../lib/localUserScope'
 import { loadSavedSessions } from '../lib/sessions'
+import { SITE_BUILD } from '../lib/siteBuild'
 import { buildLiveCaddieProfileSet } from './profileProvider'
 import {
   LIVE_CADDIE_SHOT_STATE_CHANGED_EVENT,
@@ -87,7 +88,8 @@ export const pickTimingBetween = (fromIso: string, toIso: string): LivePickTimin
 }
 
 /** The wind the pick used: read from GSPro, taken as calm because the round has none, or not read. */
-export type LiveShotWind = { mph: number; relativeFromDeg: number | null; basis: 'read' | 'calm-round' | 'not-read' }
+/** `same-hole`: the pick used the last wind read on this hole (windAnchor.ts); no read for this shot agreed or differed yet. */
+export type LiveShotWind = { mph: number; relativeFromDeg: number | null; basis: 'read' | 'same-hole' | 'calm-round' | 'not-read' }
 const shotWinds: (LiveShotWind & { notedAt: string })[] = []
 
 export const noteLiveShotWind = (wind: LiveShotWind, notedAt = new Date().toISOString()) => {
@@ -114,6 +116,38 @@ export const shotWindBetween = (fromIso: string, toIso: string): LiveShotWind | 
     }
   }
   return null
+}
+
+/**
+ * What happened when Looper went to aim GSPro for a shot (Arm, or a chip's Aim button): the
+ * aim was seen where Looper clicked, clicked but not seen, seen somewhere else, or not sent
+ * (and why). Saved with the shot so "did the player use Auto Aim?" has an answer (2 Dec 2026).
+ */
+export type LiveShotAutoAim = {
+  outcome: 'aimed' | 'clicked-unverified' | 'clicked-mismatch' | 'not-sent'
+  kind: 'full-shot' | 'chip'
+  /** The companion's or Looper's short reason when it wasn't a clean aim. */
+  reason: string | null
+  /** How many times Looper went to aim for this shot. */
+  attempts: number
+}
+const autoAims: (Omit<LiveShotAutoAim, 'attempts'> & { notedAt: string })[] = []
+
+export const noteLiveAutoAim = (aim: Omit<LiveShotAutoAim, 'attempts'>, notedAt = new Date().toISOString()) => {
+  autoAims.push({ outcome: aim.outcome, kind: aim.kind, reason: aim.reason ? aim.reason.slice(0, 80) : null, notedAt })
+  if (autoAims.length > 48) autoAims.splice(0, autoAims.length - 48)
+}
+
+/** The last aim Looper made between the ball stopping (`fromIso`) and the shot (`toIso`), or null when it never went to aim. */
+export const autoAimBetween = (fromIso: string, toIso: string): LiveShotAutoAim | null => {
+  const from = Date.parse(fromIso), to = Date.parse(toIso)
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null
+  const during = autoAims.filter((aim) => {
+    const at = Date.parse(aim.notedAt)
+    return at >= from - 1000 && at <= to + 1000
+  })
+  const last = during[during.length - 1]
+  return last ? { outcome: last.outcome, kind: last.kind, reason: last.reason, attempts: during.length } : null
 }
 
 export type LiveCaddieLineageRecordType =
@@ -352,12 +386,19 @@ const queueCloudRecord = (record: LiveCaddieLineageRecord) => {
   }
 }
 
+const STAMPED_RECORDS = new Set<string>(['decision', 'shot_spec', 'shot_attempt'])
+
 const appendRecord = (
   store: LiveCaddieLineageStore,
   input: Omit<LiveCaddieLineageRecord, 'id'> & { id?: string },
 ) => {
   const record: LiveCaddieLineageRecord = {
     ...input,
+    // Picks and locked-in shots carry the site build that made them, so a change to the
+    // caddie can be judged by the shots hit before and after it.
+    ...(STAMPED_RECORDS.has(input.recordType)
+      ? { payload: { ...input.payload, siteBuild: SITE_BUILD } }
+      : {}),
     id: input.id ?? uuid(),
   }
   store.records.push(record)
@@ -961,6 +1002,7 @@ const processPhysicalShot = (store: LiveCaddieLineageStore, shot: ArchivedGsproC
       // math (1 Dec). Null: no pick was ready before the shot (or the shot wasn't played beside Live Caddie).
       pickTiming: isPutt ? null : pickTimingBetween(preState.createdAt, shot.observedAt),
       wind: isPutt ? null : shotWindBetween(preState.createdAt, shot.observedAt),
+      autoAim: isPutt ? null : autoAimBetween(preState.createdAt, shot.observedAt),
       modeledSurface: isPutt ? 'green' : spec?.payload.modeledSurface ?? preState.payload.surface ?? null,
       modeledSurfaceSource: isPutt
         ? 'gspro-starting-surface'

@@ -1,4 +1,5 @@
-import { noteLivePickTiming, noteLiveShotWind } from '../liveCaddie/shotLineageStore'
+import { noteLiveAutoAim, noteLivePickTiming, noteLiveShotWind } from '../liveCaddie/shotLineageStore'
+import { nextWindMemory, type WindMemory } from '../liveCaddie/windAnchor'
 import { GIVE_UP_AFTER_MS, afterWindRead, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait } from '../liveCaddie/windWait'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
@@ -160,6 +161,7 @@ import './LiveCaddiePage.css'
 import { outcomeTiles } from '../liveCaddie/outcomeShares'
 import { aimClickPoint } from '../liveCaddie/aimClickPoint'
 import { reconcilePinWithHud } from '../liveCaddie/pinReconcile'
+import { mapDistanceDisagrees } from '../liveCaddie/mapDistanceCheck'
 
 const round1 = (value: number) => Math.round(value * 10) / 10
 
@@ -1146,10 +1148,21 @@ export default function LiveCaddiePage() {
   // The original tee is NOT the next physical ball location. Imported GSPro
   // shot files can contain true distances/lie while lacking a validated map
   // transform. Never recommend Driver/hazard lines using the previous tee.
-  const spatialPositionUnavailable = liveMatchesHole
+  // A tee shot where GSPro's own start distance is far from Looper's ball-to-pin
+  // distance: the tee or pin is from another layout, so no club is ranked from it.
+  const teeMapPin = trustedLivePin ?? pinEstimate
+  const teeMapMismatch = liveMatchesHole
+    && liveSnapshot?.nextShotNumber === 1
+    && liveSnapshot.surfaceSource === 'gspro-startingpos'
+    && teeMapPin != null
+    && mapDistanceDisagrees(
+      Math.hypot(teeMapPin[0] - ball[0], teeMapPin[1] - ball[1]),
+      liveSnapshot.distanceToPinYds ?? null,
+    )
+  const spatialPositionUnavailable = teeMapMismatch || (liveMatchesHole
     && nextShotNumber != null && nextShotNumber > 1
     && !liveSnapshot?.ballLocalYds
-    && liveSnapshot?.ballSource !== 'cached-tee'
+    && liveSnapshot?.ballSource !== 'cached-tee')
   const spatialPositionProvisional = liveMatchesHole
     && liveSnapshot?.ballSource === 'world-provisional'
   const savedNativeTee = liveMatchesHole
@@ -1218,15 +1231,35 @@ export default function LiveCaddiePage() {
     : liveMatchesHole && liveSnapshot?.gsproSceneRotationDeg != null
       ? { rotationDeg: liveSnapshot.gsproSceneRotationDeg, mirrored: liveSnapshot.gsproSceneMirrored === true }
       : null
+  // The wind for this shot: this shot's own read, or until it comes in, the last read on this
+  // hole (windAnchor.ts). A tee shot waits for its own read, as before.
+  const freshTrueWind = useMemo(
+    () => windInTrueCompass(windObservation, sceneTurn?.rotationDeg ?? null, sceneTurn?.mirrored === true),
+    [windObservation, sceneTurn?.rotationDeg, sceneTurn?.mirrored],
+  )
+  const windShotKey = liveMatchesHole
+    ? `${captureRoundId ?? 'round'}|${courseId}|${holeNumber}|${nextShotNumber ?? '?'}|${liveSnapshot?.latestShotKey ?? 'start'}`
+    : null
+  const windHoleKey = liveMatchesHole ? `${captureRoundId ?? 'round'}|${courseId}|${holeNumber}` : null
+  const windIsTee = nextShotNumber == null || nextShotNumber <= 1
+  const windCanAnchor = sceneTurn != null
+  const [windMemory, setWindMemory] = useState<WindMemory>({ shot: null, hole: null })
+  useEffect(() => {
+    setWindMemory((memory) => nextWindMemory(memory, {
+      shotKey: windShotKey, holeKey: windHoleKey, fresh: freshTrueWind, isTee: windIsTee, canAnchor: windCanAnchor, nowMs: Date.now(),
+    }))
+  }, [windShotKey, windHoleKey, freshTrueWind, windIsTee, windCanAnchor])
+  const shotWind = windMemory.shot?.key === windShotKey ? windMemory.shot : null
+  const windFromLastShot = shotWind?.basis === 'same-hole'
+  // Following GSPro: only the wind kept for this shot. Not following: the read as it is (as before).
+  const windForPick = windShotKey ? shotWind?.wind ?? null : freshTrueWind
   const projectedWind = projectWindObservation(
-    windInTrueCompass(windObservation, sceneTurn?.rotationDeg ?? null, sceneTurn?.mirrored === true),
+    windForPick,
     localAimBearingDeg,
     currentShotCompassBearingDeg,
   )
   const hasLiveWind = projectedWind.projection !== null
-  const windMph = hasLiveWind && windObservation?.speedMph != null
-    ? windObservation.speedMph
-    : 0
+  const windMph = hasLiveWind && windForPick?.speedMph != null ? windForPick.speedMph : 0
   // At 0 mph the direction means nothing: keep it 0 so a calm read arriving after a calm pick changes nothing.
   const windRelativeDeg = windMph > 0 ? projectedWind.projection?.relativeFromDegrees ?? 0 : 0
   const authoritativeGsproSurface = liveMatchesHole ? liveSnapshot?.surface ?? null : null
@@ -1470,9 +1503,9 @@ export default function LiveCaddiePage() {
     noteLiveShotWind({
       mph: windMph,
       relativeFromDeg: hasLiveWind && windMph > 0 ? windRelativeDeg : null,
-      basis: hasLiveWind ? 'read' : calmRound ? 'calm-round' : 'not-read',
+      basis: hasLiveWind ? (windFromLastShot ? 'same-hole' : 'read') : calmRound ? 'calm-round' : 'not-read',
     })
-  }, [shotConditionsKey, waitingForConditions, isGreenSurface, hasLiveWind, windMph, windRelativeDeg, calmRound])
+  }, [shotConditionsKey, waitingForConditions, isGreenSurface, hasLiveWind, windMph, windRelativeDeg, calmRound, windFromLastShot])
 
   // For the saved pick timing: the companion's latest read and how many came back for this shot.
   const pickReadRef = useRef<{ key: string | null; reads: number; observation: LooperCompanionLiveObservations | null; hadWind: boolean; hadLie: boolean }>(
@@ -1925,13 +1958,15 @@ export default function LiveCaddiePage() {
       setArmPhase('aiming')
       const finish = (result: AimInGsproResult) => {
         if (run !== armRunRef.current) return
+        // Saved with the shot: did Looper aim GSPro for it, and did the aim land?
+        noteLiveAutoAim({ outcome: result.outcome, kind: 'full-shot', reason: result.outcome === 'aimed' ? null : result.reason ?? null })
         setAimResult(result)
         setArmedAimKey(snap.aimKey)
         setArmedAimOffsetYds(armedOffset)
         setArmPhase('armed')
       }
       if (snap.inTrees) {
-        finish({ outcome: 'not-sent', message: PUNCH_OUT_AIM_NOTE })
+        finish({ outcome: 'not-sent', message: PUNCH_OUT_AIM_NOTE, reason: 'punch-out' })
         return
       }
       // Auto Aim lines GSPro's minimap up on the ball and the pin. A pin Looper
@@ -1954,6 +1989,7 @@ export default function LiveCaddiePage() {
           message: spread != null
             ? `Aim by hand: GSPro hasn't reported this pin yet (it does after your first shot), and an estimated pin could put this aim ${spread} yd off.${cost}`
             : "Aim by hand: GSPro hasn't reported this hole's pin yet (it does after your first shot).",
+          reason: 'pin-not-reported',
         })
         return
       }
@@ -1963,6 +1999,7 @@ export default function LiveCaddiePage() {
           message: snap.companionConnected
             ? 'Aim by hand: update the Looper Companion so Looper can aim for you.'
             : 'Aim by hand: Looper Companion or GSPro not connected.',
+          reason: snap.companionConnected ? 'companion-needs-update' : 'companion-not-connected',
         })
         return
       }
@@ -1983,15 +2020,18 @@ export default function LiveCaddiePage() {
   const aimChip = (type: ChipType) => {
     const option = chipLab?.options.find((o) => o.type === type)
     if (!option || !pinEstimate || chipDistanceYds == null) return
-    const fail = (message: string) => setChipAim({ shot: chipShotKey, type, state: 'not-aimed', message })
+    const fail = (message: string, reason: string) => {
+      noteLiveAutoAim({ outcome: 'not-sent', kind: 'chip', reason })
+      setChipAim({ shot: chipShotKey, type, state: 'not-aimed', message })
+    }
     const lieOnly = chipLieRead(option, chipDistanceYds, hasLiveLie ? lieLeftRightDeg : null, hasLiveLie ? lieUpDownDeg : null)
     const lieRead = { ...lieOnly, aimLeftFt: lieOnly.aimLeftFt + (chipBreak?.[type] ?? 0) + wedgeWindAimLeftFt }
     // Always click, even for a straight line: GSPro's aim may not be on the pin.
-    if (!trustedLivePin) return fail("Aim by hand: GSPro hasn't reported this pin yet (it does after your first shot).")
+    if (!trustedLivePin) return fail("Aim by hand: GSPro hasn't reported this pin yet (it does after your first shot).", 'pin-not-reported')
     if (!companionCanAim) {
       return fail(companionStatus?.gspro.status === 'connected'
         ? 'Aim by hand: update the Looper Companion so Looper can aim for you.'
-        : 'Aim by hand: Looper Companion or GSPro not connected.')
+        : 'Aim by hand: Looper Companion or GSPro not connected.', companionStatus?.gspro.status === 'connected' ? 'companion-needs-update' : 'companion-not-connected')
     }
     const read = lieRead
     const fx = (trustedLivePin[0] - ball[0]) / chipDistanceYds
@@ -2003,12 +2043,15 @@ export default function LiveCaddiePage() {
       courseId, courseKey: liveSnapshot?.courseKey ?? null, holeNumber,
       ball, pin: trustedLivePin, target,
       shotKey: shotConditionsKey ?? `${courseId}|${holeNumber}`,
-    }).then((result) => setChipAim({
+    }).then((result) => {
+      noteLiveAutoAim({ outcome: result.outcome, kind: 'chip', reason: result.outcome === 'aimed' ? null : result.reason ?? null })
+      setChipAim({
       shot: chipShotKey, type,
       state: result.outcome === 'aimed' ? 'aimed' : result.outcome === 'clicked-unverified' ? 'unconfirmed'
         : result.outcome === 'clicked-mismatch' ? 'mismatch' : 'not-aimed',
       message: result.message,
-    }))
+      })
+    })
   }
 
   const pickClub = (club: string) => {
@@ -2759,7 +2802,7 @@ export default function LiveCaddiePage() {
             ±{provisionalPositionRadiusYds ?? 50} yards.
           </div>
         ) : null}
-        {spatialPositionUnavailable ? (
+        {spatialPositionUnavailable && !teeMapMismatch ? (
           <div className="live-caddie-alert bad" data-spatial-position="unavailable" data-error-code="E1">
             {ERROR_TEXT.E1} <span className="live-error-code">E1</span>
           </div>
@@ -2816,7 +2859,8 @@ export default function LiveCaddiePage() {
                   ? ` toward ${Math.round(windObservation.directionDegrees)}° from your aim line (GSPro 4 arrow)`
                   : ` from ${Math.round(windObservation.directionDegrees)}° (GSPro compass)`
                 : '')
-              + (sceneTurn?.rotationDeg ? `, course turned ${sceneTurn.rotationDeg.toFixed(1)}°` : '')}
+              + (sceneTurn?.rotationDeg ? `, course turned ${sceneTurn.rotationDeg.toFixed(1)}°` : '')
+              + (windFromLastShot ? ` · pick uses the last wind on this hole (${windForPick?.speedMph} mph) until this shot's read` : '')}
           </div>
         ) : null}
         {devDiagnostics && recTiming ? (
@@ -2932,12 +2976,19 @@ export default function LiveCaddiePage() {
           </section>
         ) : spatialPositionUnavailable ? (
           <section className="live-empty-state" data-recommendation-gate="unregistered-ball">
-            <span className="live-kicker">POSITION NOT REGISTERED</span>
-            <h1>Shot {nextShotNumber} recognized. Mapping pending.</h1>
+            <span className="live-kicker">{teeMapMismatch ? 'MAP DOESN’T MATCH GSPRO' : 'POSITION NOT REGISTERED'}</span>
+            <h1>{teeMapMismatch
+              ? `GSPro has ${liveSnapshot?.distanceToPinYds != null ? Math.round(liveSnapshot.distanceToPinYds) : '—'} yd to the pin.`
+              : `Shot ${nextShotNumber} recognized. Mapping pending.`}</h1>
+            {teeMapMismatch ? (
+              <p>Looper’s map has this hole at a different length (other tees or another layout), so it
+                won’t pick a club or an aim here. Play GSPro’s distance. Your shots are still tracked.</p>
+            ) : (
             <p>GSPro distance to pin: {liveSnapshot?.distanceToPinYds != null
               ? `${Math.round(liveSnapshot.distanceToPinYds)} yd` : 'unavailable'}.
               We will not reuse the old tee point to calculate a misleading club or aim.
               Physical shot tracking remains active.</p>
+            )}
           </section>
         ) : (
           <>

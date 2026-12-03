@@ -221,8 +221,7 @@
 }
 
 .chip-options__line,
-.chip-options__reason,
-.chip-options__note {
+.chip-options__reason {
   margin: 0;
   font-size: 13.5px;
   line-height: 1.4;
@@ -230,11 +229,6 @@
 
 .chip-options__reason {
   color: #f7d2b0;
-}
-
-.chip-options__note {
-  color: #8e9b90;
-  font-size: 12.5px;
 }
 
 /* The right half of the card: the chip's version of the adjustments table. */
@@ -320,6 +314,39 @@
 .chip-conditions__row.is-modeled b {
   font-size: 13px;
   font-weight: 600;
+}
+
+.chip-conditions__row.is-modeled > b {
+  align-self: center;
+}
+
+.chip-conditions__ball-label {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+}
+
+.chip-conditions__info {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(207, 216, 205, 0.4);
+  border-radius: 50%;
+  background: transparent;
+  color: #cfd8cd;
+  font: italic 700 12px/1 Georgia, serif;
+  cursor: pointer;
+}
+
+.chip-conditions__info[aria-expanded='true'],
+.chip-conditions__info:hover,
+.chip-conditions__info:focus-visible {
+  border-color: #eab308;
+  color: #eab308;
+  outline: none;
 }
 
 .chip-conditions__notes {

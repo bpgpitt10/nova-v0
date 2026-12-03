@@ -225,7 +225,9 @@ def load_one(request: dict, *, skip_import: bool = False, on_stage=None) -> dict
     extra['crs'] = bbox['crs']
     if bbox.get('osmGolf'):
         extra['osmCounts'] = bbox['osmGolf']
-    rejected = early_reject(bbox)
+    # A reload of a course already loaded and checked skips the up-front outline checks
+    # (Payne's Valley's outline also holds Big Cedar's other courses).
+    rejected = None if request.get('reload') else early_reject(bbox)
     if rejected:
         extra.update(rejected)
         load.note('check', False, 0, error=[rejected['errorMessage']])
@@ -240,9 +242,10 @@ def load_one(request: dict, *, skip_import: bool = False, on_stage=None) -> dict
     # supplies the holes on the player's PC (build_area_package.py).
     area_mode = request.get('mode') == 'area'
     # The hole importer only fetches USGS 3DEP / NRCan terrain itself. LINZ
-    # (New Zealand) and Copernicus GLO-30 (elsewhere) load as areas; the PC
+    # (New Zealand), the Environment Agency (England) and Copernicus GLO-30
+    # (elsewhere) load as areas; the PC
     # corrects coarse Copernicus terrain to GSPro's own heights.
-    no_importer_terrain = bbox.get('demProvider') in ('copernicus-30m', 'linz-1m')
+    no_importer_terrain = bbox.get('demProvider') in ('copernicus-30m', 'linz-1m', 'ea-1m', 'ign-1m', 'srsp-1m')
     if area_mode or no_importer_terrain:
         area_mode = True
         load.note('import', True, 0, mode='area',
@@ -277,9 +280,9 @@ def load_one(request: dict, *, skip_import: bool = False, on_stage=None) -> dict
         if ok and (model / 'chm-utm-1m.json').exists():
             ok = load.stage('trees', py, str(HERE / 'build_trees.py'), '--chm', str(model / 'chm-utm-1m.json'),
                             '--osm', str(model / 'osm-full.json.gz'), '--out', str(model))
-    elif ok and bbox.get('demProvider') in ('nrcan-hrdem', 'linz-1m'):
-        # Canada / New Zealand: canopy heights from DSM - DTM instead of a point cloud.
-        found = bbox.get('hrdem') or bbox.get('linz') or {}
+    elif ok and bbox.get('demProvider') in ('nrcan-hrdem', 'linz-1m', 'ea-1m', 'ign-1m', 'srsp-1m'):
+        # Canada / New Zealand / England / France / Scotland: canopy heights from DSM - DTM instead of a point cloud.
+        found = bbox.get('hrdem') or bbox.get('linz') or bbox.get('england') or bbox.get('france') or bbox.get('scotland') or {}
         if any(i.get('dsm') for i in found.get('items') or []):
             ok = (load.stage('lidar', py, str(HERE / 'fetch_sources.py'), 'chm', '--dem-source', bbox_path,
                              '--dem', str(model / 'dem-utm-1m.json'), '--out', str(model))
