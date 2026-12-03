@@ -211,6 +211,8 @@ TILED_1M = {
     'ea-1m': ('england', 'Environment Agency 1 m LiDAR composite',
               'Open Government Licence v3.0, (c) Environment Agency copyright and/or database right'),
     'ign-1m': ('france', 'IGN 1 m terrain', 'Etalab Open Licence 2.0, IGN'),
+    'srsp-1m': ('scotland', 'Scottish Public Sector LiDAR',
+                'Open Government Licence v3.0, Crown copyright Scottish Government'),
 }
 
 
@@ -235,7 +237,12 @@ def _hrdem_grid(source: dict, kind: str, crs: str, minx: float, maxy: float, wid
     elif source.get('demProvider') == 'ign-1m':
         import france_ign  # noqa: E402
         paths = [france_ign.local_copy(h) for h in hrefs]
-    return nrcan_hrdem.read_to_grid(paths, crs, transform, width, height), transform, hrefs
+    valid_range = None
+    if source.get('demProvider') == 'srsp-1m':
+        # Several surveys, newest first; drop any fill values before they're blended.
+        import scotland_lidar  # noqa: E402
+        valid_range = scotland_lidar.VALID_RANGE
+    return nrcan_hrdem.read_to_grid(paths, crs, transform, width, height, valid_range=valid_range), transform, hrefs
 
 
 def _dem_from_hrdem(args, source: dict, crs: str, minx: float, maxy: float, width: int, height: int) -> int:
