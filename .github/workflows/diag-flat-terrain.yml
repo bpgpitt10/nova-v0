@@ -7,4 +7,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python3 tools/diag/flat_area.py "https://kdjfdchzfemjpmaqpobn.supabase.co/storage/v1/object/public/course-packages/red-rock-country-club/course-area-v1.json https://kdjfdchzfemjpmaqpobn.supabase.co/storage/v1/object/public/course-packages/willow-run/course-area-v1.json"
+      - run: pip install numpy shapely >/dev/null 2>&1 || true
+      - run: python3 tools/diag/bc_check.py
