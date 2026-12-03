@@ -1,4 +1,5 @@
 import { getSupabaseClient } from '../cloud/supabaseClient'
+import { courseNameMatchScore } from './courseNameMatch'
 
 /**
  * The course crosswalk (Supabase `course_crosswalk`, built by
@@ -93,4 +94,71 @@ export const crosswalkDecision = (row: CrosswalkRow | null): CrosswalkDecision =
       distanceM: Number.isFinite(c.distanceM) ? c.distanceM : null,
     })),
   }
+}
+
+// ---- From a map outline back to GSPro (course loaded by name search) ------
+
+/** One GSPro course on the outline: its name must match (same name, or one contains the other). */
+export const CROSSWALK_NAME_MATCH = 0.8
+/**
+ * Several GSPro courses share the outline (Streamsong Red and Blue, Oakland Hills South and North):
+ * only one named exactly like the course. "Links" is a filler word, so RTJ Grand National's Links
+ * Course "contains" its Lake Course; only an exact name tells them apart. Same rule as the load
+ * worker (tools/course_model/course_load_worker.py, crosswalk_keys_for_name).
+ */
+export const CROSSWALK_SHARED_OUTLINE_MATCH = 1
+
+export type OutlineCrosswalkRow = Readonly<{
+  name: string
+  gspro_folder: string | null
+  gspro_keys: readonly string[] | null
+  osm_type: 'way' | 'relation' | null
+  osm_id: number | null
+}>
+
+/** Matched crosswalk rows on these map outlines (the search results' outlines). */
+export const crosswalkForOutlines = async (
+  outlines: ReadonlyArray<Readonly<{ osmType: string; osmId: number }>>,
+): Promise<OutlineCrosswalkRow[]> => {
+  const ids = [...new Set(outlines.map((o) => o.osmId).filter((id) => Number.isFinite(id) && id > 0))]
+  if (!ids.length) return []
+  const client = await getSupabaseClient()
+  const { data, error } = await client
+    .from<OutlineCrosswalkRow[]>('course_crosswalk')
+    .select('name, gspro_folder, gspro_keys, osm_type, osm_id')
+    .eq('status', 'matched')
+    .in('osm_id', ids.slice(0, 100))
+  if (error) throw new Error(error.message)
+  return data ?? []
+}
+
+/** The GSPro keys of the crosswalk rows on this outline that are this course, by name. */
+export const gsproKeysForOutline = (
+  rows: readonly OutlineCrosswalkRow[],
+  outline: Readonly<{ osmType: string; osmId: number; name: string }>,
+): string[] => {
+  const onOutline = rows.filter((row) => row.osm_type === outline.osmType && row.osm_id === outline.osmId)
+  const need = onOutline.length > 1 ? CROSSWALK_SHARED_OUTLINE_MATCH : CROSSWALK_NAME_MATCH
+  const keys = onOutline
+    .filter((row) => courseNameMatchScore(row.name, outline.name) >= need)
+    .flatMap((row) => [...(row.gspro_keys ?? []), row.gspro_folder ?? ''])
+    .map((key) => key.trim())
+    .filter(Boolean)
+  return [...new Set(keys)]
+}
+
+/**
+ * The player's own GSPro course for a search result, when the crosswalk says it is that
+ * course: "This is your GSPro course Wildwood Green". Null when none, or when the outline's
+ * keys point at more than one of the player's courses.
+ */
+export const yourGsproCourseForOutline = <T extends Readonly<{ courseKey: string; courseName: string }>>(
+  rows: readonly OutlineCrosswalkRow[],
+  outline: Readonly<{ osmType: string; osmId: number; name: string }>,
+  library: readonly T[],
+): T | null => {
+  const keys = new Set(gsproKeysForOutline(rows, outline).map((key) => key.toLowerCase()))
+  if (!keys.size) return null
+  const yours = library.filter((course) => keys.has(course.courseKey.trim().toLowerCase()))
+  return yours.length === 1 ? yours[0] : null
 }

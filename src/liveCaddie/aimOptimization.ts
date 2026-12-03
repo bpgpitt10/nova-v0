@@ -12,7 +12,7 @@ import type {
 } from '../courseGeometry/types'
 import type { SavedSession } from '../types'
 import { buildAirAltitudeAdjustment } from './airAltitudeAdjustment'
-import { clubEligibleForShot, resolveShotOriginEligibility, type ShotOriginEligibility } from './clubShotEligibility'
+import { clubEligibleForShot, clubRecommendableFromLie, resolveShotOriginEligibility, type ShotOriginEligibility } from './clubShotEligibility'
 import {
   rankRiskAwareAimCandidates,
   rankRiskAwareClubChoices,
@@ -47,6 +47,8 @@ import { buildEmpiricalShotCore, EMPIRICAL_CORE_MIN_SHOTS } from './empiricalSho
 import { redirectCourseGreenRollout } from './greenTargeting'
 import { buildLiveCaddieProfileSet } from './profileProvider'
 import { modelShotContext } from './shotContextModel'
+
+const PLAYABLE_LIES = new Set(['tee', 'fairway', 'rough', 'semi-rough', 'first cut', 'fringe', 'sand', 'bunker'])
 
 export const AIM_OFFSETS_YDS = [-15, -12, -9, -6, -3, 0, 3, 6, 9, 12, 15] as const
 
@@ -183,6 +185,8 @@ export type AimCandidateEvaluation = {
 }
 
 export type ClubAimEvaluation = {
+  /** False for a wood from sand or deep rough: evaluated (an armed wood keeps its numbers) but never ranked. */
+  recommendable?: boolean
   club: string
   variant: 'Stock'
   stockCarryYds: number
@@ -713,6 +717,9 @@ export const evaluateAimLab = (
         + (fairwayRoll.applied ? 'Applied to shots landing off the green.' : 'Preview only: outcomes still use the range rollout.'))
     }
 
+    // GSPro's own word for the lie: when it says the ball is on a playable lie, mapped trees at that spot are the map's mistake.
+    const ballOnPlayableLie = PLAYABLE_LIES.has((environment.surfaceOverride ?? '').trim().toLowerCase())
+    const ballOnFairway = (environment.surfaceOverride ?? '').trim().toLowerCase() === 'fairway'
     const candidates = aimOffsetsYds.map((aimOffsetYds): AimCandidateEvaluation => {
       const aimPoint = aimPointAtOffset(ball, planningTarget, aimOffsetYds)
       const empiricalAllShots = evaluateEmpiricalAimDistribution(
@@ -735,7 +742,7 @@ export const evaluateAimLab = (
         lateralSigmaYds: profile.lateral_sigma_yds,
         pinLocalYds: exactPinLocalYds,
         landingTransform: greenLandingTransform,
-        flightCheck: { descentDeg: typeof descentDeg === 'number' && Number.isFinite(descentDeg) ? descentDeg : null, peakHeightYds: profile.launch_profile?.peak_height_yds ?? null },
+        flightCheck: { descentDeg: typeof descentDeg === 'number' && Number.isFinite(descentDeg) ? descentDeg : null, peakHeightYds: profile.launch_profile?.peak_height_yds ?? null, ballOnPlayableLie, ballOnFairway },
         shotDraws: shotCore?.draws ?? null,
       })
       const pureFinish = pureCarryYds != null
@@ -779,7 +786,7 @@ export const evaluateAimLab = (
         lateralAdjustmentYds: empiricalLateralAdjustmentYds,
         pinLocalYds: exactPinLocalYds,
         landingTransform: greenLandingTransform,
-        flightCheck: { descentDeg: typeof descentDeg === 'number' && Number.isFinite(descentDeg) ? descentDeg : null, peakHeightYds: profile.launch_profile?.peak_height_yds ?? null },
+        flightCheck: { descentDeg: typeof descentDeg === 'number' && Number.isFinite(descentDeg) ? descentDeg : null, peakHeightYds: profile.launch_profile?.peak_height_yds ?? null, ballOnPlayableLie, ballOnFairway },
       })
       const scored = scoreCandidate(sampled.distribution, carryGapYds)
       return {
@@ -876,10 +883,13 @@ export const evaluateAimLab = (
       withinCatastropheGuardrail: null,
       decisionReason: null,
       notes,
+      recommendable: clubRecommendableFromLie(profile.club, ballSurface),
     }
   })
 
-  const rankedClubs = rankRiskAwareClubChoices(evaluations)
+  // Woods from sand or deep rough are never ranked (Brian, 25 Nov), so they can't be the pick.
+  const unranked = evaluations.filter((evaluation) => evaluation.recommendable === false)
+  const rankedClubs = rankRiskAwareClubChoices(evaluations.filter((evaluation) => evaluation.recommendable !== false))
   rankedClubs.forEach((ranked) => {
     ranked.evaluation.decisionRank = ranked.rank
     ranked.evaluation.targetFit = ranked.targetFit
@@ -895,5 +905,5 @@ export const evaluateAimLab = (
     }
   })
 
-  return rankedClubs.map((ranked) => ranked.evaluation)
+  return [...rankedClubs.map((ranked) => ranked.evaluation), ...unranked]
 }

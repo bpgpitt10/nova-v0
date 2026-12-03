@@ -4,19 +4,22 @@ on:
   push:
     branches:
       - web-alpha-mishits
-      - auto-aim-windows-companion-v1
-      - provisional-tee-live-fallback-v1
-      - unified-imported-course-positioning-v1
-      - production-live-caddie-consolidation-v1
-      - live-caddie-partial-shot-integration-v1
-      - live-caddie-production-readiness-v1
   pull_request:
     branches:
       - web-gspro-clean
       - web-alpha-mishits
+    types: [opened, synchronize, reopened, ready_for_review]
+
+# Actions minutes (Dec 2026): draft PRs are checked locally while being built; CI runs when a
+# PR is opened for review (or pushed to after that) and on the production branch. A newer push
+# to the same PR cancels the older run.
+concurrency:
+  group: web-alpha-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -45,6 +48,9 @@ jobs:
 
       - name: Test shared-sim GSPro player claims (only this account's shots)
         run: node tools/test-gspro-players.mjs
+
+      - name: Flattened LiDAR packages are set aside
+        run: node tools/test-flat-terrain.mjs
 
       - name: Test FarmLinks physical GSPro world movement and round tee session isolation
         run: node tools/test-unified-gspro-world-projection.mjs
@@ -144,6 +150,10 @@ jobs:
         run: node tools/test-round-window.mjs
       - name: Round settings (GSPro course conditions at Start a Round)
         run: node tools/test-round-settings.mjs
+      - name: Two accounts on one browser never share local data
+        run: node tools/test-local-user-scope.mjs
+      - name: Companion sightings saved on the account
+        run: node tools/test-companion-connections.mjs
 
       - name: Courses loaded at run time join the catalog
         run: node tools/test-runtime-courses.mjs
@@ -170,6 +180,8 @@ jobs:
         run: node tools/test-support-codes.mjs
       - name: Safe play rule
         run: node tools/test-safe-pick.mjs
+      - name: Locking in the safe play saves the safe club
+        run: node tools/test-safe-pick-arm-club.mjs
       - name: Aim line pills (best, 2nd best, safest)
         run: node tools/test-aim-line-options.mjs
 
@@ -227,12 +239,22 @@ jobs:
       - name: Package validator on a whole-area package
         run: |
           python3 -m pip install --quiet --break-system-packages pytest || python3 -m pip install --quiet pytest
-          python3 -m pytest -q tests/test_validate_package_area.py tests/test_area_package_clip.py tests/test_find_course.py tests/test_load_course_fallback.py tests/test_course_load_crosswalk.py
+          python3 -m pytest -q tests/test_validate_package_area.py tests/test_area_package_clip.py tests/test_find_course.py tests/test_load_course_fallback.py tests/test_course_load_crosswalk.py tests/test_area_reload_identity.py
+
+      - name: Course height grids keep heights at any altitude
+        run: |
+          python3 -m pip install --quiet --break-system-packages numpy || python3 -m pip install --quiet numpy
+          python3 tools/course_model/test_grid_io.py
 
       - name: Canadian elevation (NRCan HRDEM) reads
         run: |
           python3 -m pip install --quiet --break-system-packages rasterio affine numpy pytest || python3 -m pip install --quiet rasterio affine numpy pytest
           python3 -m pytest -q tests/test_nrcan_hrdem.py
+
+      - name: England, France and Scotland elevation reads; package terrain has no spikes at gaps
+        run: |
+          python3 -m pip install --quiet --break-system-packages rasterio affine numpy pyproj scipy pytest || python3 -m pip install --quiet rasterio affine numpy pyproj scipy pytest
+          python3 -m pytest -q tests/test_england_lidar.py tests/test_france_ign.py tests/test_scotland_lidar.py tests/test_sample_dem.py
 
       - name: Per-club lay-up targets
         run: node tools/test-club-layup-target.mjs
@@ -254,6 +276,8 @@ jobs:
         run: node tools/test-chip-options.mjs
       - name: Tee shot held when Looper's map and GSPro disagree on the distance
         run: node tools/test-map-distance-check.mjs
+      - name: Partial-wedge flights (40 yd to the shortest club)
+        run: node tools/test-wedge-options.mjs
       - name: Slope of the lie (GSPro's measured launch and start line)
         run: node tools/test-lie-slope.mjs
       - name: GSPro's carry for a launch (measured model)

@@ -10,7 +10,10 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'vite'
 
-const outPath = process.argv[2] ?? 'recommendation-snapshot.json'
+const outPath = process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? 'recommendation-snapshot.json'
+// --starting-bag: no range shots at all, just a 15-handicap starting bag (Driver 235, 7i 158, PW 122),
+// which is what most new players are on.
+const startingBag = process.argv.includes('--starting-bag')
 const vite = await createServer({ appType: 'custom', logLevel: 'silent', server: { middlewareMode: true } })
 const realFetch = globalThis.fetch
 globalThis.fetch = async (url) => {
@@ -80,6 +83,12 @@ try {
   const { fairwayCorridorAtForwardY } = await vite.ssrLoadModule('/src/courseGeometry/geometry.ts')
   const { evaluateAimLab } = await vite.ssrLoadModule('/src/liveCaddie/aimOptimization.ts')
   const { nextStateValueForAimCandidate } = await vite.ssrLoadModule('/src/liveCaddie/aimDecisionRanking.ts')
+  const { buildQuickBagPrior } = await vite.ssrLoadModule('/src/lib/quickBag.ts')
+  const quickBag = startingBag ? buildQuickBagPrior({
+    version: 1, handicap: 15, handed: 'right', savedAt: '2026-10-31T00:00:00Z',
+    anchors: { Driver: { carryYds: 235, shape: 'neutral' }, '7i': { carryYds: 158, shape: 'neutral' }, PW: { carryYds: 122, shape: 'neutral' } },
+    clubs: BAG.map(([club]) => club),
+  }) : null
 
   const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1])
   // Mirrors LiveCaddiePage chooseLiveLandingTarget.
@@ -150,7 +159,9 @@ try {
       for (const { position, ball, env } of positions) {
         const target = liveTarget(hole, ball, pin)
         const started = Date.now()
-        const evaluations = evaluateAimLab(sessions, hole, ball, target, { ...env, exactPinLocalYds: pin }, NOW)
+        const evaluations = startingBag
+          ? evaluateAimLab([], hole, ball, target, { ...env, exactPinLocalYds: pin, quickBag }, NOW)
+          : evaluateAimLab(sessions, hole, ball, target, { ...env, exactPinLocalYds: pin }, NOW)
         results.push({
           course: course.id, hole: holeNumber, par: hole.par ?? null, position,
           ball: ball.map((v) => Math.round(v * 10) / 10), toPinYds: Math.round(dist(ball, pin)),

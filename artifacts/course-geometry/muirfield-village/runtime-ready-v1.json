@@ -5,7 +5,8 @@
   "courseName": "Muirfield Village Golf Club",
   "greenDetailReady": true,
   "gsproAliases": [
-    "Muirfield Village Golf Club"
+    "Muirfield Village Golf Club",
+    "MuirfieldVillage_GSP"
   ],
   "location": "Dublin, OH",
   "packagePath": "public/course-geometry/muirfield-village/course-v1.json",

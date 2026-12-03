@@ -35,6 +35,7 @@ import PuttReadPreviewPage from './dev/PuttReadPreviewPage.tsx'
 import ChipLabPreviewPage from './dev/ChipLabPreviewPage.tsx'
 import BrowserGsproSetupGate from './components/BrowserGsproSetupGate.tsx'
 import LooperAuthGate from './components/LooperAuthGate.tsx'
+import BagRescalePrompt, { BagRescalePreview } from './components/BagRescalePrompt.tsx'
 import GsproPlayerQuestion from './components/GsproPlayerQuestion.tsx'
 import { signOutLooper } from './cloud/supabaseClient.ts'
 import {
@@ -434,12 +435,16 @@ function RootRouter() {
   )
 
   if (showInsights) return <InsightsPage />
+  // The bag adjustment pop-ups with made-up numbers: no account, nothing saved.
+  if (pathname === '/dev/bag-rescale') return <BagRescalePreview />
   if (showTour) return <IntroTour audience="visitor" />
 
   return (
     <LooperAuthGate>
       <LiveGsproRoundArchiveBridge />
       <GsproPlayerQuestion />
+      {/* Never mid-round: the question waits until the player is off Live Caddie. */}
+      <BagRescalePrompt paused={showLiveCaddie || showDevPage || pathname === '/quick-bag'} />
       {(showDevPage || showFaq) && !showLiveCaddie
         ? view
         : <BrowserGsproSetupGate>{normalContent}</BrowserGsproSetupGate>}
@@ -447,6 +452,22 @@ function RootRouter() {
     </LooperAuthGate>
   )
 }
+
+// A page left open across a site update still points at the old build's files, which are gone:
+// the next screen it loads fails with "Failed to fetch dynamically imported module" (Start Round,
+// 23 Nov). Reload once to pick up the new build. Not twice in a minute, so a real outage can't loop.
+window.addEventListener('vite:preloadError', (event) => {
+  const KEY = 'looper.stale-build-reload-at'
+  try {
+    const last = Number(window.sessionStorage.getItem(KEY))
+    if (Number.isFinite(last) && last > 0 && Date.now() - last < 60_000) return
+    window.sessionStorage.setItem(KEY, String(Date.now()))
+  } catch {
+    return
+  }
+  event.preventDefault()
+  window.location.reload()
+})
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

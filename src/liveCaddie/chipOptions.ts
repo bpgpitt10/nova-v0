@@ -19,11 +19,60 @@ import {
 import { sidehillLieShare, upDownLieShare } from './lieResponse'
 import { puttSpeedFor, rollOnGreen, type SlopeField } from './puttRead'
 import { sandSpeedFactor, sandSpinFactor } from './surfaceResponse'
+import type { PlayerFamilyFit } from './playerShortGame'
 
-export type ChipType = 'bump' | 'chip' | 'pitch' | 'flop'
+/**
+ * Partial wedges (23 Nov): from the chip zone up to the player's shortest full club, the same card
+ * with four flights instead of four chips. Same sizing, same release model (its partial-wedge fit).
+ */
+export type WedgeType = 'runner' | 'flighted' | 'standard' | 'high'
+export type ChipType = 'bump' | 'chip' | 'pitch' | 'flop' | WedgeType
+export type ShotFamily = 'chip' | 'wedge'
 export const CHIP_TYPES: readonly ChipType[] = ['bump', 'chip', 'pitch', 'flop']
-export const CHIP_LAUNCH_DEG: Readonly<Record<ChipType, number>> = { bump: 12, chip: 20, pitch: 28, flop: 40 }
-export const CHIP_LABEL: Readonly<Record<ChipType, string>> = { bump: 'Bump and run', chip: 'Chip', pitch: 'Pitch', flop: 'Flop' }
+export const WEDGE_TYPES: readonly WedgeType[] = ['runner', 'flighted', 'standard', 'high']
+export const familyOf = (type: ChipType): ShotFamily => ((WEDGE_TYPES as readonly ChipType[]).includes(type) ? 'wedge' : 'chip')
+const typesOf = (family: ShotFamily): readonly ChipType[] => (family === 'wedge' ? WEDGE_TYPES : CHIP_TYPES)
+/**
+ * The launch each flight is offered at until the player's own replaces it. The chips are the shots
+ * golfers actually play (Brian, 29 Nov: a bump and run is a 7 or 8 iron, about 16°, not the 12° of a
+ * hybrid or a 5 iron; his 8 iron came off at 18° to 23°). Other players' short shots agree: about
+ * one in nine launches under 14°.
+ */
+export const CHIP_LAUNCH_DEG: Readonly<Record<ChipType, number>> = {
+  bump: 16, chip: 21, pitch: 28, flop: 40, runner: 16, flighted: 23, standard: 29, high: 36,
+}
+/** The launch GSPro's test shots below were hit at. A flight offered between two is read between them. */
+const MEASURED_LAUNCH_DEG: Readonly<Record<ChipType, number>> = {
+  bump: 12, chip: 20, pitch: 28, flop: 40, runner: 16, flighted: 23, standard: 29, high: 36,
+}
+/** What each chip is (a description, never a pick). */
+export const CHIP_NOTE: Readonly<Record<'bump' | 'chip' | 'pitch' | 'flop', string>> = {
+  bump: 'Low, lands just on and runs like a putt',
+  chip: 'A little air, more run than carry',
+  pitch: 'About as much air as run',
+  flop: 'High, lands soft, stops',
+}
+/**
+ * The club a chip at this launch usually is, so "bump and run" reads as the 7 or 8 iron it is. Goes
+ * by the launch shown, so a player whose own bump comes off at 12° is told a longer club.
+ */
+export const chipClubHint = (launchDeg: number): string =>
+  launchDeg < 13 ? 'hybrid to 6 iron'
+    : launchDeg < 19 ? '7 or 8 iron'
+      : launchDeg < 25 ? '9 iron or PW'
+        : launchDeg < 35 ? 'GW or SW'
+          : 'LW or open SW'
+export const CHIP_LABEL: Readonly<Record<ChipType, string>> = {
+  bump: 'Bump and run', chip: 'Chip', pitch: 'Pitch', flop: 'Flop',
+  runner: 'Runner', flighted: 'Flighted', standard: 'Standard', high: 'High',
+}
+/** What each wedge flight is, and the club it usually is (a hint, never a pick). */
+export const WEDGE_NOTE: Readonly<Record<WedgeType, Readonly<{ what: string; usually: string }>>> = {
+  runner: { what: 'Low, lands short, runs out', usually: 'PW or 9 iron' },
+  flighted: { what: 'Low, one hop and checks', usually: 'any wedge, ball back' },
+  standard: { what: 'Mid height, short release', usually: '50° to 56°' },
+  high: { what: 'Lands soft, stops', usually: '58° or 60°' },
+}
 /** Chip cards take over from the club recommendation inside this distance, off the green. */
 export const CHIP_ZONE_YDS = 40
 /** Looper's green ending closer than this to the pin, on the ball's side, is probably a short outline. */
@@ -36,6 +85,8 @@ export const GREEN_EDGE_DOUBT_YDS = 7
  */
 export const defaultChip = (options: readonly ChipOption[], distanceYds?: number): ChipOption | null =>
   options.find((o) => o.verdict === 'good')
+  // No pick, but one shot is left standing (everything else ruled out): that one.
+  ?? options.find((o) => o.verdict === 'fine')
   ?? [...options].reverse().find((o) => o.verdict === 'short')
   // Every one is avoid (Bellerive 4, 21 Nov: an 8 yd chip to a pin on the edge of Looper's green):
   // still show something to aim, the one that finishes nearest the hole, since the map can be off.
@@ -62,6 +113,20 @@ const FLIGHT: Readonly<Record<ChipType, readonly (readonly number[])[]>> = {
   flop: [[15.4, 1805, 4.96, 14.8, 39.58, 1751], [17.0, 1987, 5.88, 16.24, 38.44, 1920], [18.5, 2162, 7.11, 17.76, 39.9, 2083],
     [20.9, 2453, 8.93, 20.56, 39.94, 2347], [22.3, 2609, 10.27, 20.57, 40.65, 2496], [23.6, 2768, 11.22, 21.8, 39.76, 2639],
     [28.2, 3298, 16.13, 25.56, 41.57, 3112], [39.6, 4635, 30.08, 32.76, 43.06, 4271], [46.0, 5388, 39.22, 36.78, 45.08, 4881]],
+  // Partial wedges, GSPro at Briarwood, 23 Nov. Each row is halfway between the clean-contact shot and
+  // the same shot with a quarter less spin (most players sit between the two until Looper has read
+  // their own). Measured from 42 to 66 yd carry (the runner to 80). The last row of each is not
+  // measured: the lofted flights are scaled up by what the measured full sand wedge (78.6 mph,
+  // 88.6 yd) adds to the standard flight, and the runner is carried on in a straight line.
+  runner: [[54.8, 2878, 41.72, 44.62, 20.78, 2698], [61.3, 3216, 52.16, 46.86, 20.84, 2984], [65.5, 3438, 59.8, 47.9, 21.42, 3168],
+    [66.6, 3496, 61.94, 48.12, 21.63, 3216], [68.7, 3602, 65.98, 48.5, 22.09, 3302], [76.0, 3990, 80.08, 49.51, 23.39, 3606],
+    [81.2, 4263, 90.0, 50.22, 24.31, 3819]],
+  flighted: [[50.5, 5960, 43.25, 39.45, 29.96, 5500], [56.8, 6712, 53.91, 41.16, 31.16, 6122], [59.5, 7028, 58.64, 42.0, 31.95, 6366],
+    [63.4, 7488, 65.19, 42.73, 32.95, 6730], [80.1, 8661, 88.03, 47.02, 35.99, 7528]],
+  standard: [[48.9, 5862, 44.08, 38.69, 36.67, 5356], [55.3, 6632, 54.58, 40.76, 38.15, 5976], [57.5, 6884, 58.21, 41.46, 38.84, 6174],
+    [61.8, 7410, 65.4, 42.39, 40.14, 6584], [78.1, 8571, 88.32, 46.64, 43.83, 7366]],
+  high: [[48.5, 4874, 44.94, 38.8, 43.84, 4407], [55.0, 5540, 55.18, 41.47, 45.39, 4934], [56.8, 5712, 58.02, 42.4, 45.91, 5060],
+    [61.3, 6176, 65.23, 43.79, 47.18, 5416], [77.5, 7143, 88.08, 48.18, 51.52, 6058]],
 }
 
 export type ChipFlight = Readonly<{
@@ -78,26 +143,44 @@ export type ChipFlight = Readonly<{
  * this shot's own (per mph), since the swing hasn't changed.
  */
 export const chipFlight = (type: ChipType, carryYds: number, launchDeltaDeg = 0): ChipFlight => {
-  const base = measuredChipFlight(type, carryYds)
-  if (Math.abs(launchDeltaDeg) < 0.25) return base
-  const launch = Math.max(CHIP_LAUNCH_DEG.bump, Math.min(CHIP_LAUNCH_DEG.flop, CHIP_LAUNCH_DEG[type] + launchDeltaDeg))
-  const upper = CHIP_TYPES.find((t) => CHIP_LAUNCH_DEG[t] >= launch) ?? 'flop'
-  const lower = CHIP_TYPES[Math.max(0, CHIP_TYPES.indexOf(upper) - 1)]
-  if (upper === lower) return base
-  const a = measuredChipFlight(lower, base.carryYds)
-  const b = measuredChipFlight(upper, base.carryYds)
-  const t = (launch - CHIP_LAUNCH_DEG[lower]) / (CHIP_LAUNCH_DEG[upper] - CHIP_LAUNCH_DEG[lower])
+  const family = familyOf(type)
+  const carry = measuredChipFlight(type, carryYds).carryYds
+  const stock = flightAtLaunch(family, CHIP_LAUNCH_DEG[type], carry)
+  if (Math.abs(launchDeltaDeg) < 0.25) return stock
+  const moved = flightAtLaunch(family, CHIP_LAUNCH_DEG[type] + launchDeltaDeg, carry)
+  if (!(stock.ballSpeedMph > 0)) return moved
+  return {
+    ...moved,
+    spinRpm: (stock.spinRpm / stock.ballSpeedMph) * moved.ballSpeedMph,
+    landing: { ...moved.landing, spinRpm: (stock.landing.spinRpm / stock.ballSpeedMph) * moved.ballSpeedMph },
+  }
+}
+
+/**
+ * The family's flight at this launch, read between the two measured flights either side of it:
+ * speed, landing and spin per mph all move together, as they do from one club to the next.
+ */
+const flightAtLaunch = (family: ShotFamily, launchDeg: number, carryYds: number): ChipFlight => {
+  const types = typesOf(family)
+  const highest = types[types.length - 1]
+  const launch = Math.max(MEASURED_LAUNCH_DEG[types[0]], Math.min(MEASURED_LAUNCH_DEG[highest], launchDeg))
+  const upper = types.find((t) => MEASURED_LAUNCH_DEG[t] >= launch) ?? highest
+  const lower = types[Math.max(0, types.indexOf(upper) - 1)]
+  const b = measuredChipFlight(upper, carryYds)
+  if (upper === lower || launch >= MEASURED_LAUNCH_DEG[upper]) return { ...b, carryYds }
+  const a = measuredChipFlight(lower, carryYds)
+  const t = (launch - MEASURED_LAUNCH_DEG[lower]) / (MEASURED_LAUNCH_DEG[upper] - MEASURED_LAUNCH_DEG[lower])
+  if (t <= 0) return { ...a, carryYds }
   const mix = (x: number, y: number) => x + (y - x) * t
   const ballSpeedMph = mix(a.ballSpeedMph, b.ballSpeedMph)
-  const spinPerMph = base.spinRpm / base.ballSpeedMph
   return {
-    carryYds: base.carryYds,
+    carryYds,
     ballSpeedMph,
-    spinRpm: spinPerMph * ballSpeedMph,
+    spinRpm: mix(a.spinRpm / a.ballSpeedMph, b.spinRpm / b.ballSpeedMph) * ballSpeedMph,
     landing: {
       speedMph: mix(a.landing.speedMph, b.landing.speedMph),
       descentDeg: mix(a.landing.descentDeg, b.landing.descentDeg),
-      spinRpm: (base.landing.spinRpm / base.ballSpeedMph) * ballSpeedMph,
+      spinRpm: mix(a.landing.spinRpm / a.ballSpeedMph, b.landing.spinRpm / b.ballSpeedMph) * ballSpeedMph,
     },
   }
 }
@@ -105,8 +188,10 @@ export const chipFlight = (type: ChipType, carryYds: number, launchDeltaDeg = 0)
 /** The flight as GSPro measured it from a level lie, interpolated between the measured shots. */
 const measuredChipFlight = (type: ChipType, carryYds: number): ChipFlight => {
   const rows = FLIGHT[type]
-  const c = Math.max(rows[0][2] * 0.5, Math.min(rows[rows.length - 1][2], carryYds))
+  const c = Math.max(rows[0][2] * 0.5, Math.min(longestCarry(type), carryYds))
   let i = rows.findIndex((row) => row[2] >= c)
+  // Past the last row (wedges only): carry the last stretch on in a straight line.
+  if (i < 0) i = rows.length - 1
   if (i <= 0) i = 1
   const [a, b] = [rows[i - 1], rows[i]]
   // Below the shortest shot, scale down from it (speed and spin roughly as carry^0.53).
@@ -119,6 +204,15 @@ const measuredChipFlight = (type: ChipType, carryYds: number): ChipFlight => {
     spinRpm: lerp(1) * shrink,
     landing: { speedMph: lerp(3) * shrink, descentDeg: lerp(4), spinRpm: lerp(5) * shrink },
   }
+}
+
+/**
+ * The longest carry each shot is sized to. Chips stop at their last measured shot. Wedges go a little
+ * past theirs, for a player whose shortest full club carries more than 90 yd.
+ */
+const longestCarry = (type: ChipType) => {
+  const last = FLIGHT[type][FLIGHT[type].length - 1][2]
+  return familyOf(type) === 'wedge' ? last * 1.15 : last
 }
 
 export type LandingSurface = 'green' | 'fairway' | 'fringe' | 'rough' | 'deep-rough' | 'bunker' | 'water' | 'other'
@@ -146,7 +240,38 @@ export type ChipSetting = Readonly<{
   fromSand?: boolean
   /** Slope under the ball along the shot, degrees (+ uphill): changes the launch, so the run. */
   lieUpDownDeg?: number | null
+  /**
+   * Partial wedges only: what the mapped trees do to a flight (labTrees.ts). Chips fly too low and
+   * short for trees on the line to count.
+   */
+  flightTrees?: (flight: Readonly<{ carryYds: number; launchDeg: number; descentDeg: number }>) =>
+    'blocked' | 'close-left' | 'close-right' | 'close-both' | null
+  /**
+   * The player's own flights of this family, from their rounds (playerShortGame.ts): their launch and
+   * spin where they hit a flight often, and the flights they almost never hit.
+   */
+  player?: PlayerFamilyFit | null
 }>
+
+const playerFit = (type: ChipType, setting?: Pick<ChipSetting, 'player'>) => setting?.player?.byType[type] ?? null
+
+/** The launch this flight leaves at: the player's own when they hit it often, else GSPro's stock shot. */
+export const launchFor = (type: ChipType, setting?: Pick<ChipSetting, 'player'>) =>
+  playerFit(type, setting)?.launchDeg ?? CHIP_LAUNCH_DEG[type]
+
+/**
+ * The flight that carries `carryYds` for this player: GSPro's measured flights read at the player's
+ * launch (plus what the slope under the ball adds), then the spin set to the player's own per mph.
+ */
+const flightFor = (type: ChipType, carryYds: number, setting: ChipSetting): ChipFlight => {
+  const launch = launchFor(type, setting)
+  const slopeDeg = (setting.lieUpDownDeg ?? 0) * upDownLieShare(launch)
+  const flight = chipFlight(type, carryYds, launch - CHIP_LAUNCH_DEG[type] + slopeDeg)
+  const perMph = playerFit(type, setting)?.spinPerMph
+  if (perMph == null || !(flight.ballSpeedMph > 0) || !(flight.spinRpm > 0)) return flight
+  const scale = perMph / (flight.spinRpm / flight.ballSpeedMph)
+  return { ...flight, spinRpm: flight.spinRpm * scale, landing: { ...flight.landing, spinRpm: flight.landing.spinRpm * scale } }
+}
 
 const ROUGH = { speed: 0.97, spin: 0.68 }
 
@@ -170,10 +295,18 @@ export type ChipOption = Readonly<{
   swingLikeYds: number | null
   /** Height of the landing spot above (+) or below (-) the ball, feet; null when not known. */
   landingRiseFt: number | null
+  /** Mapped trees within a few yards of this flight's line, and which side; null when clear or not checked. */
+  treesClose: 'left' | 'right' | 'both' | null
+  /** Slope the run rolls over, landing spot to hole (rise over run, + uphill); null when not known. */
+  runGrade: number | null
   /** The carry this swing flies on level ground: more than `flight.carryYds` when landing uphill. */
   levelCarryYds: number
   /** The ball as it leaves the lie for that swing (ball data). */
   swingFlight: ChipFlight
+  /** Launch and spin are the player's own (from their rounds), not GSPro's stock shot. */
+  ownFlight: boolean
+  /** A flight the player almost never hits: GSPro's stock numbers, and not Looper's pick while another works. */
+  rarelyHit: boolean
 }>
 
 /**
@@ -259,8 +392,17 @@ const troubleBefore = (carry: number, probe: LandingProbe) => {
   return end == null || surface == null ? null : { end, surface }
 }
 
+/** Sand, water or rough the ball would have to roll through between landing and the hole. */
+const troubleOnTheRun = (carry: number, distanceYds: number, probe: LandingProbe): LandingSurface | null => {
+  for (let at = carry + 0.5; at < distanceYds; at += 0.5) {
+    const kind = probe(at).surface
+    if (BAD_LANDING[kind] && kind !== 'other') return kind
+  }
+  return null
+}
+
 const releaseFor = (type: ChipType, carry: number, probe: LandingProbe, setting: ChipSetting) => {
-  const flight = chipFlight(type, carry, (setting.lieUpDownDeg ?? 0) * upDownLieShare(CHIP_LAUNCH_DEG[type]))
+  const flight = flightFor(type, carry, setting)
   // From sand the flight is the ball as it leaves the sand; its spin is GSPro's sand share of the bigger swing's.
   const sandSpin = setting.fromSand
     ? (() => { const raw = rawSpeedFromSand(flight.ballSpeedMph); return sandSpinFactor(raw) / sandSpeedFactor(raw) })()
@@ -292,7 +434,7 @@ const releaseFor = (type: ChipType, carry: number, probe: LandingProbe, setting:
 /** Size a chip type to finish at the hole `distanceYds` away. */
 export const sizeChip = (type: ChipType, distanceYds: number, probe: LandingProbe, setting: ChipSetting) => {
   let lo = FLIGHT[type][0][2] * 0.5
-  let hi = Math.min(distanceYds, FLIGHT[type][FLIGHT[type].length - 1][2])
+  let hi = Math.min(distanceYds, longestCarry(type))
   if (releaseFor(type, hi, probe, setting).run + hi < distanceYds) return { ...releaseFor(type, hi, probe, setting), short: true, tooHot: false }
   // Even the softest one runs well past: the slope or the ground won't let this shot stop at the hole.
   const softest = releaseFor(type, lo, probe, setting)
@@ -340,13 +482,18 @@ export const chipOptions = (
   probe: LandingProbe,
   setting: ChipSetting,
   greenToWorkWithYds: number | null,
+  family: ShotFamily = 'chip',
 ): ChipOption[] => {
-  const sized = CHIP_TYPES.map((type) => ({ type, ...sizeChip(type, distanceYds, probe, setting) }))
+  const sized = typesOf(family).map((type) => ({ type, ...sizeChip(type, distanceYds, probe, setting) }))
   const greenStarts = greenToWorkWithYds == null ? null : distanceYds - greenToWorkWithYds
   const finish = (s: (typeof sized)[number]) => s.flight.carryYds + s.run
 
   const judged = sized.map((s) => {
     const bad = BAD_LANDING[s.landsOn]
+    const inTheWay = bad ? null : troubleOnTheRun(s.flight.carryYds, distanceYds, probe)
+    const trees = family === 'wedge' && setting.flightTrees
+      ? setting.flightTrees({ carryYds: s.flight.carryYds, launchDeg: launchFor(s.type, setting), descentDeg: s.flight.landing.descentDeg })
+      : null
     const side = probe(s.flight.carryYds).sideTrouble ?? null
     const onGreen = s.landsOn === 'green' && (greenStarts == null || s.flight.carryYds - greenStarts >= ONTO_GREEN_YDS - 0.25)
     let verdict: ChipOption['verdict']
@@ -357,6 +504,12 @@ export const chipOptions = (
     } else if (bad) {
       verdict = 'avoid'
       reason = `${bad} or too close to it to trust.`
+    } else if (trees === 'blocked') {
+      verdict = 'avoid'
+      reason = 'Flies into the trees on this line.'
+    } else if (inTheWay) {
+      verdict = 'avoid'
+      reason = `Would have to run through the ${SURFACE_NAME[inTheWay]}.`
     } else if (s.short) {
       verdict = 'avoid'
       reason = 'Can’t get there with this shot.'
@@ -381,29 +534,70 @@ export const chipOptions = (
           ? `Lands ${Math.max(1, Math.round(greenStarts - s.flight.carryYds))} yd short of the green and runs on: the bank decides it.`
           : 'Lands short of the green and runs on: the bank decides it.'
     }
-    return { s, verdict: verdict as ChipOption['verdict'], reason }
+    const treesClose = trees === 'close-left' ? 'left' as const : trees === 'close-right' ? 'right' as const
+      : trees === 'close-both' ? 'both' as const : null
+    return { s, verdict: verdict as ChipOption['verdict'], reason, treesClose }
   })
 
   // Looper's pick: the lowest shot that lands on the green and stops.
   // One that stops at the hole first; one that runs a little past only if none does.
-  const pick = judged.find((j) => j.verdict === 'fine' && finish(j.s) <= distanceYds + 1)
-    ?? judged.find((j) => j.verdict === 'fine')
+  //
+  // Partial wedges: the stock flight first. Standard when it lands on the green and stops; then
+  // flighted, then high; the runner only when nothing with loft does (it needs 15 yd of green or
+  // more to run across, or firm ground short of it: Brian, 23 Nov).
+  const order = family === 'wedge'
+    ? (['standard', 'flighted', 'high', 'runner'] as ChipType[]).map((type) => judged.find((j) => j.s.type === type)!)
+    : judged
+  // A flight the player almost never hits is the pick only when nothing they do hit works (Brian,
+  // 24 Nov: armed Chip, swung his usual 25 degree pitch, and it ran half what the card said).
+  const rarely = new Set(setting.player?.rarely ?? [])
+  const usual = order.filter((j) => !rarely.has(j.s.type))
+  const pick = usual.find((j) => j.verdict === 'fine' && finish(j.s) <= distanceYds + 1)
+    ?? usual.find((j) => j.verdict === 'fine')
+    ?? order.find((j) => j.verdict === 'fine' && finish(j.s) <= distanceYds + 1)
+    ?? order.find((j) => j.verdict === 'fine')
   if (pick) {
     pick.verdict = 'good'
     const past = Math.round(finish(pick.s) - distanceYds)
+    const others = judged.some((j) => j !== pick && j.verdict === 'fine')
     pick.reason = past >= 1
-      ? `The only shot that lands on the green: it runs about ${past} yd past.`
-      : pick.s.type === 'flop'
-        ? 'The only shot that lands on the green and stops.'
-        : 'Lands on the green and stops: the lowest shot that does.'
+      ? `${others ? 'Lands' : 'The only shot that lands'} on the green: it runs about ${past} yd past.`
+      : family === 'wedge'
+        ? others ? 'Lands on the green and stops.' : 'The only flight that lands on the green and stops.'
+        : pick.s.type === 'flop'
+          ? 'The only shot that lands on the green and stops.'
+          : 'Lands on the green and stops: the lowest shot that does.'
   }
+  judged.forEach((j) => {
+    if (j !== pick && j.verdict === 'fine' && rarely.has(j.s.type)) {
+      j.reason = `You rarely hit this one, so it's GSPro's stock ${CHIP_LABEL[j.s.type].toLowerCase()}.`
+    }
+  })
   const flop = judged.find((j) => j.s.type === 'flop')
   if (flop && pick && pick !== flop && flop.verdict === 'fine') {
     flop.verdict = 'not-needed'
-    flop.reason = 'Not needed here: a lower shot lands on the green too.'
+    flop.reason = 'Not needed here: a lower shot lands on the green too, and the flop is the hardest distance to judge.'
+  }
+  const runner = judged.find((j) => j.s.type === 'runner')
+  if (runner && pick && pick !== runner && (runner.verdict === 'fine' || runner.verdict === 'short')) {
+    runner.verdict = 'not-needed'
+    runner.reason = `Not needed here: a shot with loft lands on the green and stops. The runner has ${Math.round(runner.s.run)} yd of kick and roll-out to judge.`
   }
 
-  return judged.map(({ s, verdict, reason }) => {
+  // Every shot ruled out, and at least one only for running past: the one that finishes nearest is
+  // the shot there is to hit, so it isn't Avoid (Brian, 23 Nov: a flop over a bunker that runs 4 yd by).
+  if (judged.every((j) => j.verdict === 'avoid')) {
+    const ranPast = judged.filter((j) => !BAD_LANDING[j.s.landsOn] && !j.s.short && finish(j.s) > distanceYds
+      && !troubleOnTheRun(j.s.flight.carryYds, distanceYds, probe)
+      && !(setting.fromSand && (j.s.type === 'bump' || j.s.type === 'chip')))
+    const nearest = ranPast.sort((a, b) => finish(a.s) - finish(b.s))[0]
+    if (nearest) {
+      nearest.verdict = 'fine'
+      nearest.reason = `Nothing stops at the hole from here. This finishes nearest: about ${Math.round(finish(nearest.s) - distanceYds)} yd past.`
+    }
+  }
+
+  return judged.map(({ s, verdict, reason, treesClose }) => {
     const trouble = verdict === 'avoid' && BAD_LANDING[s.landsOn] ? null : troubleBefore(s.flight.carryYds, probe)
     const carryNote = trouble
       ? setting.fromSand && trouble.surface === 'bunker'
@@ -413,10 +607,10 @@ export const chipOptions = (
     const landingRiseFt = probe(s.flight.carryYds).riseFt ?? null
     const levelCarryYds = levelCarryFor(s.flight.carryYds, s.flight.landing.descentDeg, landingRiseFt)
     const swingFlight = Math.abs(levelCarryYds - s.flight.carryYds) < 0.05 ? s.flight
-      : chipFlight(s.type, levelCarryYds, (setting.lieUpDownDeg ?? 0) * upDownLieShare(CHIP_LAUNCH_DEG[s.type]))
+      : flightFor(s.type, levelCarryYds, setting)
     return {
       type: s.type,
-      launchDeg: CHIP_LAUNCH_DEG[s.type],
+      launchDeg: Math.round(launchFor(s.type, setting)),
       flight: s.flight,
       runYds: s.run,
       landsOn: s.landsOn,
@@ -426,8 +620,12 @@ export const chipOptions = (
       swingLikeYds: setting.fromSand && verdict !== 'avoid'
         ? carryForSpeed(s.type, rawSpeedFromSand(swingFlight.ballSpeedMph)) : null,
       landingRiseFt,
+      treesClose,
+      runGrade: s.grade ?? null,
       levelCarryYds,
       swingFlight,
+      ownFlight: playerFit(s.type, setting) != null,
+      rarelyHit: rarely.has(s.type),
     }
   })
 }

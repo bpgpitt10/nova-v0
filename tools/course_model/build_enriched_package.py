@@ -298,8 +298,33 @@ def dem_source(dem_h: dict) -> tuple[str, float, str]:
     return ('global-dem' if res >= COARSE_DEM_METERS else 'lidar-dem'), res, dataset
 
 
-def build_terrain(frame, view: dict, dem_h: dict, dem: np.ndarray, spacing: float, min_coverage: float = 0.95) -> dict:
+def sample_dem(dem: np.ndarray, rows: np.ndarray, cols: np.ndarray) -> np.ndarray:
+    """Bilinear heights at fractional (row, col) positions, leaving cells with
+    no height (sea, survey gaps) out of the blend instead of mixing them in.
+
+    The old sampler filled gaps with -1e4 and dropped results below -1e3, so a
+    point within 10% of a gap blended a -10,000 m neighbour in: -3,000 ft
+    spikes along Birkdale's and Lytham's shoreline (England 1 m dry run, 3
+    Dec). Where every neighbour has a height the result is exactly as before;
+    where some don't, the real neighbours are reweighted, and where less than
+    half the weight is real ground the cell stays empty."""
     from scipy.ndimage import map_coordinates
+
+    valid = np.isfinite(dem)
+    num = map_coordinates(np.where(valid, dem, 0.0), [rows, cols], order=1, mode='constant', cval=0.0)
+    if valid.all():
+        weight = map_coordinates(np.ones(dem.shape), [rows, cols], order=1, mode='constant', cval=0.0)
+    else:
+        weight = map_coordinates(valid.astype('float64'), [rows, cols], order=1, mode='constant', cval=0.0)
+    out = np.full(num.shape, np.nan)
+    whole = weight > 1 - 1e-9
+    out[whole] = num[whole]
+    part = ~whole & (weight >= 0.5)
+    out[part] = num[part] / weight[part]
+    return out
+
+
+def build_terrain(frame, view: dict, dem_h: dict, dem: np.ndarray, spacing: float, min_coverage: float = 0.95) -> dict:
     min_x = math.floor(view['minX'] / spacing) * spacing
     min_y = math.floor(view['minY'] / spacing) * spacing
     max_x = math.ceil(view['maxX'] / spacing) * spacing
@@ -313,8 +338,7 @@ def build_terrain(frame, view: dict, dem_h: dict, dem: np.ndarray, spacing: floa
     px = dem_h['pixelSize']
     cols = (en[:, 0] - dem_h['originX']) / px - 0.5
     rows = (dem_h['originY'] - en[:, 1]) / px - 0.5
-    z = map_coordinates(np.nan_to_num(dem, nan=-1e4), [rows, cols], order=1, mode='constant', cval=-1e4)
-    z = np.where(z < -1e3, np.nan, z).reshape(xx.shape) * FT
+    z = sample_dem(dem, rows, cols).reshape(xx.shape) * FT
     valid = np.isfinite(z)
     if valid.mean() < min_coverage:
         raise RuntimeError(f'DEM coverage {valid.mean():.1%} < {min_coverage:.0%}')

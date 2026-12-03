@@ -38,6 +38,8 @@ export type QuickBagInput = Readonly<{
   carryOverrides?: Readonly<Partial<Record<Club, number>>>
   handed: 'right' | 'left'
   savedAt: string
+  /** The player's answer to adjusting the unmeasured clubs to their range numbers (lib/quickBagRescale). */
+  rescale?: Readonly<{ choice: 'adjust' | 'leave'; clubs: readonly string[]; at: string }> | null
 }>
 
 export type QuickBagClubPrior = Readonly<{
@@ -187,6 +189,26 @@ const LENGTH_FACTOR: Record<Club, number> = {
   PW: 0.85, AW: 0.85, GW: 0.85, SW: 0.85, LW: 0.85,
 }
 
+/**
+ * Sideways spread per yard of carry, against a 7-iron, for the starting bag. Its own table since
+ * 2 Dec 2026. With LENGTH_FACTOR (Driver 1.6, 3W 1.4, 4H 1.2) a 10 handicap's starting bag found
+ * the fairway 50% of the time with a Driver, 64% with a 3-wood and 76% with a 4-hybrid, so new
+ * players, who have no shots of their own yet, were sent to a hybrid or an iron off the tee.
+ * Tracked amateur rounds (Shot Scope) show nothing like that gap: a 3-wood finds 1 to 3% more
+ * fairways than a Driver at every handicap.
+ *
+ * Making the woods and hybrids as wide as the data says was tried and made the picks worse: the
+ * irons then looked like the straight clubs, and tee shots went to a 7-iron. So this goes the
+ * other way, and on purpose a little kind (Brian: a new player expects to hit a Driver, and a
+ * run of hybrid calls with no data behind them costs trust): the Driver and fairway woods are
+ * no wider per yard than a long hybrid. A player's own range shots replace this as they come in.
+ */
+const LATERAL_FACTOR: Record<Club, number> = {
+  ...LENGTH_FACTOR,
+  Driver: 1.3, 'Mini Driver': 1.3, '2W': 1.3, '3W': 1.3, '4W': 1.3, '5W': 1.25, '7W': 1.25, '9W': 1.2,
+  '2H': 1.25, '3H': 1.25, '1i': 1.25, '2i': 1.25,
+}
+
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
 /**
@@ -301,7 +323,7 @@ export const buildQuickBagPrior = (input: QuickBagInput): QuickBagPrior => {
       carrySigmaYds: Math.round(carrySigma * 10) / 10,
       totalSigmaYds: Math.round(carrySigma * 1.15 * 10) / 10,
       lateralBiasYds: Math.round(bias * 10) / 10,
-      lateralSigmaYds: Math.round(lateralSigmaFraction(handicap) * carryYds * length * 10) / 10,
+      lateralSigmaYds: Math.round(lateralSigmaFraction(handicap) * carryYds * LATERAL_FACTOR[club] * 10) / 10,
       mishitRate: Math.round(mishitRate(handicap) * 1000) / 1000,
       severeShare: 0.25,
       launch: scaledLaunch(club, carryYds),
