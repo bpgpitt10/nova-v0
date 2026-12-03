@@ -18,6 +18,7 @@ import {
   persistWorkingCacheValueForActiveUser,
 } from '../lib/localUserScope'
 import { loadSavedSessions } from '../lib/sessions'
+import { SITE_BUILD } from '../lib/siteBuild'
 import { buildLiveCaddieProfileSet } from './profileProvider'
 import {
   LIVE_CADDIE_SHOT_STATE_CHANGED_EVENT,
@@ -385,12 +386,19 @@ const queueCloudRecord = (record: LiveCaddieLineageRecord) => {
   }
 }
 
+const STAMPED_RECORDS = new Set<string>(['decision', 'shot_spec', 'shot_attempt'])
+
 const appendRecord = (
   store: LiveCaddieLineageStore,
   input: Omit<LiveCaddieLineageRecord, 'id'> & { id?: string },
 ) => {
   const record: LiveCaddieLineageRecord = {
     ...input,
+    // Picks and locked-in shots carry the site build that made them, so a change to the
+    // caddie can be judged by the shots hit before and after it.
+    ...(STAMPED_RECORDS.has(input.recordType)
+      ? { payload: { ...input.payload, siteBuild: SITE_BUILD } }
+      : {}),
     id: input.id ?? uuid(),
   }
   store.records.push(record)

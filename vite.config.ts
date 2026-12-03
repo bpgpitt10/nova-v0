@@ -10,6 +10,9 @@ const resilientGsproCourseState = fileURLToPath(
   new URL('./src/adapters/resilientBrowserGsproCourseState.ts', import.meta.url),
 )
 
+// The commit this build was made from (Vercel sets it), saved with each pick: siteBuild.ts.
+const siteBuild = (process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 7) || 'local'
+
 export default defineConfig(({ command }) => ({
   plugins: [react()],
   clearScreen: false,
@@ -17,6 +20,7 @@ export default defineConfig(({ command }) => ({
     ? {
         define: {
           'import.meta.env.VITE_OPEN_GOLF_COACH_URL': JSON.stringify('/api/open-golf-coach'),
+          __LOOPER_SITE_BUILD__: JSON.stringify(siteBuild),
         },
       }
     : {}),
