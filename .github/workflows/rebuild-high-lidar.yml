@@ -1,0 +1,39 @@
+name: Rebuild capped LiDAR packages (built-in courses)
+
+# Runs on pushes to its own branch only. Rebuilds course-v1-lidar.json for the built-in courses
+# whose heights were capped at 1,075 ft, and commits just those files back to this branch for review.
+on:
+  push:
+    branches: [web-rebuild-high-lidar]
+    paths: ['tools/rebuild/**', '.github/workflows/rebuild-high-lidar.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: |
+          pip install -r requirements-course-geometry.txt numpy scipy scikit-image matplotlib affine 'laspy[lazrs]'
+          npm ci
+      - name: Rebuild
+        run: python tools/rebuild/rebuild_lidar.py wynn paynes-valley trosper
+      - name: Commit only the rebuilt LiDAR packages
+        if: always()
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add public/course-geometry/wynn/course-v1-lidar.json public/course-geometry/paynes-valley/course-v1-lidar.json public/course-geometry/trosper/course-v1-lidar.json
+          if git diff --cached --quiet; then echo 'Nothing to commit.'; exit 0; fi
+          git commit -m "data: rebuilt LiDAR packages for Wynn, Payne's Valley, Trosper with uncapped heights (run ${GITHUB_RUN_ID})"
+          git push origin HEAD:web-rebuild-high-lidar
