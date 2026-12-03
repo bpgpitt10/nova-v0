@@ -210,6 +210,7 @@ TILED_1M = {
     'linz-1m': ('linz', 'LINZ 1 m LiDAR', 'CC BY 4.0, Toitū Te Whenua Land Information New Zealand'),
     'ea-1m': ('england', 'Environment Agency 1 m LiDAR composite',
               'Open Government Licence v3.0, (c) Environment Agency copyright and/or database right'),
+    'ign-1m': ('france', 'IGN 1 m terrain', 'Etalab Open Licence 2.0, IGN'),
 }
 
 
@@ -231,6 +232,9 @@ def _hrdem_grid(source: dict, kind: str, crs: str, minx: float, maxy: float, wid
         # A coverage service streams each block fresh: read local copies.
         import england_lidar  # noqa: E402
         paths = [england_lidar.local_copy(h) for h in hrefs]
+    elif source.get('demProvider') == 'ign-1m':
+        import france_ign  # noqa: E402
+        paths = [france_ign.local_copy(h) for h in hrefs]
     return nrcan_hrdem.read_to_grid(paths, crs, transform, width, height), transform, hrefs
 
 
