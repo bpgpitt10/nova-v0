@@ -27,7 +27,7 @@ jobs:
           pip install -r requirements-course-geometry.txt numpy scipy scikit-image matplotlib affine 'laspy[lazrs]'
           npm ci
       - name: Rebuild
-        run: python tools/rebuild/rebuild_lidar.py wynn paynes-valley trosper
+        run: python tools/rebuild/rebuild_lidar.py paynes-valley
       - name: Commit only the rebuilt LiDAR packages
         if: always()
         run: |

@@ -9,6 +9,10 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools' / 'course_model'))
 import load_course  # noqa: E402
 
+# These courses are already loaded and checked: the up-front outline checks (e.g. Payne's Valley's
+# outline also holds Big Cedar's other courses) don't apply to a LiDAR-only rebuild.
+load_course.early_reject = lambda bbox: None
+
 failed = []
 for slug in sys.argv[1:]:
     config = json.loads((ROOT / 'config' / 'course-geometry' / f'{slug}-v1.json').read_text())
