@@ -419,6 +419,12 @@ def work(request: dict, key: str) -> None:
         'osmType': request.get('osm_type'),
         'gsproAliases': [request['gspro_course_key']] if request.get('gspro_course_key') else [],
     }
+    if reload:
+        # Rebuilding a course area already loaded and checked: keep it an area, and skip the up-front
+        # outline checks (Sand Hollow, Paiute and We-Ko-Pa's outlines hold more than one course).
+        job['reload'] = True
+        if rest('GET', f'loaded_course_areas?slug=eq.{urllib.parse.quote(slug)}&select=slug', key=key):
+            job['mode'] = 'area'
     report = load_course.load_one(
         job, on_stage=lambda name, index, count: patch(stage=name, stage_index=index, stage_count=count))
     summary = {k: report.get(k) for k in ('ready', 'totalSeconds', 'stages', 'osmCourse', 'center', 'lidar', 'publishedBytes',
