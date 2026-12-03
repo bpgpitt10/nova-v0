@@ -7,4 +7,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python3 tools/diag/flat_terrain.py "delaware-springs-golf-course:L forest-dunes:L landmand:L nanea-golf-club:L"
+      - run: python3 tools/diag/flat_terrain.py "quicksilver:L shadow-ridge-country-club:L"
+      - run: python3 tools/diag/flat_area.py "https://kdjfdchzfemjpmaqpobn.supabase.co/storage/v1/object/public/course-packages/edgewood-tahoe/course-area-v1.json https://kdjfdchzfemjpmaqpobn.supabase.co/storage/v1/object/public/course-packages/evian-resort-golf-club/course-area-v1.json https://kdjfdchzfemjpmaqpobn.supabase.co/storage/v1/object/public/course-packages/hogan-park-gc-roadrunner/course-area-v1.json"
