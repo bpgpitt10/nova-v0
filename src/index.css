@@ -50,12 +50,22 @@ p {
    Keep the image and dark readability veil on separate layers so the photo does
    not disappear behind compounded alpha gradients. */
 .live-caddie-backdrop {
-  background-image: url('./assets/Backgrounds/golfscene1.png') !important;
-  background-position: center !important;
+  /* The front page's links painting (Brian, 3 Dec): enlarged and anchored to the
+     bottom so the sky is about a fifth of the screen and the green and flag sit
+     in the open gap between the pick column and the map. Lighter than before. */
+  background-image: url('./assets/Backgrounds/looper-entry-links.webp') !important;
+  background-position: center bottom !important;
   background-repeat: no-repeat !important;
-  background-size: cover !important;
-  opacity: 0.42;
-  filter: saturate(0.9) contrast(0.96);
+  background-size: auto 170% !important;
+  opacity: var(--live-backdrop-opacity, 0.62);
+  filter: saturate(0.92) contrast(0.96);
+}
+
+/* Very wide screens: 170% of the height wouldn't reach the sides. */
+@media (min-aspect-ratio: 3/1) {
+  .live-caddie-backdrop {
+    background-size: cover !important;
+  }
 }
 
 .live-caddie-page::after {
@@ -67,12 +77,12 @@ p {
   background:
     linear-gradient(
       90deg,
-      rgba(9, 15, 12, 0.72) 0%,
-      rgba(12, 21, 16, 0.56) 42%,
-      rgba(12, 20, 16, 0.30) 72%,
-      rgba(10, 17, 14, 0.20) 100%
+      rgba(9, 15, 12, 0.60) 0%,
+      rgba(12, 21, 16, 0.42) 42%,
+      rgba(12, 20, 16, 0.20) 72%,
+      rgba(10, 17, 14, 0.12) 100%
     ),
-    linear-gradient(180deg, rgba(15, 22, 18, 0.12) 0%, rgba(8, 13, 10, 0.34) 100%);
+    linear-gradient(180deg, rgba(15, 22, 18, 0.06) 0%, rgba(8, 13, 10, 0.26) 100%);
 }
 
 /* The optimizer keeps a shared strategic planning target internally so clubs can
