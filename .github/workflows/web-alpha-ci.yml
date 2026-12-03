@@ -4,19 +4,22 @@ on:
   push:
     branches:
       - web-alpha-mishits
-      - auto-aim-windows-companion-v1
-      - provisional-tee-live-fallback-v1
-      - unified-imported-course-positioning-v1
-      - production-live-caddie-consolidation-v1
-      - live-caddie-partial-shot-integration-v1
-      - live-caddie-production-readiness-v1
   pull_request:
     branches:
       - web-gspro-clean
       - web-alpha-mishits
+    types: [opened, synchronize, reopened, ready_for_review]
+
+# Actions minutes (Dec 2026): draft PRs are checked locally while being built; CI runs when a
+# PR is opened for review (or pushed to after that) and on the production branch. A newer push
+# to the same PR cancels the older run.
+concurrency:
+  group: web-alpha-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
