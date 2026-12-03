@@ -347,12 +347,62 @@ def readable_reason(lines: list[str], limit: int = 400) -> str:
     return tail if len(tail) <= limit else '…' + tail[-(limit - 1):]
 
 
+def reload_lidar_only(request: dict, slug: str, key: str) -> None:
+    """Rebuild only a loaded course's LiDAR package (course-v1-lidar.json). The course itself
+    (holes, greens, hole frames) is downloaded as published and left as it is, so fits saved on
+    players' PCs keep lining up. Built for the 1,075 ft height cap (Dec 2026)."""
+    rid = request['id']
+    patch = lambda **fields: rest('PATCH', f'course_load_requests?id=eq.{rid}', fields, key)  # noqa: E731
+    patch(status='running', slug=slug, started_at=now(), stage='find', stage_index=1,
+          stage_count=len(load_course.STAGES))
+    folder = ROOT / 'public' / 'course-geometry' / slug
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in ('course-v1.json', 'green-detail-v1.json'):
+        try:
+            with urllib.request.urlopen(public_url(f'{slug}/{name}'), timeout=120) as resp:
+                (folder / name).write_bytes(resp.read())
+        except Exception:  # noqa: BLE001 - green detail is optional
+            if name == 'course-v1.json':
+                raise
+    job = {
+        'slug': slug, 'name': request['course_name'], 'location': request.get('location') or '',
+        'lat': request['lat'], 'lon': request['lon'], 'nameRegex': name_regex(request['course_name']),
+        'osmId': request.get('osm_id'), 'osmType': request.get('osm_type'),
+        'gsproAliases': [request['gspro_course_key']] if request.get('gspro_course_key') else [],
+        'reload': True,
+    }
+    report = load_course.load_one(
+        job, skip_import=True, on_stage=lambda name, index, count: patch(stage=name, stage_index=index, stage_count=count))
+    summary = {k: report.get(k) for k in ('ready', 'totalSeconds', 'stages', 'lidar', 'publishedBytes')}
+    summary['reload'] = 'lidar-only'
+    lidar = folder / 'course-v1-lidar.json'
+    if not report['ready'] or not lidar.exists():
+        failed = next((s for s in report['stages'] if not s['ok']), {})
+        patch(status='failed', finished_at=now(), report=summary,
+              error=f"{failed.get('stage', 'reload')} failed: {readable_reason(failed.get('error') or []) or 'see run log'}")
+        return
+    patch(status='publishing', stage='publish', report=summary)
+    lidar_sha = require_valid(lidar)[0]
+    storage_upload(f'{slug}/course-v1-lidar.json', lidar.read_bytes(), key)
+    rest('PATCH', f'loaded_courses?slug=eq.{urllib.parse.quote(slug)}',
+         {'lidar': lidar_trees(lidar), 'lidar_sha256': lidar_sha, 'published_at': now()}, key)
+    patch(status='ready', stage=None, finished_at=now())
+    print(f'reloaded {slug} (LiDAR package only)', flush=True)
+
+
 def work(request: dict, key: str) -> None:
     rid = request['id']
     patch = lambda **fields: rest('PATCH', f'course_load_requests?id=eq.{rid}', fields, key)  # noqa: E731
     slug = request.get('slug') or load_course.slugify(request['course_name'])
-    if ((ROOT / 'public' / 'course-geometry' / slug / 'course-v1-lidar.json').exists() and published(slug)) \
-            or loaded_row_exists(slug, key):
+    # A reload (report {"reload": true}, queued by hand) rebuilds a course that is already loaded,
+    # e.g. the 16 whose heights were capped at 1,075 ft (Dec 2026). Loaded courses only: a course
+    # built into the site is rebuilt through a pull request, never pushed straight to production.
+    reload = bool((request.get('report') or {}).get('reload'))
+    built_in = (ROOT / 'public' / 'course-geometry' / slug / 'course-v1-lidar.json').exists() and published(slug)
+    if reload and not built_in and rest('GET', f'loaded_courses?slug=eq.{urllib.parse.quote(slug)}&select=slug', key=key):
+        reload_lidar_only(request, slug, key)
+        return
+    if built_in or (loaded_row_exists(slug, key) and not reload):
         patch(status='ready', slug=slug, finished_at=now(), stage=None,
               report={'note': 'already loaded'})
         return
@@ -369,6 +419,19 @@ def work(request: dict, key: str) -> None:
         'osmType': request.get('osm_type'),
         'gsproAliases': [request['gspro_course_key']] if request.get('gspro_course_key') else [],
     }
+    if reload:
+        # Rebuilding a course area already loaded and checked: keep it an area, and skip the up-front
+        # outline checks (Sand Hollow, Paiute and We-Ko-Pa's outlines hold more than one course).
+        job['reload'] = True
+        live = rest('GET', f'loaded_course_areas?slug=eq.{urllib.parse.quote(slug)}&select=slug,course_id,gspro_aliases',
+                    key=key)
+        if live:
+            job['mode'] = 'area'
+            # Keep the live course's identity: its course id (round history, saved fits) and every
+            # GSPro name it already matches. A rebuild would otherwise take a new id from the
+            # name and location, and only the names this request happens to carry.
+            job['courseId'] = live[0].get('course_id') or None
+            job['gsproAliases'] = list(dict.fromkeys([*job['gsproAliases'], *(live[0].get('gspro_aliases') or [])]))
     report = load_course.load_one(
         job, on_stage=lambda name, index, count: patch(stage=name, stage_index=index, stage_count=count))
     summary = {k: report.get(k) for k in ('ready', 'totalSeconds', 'stages', 'osmCourse', 'center', 'lidar', 'publishedBytes',

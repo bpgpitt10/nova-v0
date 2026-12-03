@@ -248,6 +248,9 @@ const modeledCarryLandingPoint = (
   ]
 }
 
+/** Feet: the most the green's own heights and the hole's terrain may disagree at one spot. */
+const MAX_GREEN_TERRAIN_GAP_FT = 30
+
 const resolveLandingElevation = (
   hole: CourseHoleGeometry,
   ball: CoursePointYds,
@@ -271,7 +274,13 @@ const resolveLandingElevation = (
   const greenLandingElevationFt = environment.greenDetail
     ? sampleCourseGreenElevation(environment.greenDetail, landing)
     : null
-  if (greenLandingElevationFt != null) {
+  const landingTerrain = estimateCourseTerrain(hole, landing)
+  // The green's 1-yd heights and the hole's terrain come from separate files. When they
+  // disagree by more than a tee box's worth at the same spot, one is wrong (Wynn, Dec 2026:
+  // a capped hole map 983 ft below its greens): don't mix them.
+  const greenAgreesWithTerrain = greenLandingElevationFt != null
+    && (!landingTerrain || Math.abs(greenLandingElevationFt - landingTerrain.elevationFt) <= MAX_GREEN_TERRAIN_GAP_FT)
+  if (greenLandingElevationFt != null && greenAgreesWithTerrain) {
     return {
       deltaFt: greenLandingElevationFt - ballTerrain.elevationFt,
       source: 'modeled carry landing · 1 yd green LiDAR',
@@ -279,7 +288,6 @@ const resolveLandingElevation = (
     }
   }
 
-  const landingTerrain = estimateCourseTerrain(hole, landing)
   if (!landingTerrain) return fallback
 
   return {

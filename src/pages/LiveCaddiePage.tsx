@@ -1,3 +1,6 @@
+import { noteLiveAutoAim, noteLivePickTiming, noteLiveShotWind } from '../liveCaddie/shotLineageStore'
+import { nextWindMemory, type WindMemory } from '../liveCaddie/windAnchor'
+import { GIVE_UP_AFTER_MS, afterWindRead, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait } from '../liveCaddie/windWait'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
 import {
@@ -157,6 +160,7 @@ import './LiveCaddiePage.css'
 import { outcomeTiles } from '../liveCaddie/outcomeShares'
 import { aimClickPoint } from '../liveCaddie/aimClickPoint'
 import { reconcilePinWithHud } from '../liveCaddie/pinReconcile'
+import { mapDistanceDisagrees } from '../liveCaddie/mapDistanceCheck'
 
 const round1 = (value: number) => Math.round(value * 10) / 10
 
@@ -1143,10 +1147,21 @@ export default function LiveCaddiePage() {
   // The original tee is NOT the next physical ball location. Imported GSPro
   // shot files can contain true distances/lie while lacking a validated map
   // transform. Never recommend Driver/hazard lines using the previous tee.
-  const spatialPositionUnavailable = liveMatchesHole
+  // A tee shot where GSPro's own start distance is far from Looper's ball-to-pin
+  // distance: the tee or pin is from another layout, so no club is ranked from it.
+  const teeMapPin = trustedLivePin ?? pinEstimate
+  const teeMapMismatch = liveMatchesHole
+    && liveSnapshot?.nextShotNumber === 1
+    && liveSnapshot.surfaceSource === 'gspro-startingpos'
+    && teeMapPin != null
+    && mapDistanceDisagrees(
+      Math.hypot(teeMapPin[0] - ball[0], teeMapPin[1] - ball[1]),
+      liveSnapshot.distanceToPinYds ?? null,
+    )
+  const spatialPositionUnavailable = teeMapMismatch || (liveMatchesHole
     && nextShotNumber != null && nextShotNumber > 1
     && !liveSnapshot?.ballLocalYds
-    && liveSnapshot?.ballSource !== 'cached-tee'
+    && liveSnapshot?.ballSource !== 'cached-tee')
   const spatialPositionProvisional = liveMatchesHole
     && liveSnapshot?.ballSource === 'world-provisional'
   const savedNativeTee = liveMatchesHole
@@ -1215,16 +1230,37 @@ export default function LiveCaddiePage() {
     : liveMatchesHole && liveSnapshot?.gsproSceneRotationDeg != null
       ? { rotationDeg: liveSnapshot.gsproSceneRotationDeg, mirrored: liveSnapshot.gsproSceneMirrored === true }
       : null
+  // The wind for this shot: this shot's own read, or until it comes in, the last read on this
+  // hole (windAnchor.ts). A tee shot waits for its own read, as before.
+  const freshTrueWind = useMemo(
+    () => windInTrueCompass(windObservation, sceneTurn?.rotationDeg ?? null, sceneTurn?.mirrored === true),
+    [windObservation, sceneTurn?.rotationDeg, sceneTurn?.mirrored],
+  )
+  const windShotKey = liveMatchesHole
+    ? `${captureRoundId ?? 'round'}|${courseId}|${holeNumber}|${nextShotNumber ?? '?'}|${liveSnapshot?.latestShotKey ?? 'start'}`
+    : null
+  const windHoleKey = liveMatchesHole ? `${captureRoundId ?? 'round'}|${courseId}|${holeNumber}` : null
+  const windIsTee = nextShotNumber == null || nextShotNumber <= 1
+  const windCanAnchor = sceneTurn != null
+  const [windMemory, setWindMemory] = useState<WindMemory>({ shot: null, hole: null })
+  useEffect(() => {
+    setWindMemory((memory) => nextWindMemory(memory, {
+      shotKey: windShotKey, holeKey: windHoleKey, fresh: freshTrueWind, isTee: windIsTee, canAnchor: windCanAnchor, nowMs: Date.now(),
+    }))
+  }, [windShotKey, windHoleKey, freshTrueWind, windIsTee, windCanAnchor])
+  const shotWind = windMemory.shot?.key === windShotKey ? windMemory.shot : null
+  const windFromLastShot = shotWind?.basis === 'same-hole'
+  // Following GSPro: only the wind kept for this shot. Not following: the read as it is (as before).
+  const windForPick = windShotKey ? shotWind?.wind ?? null : freshTrueWind
   const projectedWind = projectWindObservation(
-    windInTrueCompass(windObservation, sceneTurn?.rotationDeg ?? null, sceneTurn?.mirrored === true),
+    windForPick,
     localAimBearingDeg,
     currentShotCompassBearingDeg,
   )
   const hasLiveWind = projectedWind.projection !== null
-  const windMph = hasLiveWind && windObservation?.speedMph != null
-    ? windObservation.speedMph
-    : 0
-  const windRelativeDeg = projectedWind.projection?.relativeFromDegrees ?? 0
+  const windMph = hasLiveWind && windForPick?.speedMph != null ? windForPick.speedMph : 0
+  // At 0 mph the direction means nothing: keep it 0 so a calm read arriving after a calm pick changes nothing.
+  const windRelativeDeg = windMph > 0 ? projectedWind.projection?.relativeFromDegrees ?? 0 : 0
   const authoritativeGsproSurface = liveMatchesHole ? liveSnapshot?.surface ?? null : null
   const normalizedCurrentSurface = (authoritativeGsproSurface ?? surface).trim().toLowerCase()
   const isGreenSurface = normalizedCurrentSurface === 'green'
@@ -1356,6 +1392,8 @@ export default function LiveCaddiePage() {
           riseFt,
           breakScale: heightScale,
           riseSource: hudRiseFt != null ? 'GSPro' as const : mapRiseFt != null ? 'green map' as const : null,
+          // Saved beside GSPro's height so the two can be checked against how chips really ran.
+          mapRiseFt,
           family,
           // In mapped trees: the card says so and leaves the line out to the player.
           inTrees: ballInTrees(hole, ball, pinEstimate),
@@ -1431,10 +1469,54 @@ export default function LiveCaddiePage() {
   }, [shotConditionsKey])
   const companionReadsConditions = Boolean(companionStatus?.capabilities?.liveObservations)
     && companionStatus?.gspro.status === 'connected'
+  // Two ways to stop waiting for the wind (see windWait.ts): the round has none, or the
+  // companion has twice said it can't read it for this shot. Reads carry on in the background.
+  const [windWait, setWindWait] = useState<ShotWindWait>({ key: null, failed: 0, calmRound: false })
+  const [windMinWaitKey, setWindMinWaitKey] = useState<string | null>(null)
+  const windWaitStartRef = useRef<{ key: string | null; atMs: number }>({ key: null, atMs: 0 })
+  if (windWaitStartRef.current.key !== shotConditionsKey) windWaitStartRef.current = { key: shotConditionsKey, atMs: Date.now() }
+  useEffect(() => {
+    setWindWait(startShotWindWait(captureRoundId ?? null, shotConditionsKey))
+    if (!shotConditionsKey) return
+    const timer = window.setTimeout(() => setWindMinWaitKey(shotConditionsKey), GIVE_UP_AFTER_MS)
+    return () => window.clearTimeout(timer)
+  }, [shotConditionsKey, captureRoundId])
+  useEffect(() => {
+    if (!nativeObservations || !shotConditionsKey) return
+    // A read taken before this shot became current says nothing about this shot's wind.
+    const seenAt = Date.parse(nativeObservations.observedAt ?? '')
+    if (!Number.isFinite(seenAt) || seenAt < windWaitStartRef.current.atMs) return
+    const read = nativeObservations.ocr?.wind ?? null
+    if (read) noteRoundWindRead(captureRoundId ?? null, shotConditionsKey, read)
+    setWindWait((current) => afterWindRead(current, shotConditionsKey, read))
+  }, [nativeObservations, shotConditionsKey, captureRoundId])
+  const calmRound = windWait.key === shotConditionsKey && windWait.calmRound
+  const windWaitDone = windWaitOver(windWait, shotConditionsKey, windMinWaitKey === shotConditionsKey)
   const waitingForConditions = companionReadsConditions
     && shotConditionsKey != null
     && !(conditionsWait?.key === shotConditionsKey && conditionsWait.expired)
-    && !(hasLiveWind && hasLiveLie)
+    && !((hasLiveWind || windWaitDone) && hasLiveLie)
+  // Saved with the shot that's hit next: the wind the pick had, and whether GSPro's was read.
+  useEffect(() => {
+    if (!shotConditionsKey || waitingForConditions || isGreenSurface) return
+    noteLiveShotWind({
+      mph: windMph,
+      relativeFromDeg: hasLiveWind && windMph > 0 ? windRelativeDeg : null,
+      basis: hasLiveWind ? (windFromLastShot ? 'same-hole' : 'read') : calmRound ? 'calm-round' : 'not-read',
+    })
+  }, [shotConditionsKey, waitingForConditions, isGreenSurface, hasLiveWind, windMph, windRelativeDeg, calmRound, windFromLastShot])
+
+  // For the saved pick timing: the companion's latest read and how many came back for this shot.
+  const pickReadRef = useRef<{ key: string | null; reads: number; observation: LooperCompanionLiveObservations | null; hadWind: boolean; hadLie: boolean }>(
+    { key: null, reads: 0, observation: null, hadWind: false, hadLie: false })
+  if (pickReadRef.current.key !== shotConditionsKey) pickReadRef.current = { key: shotConditionsKey, reads: 0, observation: null, hadWind: false, hadLie: false }
+  pickReadRef.current.hadWind = hasLiveWind
+  pickReadRef.current.hadLie = hasLiveLie
+  useEffect(() => {
+    if (!nativeObservations) return
+    pickReadRef.current.reads += 1
+    pickReadRef.current.observation = nativeObservations
+  }, [nativeObservations])
 
   const needsWaypointsRef = useRef(true)
   needsWaypointsRef.current = !liveSnapshot
@@ -1519,12 +1601,33 @@ export default function LiveCaddiePage() {
       const t = shotTimingRef.current
       // The first recommendation for a shot is the one that matters; later
       // recalculations (another aim inspected) don't reset the clock.
-      if (!t.recorded) setRecTiming({
-        conditionsMs: t.conditionsAt != null ? t.conditionsAt - t.shotAt : null,
-        recMs: done - recStartAt,
-        totalMs: done - t.shotAt,
-        workers: groups.length,
-      })
+      if (!t.recorded) {
+        const timing = {
+          conditionsMs: t.conditionsAt != null ? t.conditionsAt - t.shotAt : null,
+          recMs: done - recStartAt,
+          totalMs: done - t.shotAt,
+          workers: groups.length,
+        }
+        setRecTiming(timing)
+        // Which read was missing, and how long the companion's read takes on this PC.
+        const seen = pickReadRef.current
+        const ms = seen.observation?.timingMs
+        const read = {
+          wind: seen.observation?.ocr?.wind?.status ?? null,
+          lie: seen.observation?.ocr?.lie?.status ?? null,
+          hadWind: seen.hadWind,
+          hadLie: seen.hadLie,
+          reads: seen.reads,
+          companionMs: ms?.total ?? null,
+          captureMs: ms?.nativeCapture ?? null,
+          minimapMs: ms?.minimapTotal ?? null,
+          windMs: ms?.windOcr ?? null,
+          hudMs: ms?.hudOcr ?? null,
+          lieMs: ms?.lieOcr ?? null,
+        }
+        // Saved with the shot that's hit next, so the wait can be measured on real rounds.
+        noteLivePickTiming({ ...timing, read })
+      }
       t.recorded = true
       setEvaluationPending(false)
     }
@@ -1651,6 +1754,7 @@ export default function LiveCaddiePage() {
     playsLikeRatio: round1(wedgePlayRatio * 100) / 100,
     riseFt: chipLab.riseFt == null ? null : round1(chipLab.riseFt),
     riseSource: chipLab.riseSource,
+    mapRiseFt: chipLab.mapRiseFt == null ? null : round1(chipLab.mapRiseFt),
     greenEdgeUncertain: chipLab.greenEdgeUncertain,
     options: chipLab.options.map((o) => ({
       type: o.type,
@@ -1766,6 +1870,10 @@ export default function LiveCaddiePage() {
   const displayedClub = isShotStrategy
     ? eligibleArmedClub
     : chosenClub ?? viewedEvaluation?.club ?? recommendation?.club ?? null
+  // Looper hasn't produced a pick for this shot yet (reading wind and lie, or calculating).
+  const pickPending = evaluationPending && !isShotStrategy && !recommendation
+  // How long the last pick took, rounded up, so the wait has an end in sight.
+  const usualPickSeconds = recTiming && recTiming.totalMs >= 1500 ? Math.min(30, Math.ceil(recTiming.totalMs / 1000)) : null
   const isAlternateClub = Boolean(
     !isShotStrategy && chosenClub && recommendation?.club
       && chosenClub !== recommendation.club,
@@ -1849,13 +1957,15 @@ export default function LiveCaddiePage() {
       setArmPhase('aiming')
       const finish = (result: AimInGsproResult) => {
         if (run !== armRunRef.current) return
+        // Saved with the shot: did Looper aim GSPro for it, and did the aim land?
+        noteLiveAutoAim({ outcome: result.outcome, kind: 'full-shot', reason: result.outcome === 'aimed' ? null : result.reason ?? null })
         setAimResult(result)
         setArmedAimKey(snap.aimKey)
         setArmedAimOffsetYds(armedOffset)
         setArmPhase('armed')
       }
       if (snap.inTrees) {
-        finish({ outcome: 'not-sent', message: PUNCH_OUT_AIM_NOTE })
+        finish({ outcome: 'not-sent', message: PUNCH_OUT_AIM_NOTE, reason: 'punch-out' })
         return
       }
       // Auto Aim lines GSPro's minimap up on the ball and the pin. A pin Looper
@@ -1878,6 +1988,7 @@ export default function LiveCaddiePage() {
           message: spread != null
             ? `Aim by hand: GSPro hasn't reported this pin yet (it does after your first shot), and an estimated pin could put this aim ${spread} yd off.${cost}`
             : "Aim by hand: GSPro hasn't reported this hole's pin yet (it does after your first shot).",
+          reason: 'pin-not-reported',
         })
         return
       }
@@ -1887,6 +1998,7 @@ export default function LiveCaddiePage() {
           message: snap.companionConnected
             ? 'Aim by hand: update the Looper Companion so Looper can aim for you.'
             : 'Aim by hand: Looper Companion or GSPro not connected.',
+          reason: snap.companionConnected ? 'companion-needs-update' : 'companion-not-connected',
         })
         return
       }
@@ -1907,15 +2019,18 @@ export default function LiveCaddiePage() {
   const aimChip = (type: ChipType) => {
     const option = chipLab?.options.find((o) => o.type === type)
     if (!option || !pinEstimate || chipDistanceYds == null) return
-    const fail = (message: string) => setChipAim({ shot: chipShotKey, type, state: 'not-aimed', message })
+    const fail = (message: string, reason: string) => {
+      noteLiveAutoAim({ outcome: 'not-sent', kind: 'chip', reason })
+      setChipAim({ shot: chipShotKey, type, state: 'not-aimed', message })
+    }
     const lieOnly = chipLieRead(option, chipDistanceYds, hasLiveLie ? lieLeftRightDeg : null, hasLiveLie ? lieUpDownDeg : null)
     const lieRead = { ...lieOnly, aimLeftFt: lieOnly.aimLeftFt + (chipBreak?.[type] ?? 0) + wedgeWindAimLeftFt }
     // Always click, even for a straight line: GSPro's aim may not be on the pin.
-    if (!trustedLivePin) return fail("Aim by hand: GSPro hasn't reported this pin yet (it does after your first shot).")
+    if (!trustedLivePin) return fail("Aim by hand: GSPro hasn't reported this pin yet (it does after your first shot).", 'pin-not-reported')
     if (!companionCanAim) {
       return fail(companionStatus?.gspro.status === 'connected'
         ? 'Aim by hand: update the Looper Companion so Looper can aim for you.'
-        : 'Aim by hand: Looper Companion or GSPro not connected.')
+        : 'Aim by hand: Looper Companion or GSPro not connected.', companionStatus?.gspro.status === 'connected' ? 'companion-needs-update' : 'companion-not-connected')
     }
     const read = lieRead
     const fx = (trustedLivePin[0] - ball[0]) / chipDistanceYds
@@ -1927,12 +2042,15 @@ export default function LiveCaddiePage() {
       courseId, courseKey: liveSnapshot?.courseKey ?? null, holeNumber,
       ball, pin: trustedLivePin, target,
       shotKey: shotConditionsKey ?? `${courseId}|${holeNumber}`,
-    }).then((result) => setChipAim({
+    }).then((result) => {
+      noteLiveAutoAim({ outcome: result.outcome, kind: 'chip', reason: result.outcome === 'aimed' ? null : result.reason ?? null })
+      setChipAim({
       shot: chipShotKey, type,
       state: result.outcome === 'aimed' ? 'aimed' : result.outcome === 'clicked-unverified' ? 'unconfirmed'
         : result.outcome === 'clicked-mismatch' ? 'mismatch' : 'not-aimed',
       message: result.message,
-    }))
+      })
+    })
   }
 
   const pickClub = (club: string) => {
@@ -2677,7 +2795,7 @@ export default function LiveCaddiePage() {
             ±{provisionalPositionRadiusYds ?? 50} yards.
           </div>
         ) : null}
-        {spatialPositionUnavailable ? (
+        {spatialPositionUnavailable && !teeMapMismatch ? (
           <div className="live-caddie-alert bad" data-spatial-position="unavailable" data-error-code="E1">
             {ERROR_TEXT.E1} <span className="live-error-code">E1</span>
           </div>
@@ -2734,7 +2852,8 @@ export default function LiveCaddiePage() {
                   ? ` toward ${Math.round(windObservation.directionDegrees)}° from your aim line (GSPro 4 arrow)`
                   : ` from ${Math.round(windObservation.directionDegrees)}° (GSPro compass)`
                 : '')
-              + (sceneTurn?.rotationDeg ? `, course turned ${sceneTurn.rotationDeg.toFixed(1)}°` : '')}
+              + (sceneTurn?.rotationDeg ? `, course turned ${sceneTurn.rotationDeg.toFixed(1)}°` : '')
+              + (windFromLastShot ? ` · pick uses the last wind on this hole (${windForPick?.speedMph} mph) until this shot's read` : '')}
           </div>
         ) : null}
         {devDiagnostics && recTiming ? (
@@ -2850,12 +2969,19 @@ export default function LiveCaddiePage() {
           </section>
         ) : spatialPositionUnavailable ? (
           <section className="live-empty-state" data-recommendation-gate="unregistered-ball">
-            <span className="live-kicker">POSITION NOT REGISTERED</span>
-            <h1>Shot {nextShotNumber} recognized. Mapping pending.</h1>
+            <span className="live-kicker">{teeMapMismatch ? 'MAP DOESN’T MATCH GSPRO' : 'POSITION NOT REGISTERED'}</span>
+            <h1>{teeMapMismatch
+              ? `GSPro has ${liveSnapshot?.distanceToPinYds != null ? Math.round(liveSnapshot.distanceToPinYds) : '—'} yd to the pin.`
+              : `Shot ${nextShotNumber} recognized. Mapping pending.`}</h1>
+            {teeMapMismatch ? (
+              <p>Looper’s map has this hole at a different length (other tees or another layout), so it
+                won’t pick a club or an aim here. Play GSPro’s distance. Your shots are still tracked.</p>
+            ) : (
             <p>GSPro distance to pin: {liveSnapshot?.distanceToPinYds != null
               ? `${Math.round(liveSnapshot.distanceToPinYds)} yd` : 'unavailable'}.
               We will not reuse the old tee point to calculate a misleading club or aim.
               Physical shot tracking remains active.</p>
+            )}
           </section>
         ) : (
           <>
@@ -2919,7 +3045,19 @@ export default function LiveCaddiePage() {
                       windAimLeftFt={wedgeWindAimLeftFt}
                     />
                   ) : (<>
-                  <div className="live-club-hero">{isShotStrategy && shotStrategy
+                  {/* Still working (1 Dec): nothing here may look like a pick. A club the player tapped while
+                      waiting used to fill this spot in the same big type as a recommendation. */}
+                  {pickPending ? (
+                    <div className="live-pick-waiting" role="status" aria-live="polite">
+                      <strong>{waitingForConditions ? 'Reading wind and lie…' : 'Working out your pick…'}</strong>
+                      <span className="live-pick-waiting-bar" aria-hidden="true"><i /></span>
+                      <span>
+                        {usualPickSeconds ? `Usually about ${usualPickSeconds} seconds. ` : ''}
+                        {chosenClub ? <>You chose <b>{chosenClub}</b>. That&rsquo;s your pick, not Looper&rsquo;s.</> : 'No pick yet.'}
+                      </span>
+                    </div>
+                  ) : null}
+                  <div className="live-club-hero" hidden={pickPending}>{isShotStrategy && shotStrategy
                     ? `PLAY ${Math.round(shotStrategy.effectiveDistanceYds)} YDS`
                     : displayedClub ?? '—'}
                     {closeCall && !isShotStrategy && (displayedClub === closeCall.club || displayedClub === closeCall.pick.club) ? (
@@ -3047,6 +3185,8 @@ export default function LiveCaddiePage() {
                                 ? `${displayedClub} ARMED · ${aimShort}`
                                 : displayedClub && inTrees
                                   ? `HITTING ${displayedClub} · AUTO AIM OFF · TAP TO RECORD`
+                                : displayedClub && pickPending
+                                  ? `YOUR PICK ${displayedClub} · LOOPER STILL WORKING · TAP TO ARM`
                                 : displayedClub
                                   ? `HITTING ${displayedClub} · TAP TO ARM`
                                   : evaluationPending

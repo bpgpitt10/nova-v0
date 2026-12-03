@@ -52,6 +52,7 @@ import { modelShotContext } from './shotContextModel'
 export const AIM_SCREEN_KEEP_ONE_IN = 8
 /** How many of the quick look's best lines get the full cloud (plus the line either side of each). */
 export const AIM_SCREEN_FULL_LINES = 2
+const PLAYABLE_LIES = new Set(['tee', 'fairway', 'rough', 'semi-rough', 'first cut', 'fringe', 'sand', 'bunker'])
 
 export const AIM_OFFSETS_YDS = [-15, -12, -9, -6, -3, 0, 3, 6, 9, 12, 15] as const
 
@@ -724,6 +725,9 @@ export const evaluateAimLab = (
         + (fairwayRoll.applied ? 'Applied to shots landing off the green.' : 'Preview only: outcomes still use the range rollout.'))
     }
 
+    // GSPro's own word for the lie: when it says the ball is on a playable lie, mapped trees at that spot are the map's mistake.
+    const ballOnPlayableLie = PLAYABLE_LIES.has((environment.surfaceOverride ?? '').trim().toLowerCase())
+    const ballOnFairway = (environment.surfaceOverride ?? '').trim().toLowerCase() === 'fairway'
     const evaluateLine = (aimOffsetYds: number, keepOneIn?: number): AimCandidateEvaluation => {
       const aimPoint = aimPointAtOffset(ball, planningTarget, aimOffsetYds)
       const empiricalAllShots = evaluateEmpiricalAimDistribution(
@@ -746,7 +750,7 @@ export const evaluateAimLab = (
         lateralSigmaYds: profile.lateral_sigma_yds,
         pinLocalYds: exactPinLocalYds,
         landingTransform: greenLandingTransform,
-        flightCheck: { descentDeg: typeof descentDeg === 'number' && Number.isFinite(descentDeg) ? descentDeg : null, peakHeightYds: profile.launch_profile?.peak_height_yds ?? null },
+        flightCheck: { descentDeg: typeof descentDeg === 'number' && Number.isFinite(descentDeg) ? descentDeg : null, peakHeightYds: profile.launch_profile?.peak_height_yds ?? null, ballOnPlayableLie, ballOnFairway },
         shotDraws: shotCore?.draws ?? null,
         keepOneIn,
       })
@@ -791,7 +795,7 @@ export const evaluateAimLab = (
         lateralAdjustmentYds: empiricalLateralAdjustmentYds,
         pinLocalYds: exactPinLocalYds,
         landingTransform: greenLandingTransform,
-        flightCheck: { descentDeg: typeof descentDeg === 'number' && Number.isFinite(descentDeg) ? descentDeg : null, peakHeightYds: profile.launch_profile?.peak_height_yds ?? null },
+        flightCheck: { descentDeg: typeof descentDeg === 'number' && Number.isFinite(descentDeg) ? descentDeg : null, peakHeightYds: profile.launch_profile?.peak_height_yds ?? null, ballOnPlayableLie, ballOnFairway },
       })
       const scored = scoreCandidate(sampled.distribution, carryGapYds)
       return {

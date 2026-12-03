@@ -5,7 +5,8 @@
   "location": "Del Monte Forest, California",
   "slug": "pebble-beach",
   "gsproAliases": [
-    "Pebble Beach Golf Course"
+    "Pebble Beach Golf Course",
+    "pebblebeach_gsp"
   ],
   "osmCourseElement": {
     "type": "relation",

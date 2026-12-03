@@ -16,12 +16,14 @@ import {
   installedCourseCandidates,
   isNativePositionsEnabled,
   nativeCourseContextForLive,
+  registrationForShotPositions,
 } from '../courseGeometry/nativeCourseRuntime'
 import { nativeWorldToHoleLocalYds } from '../courseGeometry/nativeRegistration'
 import { gsproOnlyCourseKey } from '../courseGeometry/gsproOnlyCourse'
 import { loadActiveLiveCaddieRound } from '../liveCaddie/roundRuntime'
 import { surfaceFromGsproRaw } from './gsproSurfaceCodes'
 import { advanceLogWatch, parseGsproLogConditions, publishGsproLogConditions, type LogWatch } from './gsproLogConditions'
+import { readGsproVersionFromLog } from '../lib/gsproVersion'
 import {
   learnedCodeLies,
   learnedSurfaceFactors,
@@ -324,6 +326,8 @@ export const __resetPlayerLogWatchForTests = () => {
  */
 export const readPlayerLog = async (file: File | null) => {
   if (!file) return
+  // Which GSPro version is running (every saved shot carries it).
+  void readGsproVersionFromLog(file)
   try {
     const signature = `${file.size}:${file.lastModified}`
     if (signature === playerLogSignature) return
@@ -500,8 +504,14 @@ const buildShot = async (
   const native = start && end && coordinateCourseId
     ? await nativeCourseContextForLive(coordinateCourseId, asString(record.CourseKey)).catch(() => null)
     : null
-  const nativeStart = native ? nativeWorldToHoleLocalYds(native.registration, holeNumber, start) : null
-  const nativeEnd = native ? nativeWorldToHoleLocalYds(native.registration, holeNumber, end) : null
+  // No full context (the course file wasn't read or fitted here): the registration the tee was
+  // placed with still maps GSPro's world onto the hole, so later shots are placed the same way.
+  const registration = native?.registration
+    ?? (start && end && coordinateCourseId
+      ? await registrationForShotPositions(coordinateCourseId, asString(record.CourseKey)).catch(() => null)
+      : null)
+  const nativeStart = registration ? nativeWorldToHoleLocalYds(registration, holeNumber, start) : null
+  const nativeEnd = registration ? nativeWorldToHoleLocalYds(registration, holeNumber, end) : null
   if (nativeStart && nativeEnd) {
     startLocalYds = nativeStart
     endLocalYds = nativeEnd

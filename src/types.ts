@@ -64,6 +64,8 @@ export type Shot = {
   shotName?: string
   shotRanking?: number | string
   shotVariantId?: string
+  /** The GSPro version it was hit on (lib/gsproVersion), when Looper could tell. */
+  gsproVersion?: string | null
   feltPerfect?: boolean
   feltPerfectTaggedAt?: string
   feltPerfectSource?: 'session_intelligence' | 'data_management'

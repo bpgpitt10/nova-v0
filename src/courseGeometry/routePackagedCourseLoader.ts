@@ -359,8 +359,10 @@ const fetchEnrichedPackage = async (courseId: CourseId, url: string): Promise<Ra
     const response = await fetch(url.replace(/course-v1\.json$/, 'course-v1-lidar.json'), { cache: 'no-cache' })
     if (!response.ok) return null
     const payload = await response.json() as RawPackage
-    return payload.schemaVersion === 'looper-static-course-package-v1' && payload.courseId === courseId
-      ? payload : null
+    if (payload.schemaVersion !== 'looper-static-course-package-v1' || payload.courseId !== courseId) return null
+    // A height map flattened by the old loader cap: the base package instead (terrainSanity.ts).
+    const { packageTerrainLooksFlat } = await import('./terrainSanity')
+    return await packageTerrainLooksFlat(payload) ? null : payload
   } catch {
     return null
   }

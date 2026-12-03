@@ -18,6 +18,7 @@ import {
   persistWorkingCacheValueForActiveUser,
 } from '../lib/localUserScope'
 import { loadSavedSessions } from '../lib/sessions'
+import { SITE_BUILD } from '../lib/siteBuild'
 import { buildLiveCaddieProfileSet } from './profileProvider'
 import {
   LIVE_CADDIE_SHOT_STATE_CHANGED_EVENT,
@@ -25,6 +26,129 @@ import {
   type LiveCaddieShotStateChangedDetail,
   type LiveCaddieStartRoundDetail,
 } from './roundRuntime'
+
+/**
+ * How long each pick took to appear (1 Dec). Live Caddie reports it when a shot's first
+ * recommendation lands; the shot hit next carries it in its shot_attempt record, so the wait can be
+ * measured on real rounds: `conditionsMs` is the wait for the wind and lie read, `recMs` the math.
+ */
+/**
+ * `read` (2 Dec): what the companion's wind and lie read looked like when the pick was calculated,
+ * to tell a read that fails from one that is slow. Statuses are the companion's own (READY,
+ * UNAVAILABLE, ...); the times are how long its last read took, whole and by part.
+ */
+export type LivePickRead = {
+  wind: string | null
+  lie: string | null
+  /** Did Live Caddie have a usable wind / lie when it calculated? */
+  hadWind: boolean
+  hadLie: boolean
+  /** Companion reads that came back while waiting for this shot. */
+  reads: number
+  companionMs: number | null
+  captureMs: number | null
+  minimapMs: number | null
+  windMs: number | null
+  hudMs: number | null
+  lieMs: number | null
+}
+export type LivePickTiming = { conditionsMs: number | null; recMs: number; totalMs: number; workers: number; read?: LivePickRead | null }
+const pickTimings: (LivePickTiming & { notedAt: string })[] = []
+
+export const noteLivePickTiming = (timing: LivePickTiming, notedAt = new Date().toISOString()) => {
+  const whole = (value: number | null) => (value == null || !Number.isFinite(value) ? null : Math.round(value))
+  pickTimings.push({
+    conditionsMs: whole(timing.conditionsMs),
+    recMs: whole(timing.recMs) ?? 0,
+    totalMs: whole(timing.totalMs) ?? 0,
+    workers: timing.workers,
+    read: timing.read
+      ? {
+        ...timing.read,
+        companionMs: whole(timing.read.companionMs), captureMs: whole(timing.read.captureMs), minimapMs: whole(timing.read.minimapMs),
+        windMs: whole(timing.read.windMs), hudMs: whole(timing.read.hudMs), lieMs: whole(timing.read.lieMs),
+      }
+      : null,
+    notedAt,
+  })
+  if (pickTimings.length > 24) pickTimings.splice(0, pickTimings.length - 24)
+}
+
+/** The pick that landed after the ball stopped (`fromIso`) and before the shot was hit (`toIso`). */
+export const pickTimingBetween = (fromIso: string, toIso: string): LivePickTiming | null => {
+  const from = Date.parse(fromIso), to = Date.parse(toIso)
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null
+  // The first one: later recalculations (another aim inspected) aren't the wait the player sat through.
+  const found = pickTimings.find((timing) => {
+    const at = Date.parse(timing.notedAt)
+    return at >= from - 1000 && at <= to + 1000
+  })
+  if (!found) return null
+  return { conditionsMs: found.conditionsMs, recMs: found.recMs, totalMs: found.totalMs, workers: found.workers, read: found.read ?? null }
+}
+
+/** The wind the pick used: read from GSPro, taken as calm because the round has none, or not read. */
+/** `same-hole`: the pick used the last wind read on this hole (windAnchor.ts); no read for this shot agreed or differed yet. */
+export type LiveShotWind = { mph: number; relativeFromDeg: number | null; basis: 'read' | 'same-hole' | 'calm-round' | 'not-read' }
+const shotWinds: (LiveShotWind & { notedAt: string })[] = []
+
+export const noteLiveShotWind = (wind: LiveShotWind, notedAt = new Date().toISOString()) => {
+  const last = shotWinds[shotWinds.length - 1]
+  if (last && last.mph === wind.mph && last.relativeFromDeg === wind.relativeFromDeg && last.basis === wind.basis && Date.parse(notedAt) - Date.parse(last.notedAt) < 1000) return
+  shotWinds.push({
+    mph: Math.round(wind.mph * 10) / 10,
+    relativeFromDeg: wind.relativeFromDeg == null || !Number.isFinite(wind.relativeFromDeg) ? null : Math.round(wind.relativeFromDeg),
+    basis: wind.basis,
+    notedAt,
+  })
+  if (shotWinds.length > 48) shotWinds.splice(0, shotWinds.length - 48)
+}
+
+/** The latest wind Live Caddie had between the ball stopping (`fromIso`) and the shot (`toIso`). */
+export const shotWindBetween = (fromIso: string, toIso: string): LiveShotWind | null => {
+  const from = Date.parse(fromIso), to = Date.parse(toIso)
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null
+  for (let index = shotWinds.length - 1; index >= 0; index -= 1) {
+    const at = Date.parse(shotWinds[index].notedAt)
+    if (at >= from - 1000 && at <= to + 1000) {
+      const { mph, relativeFromDeg, basis } = shotWinds[index]
+      return { mph, relativeFromDeg, basis }
+    }
+  }
+  return null
+}
+
+/**
+ * What happened when Looper went to aim GSPro for a shot (Arm, or a chip's Aim button): the
+ * aim was seen where Looper clicked, clicked but not seen, seen somewhere else, or not sent
+ * (and why). Saved with the shot so "did the player use Auto Aim?" has an answer (2 Dec 2026).
+ */
+export type LiveShotAutoAim = {
+  outcome: 'aimed' | 'clicked-unverified' | 'clicked-mismatch' | 'not-sent'
+  kind: 'full-shot' | 'chip'
+  /** The companion's or Looper's short reason when it wasn't a clean aim. */
+  reason: string | null
+  /** How many times Looper went to aim for this shot. */
+  attempts: number
+}
+const autoAims: (Omit<LiveShotAutoAim, 'attempts'> & { notedAt: string })[] = []
+
+export const noteLiveAutoAim = (aim: Omit<LiveShotAutoAim, 'attempts'>, notedAt = new Date().toISOString()) => {
+  autoAims.push({ outcome: aim.outcome, kind: aim.kind, reason: aim.reason ? aim.reason.slice(0, 80) : null, notedAt })
+  if (autoAims.length > 48) autoAims.splice(0, autoAims.length - 48)
+}
+
+/** The last aim Looper made between the ball stopping (`fromIso`) and the shot (`toIso`), or null when it never went to aim. */
+export const autoAimBetween = (fromIso: string, toIso: string): LiveShotAutoAim | null => {
+  const from = Date.parse(fromIso), to = Date.parse(toIso)
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null
+  const during = autoAims.filter((aim) => {
+    const at = Date.parse(aim.notedAt)
+    return at >= from - 1000 && at <= to + 1000
+  })
+  const last = during[during.length - 1]
+  return last ? { outcome: last.outcome, kind: last.kind, reason: last.reason, attempts: during.length } : null
+}
 
 export type LiveCaddieLineageRecordType =
   | 'round'
@@ -262,12 +386,19 @@ const queueCloudRecord = (record: LiveCaddieLineageRecord) => {
   }
 }
 
+const STAMPED_RECORDS = new Set<string>(['decision', 'shot_spec', 'shot_attempt'])
+
 const appendRecord = (
   store: LiveCaddieLineageStore,
   input: Omit<LiveCaddieLineageRecord, 'id'> & { id?: string },
 ) => {
   const record: LiveCaddieLineageRecord = {
     ...input,
+    // Picks and locked-in shots carry the site build that made them, so a change to the
+    // caddie can be judged by the shots hit before and after it.
+    ...(STAMPED_RECORDS.has(input.recordType)
+      ? { payload: { ...input.payload, siteBuild: SITE_BUILD } }
+      : {}),
     id: input.id ?? uuid(),
   }
   store.records.push(record)
@@ -485,7 +616,9 @@ const handleArmedClubChanged = () => {
         yardageAdjustmentYds: carryAdjustmentFromStockYds,
         shotMode: variant,
         aimOffsetYds,
-        intentSource: intent?.source ?? 'legacy-ui-fallback',
+        // No intent: the club was armed before Looper had a pick on screen (the player's own choice,
+        // nothing recommended). Saved as 'legacy-ui-fallback' until 1 Dec.
+        intentSource: intent?.source ?? 'armed-before-pick',
         modeledSurface,
         modeledSurfaceSource: currentState.payload.surfaceSource ?? 'live-caddie',
         armedAt: armed.armedAt,
@@ -557,7 +690,12 @@ const shownDecisionForState = (
   const payload: Record<string, unknown> = {
     stateId: preState.id,
     recommendedClub: shown.recommendedClub,
-    recommendedStockCarryYds: shown.intent?.stockCarryYds ?? null,
+    // The card's stock carry is for the club on screen, which can be an alternate the
+    // player tapped to look at (30 Nov: a Driver pick saved with the 3H's 208 yd).
+    // Use it only when the card showed the pick; otherwise the pick's own profile carry.
+    recommendedStockCarryYds: shown.shownClub === shown.recommendedClub
+      ? shown.intent?.stockCarryYds ?? null
+      : profileStockCarry(shown.recommendedClub),
     recommendedExpectedStrokes: recommendedOption?.expectedStrokes ?? null,
     recommendedCatastrophe: recommendedOption?.catastrophe ?? null,
     recommendedConfidence: recommendedOption?.confidence ?? null,
@@ -860,6 +998,11 @@ const processPhysicalShot = (store: LiveCaddieLineageStore, shot: ArchivedGsproC
       inferenceModelVersion: inference?.modelVersion ?? null,
       inferenceEvaluatedAt: inference?.evaluatedAt ?? null,
       inferenceMetricsUsed: inference?.metricsUsed ?? [],
+      // How long the pick for this shot took to appear, split into the wait for wind and lie and the
+      // math (1 Dec). Null: no pick was ready before the shot (or the shot wasn't played beside Live Caddie).
+      pickTiming: isPutt ? null : pickTimingBetween(preState.createdAt, shot.observedAt),
+      wind: isPutt ? null : shotWindBetween(preState.createdAt, shot.observedAt),
+      autoAim: isPutt ? null : autoAimBetween(preState.createdAt, shot.observedAt),
       modeledSurface: isPutt ? 'green' : spec?.payload.modeledSurface ?? preState.payload.surface ?? null,
       modeledSurfaceSource: isPutt
         ? 'gspro-starting-surface'

@@ -85,10 +85,13 @@ def search(bbox_lonlat: Iterable[float], collections: Iterable[str] = COLLECTION
     return None
 
 
-def read_to_grid(hrefs: Iterable[str], dst_crs: str, dst_transform: Any, width: int, height: int):
+def read_to_grid(hrefs: Iterable[str], dst_crs: str, dst_transform: Any, width: int, height: int,
+                 valid_range: tuple[float, float] | None = None):
     """Mosaic the COGs into a float64 (height, width) array on the target grid
     (bilinear). Only each source's window over the target is read. NaN where
-    no source covers or the source is nodata."""
+    no source covers or the source is nodata. Earlier sources win; later ones
+    only fill what is still empty. valid_range (metres), if given, also drops
+    source values outside it before resampling (undeclared fill values)."""
     import numpy as np
     import rasterio
     from rasterio.warp import Resampling, reproject, transform_bounds
@@ -113,6 +116,8 @@ def read_to_grid(hrefs: Iterable[str], dst_crs: str, dst_transform: Any, width: 
             if window.width < 2 or window.height < 2:
                 continue
             data = src.read(1, window=window, masked=True).astype('float64').filled(np.nan)
+            if valid_range is not None:
+                data[(data < valid_range[0]) | (data > valid_range[1])] = np.nan
             tile = np.full((height, width), np.nan, dtype='float64')
             reproject(
                 source=data, destination=tile,

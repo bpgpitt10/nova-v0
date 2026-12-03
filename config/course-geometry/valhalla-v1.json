@@ -5,7 +5,8 @@
   "location": "Louisville, KY",
   "slug": "valhalla",
   "gsproAliases": [
-    "Valhalla Golf Club"
+    "Valhalla Golf Club",
+    "valhalla_v3_gsp"
   ],
   "osmCourseElement": {
     "type": "way",
