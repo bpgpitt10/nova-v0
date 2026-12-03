@@ -7,4 +7,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python3 tools/diag/flat_terrain.py "shadow-creek:L cascata-golf-club:L"
+      - run: python3 tools/diag/flat_terrain.py "shadow-creek:L cascata-golf-club:L whistler-nicklaus-north:L jasper-park-lodge:L ozarks-national:L apple-tree-golf-course:L boulder-creek:L"
