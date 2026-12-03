@@ -225,7 +225,9 @@ def load_one(request: dict, *, skip_import: bool = False, on_stage=None) -> dict
     extra['crs'] = bbox['crs']
     if bbox.get('osmGolf'):
         extra['osmCounts'] = bbox['osmGolf']
-    rejected = early_reject(bbox)
+    # A reload of a course already loaded and checked skips the up-front outline checks
+    # (Payne's Valley's outline also holds Big Cedar's other courses).
+    rejected = None if request.get('reload') else early_reject(bbox)
     if rejected:
         extra.update(rejected)
         load.note('check', False, 0, error=[rejected['errorMessage']])
