@@ -1,0 +1,17 @@
+name: diag-fr-se-dem
+on:
+  push:
+    branches: [diag-fr-se-dem]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/diag
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy rasterio pyproj >/dev/null
+      - run: python3 tools/diag/fr_se_probe.py
