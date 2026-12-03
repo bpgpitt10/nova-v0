@@ -630,6 +630,21 @@ export const publishedRegistrationFor = async (courseId: CourseId, courseKey: st
 }
 
 /**
+ * For placing a ball after the tee when the full course context (course file plus fit) isn't
+ * available: the same registration the tee is placed with (publishedRegistrationFor), but only for
+ * a GSPro key that is this course (its registration's key, or another of its aliases). FarmLinks HD,
+ * 2 Dec: the tee was placed this way and every later shot showed "Mapping pending".
+ */
+export const registrationForShotPositions = async (courseId: CourseId, courseKey: string | null): Promise<NativeRegistration | null> => {
+  if (!courseKey) return null
+  const registration = await publishedRegistrationFor(courseId, courseKey).catch(() => null)
+  if (!registration) return null
+  const thisCourse = sameName(courseKey, registration.gsproCourseKey)
+    || courseGsproAliases(getCourseCatalogEntry(courseId)).some((alias) => sameName(alias, courseKey))
+  return thisCourse ? registration : null
+}
+
+/**
  * GSPro's course key names a second scene of this course (an alias of the
  * course, but not the scene the published registration was made from):
  * FarmLinks comes as farmlinks_al_2_7_gsp and, in the HD version,
