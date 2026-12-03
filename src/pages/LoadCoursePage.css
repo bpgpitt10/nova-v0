@@ -195,6 +195,11 @@
   font-size: 13px;
 }
 
+.load-course-list li > div .load-course-yours {
+  color: #8fd19e;
+  font-weight: 600;
+}
+
 .load-course-list button,
 .load-course-search button {
   padding: 7px 16px;
@@ -400,4 +405,48 @@
   outline-offset: 4px;
   border-radius: 8px;
   background: rgba(234, 179, 8, 0.06);
+}
+
+/* What a finished load came to, in plain words (map area, not fully mapped, more than one course). */
+.load-course-outcome {
+  display: block;
+  margin-top: 2px;
+  color: rgba(231, 236, 230, 0.62);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* Fictional or unmapped courses: a chip that opens what the basic caddie does without a map. */
+.load-course-nomap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 420px;
+}
+
+.load-course-nomap-chip {
+  padding: 4px 10px;
+  border: 1px solid #60a5fa;
+  border-radius: 999px;
+  background: #1d4ed8;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.load-course-nomap-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: rgba(231, 236, 230, 0.72);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: right;
+}
+
+@media (max-width: 640px) {
+  .load-course-nomap { align-items: flex-start; }
+  .load-course-nomap-detail { text-align: left; }
 }

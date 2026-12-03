@@ -5,7 +5,8 @@
   "location": "Inverside, Nova Scotia",
   "slug": "cabot-cliffs",
   "gsproAliases": [
-    "Cabot Cliffs"
+    "Cabot Cliffs",
+    "cabotcliffs_gsp"
   ],
   "osmCourseElement": {
     "type": "way",

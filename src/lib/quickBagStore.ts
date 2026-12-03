@@ -29,6 +29,17 @@ export const QUICK_BAG_UPDATED_EVENT = 'looper-quick-bag-updated'
 
 const SHAPES: readonly ShotShape[] = ['draw', 'neutral', 'fade']
 
+const parseRescale = (value: unknown): QuickBagInput['rescale'] => {
+  if (!value || typeof value !== 'object') return null
+  const v = value as Record<string, unknown>
+  if (v.choice !== 'adjust' && v.choice !== 'leave') return null
+  return {
+    choice: v.choice,
+    clubs: Array.isArray(v.clubs) ? v.clubs.filter((c): c is string => typeof c === 'string') : [],
+    at: typeof v.at === 'string' ? v.at : new Date(0).toISOString(),
+  }
+}
+
 const parseInput = (value: unknown): QuickBagInput | null => {
   if (!value || typeof value !== 'object') return null
   const v = value as Record<string, unknown>
@@ -58,6 +69,7 @@ const parseInput = (value: unknown): QuickBagInput | null => {
     carryOverrides,
     handed: v.handed === 'left' ? 'left' : 'right',
     savedAt: typeof v.savedAt === 'string' ? v.savedAt : new Date(0).toISOString(),
+    rescale: parseRescale(v.rescale),
   }
 }
 
@@ -186,6 +198,7 @@ export const syncQuickBagToCloud = async (input: QuickBagInput): Promise<QuickBa
         anchors: input.anchors,
         clubs: input.clubs,
         carry_overrides: input.carryOverrides ?? {},
+        bag_rescale: input.rescale ?? null,
         handed: input.handed,
         saved_at: input.savedAt,
         updated_at: new Date().toISOString(),
@@ -209,6 +222,21 @@ export const saveQuickBag = (input: Omit<QuickBagInput, 'version' | 'savedAt'>):
   return full
 }
 
+/**
+ * The player's answer to "adjust the rest of your starting bag?". Kept with the bag (the answers
+ * typed at signup aren't touched: the adjustment is worked out from them each time).
+ */
+export const saveQuickBagRescale = (choice: 'adjust' | 'leave', clubs: readonly string[]): QuickBagInput | null => {
+  const input = loadQuickBagInput()
+  if (!input) return null
+  const full: QuickBagInput = { ...input, rescale: { choice, clubs: [...clubs], at: new Date().toISOString() }, savedAt: new Date().toISOString() }
+  writeLocal(full)
+  void syncQuickBagToCloud(full).then((result) => {
+    if (result.status === 'failed') console.warn('[Quick Bag] cloud save failed; local copy kept', result.error)
+  })
+  return full
+}
+
 export const clearQuickBagLocal = () => {
   if (typeof window === 'undefined') return
   writeLocal(null)
@@ -219,6 +247,7 @@ type QuickBagRow = {
   anchors: unknown
   clubs: unknown
   carry_overrides: unknown
+  bag_rescale?: unknown
   handed: string | null
   saved_at: string | null
 }
@@ -228,7 +257,7 @@ export const hydrateQuickBagForUser = async (userId: string): Promise<QuickBagIn
   const client = await getSupabaseClient()
   const result = await client
     .from<QuickBagRow>('quick_bags')
-    .select('handicap, anchors, clubs, carry_overrides, handed, saved_at')
+    .select('handicap, anchors, clubs, carry_overrides, bag_rescale, handed, saved_at')
     .eq('user_id', userId)
     .maybeSingle()
   if (result.error) throw new Error(result.error.message)
@@ -238,6 +267,7 @@ export const hydrateQuickBagForUser = async (userId: string): Promise<QuickBagIn
     anchors: result.data.anchors,
     clubs: result.data.clubs,
     carryOverrides: result.data.carry_overrides,
+    rescale: result.data.bag_rescale,
     handed: result.data.handed,
     savedAt: result.data.saved_at,
   })

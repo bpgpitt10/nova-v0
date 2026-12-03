@@ -10,7 +10,8 @@ import {
   LIVE_CADDIE_ARMED_CLUB_STORAGE_KEY,
   persistWorkingCacheValueForActiveUser,
 } from './localUserScope'
-import { buildShotProfilesForIdentity } from './shotProfiles'
+import { buildShotProfilesForIdentity, type ShotProfileSnapshot } from './shotProfiles'
+import type { QuickBagPrior } from './quickBag'
 import { parseDecisionOptions, type DecisionOption } from '../liveCaddie/decisionOptions'
 
 export const LIVE_CADDIE_ARMED_CLUB_UPDATED_EVENT = 'looper-live-caddie-armed-club-updated'
@@ -199,25 +200,101 @@ const sessionShotsForClub = (sessions: readonly SavedSession[], club: Club): Sho
  * The stored predictions give us labeled validation data before inference is
  * ever allowed to assign a club operationally.
  */
+/**
+ * GSPro takes speed and spin off a shot from rough, deep rough and sand before
+ * it flies, and the log's ball speed, carry and spin are what was left. The
+ * launch monitor's own speed is kept as `ballSpeedRaw`. Comparing what was left
+ * with clean-lie stock numbers always guessed a shorter club: all 10 tagged
+ * shots from deep rough and sand over 45 days were guessed short (5i and 6i as
+ * PW, 3W as 6i, 7i as GW). Semi-rough takes 1.5%, so under 2% counts as clean.
+ */
+const LIE_PENALTY_SPEED_KEPT = 0.98
+
+const rawLaunchSpeed = (shot: BrowserGsproCourseArchiveShot): number | null => {
+  const raw = shot.rawMetrics?.ballSpeedRaw
+  return finite(raw) && raw > 0 ? raw : null
+}
+
+/** The launch monitor's speed when GSPro cut it for the lie, else null. */
+export const lieCutLaunchSpeed = (shot: BrowserGsproCourseArchiveShot): number | null => {
+  const raw = rawLaunchSpeed(shot)
+  if (raw == null || !finite(shot.ballSpeedMph)) return null
+  return shot.ballSpeedMph / raw < LIE_PENALTY_SPEED_KEPT ? raw : null
+}
+
+const isPuttRecord = (shot: BrowserGsproCourseArchiveShot) => {
+  const putt = shot.rawMetrics?.putt
+  return Boolean(putt && typeof putt === 'object' && (putt as { isPutt?: unknown }).isPutt === true)
+}
+
+const emptyInference = (evaluatedAt: string): ClubInferenceResult => ({
+  predictedClub: null,
+  confidence: null,
+  alternatives: [],
+  modelVersion: CLUB_INFERENCE_MODEL_VERSION,
+  evaluatedAt,
+  metricsUsed: [],
+})
+
+/**
+ * A bag club with too few shots of its own is compared with its Quick Bag
+ * numbers, counted as this many shots (as the engine counts the prior).
+ */
+const QUICK_BAG_SUPPORT_SHOTS = 4
+
+const quickBagProfile = (prior: QuickBagPrior | null, club: Club): ShotProfileSnapshot | null => {
+  const clubPrior = prior?.clubs.find((candidate) => candidate.club === club)
+  if (!clubPrior) return null
+  return {
+    key: 'likely',
+    carry: clubPrior.carryYds,
+    carryVariability: clubPrior.carrySigmaYds,
+    total: clubPrior.totalYds,
+    totalVariability: clubPrior.totalSigmaYds,
+    ballSpeed: clubPrior.launch.ballSpeedMph,
+    launch: clubPrior.launch.vlaDeg,
+    spin: clubPrior.launch.totalSpinRpm,
+  }
+}
+
+/**
+ * `quickBag`: the player's Quick Bag. Without it, only clubs with 3+ shots of
+ * their own could be guessed, so a player with history for 3 of 14 clubs had
+ * every swing put on one of those 3 (29 Nov: Driver, 6i or GW for 458 shots,
+ * GW for carries from 24 to 238 yd). With it, the other bag clubs compete on
+ * their Quick Bag numbers.
+ */
 export const inferClubForGsproShot = (
   sessions: readonly SavedSession[],
   shot: BrowserGsproCourseArchiveShot,
   evaluatedAt = new Date().toISOString(),
+  quickBag: QuickBagPrior | null = null,
 ): ClubInferenceResult => {
+  // A putt is a putt; GSPro repeats the previous swing's numbers on its record,
+  // which made a wedge the guess for every putt.
+  if (isPuttRecord(shot)) return emptyInference(evaluatedAt)
+
+  // Off a penalized lie only the swing itself compares with stock: the launch
+  // monitor's speed and the launch angle. Carry, total and spin are GSPro's
+  // after the lie and would point at a shorter club.
+  const cutSpeed = lieCutLaunchSpeed(shot)
+  const observedSpeed = cutSpeed ?? shot.ballSpeedMph
+  const observedCarry = cutSpeed == null ? shot.carryYards : null
+  const observedTotal = cutSpeed == null ? shot.totalYards : null
+  const observedSpin = cutSpeed == null ? shot.totalSpinRpm : null
+
   const candidates = configuredClubs().flatMap((club) => {
     const historicalShots = sessionShotsForClub(sessions, club)
-    if (historicalShots.length < 3) return []
-
-    const profile = buildShotProfilesForIdentity({
-      shots: historicalShots,
-      club,
-    }).mostLikely
+    const measured = historicalShots.length >= 3
+    const profile = measured
+      ? buildShotProfilesForIdentity({ shots: historicalShots, club }).mostLikely
+      : quickBagProfile(quickBag, club)
     if (!profile) return []
 
     const result = inferenceScore([
       {
         name: 'carry',
-        observed: shot.carryYards,
+        observed: observedCarry,
         mean: profile.carry,
         sigma: profile.carryVariability,
         floorSigma: 7,
@@ -225,7 +302,7 @@ export const inferClubForGsproShot = (
       },
       {
         name: 'total',
-        observed: shot.totalYards,
+        observed: observedTotal,
         mean: profile.total,
         sigma: profile.totalVariability,
         floorSigma: 9,
@@ -233,7 +310,7 @@ export const inferClubForGsproShot = (
       },
       {
         name: 'ball_speed',
-        observed: shot.ballSpeedMph,
+        observed: observedSpeed,
         mean: profile.ballSpeed,
         sigma: undefined,
         floorSigma: 5,
@@ -249,7 +326,7 @@ export const inferClubForGsproShot = (
       },
       {
         name: 'spin',
-        observed: shot.totalSpinRpm,
+        observed: observedSpin,
         mean: profile.spin,
         sigma: profile.spinVariability,
         floorSigma: 800,
@@ -260,27 +337,21 @@ export const inferClubForGsproShot = (
 
     // Slightly temper tiny historical samples without allowing support volume
     // to overwhelm the actual launch/distance similarity.
-    const supportPrior = Math.min(1, Math.sqrt(historicalShots.length / 10))
+    const supportPrior = Math.min(1, Math.sqrt((measured ? historicalShots.length : QUICK_BAG_SUPPORT_SHOTS) / 10))
     const likelihood = Math.exp(-0.5 * result.score) * supportPrior
     return [{
       club,
       score: result.score,
       likelihood,
       supportShots: historicalShots.length,
+      measured,
       metricsUsed: result.metricsUsed,
     }]
   })
 
-  if (candidates.length === 0) {
-    return {
-      predictedClub: null,
-      confidence: null,
-      alternatives: [],
-      modelVersion: CLUB_INFERENCE_MODEL_VERSION,
-      evaluatedAt,
-      metricsUsed: [],
-    }
-  }
+  // The Quick Bag fills gaps between measured clubs; it doesn't start guessing
+  // for a player with no shots of their own yet (unchanged).
+  if (!candidates.some((candidate) => candidate.measured)) return emptyInference(evaluatedAt)
 
   const denominator = candidates.reduce((sum, candidate) => sum + candidate.likelihood, 0)
   const ranked = candidates
@@ -336,9 +407,12 @@ const recommendedClubFromUi = (): Club | null => {
     ?.textContent
     ?.trim()
   if (isClub(recommendationText)) return recommendationText
+  // No marked club in the strip means Looper has no pick yet. The big club on the card is then
+  // whatever the player tapped: it used to be read here and saved as Looper's recommendation
+  // (30 Nov, Big Met 15 to 18: 17 arms before the pick was ready, each saved as agreeing with it).
+  if (document.querySelector('.live-club-strip')) return null
 
-  // Fallback for older Live Caddie markup where the club strip did not expose
-  // a dedicated recommendation marker.
+  // Older Live Caddie markup with no club strip.
   const heroText = document.querySelector('.live-club-hero')?.textContent?.trim()
   return isClub(heroText) ? heroText : null
 }
@@ -390,15 +464,36 @@ const shotIntentFromUi = (
   }
 }
 
+/**
+ * The club the card is showing, from the same element whose numbers are saved with the arm
+ * (`.live-expected-shot-block`), else the big club text. Only the big club's own text counts:
+ * the card can add a tag after it ("Close call · 3W or Driver"), and the whole text then isn't a
+ * club name. Overnight fix, 2 Dec 2026: 4 of 4 safe-play arms in 30 days were saved under
+ * Looper's pick with the safe club's numbers (True Blue hole 5, 1 Dec: 6i safe play from 175 yd
+ * saved and tagged as LW, and the 162-yd shot went into the bag as a LW).
+ */
+const clubOnCardFromUi = (): Club | null => {
+  const blockClub = document.querySelector<HTMLElement>('.live-expected-shot-block')?.dataset.club?.trim()
+  if (isClub(blockClub)) return blockClub
+  const hero = document.querySelector('.live-club-hero')
+  if (!hero) return null
+  const leading = hero.firstChild && hero.firstChild.nodeType === 3 ? hero.firstChild.textContent?.trim() : null
+  if (isClub(leading)) return leading
+  const whole = hero.textContent?.trim()
+  return isClub(whole) ? whole : null
+}
+
 const armFromCurrentUi = (
   club: Club,
   recommendedClub: Club | null,
   source: ArmedLiveShotIntent['source'],
+  /** Re-read the club when the numbers are read, so the two always describe the same card. */
+  clubAtCapture: (() => Club | null) | null = null,
 ) => {
   // React updates the viewed alternate club before this task runs. Deferring the
   // capture prevents an alternate-club click from freezing the prior club's intent.
   window.setTimeout(() => {
-    armLiveClub(club, recommendedClub, shotIntentFromUi(source))
+    armLiveClub(clubAtCapture?.() ?? club, recommendedClub, shotIntentFromUi(source))
     scheduleVisibleArmedClubSync()
   }, 0)
 }
@@ -411,6 +506,11 @@ const armFromCurrentUi = (
 export type ShownRecommendation = {
   recommendedClub: Club
   intent: ArmedLiveShotIntent | null
+  /**
+   * The club the card's numbers (`intent`) are for. It can be an alternate the
+   * player tapped to look at rather than the pick; null when the page didn't say.
+   */
+  shownClub?: Club | null
   seenAt: string
 }
 
@@ -446,13 +546,102 @@ export const shownRecommendationBefore = (
   return null
 }
 
+// --------------------------------------------------------------------------
+// The chip or wedge card on screen when a shot was hit (28 Nov): which flight it
+// showed, and the carry and run it expected for every flight, so real chips can
+// be checked against the card. Sampled with the recommendation above.
+export type ShownShortGameOption = {
+  type: string
+  launchDeg: number
+  carryYds: number
+  levelCarryYds: number
+  runYds: number
+  landsOn: string
+  verdict: string
+  ballSpeedMph: number
+  spinRpm: number
+  ownFlight: boolean
+  runGrade: number | null
+}
+
+export type ShownShortGameCard = {
+  seenAt: string
+  family: 'chip' | 'wedge'
+  distanceYds: number
+  /** The flight on show: the player's tap, else Looper's pick. */
+  shown: string | null
+  /** True when the player tapped that flight. */
+  picked: boolean
+  conditions: {
+    courseType: string
+    greenFirmness: string
+    fairwayFirmness: string
+    stimp: number | null
+    fromRough: boolean
+    fromSand: boolean
+  }
+  /** Wedges: the card's "plays like" over the real distance (wind, height, air); 1 for chips. */
+  playsLikeRatio: number
+  /** Pin above (+) the ball, feet, and where that came from. */
+  riseFt: number | null
+  riseSource: string | null
+  /** The same height by Looper's map alone (feet), to check GSPro's against as chips accumulate. */
+  mapRiseFt?: number | null
+  greenEdgeUncertain: boolean
+  options: ShownShortGameOption[]
+}
+
+let shortGameCardSource: (() => Omit<ShownShortGameCard, 'seenAt'> | null) | null = null
+const shownCards: ShownShortGameCard[] = []
+
+/** Live Caddie registers what its chip or wedge card shows; null when it isn't showing one. */
+export const setShortGameCardSource = (source: (() => Omit<ShownShortGameCard, 'seenAt'> | null) | null) => {
+  shortGameCardSource = source
+}
+
+export const noteShownShortGameCard = (card: ShownShortGameCard) => {
+  shownCards.push(card)
+  if (shownCards.length > SHOWN_KEEP) shownCards.splice(0, shownCards.length - SHOWN_KEEP)
+}
+
+/** The chip or wedge card on screen just before `observedAt`, by the same rules as the recommendation. */
+export const shownShortGameCardBefore = (
+  observedAt: string,
+  notBefore: string | null = null,
+  samples: readonly ShownShortGameCard[] = shownCards,
+): ShownShortGameCard | null => {
+  const at = Date.parse(observedAt)
+  if (!Number.isFinite(at)) return null
+  const floor = notBefore ? Date.parse(notBefore) : Number.NEGATIVE_INFINITY
+  for (let index = samples.length - 1; index >= 0; index -= 1) {
+    const seen = Date.parse(samples[index].seenAt)
+    if (!Number.isFinite(seen) || seen > at) continue
+    if (at - seen > SHOWN_MAX_AGE_MS || seen < floor) return null
+    return samples[index]
+  }
+  return null
+}
+
+const sampleShortGameCard = () => {
+  if (!shortGameCardSource) return
+  try {
+    const card = shortGameCardSource()
+    if (card) noteShownShortGameCard({ ...card, seenAt: new Date().toISOString() })
+  } catch {
+    // A card that can't be read is simply not recorded.
+  }
+}
+
 const sampleShownRecommendation = () => {
   if (typeof document === 'undefined' || document.visibilityState === 'hidden') return
+  sampleShortGameCard()
   const recommendedClub = recommendedClubFromUi()
   if (!recommendedClub) return
+  const shownClubText = document.querySelector<HTMLElement>('.live-expected-shot-block')?.dataset.club?.trim()
   noteShownRecommendation({
     recommendedClub,
     intent: shotIntentFromUi('live-caddie-recommendation'),
+    shownClub: isClub(shownClubText) ? shownClubText : null,
     seenAt: new Date().toISOString(),
   })
 }
@@ -494,13 +683,17 @@ const installLiveCaddieClubClickBridge = () => {
     }
 
     if (button.classList.contains('live-arm-recommendation')) {
-      const displayedClubText = document.querySelector('.live-club-hero')?.textContent?.trim()
-      const displayedClub = isClub(displayedClubText) ? displayedClubText : recommendedClub
+      const displayedClub = clubOnCardFromUi() ?? recommendedClub
       if (displayedClub) {
         // The safe play (a second option under the arm button) was chosen: tag the arm so
         // Rounds can compare safe picks with math picks.
         const safeChosen = document.querySelector('.live-safe-pick.is-chosen') != null
-        armFromCurrentUi(displayedClub, recommendedClub, safeChosen ? 'live-caddie-safe-pick' : 'live-caddie-recommendation')
+        armFromCurrentUi(
+          displayedClub,
+          recommendedClub,
+          safeChosen ? 'live-caddie-safe-pick' : 'live-caddie-recommendation',
+          clubOnCardFromUi,
+        )
       }
     }
   })

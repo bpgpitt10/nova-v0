@@ -5,7 +5,8 @@
   "courseName": "Royal New Kent Golf Club",
   "greenDetailReady": true,
   "gsproAliases": [
-    "Royal New Kent Golf Club"
+    "Royal New Kent Golf Club",
+    "royal_new_kent_gsp"
   ],
   "location": "Providence Forge, VA",
   "packagePath": "public/course-geometry/royal-new-kent/course-v1.json",

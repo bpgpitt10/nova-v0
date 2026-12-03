@@ -41,6 +41,13 @@ try {
   assert.ok(Math.abs(seven(scratch).lateralSigmaYds - 6.2) < 0.5, `scratch 7i ±${seven(scratch).lateralSigmaYds}`)
   assert.ok(Math.abs(seven(twenty).lateralSigmaYds - 11.5) < 0.6, `20 hcp 7i ±${seven(twenty).lateralSigmaYds}`)
   assert.ok(driver(prior).lateralSigmaYds > seven(prior).lateralSigmaYds * 1.8, 'driver sprays far more than a 7i')
+  // 2 Dec: a starting bag must not make a hybrid or wood look much straighter than the Driver
+  // (tracked amateur rounds show 1 to 3% more fairways with a 3-wood). Per yard of carry the
+  // Driver is no wider than the longest hybrid in the bag, so it is wider in yards only by its length.
+  const perYard = (club) => { const c = prior.clubs.find((x) => x.club === club); return c ? c.lateralSigmaYds / c.carryYds : null }
+  const longHybrid = ['2H', '3H', '4H', '5H'].map(perYard).find((v) => v != null)
+  if (longHybrid != null) assert.ok(perYard('Driver') <= longHybrid * 1.1, `driver ${perYard('Driver')} per yard vs hybrid ${longHybrid}`)
+  if (perYard('3W') != null) assert.ok(Math.abs(perYard('Driver') - perYard('3W')) < 0.004, 'driver and 3-wood are as wide per yard')
   assert.ok(scratch.clubs[0].mishitRate < 0.07 && twenty.clubs[0].mishitRate > 0.2)
   assert.ok(driver(prior).lateralBiasYds > 10, `sliced driver finishes right: ${driver(prior).lateralBiasYds}`)
   assert.equal(seven(prior).lateralBiasYds, 0, 'straight irons stay straight')
@@ -145,6 +152,60 @@ try {
   const realW = 1, priorW = p7m.samples.filter((s) => s.shotId.startsWith('quick-bag')).reduce((s, x) => s + x.weight, 0)
   assert.ok(Math.abs(priorW / (priorW + realW) - (1 - qb.rangeWeight(2, qb.BLEND_RULES.mishit))) < 1e-9)
   assert.ok(players.find((p) => p.club === 'LW').samples.length > 20)
+
+  // --- starting-bag clubs fit around measured ones: never longer than (or level with) a longer measured club
+  const measuredProfile = (club, carry) => ({ club, stock_carry_yds: carry, stock_total_yds: carry + 8, carry_sigma_yds: 5, lateral_bias_yds: 0, lateral_sigma_yds: 8, launch_profile: {} })
+  const rangeSet = (rows) => ({ ...empty,
+    clubs: rows.map(([club, carry]) => measuredProfile(club, carry)),
+    club_support: rows.map(([club, , shots]) => ({ club, included_stock_shots: shots, sessions: 1, pure_tagged_shots: 0 })) })
+  const carriesOf = (set) => Object.fromEntries(set.clubs.map((c) => [c.club, c.stock_carry_yds]))
+  const inOrder = (set, bag) => {
+    const c = carriesOf(set)
+    for (let i = 1; i < bag.length; i += 1) assert.ok(c[bag[i]] <= c[bag[i - 1]] - 4 + 1e-9, `${bag[i]} ${c[bag[i]]} under ${bag[i - 1]} ${c[bag[i - 1]]}`)
+  }
+  // A player's 7i typed at 162 but a measured 6i at 160.5 (19 range shots): the 7i used to come out 1.5 yd longer.
+  const bagA = ['Driver', '3W', '3H', '4i', '5i', '6i', '7i', '8i', '9i', 'PW', 'AW', 'GW', 'SW', 'LW']
+  const priorA = qb.buildQuickBagPrior({ version: 1, handicap: 3, handed: 'right', savedAt: '2026-12-01T01:14:00Z', clubs: bagA,
+    anchors: { Driver: { carryYds: 255, shape: 'fade' }, '7i': { carryYds: 162, shape: 'draw' }, PW: { carryYds: 127, shape: 'draw' } } })
+  assert.equal(priorA.clubs.find((c) => c.club === '7i').carryYds, 162)
+  const setA = applyQuickBagToProfileSet(rangeSet([['Driver', 254.5, 23], ['3H', 191.2, 21], ['6i', 160.5, 19]]), priorA)
+  const cA = carriesOf(setA)
+  assert.equal(cA['6i'], 160.5, 'measured clubs never move'); assert.equal(cA['3H'], 191.2); assert.equal(cA.Driver, 254.5)
+  assert.ok(Math.abs(cA['7i'] - 156.5) < 1e-9, `7i sits 4 yd under the measured 6i: ${cA['7i']}`)
+  assert.ok(Math.abs(setA.starting_bag['7i'].carryShiftYds + 5.5) < 1e-9)
+  assert.equal(setA.clubs.find((c) => c.club === '7i').stock_total_yds, priorA.clubs.find((c) => c.club === '7i').totalYds - 5.5, 'rollout kept')
+  inOrder(setA, bagA)
+  assert.equal(cA.PW, 127, 'clubs already in order stay where they were gapped')
+  assert.equal(setA.starting_bag.PW.carryShiftYds, undefined)
+  // The engine's player model replays the 7i from where it now sits.
+  const playersA = applyQuickBagToPlayers([], setA, priorA, Date.parse('2026-12-01T02:00:00Z'))
+  const p7A = playersA.find((p) => p.club === '7i')
+  assert.ok(Math.abs(p7A.stockCarryYds - 156.5) < 1e-9)
+  const core7 = p7A.samples.filter((s) => s.shotId.includes(':core:'))
+  assert.ok(Math.abs(core7.reduce((s, x) => s + x.carryYds, 0) / core7.length - 156.5) < 0.01, 'synthetic shots centered on the fitted carry')
+
+  // A measured 3W at 212 (9 shots) and a starting-bag 5W gapped at 211 from a 240 driver: the 5W drops under the 3W.
+  const bagB = ['Driver', '3W', '5W', '4i', '5i', '6i', '7i', '8i', '9i', 'PW', 'GW', 'SW', 'LW']
+  const priorB = qb.buildQuickBagPrior({ version: 1, handicap: 1, handed: 'right', savedAt: '2026-11-30T19:20:00Z', clubs: bagB,
+    anchors: { Driver: { carryYds: 240, shape: 'draw' }, '7i': { carryYds: 165, shape: 'draw' }, PW: { carryYds: 125, shape: 'neutral' } } })
+  const setB = applyQuickBagToProfileSet(rangeSet([['3W', 211.9, 9], ['6i', 175.8, 8], ['8i', 152.5, 6], ['9i', 139.9, 6], ['PW', 128.3, 6], ['GW', 113.1, 5], ['SW', 97.5, 6], ['LW', 85.1, 6]]), priorB)
+  const cB = carriesOf(setB)
+  assert.ok(cB['5W'] <= 211.9 - 4 + 1e-9, `5W ${cB['5W']} under the measured 3W`)
+  assert.ok(cB.Driver >= 211.9 + 4, 'the driver stays above the 3W')
+  inOrder(setB, bagB)
+
+  // Squeezed between two measured clubs 5 yd apart: the starting-bag club splits the gap.
+  const priorC = qb.buildQuickBagPrior({ ...input, clubs: ['Driver', '5i', '6i', '7i', 'PW'] })
+  const setC = applyQuickBagToProfileSet(rangeSet([['5i', 170, 8], ['7i', 165, 8]]), priorC)
+  assert.ok(Math.abs(carriesOf(setC)['6i'] - 167.5) < 1e-9, `6i ${carriesOf(setC)['6i']}`)
+  // A carry the player typed is their word: not moved even when it breaks the order.
+  const priorD = qb.buildQuickBagPrior({ ...input, clubs: ['Driver', '5i', '6i', '7i', 'PW'], carryOverrides: { '6i': 175 } })
+  const setD = applyQuickBagToProfileSet(rangeSet([['5i', 170, 8]]), priorD)
+  assert.equal(carriesOf(setD)['6i'], 175)
+  // A club with a few range shots of its own (learning) is not moved either.
+  const setE = applyQuickBagToProfileSet(rangeSet([['6i', 150, 8], ['7i', 152, 2]]), priorC)
+  assert.equal(carriesOf(setE)['7i'], qb.blendValue(155, 152, 2, qb.BLEND_RULES.carry))
+  assert.equal(setE.starting_bag['7i'].carryShiftYds, undefined)
 
   // --- no prior: nothing changes
   const untouched = applyQuickBagToProfileSet(measured, null)

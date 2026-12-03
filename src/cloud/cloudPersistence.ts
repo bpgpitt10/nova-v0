@@ -1,3 +1,4 @@
+import { gsproVersionAt } from '../lib/gsproVersion'
 import type { Club } from '../lib/bagConfig'
 import { resolveMeasurementProfile } from '../lib/measurementProfiles'
 import type { SavedSession, SessionSource, Shot } from '../types'
@@ -110,6 +111,8 @@ const shotToCloudRow = (userId: string, sessionId: string, shot: Shot) => ({
       ? String(shot.shotRanking)
       : null,
   open_golf_coach: shot.openGolfCoach ?? null,
+  // Known when hit, or placed since (a later sighting of the same version on both sides of it).
+  gspro_version: shot.gsproVersion ?? (shot.source === 'mock' ? null : gsproVersionAt(shot.capturedAt)),
 })
 
 const syncFailure = (error: unknown): CloudSyncResult => ({

@@ -15,6 +15,8 @@ import {
   type ExtractedFrame,
 } from './adapters/gsproExtractor'
 import { mapSimReadFinalShotToShot } from './adapters/simreadFinalShot'
+import { watchGsproVersion } from './adapters/gsproVersionWatch'
+import { gsproVersionAt } from './lib/gsproVersion'
 import {
   connectToSimReadEvents,
   dispatchSimReadFinalShotEvent,
@@ -602,6 +604,8 @@ const buildShot = (
   club,
   included: true,
   capturedAt: incomingShot.timestamp ?? new Date().toISOString(),
+  // GSPro's physics change between versions: every shot carries the one it was hit on, when known.
+  ...(source === 'mock' ? {} : { gsproVersion: gsproVersionAt(incomingShot.timestamp ?? Date.now()) }),
   enrichmentStatus: 'raw_only',
   ballSpeedMetersPerSecond:
     incomingShot.ballSpeedMetersPerSecond ??
@@ -910,6 +914,8 @@ function App({
   )
   const resumedDraft = forceSessionIntelligenceRoute ? loadActiveSessionDraft() : null
   const startedAtFallback = new Date().toISOString()
+  // Which GSPro version is running, so each shot can carry it (lib/gsproVersion).
+  useEffect(() => watchGsproVersion(), [])
   const [sessionState, setSessionState] = useState<SessionState>(() =>
     forceSessionIntelligenceRoute ? 'live' : forceDashboardRoute ? 'review' : 'setup',
   )
