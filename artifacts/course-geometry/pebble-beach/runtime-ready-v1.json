@@ -5,7 +5,8 @@
   "courseName": "Pebble Beach Golf Course",
   "greenDetailReady": true,
   "gsproAliases": [
-    "Pebble Beach Golf Course"
+    "Pebble Beach Golf Course",
+    "pebblebeach_gsp"
   ],
   "location": "Del Monte Forest, California",
   "packagePath": "public/course-geometry/pebble-beach/course-v1.json",

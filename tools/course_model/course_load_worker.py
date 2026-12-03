@@ -25,6 +25,7 @@ import re
 import subprocess
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -86,6 +87,69 @@ def record_in_crosswalk(request: dict, report: dict, key: str) -> None:
         print(f"crosswalk: {gspro_key} -> {body['osm_type']} {body['osm_id']} ({len(rows)} row(s))", flush=True)
     except Exception as error:  # noqa: BLE001
         print(f'crosswalk update skipped: {error}', flush=True)
+
+
+# Course names compared the way the site does (src/courseLoading/courseNameMatch.ts).
+MATCH_FILLER_WORDS = {'the', 'golf', 'club', 'course', 'courses', 'country', 'cc', 'gc', 'links', 'resort', 'at', 'and', 'of'}
+# One GSPro course on the outline: its name must match the loaded course's (same name, or one contains the other).
+CROSSWALK_NAME_MATCH = 0.8
+# Several GSPro courses share the outline (Streamsong Red and Blue, Oakland Hills South and North):
+# only one named exactly like the loaded course. "Links" is a filler word, so RTJ Grand National's
+# Links Course "contains" its Lake Course; only an exact match tells them apart.
+CROSSWALK_SHARED_OUTLINE_MATCH = 1.0
+
+
+def match_tokens(name: str) -> list[str]:
+    text = unicodedata.normalize('NFKD', name or '').lower()
+    text = re.sub(r"['\u2019`]", '', text)
+    text = re.sub(r'[^a-z0-9]+', ' ', text)
+    return [word for word in text.split(' ') if word and word not in MATCH_FILLER_WORDS]
+
+
+def course_name_match_score(candidate: str, target: str) -> float:
+    """1 = same name, 0.8 = one name contains the other, otherwise word overlap."""
+    a, b = match_tokens(candidate), match_tokens(target)
+    if not a or not b:
+        return 0.0
+    joined_a, joined_b = ''.join(a), ''.join(b)
+    if joined_a == joined_b:
+        return 1.0
+    if joined_a in joined_b or joined_b in joined_a:
+        return 0.8
+    shared = sum(1 for word in b if word in set(a))
+    return shared / len(set(a) | set(b))
+
+
+def crosswalk_keys_for_name(rows: list[dict], course_name: str) -> list[str]:
+    """The GSPro keys of the crosswalk rows on this outline that are this course, by name."""
+    need = CROSSWALK_SHARED_OUTLINE_MATCH if len(rows) > 1 else CROSSWALK_NAME_MATCH
+    keys: list[str] = []
+    for row in rows:
+        if course_name_match_score(row.get('name') or '', course_name) < need:
+            continue
+        for value in [*(row.get('gspro_keys') or []), row.get('gspro_folder')]:
+            if isinstance(value, str) and value.strip():
+                keys.append(value.strip())
+    return list(dict.fromkeys(keys))
+
+
+def crosswalk_keys_for_outline(request: dict, course_name: str, key: str) -> list[str]:
+    """GSPro keys for a course loaded by name: the crosswalk's matched rows on the same map outline
+    whose name agrees (27 Nov: Wildwood Green loaded by name search never got WildwoodGreen_GSP, so its
+    rounds ran without the map). Best effort: a lookup failure never fails a load that worked."""
+    osm_type, osm_id = request.get('osm_type'), request.get('osm_id')
+    if osm_type not in ('way', 'relation') or not osm_id or not course_name:
+        return []
+    try:
+        rows = rest('GET', 'course_crosswalk?select=name,gspro_keys,gspro_folder&status=eq.matched'
+                    f'&osm_type=eq.{osm_type}&osm_id=eq.{int(osm_id)}', key=key) or []
+        keys = crosswalk_keys_for_name(rows, course_name)
+    except Exception as error:  # noqa: BLE001
+        print(f'crosswalk lookup skipped: {error}', flush=True)
+        return []
+    if rows:
+        print(f"crosswalk: {osm_type} {osm_id} has {len(rows)} GSPro course(s); linked {keys or 'none'}", flush=True)
+    return keys
 
 
 def name_regex(name: str) -> str:
@@ -169,10 +233,12 @@ def publish_to_storage(request: dict, slug: str, key: str) -> None:
         if (folder / name).exists():
             storage_upload(f'{slug}/{name}', (folder / name).read_bytes(), key)
     aliases = [str(a).strip() for a in receipt.get('gsproAliases') or [] if str(a).strip()]
+    name = receipt.get('courseName') or request['course_name']
+    aliases += crosswalk_keys_for_outline(request, name, key)
     row = {
         'slug': slug,
         'course_id': receipt['courseId'],
-        'name': receipt.get('courseName') or request['course_name'],
+        'name': name,
         'location': receipt.get('location') or request.get('location') or '',
         'gspro_aliases': list(dict.fromkeys(aliases)),
         'package_url': public_url(f'{slug}/course-v1.json'),
@@ -214,10 +280,12 @@ def publish_area_to_storage(request: dict, slug: str, key: str) -> None:
     aliases = [str(a).strip() for a in pkg.get('gsproAliases') or [] if str(a).strip()]
     if request.get('gspro_course_key'):
         aliases.append(request['gspro_course_key'])
+    name = pkg.get('courseName') or request['course_name']
+    aliases += crosswalk_keys_for_outline(request, name, key)
     row = {
         'slug': slug,
         'course_id': pkg['courseId'],
-        'name': pkg.get('courseName') or request['course_name'],
+        'name': name,
         'location': pkg.get('location') or request.get('location') or '',
         'gspro_aliases': list(dict.fromkeys(aliases)),
         'package_url': public_url(f'{slug}/course-area-v1.json'),
@@ -279,12 +347,62 @@ def readable_reason(lines: list[str], limit: int = 400) -> str:
     return tail if len(tail) <= limit else '…' + tail[-(limit - 1):]
 
 
+def reload_lidar_only(request: dict, slug: str, key: str) -> None:
+    """Rebuild only a loaded course's LiDAR package (course-v1-lidar.json). The course itself
+    (holes, greens, hole frames) is downloaded as published and left as it is, so fits saved on
+    players' PCs keep lining up. Built for the 1,075 ft height cap (Dec 2026)."""
+    rid = request['id']
+    patch = lambda **fields: rest('PATCH', f'course_load_requests?id=eq.{rid}', fields, key)  # noqa: E731
+    patch(status='running', slug=slug, started_at=now(), stage='find', stage_index=1,
+          stage_count=len(load_course.STAGES))
+    folder = ROOT / 'public' / 'course-geometry' / slug
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in ('course-v1.json', 'green-detail-v1.json'):
+        try:
+            with urllib.request.urlopen(public_url(f'{slug}/{name}'), timeout=120) as resp:
+                (folder / name).write_bytes(resp.read())
+        except Exception:  # noqa: BLE001 - green detail is optional
+            if name == 'course-v1.json':
+                raise
+    job = {
+        'slug': slug, 'name': request['course_name'], 'location': request.get('location') or '',
+        'lat': request['lat'], 'lon': request['lon'], 'nameRegex': name_regex(request['course_name']),
+        'osmId': request.get('osm_id'), 'osmType': request.get('osm_type'),
+        'gsproAliases': [request['gspro_course_key']] if request.get('gspro_course_key') else [],
+        'reload': True,
+    }
+    report = load_course.load_one(
+        job, skip_import=True, on_stage=lambda name, index, count: patch(stage=name, stage_index=index, stage_count=count))
+    summary = {k: report.get(k) for k in ('ready', 'totalSeconds', 'stages', 'lidar', 'publishedBytes')}
+    summary['reload'] = 'lidar-only'
+    lidar = folder / 'course-v1-lidar.json'
+    if not report['ready'] or not lidar.exists():
+        failed = next((s for s in report['stages'] if not s['ok']), {})
+        patch(status='failed', finished_at=now(), report=summary,
+              error=f"{failed.get('stage', 'reload')} failed: {readable_reason(failed.get('error') or []) or 'see run log'}")
+        return
+    patch(status='publishing', stage='publish', report=summary)
+    lidar_sha = require_valid(lidar)[0]
+    storage_upload(f'{slug}/course-v1-lidar.json', lidar.read_bytes(), key)
+    rest('PATCH', f'loaded_courses?slug=eq.{urllib.parse.quote(slug)}',
+         {'lidar': lidar_trees(lidar), 'lidar_sha256': lidar_sha, 'published_at': now()}, key)
+    patch(status='ready', stage=None, finished_at=now())
+    print(f'reloaded {slug} (LiDAR package only)', flush=True)
+
+
 def work(request: dict, key: str) -> None:
     rid = request['id']
     patch = lambda **fields: rest('PATCH', f'course_load_requests?id=eq.{rid}', fields, key)  # noqa: E731
     slug = request.get('slug') or load_course.slugify(request['course_name'])
-    if ((ROOT / 'public' / 'course-geometry' / slug / 'course-v1-lidar.json').exists() and published(slug)) \
-            or loaded_row_exists(slug, key):
+    # A reload (report {"reload": true}, queued by hand) rebuilds a course that is already loaded,
+    # e.g. the 16 whose heights were capped at 1,075 ft (Dec 2026). Loaded courses only: a course
+    # built into the site is rebuilt through a pull request, never pushed straight to production.
+    reload = bool((request.get('report') or {}).get('reload'))
+    built_in = (ROOT / 'public' / 'course-geometry' / slug / 'course-v1-lidar.json').exists() and published(slug)
+    if reload and not built_in and rest('GET', f'loaded_courses?slug=eq.{urllib.parse.quote(slug)}&select=slug', key=key):
+        reload_lidar_only(request, slug, key)
+        return
+    if built_in or (loaded_row_exists(slug, key) and not reload):
         patch(status='ready', slug=slug, finished_at=now(), stage=None,
               report={'note': 'already loaded'})
         return

@@ -74,6 +74,27 @@ export const muniRawLieForNextShot = (payload: MuniLivePayload): string | null =
 
 const osmCourseCache = new Map<string, CourseId | null>()
 
+/**
+ * Courses built into the site, by the OpenStreetMap element they were built from (their
+ * config/course-geometry/*-v1.json; tools/test-muni-built-in-osm.mjs keeps this in step).
+ * Loaded courses are found in loaded_courses instead.
+ */
+export const BUILT_IN_OSM: Readonly<Record<string, string>> = {
+  'way:293247442': 'arcadia-bluffs',
+  'way:676091202': 'cabot-cliffs',
+  'way:1054726077': 'farmlinks',
+  'way:51854019': 'jefferson-district',
+  'relation:17647608': 'kiawah-island-ocean',
+  'relation:337418': 'muirfield-village',
+  'way:891038975': 'paynes-valley',
+  'relation:3741806': 'pebble-beach',
+  'relation:6209148': 'royal-new-kent',
+  'way:43150786': 'triggs-memorial',
+  'way:245580388': 'trosper',
+  'way:59737644': 'valhalla',
+  'way:27910587': 'wynn',
+}
+
 /** Looper's load of the OpenStreetMap course Muni is playing, if the player has one. Never loads. */
 // Words that say nothing about which course it is.
 const GENERIC_COURSE_WORDS = new Set(['golf', 'club', 'course', 'country', 'the', 'at', 'of', 'and', 'resort', 'gc', 'cc', 'links', 'municipal', 'public'])
@@ -105,7 +126,10 @@ export const looperCourseForMuni = async (payload: MuniLivePayload): Promise<Cou
   const key = `${osm?.type ?? ''}:${osm?.id ?? ''}:${name}`
   if (osmCourseCache.has(key)) return osmCourseCache.get(key) ?? null
   let found: CourseId | null = null
-  if (osm && isSupabaseConfigured()) {
+  const builtIn = osm ? BUILT_IN_OSM[`${osm.type}:${osm.id}`] : undefined
+  const builtInEntry = builtIn ? courseRegistry.find((c) => c.slug === builtIn && c.source !== 'gspro-only') : null
+  if (builtInEntry) found = builtInEntry.id as CourseId
+  if (!found && osm && isSupabaseConfigured()) {
     try {
       const client = await getSupabaseClient()
       const rows = await client.from<Array<{ course_id: string | null; slug: string | null }>>('loaded_courses')

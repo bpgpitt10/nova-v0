@@ -60,6 +60,25 @@ try {
   const [legacy] = archiveRoundsFromRecords([{ ...shot(undefined, undefined), RoundID: 10 }])
   assert.equal(decideRound(legacy.players, brianClaimed).kind, 'mine')
 
+  // A GSPro player belongs to one Looper account (Brian, 30 Nov). On 30 Nov a second account on
+  // Brian's sim auto-claimed "Brian" from a solo round and took 2,773 of his shots.
+  const brianOwned = new Set(['g-b'])
+  // Fresh account, solo round of a player another account owns: not claimed, not asked.
+  const taken = decideRound(solo.players, none, brianOwned)
+  assert.equal(taken.kind, 'not-mine')
+  // Fresh account, two players, one owned elsewhere: only the other is offered.
+  const offered = decideRound(round.players, none, brianOwned)
+  assert.equal(offered.kind, 'ask')
+  assert.deepEqual(offered.players.map((p) => p.key), ['g-m'])
+  // Owned elsewhere and the other said not-me: skipped.
+  assert.equal(decideRound(round.players, mikeNotMe, brianOwned).kind, 'not-mine')
+  // The account's own claim still holds (the database allows only one owner).
+  assert.equal(decideRound(round.players, brianClaimed, brianOwned).kind, 'mine')
+  // A fresh account that said a solo player isn't them doesn't claim them anyway.
+  assert.equal(decideRound(solo.players, new Map([['g-b', { verdict: 'not-mine', name: 'Brian' }]])).kind, 'not-mine')
+  // Nobody else owns the player: unchanged, claimed automatically.
+  assert.equal(decideRound(solo.players, none, new Set(['g-x'])).claim?.key, 'g-b')
+
   console.log('gspro players ok')
 } finally {
   await server.close()

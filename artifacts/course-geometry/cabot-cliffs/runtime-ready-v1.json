@@ -5,7 +5,8 @@
   "courseName": "Cabot Cliffs",
   "greenDetailReady": true,
   "gsproAliases": [
-    "Cabot Cliffs"
+    "Cabot Cliffs",
+    "cabotcliffs_gsp"
   ],
   "location": "Inverside, Nova Scotia",
   "packagePath": "public/course-geometry/cabot-cliffs/course-v1.json",

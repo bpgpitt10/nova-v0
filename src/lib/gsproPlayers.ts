@@ -14,6 +14,8 @@ import { getAllowedUserRecord, getCurrentLooperUser, getSupabaseClient, isSupaba
  * - the account has never claimed anyone and the round has one player: claim them;
  * - every player in it was said not to be this account: skip it;
  * - otherwise ask once, "Which one is you?", and hold the round until answered.
+ * A player another account already claims is never claimed or offered here
+ * (Brian, 30 Nov: a GSPro player belongs to one Looper account).
  * Shots with no name and no id (old records) are kept, as before.
  */
 
@@ -37,18 +39,28 @@ const verdictFor = (player: GsproPlayer, claims: PlayerClaims): PlayerVerdict | 
   return byName ? claims.get(byName)?.verdict ?? null : null
 }
 
-export const decideRound = (players: readonly RoundPlayer[], claims: PlayerClaims): RoundDecision => {
+/**
+ * `ownedElsewhere`: GSPro ids another Looper account has claimed. Those players
+ * count as not this account's: never claimed automatically, never offered.
+ */
+export const decideRound = (
+  players: readonly RoundPlayer[],
+  claims: PlayerClaims,
+  ownedElsewhere: ReadonlySet<string> = new Set(),
+): RoundDecision => {
   const named = players.filter((player) => player.key !== UNKNOWN)
   if (named.length === 0) return { kind: 'mine', keys: new Set([UNKNOWN]), claim: null }
   const mine = named.filter((player) => verdictFor(player, claims) === 'mine')
   if (mine.length > 0) return { kind: 'mine', keys: new Set([UNKNOWN, ...mine.map((player) => player.key)]), claim: null }
+  const open = named.filter((player) => verdictFor(player, claims) == null && !ownedElsewhere.has(player.key))
   const claimedAnyone = [...claims.values()].some((claim) => claim.verdict === 'mine')
-  if (!claimedAnyone && named.length === 1) {
+  // A solo round on a fresh account: claim its player, unless the account said
+  // it isn't them or another account owns them.
+  if (!claimedAnyone && named.length === 1 && open.length === 1) {
     return { kind: 'mine', keys: new Set([UNKNOWN, named[0].key]), claim: named[0] }
   }
-  const open = named.filter((player) => verdictFor(player, claims) == null)
   if (open.length === 0) return { kind: 'not-mine' }
-  return { kind: 'ask', players: named }
+  return { kind: 'ask', players: named.filter((player) => !ownedElsewhere.has(player.key)) }
 }
 
 /** The round with only these players' shots and putts. */
@@ -143,6 +155,22 @@ export const savePlayerVerdicts = async (
   announce()
 }
 
+/** Of these GSPro ids, the ones another account has claimed. Names alone ('name:...') are never checked. */
+export const playersOwnedElsewhere = async (keys: readonly string[]): Promise<ReadonlySet<string>> => {
+  const guids = [...new Set(keys.filter((key) => key !== UNKNOWN && !key.startsWith('name:')))]
+  if (guids.length === 0) return new Set()
+  try {
+    const client = await getSupabaseClient()
+    const result = await client.rpc<string[]>('gspro_players_owned_elsewhere', { guids })
+    if (result.error) throw new Error(result.error.message)
+    return new Set(result.data ?? [])
+  } catch (error) {
+    // The database also refuses a second owner, so a missed check here can't take the player.
+    console.warn('[GSPro players] could not check other accounts\' players.', error)
+    return new Set()
+  }
+}
+
 // ---- Rounds waiting for "which one is you?" --------------------------------
 
 export type PlayerQuestion = {
@@ -208,7 +236,8 @@ export const myPartOfRound = async (
   if (!user || !(await getAllowedUserRecord(user))) return { round, waiting: false }
   const claims = await loadPlayerClaims(user.id)
   pruneQuestions(user.id, claims)
-  const decision = decideRound(round.players, claims)
+  const ownedElsewhere = await playersOwnedElsewhere(round.players.map((player) => player.key))
+  const decision = decideRound(round.players, claims, ownedElsewhere)
   if (decision.kind === 'ask') {
     askAboutRound(user.id, round, decision.players)
     return { round: null, waiting: true }
@@ -223,9 +252,16 @@ export const myPartOfRound = async (
     ...others.map((player) => ({ player, verdict: 'not-mine' as const })),
   ]
   if (verdicts.length) {
-    await savePlayerVerdicts(user.id, verdicts).catch((error) => {
+    const saved = await savePlayerVerdicts(user.id, verdicts).then(() => true, (error) => {
       console.warn('[GSPro players] claims not saved yet; will retry.', error)
+      return false
     })
+    // The automatic claim was refused (another account took this player in the
+    // meantime): don't keep their shots on this account.
+    if (!saved && decision.claim && !decision.claim.key.startsWith('name:')) {
+      const recheck = await playersOwnedElsewhere([decision.claim.key])
+      if (recheck.has(decision.claim.key)) return { round: null, waiting: false }
+    }
   }
   const mine = roundForPlayers(round, decision.keys)
   return { round: mine.shots.length > 0 ? mine : null, waiting: false }
@@ -288,6 +324,9 @@ export const knownGsproPlayers = async (): Promise<{ key: string; name: string |
 export const chooseMyGsproPlayer = async (playerKey: string) => {
   const user = await getCurrentLooperUser()
   if (!user) return
+  if ((await playersOwnedElsewhere([playerKey])).has(playerKey)) {
+    throw new Error('That GSPro player belongs to another Looper account.')
+  }
   const known = await knownGsproPlayers()
   await savePlayerVerdicts(user.id, known.map((player) => ({
     player: { key: player.key, name: player.name },

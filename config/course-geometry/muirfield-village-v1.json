@@ -5,7 +5,8 @@
   "location": "Dublin, OH",
   "slug": "muirfield-village",
   "gsproAliases": [
-    "Muirfield Village Golf Club"
+    "Muirfield Village Golf Club",
+    "MuirfieldVillage_GSP"
   ],
   "osmCourseElement": {
     "type": "relation",

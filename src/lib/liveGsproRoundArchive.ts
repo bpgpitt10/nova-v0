@@ -1,3 +1,5 @@
+import { refreshGsproVersion } from '../adapters/gsproVersionWatch'
+import { gsproVersionAt } from './gsproVersion'
 import {
   archiveRoundsFromRecords,
   readBrowserGsproCourseRoundArchive,
@@ -21,6 +23,7 @@ import { myPartOfRound } from './gsproPlayers'
 import { syncRoundSettingsToCloud } from './roundSettings'
 import type { Club } from './bagConfig'
 import { loadSavedSessions } from './sessions'
+import { loadQuickBagPrior } from './quickBagStore'
 import {
   clearArmedLiveClub,
   inferClubForGsproShot,
@@ -55,6 +58,8 @@ export type ArchivedGsproCourseShot = BrowserGsproCourseArchiveShot & {
   modelBasis?: ModelBasis | null
   /** The chip or wedge card on screen when it was hit (live shots only); saved into raw_metrics.shownCard. */
   shownCard?: ShownShortGameCard | null
+  /** The GSPro version it was hit on (lib/gsproVersion), when Looper could tell; saved into raw_metrics.gsproVersion. */
+  gsproVersion?: string | null
 }
 
 export type ArchivedGsproRound = {
@@ -203,7 +208,15 @@ const archivedFromIncoming = (
   modelBasis: prior?.modelBasis ?? null,
   clubInference: prior?.clubInference ?? null,
   shownCard: prior?.shownCard ?? null,
+  // Once known it stays (another browser may have saved it); else the version GSPro was on when the shot was first seen.
+  gsproVersion: prior?.gsproVersion ?? savedGsproVersion(prior?.rawMetrics) ?? savedGsproVersion(incoming.rawMetrics)
+    ?? gsproVersionAt(prior?.observedAt ?? observedAt),
 })
+
+const savedGsproVersion = (rawMetrics: unknown): string | null => {
+  const value = rawMetrics && typeof rawMetrics === 'object' ? (rawMetrics as { gsproVersion?: unknown }).gsproVersion : null
+  return typeof value === 'string' && value ? value : null
+}
 
 export const upsertLiveGsproRoundArchive = ({
   roundId,
@@ -312,6 +325,7 @@ const annotateNewShots = ({
   if (newShots.length === 0) return { round, changed: false, consumedArmedClub: false }
 
   const sessions = loadSavedSessions()
+  const quickBag = loadQuickBagPrior()
   const armed = allowArm ? loadArmedLiveClub() : null
   const usableArmed = armed && isFreshArmedSelection(armed.armedAt, observedAt) ? armed : null
   if (armed && !usableArmed) clearArmedLiveClub()
@@ -324,7 +338,7 @@ const annotateNewShots = ({
   const shots = round.shots.map((archived) => {
     if (!orderedNewKeys.has(archived.key)) return archived
     const raw = rawShotPayload(archived)
-    const inference = inferClubForGsproShot(sessions, raw, observedAt)
+    const inference = inferClubForGsproShot(sessions, raw, observedAt, quickBag)
     const shouldApplyArm = mayConsumeArm && usableArmed != null
     if (shouldApplyArm) {
       mayConsumeArm = false
@@ -460,7 +474,11 @@ export const shotUploadBatches = (
     back_spin_rpm: shot.backSpinRpm,
     side_spin_rpm: shot.sideSpinRpm,
     gspro_club_index: shot.gsproClubIndex,
-    raw_metrics: shot.shownCard ? { ...shot.rawMetrics, shownCard: shot.shownCard } : shot.rawMetrics,
+    raw_metrics: {
+      ...shot.rawMetrics,
+      ...(shot.shownCard ? { shownCard: shot.shownCard } : {}),
+      ...(shot.gsproVersion ? { gsproVersion: shot.gsproVersion } : {}),
+    },
     inferred_club: shot.clubInference?.predictedClub ?? null,
     inference_confidence: shot.clubInference?.confidence ?? null,
     inference_alternatives: shot.clubInference?.alternatives ?? [],
@@ -578,6 +596,8 @@ export const ingestCompanionRoundBacklog = async (nowMs = Date.now()) => {
   backlogBusy = true
   try {
     if (!(await isCompanionGsproFilesAvailable())) return { rounds: 0 }
+    // Which GSPro version is running and since when, before the shots are filed (each carries it).
+    await refreshGsproVersion()
     const user = await getCurrentLooperUser()
     if (!user || !(await getAllowedUserRecord(user))) return { rounds: 0 }
 
