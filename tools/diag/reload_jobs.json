@@ -1,0 +1,30 @@
+{
+ "royal-lytham": {
+  "kind": "area-reload",
+  "name": "Royal Lytham and St Annes Golf Club",
+  "location": "Lytham St Annes, England",
+  "lat": 53.749,
+  "lon": -3.019,
+  "nameRegex": "Royal.*Lytham"
+ },
+ "st-andrews-old-course": {
+  "kind": "area-reload",
+  "name": "St Andrews Old Course",
+  "location": "St Andrews, Scotland",
+  "lat": 56.343,
+  "lon": -2.803,
+  "nameRegex": "Old.*Course",
+  "osmId": 1019045811,
+  "osmType": "way"
+ },
+ "carnoustie-championship": {
+  "kind": "area-reload",
+  "name": "Carnoustie Championship Course",
+  "location": "Carnoustie, Scotland",
+  "lat": 56.4975,
+  "lon": -2.72,
+  "nameRegex": "Carnoustie.*Championship",
+  "osmId": 1459805268,
+  "osmType": "way"
+ }
+}
