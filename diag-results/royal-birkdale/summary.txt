@@ -1,0 +1,6 @@
+== royal-birkdale (area-reload)
+  terrain source: ea-1m; validate ok: True
+  new code vs production code, same inputs: 1 grids, 774363 cells: identical 99.9598%, changed 85, empty-vs-filled 226, biggest change 3299.7 ft
+  spike cells: live 0, production code 84, new code 0
+  greens: live 64, new 64; courseId kept: True; aliases kept: True
+  new vs live: 1 grids, 774363 cells: identical 1.2533%, changed 764396, empty-vs-filled 262, biggest change 51.7 ft

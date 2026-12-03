@@ -1,0 +1,6 @@
+== greywolf-golf-course (area-reload)
+  terrain source: nrcan-hrdem; validate ok: True
+  new code vs production code, same inputs: 1 grids, 925857 cells: identical 45.7536%, changed 449, empty-vs-filled 501795, biggest change 7714.8 ft
+  spike cells: live 317, production code 0, new code 0
+  greens: live 19, new 19; courseId kept: True; aliases kept: True
+  new vs live: 1 grids, 0 cells: identical 0.0000%, changed 0, empty-vs-filled 0, biggest change 0.0 ft, 1 grids differ in size

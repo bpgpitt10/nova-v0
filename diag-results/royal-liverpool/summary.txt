@@ -1,0 +1,6 @@
+== royal-liverpool (area-reload)
+  terrain source: ea-1m; validate ok: True
+  new code vs production code, same inputs: 1 grids, 1189881 cells: identical 99.9924%, changed 1, empty-vs-filled 89, biggest change 2099.7 ft
+  spike cells: live 0, production code 1, new code 0
+  greens: live 41, new 41; courseId kept: True; aliases kept: True
+  new vs live: 1 grids, 1189881 cells: identical 0.8549%, changed 1179653, empty-vs-filled 56, biggest change 25.7 ft

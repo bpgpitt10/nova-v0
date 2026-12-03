@@ -1,0 +1,3 @@
+== pasatiempo (holes-same)
+  new code vs production code, same inputs: 18 grids, 630736 cells: identical 100.0000%, changed 0, empty-vs-filled 0, biggest change 0.0 ft
+  new vs live (data sources may have moved since it was built): 18 grids, 630736 cells: identical 19.3125%, changed 508925, empty-vs-filled 0, biggest change 29.8 ft

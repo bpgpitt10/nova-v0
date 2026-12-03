@@ -1,0 +1,6 @@
+== cape-kidnappers (area-reload)
+  terrain source: linz-1m; validate ok: True
+  new code vs production code, same inputs: 1 grids, 1080891 cells: identical 99.9650%, changed 97, empty-vs-filled 281, biggest change 3254.3 ft
+  spike cells: live 93, production code 93, new code 0
+  greens: live 20, new 20; courseId kept: True; aliases kept: True
+  new vs live: 1 grids, 1080891 cells: identical 99.9650%, changed 97, empty-vs-filled 281, biggest change 3254.3 ft

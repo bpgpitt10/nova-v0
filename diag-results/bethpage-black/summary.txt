@@ -1,0 +1,7 @@
+== bethpage-black (area-same)
+  new build attempt 1 failed: [["  File \"/home/runner/work/nova-v0/nova-v0/tools/course_model/find_course.py\", line 227, in find", "    near = parse_candidates(query(", "                            ^^^^^^", "  File \"/home/runner/work/nova-v0/nova-v0/tools/course_model/find_course.py\", line 58, in overpass", "    raise Runtim
+  terrain source: usgs-3dep; validate ok: True
+  new code vs production code, same inputs: 1 grids, 1265507 cells: identical 100.0000%, changed 0, empty-vs-filled 0, biggest change 0.0 ft
+  spike cells: live 0, production code 0, new code 0
+  greens: live 96, new 96; courseId kept: True; aliases kept: True
+  new vs live: 1 grids, 1265507 cells: identical 42.9210%, changed 722339, empty-vs-filled 0, biggest change 36.8 ft

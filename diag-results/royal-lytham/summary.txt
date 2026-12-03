@@ -1,0 +1,6 @@
+== royal-lytham (area-reload)
+  terrain source: ea-1m; validate ok: True
+  new code vs production code, same inputs: 1 grids, 1187121 cells: identical 99.9611%, changed 79, empty-vs-filled 383, biggest change 3066.0 ft
+  spike cells: live 0, production code 79, new code 0
+  greens: live 38, new 38; courseId kept: True; aliases kept: True
+  new vs live: 1 grids, 1187121 cells: identical 1.8535%, changed 1152842, empty-vs-filled 12276, biggest change 50.4 ft
