@@ -4,8 +4,8 @@ A grid is two files:
   <name>.json      header (CRS, origin, pixel size, scale, nodata, provenance)
   <name>.i16.gz    gzip of little-endian int16 rows, top row first
 
-Values are stored as round((value - offset) / scale), offset being the grid's lowest
-value (0 for older grids), so a 1 cm DEM fits int16 at any altitude. Only numpy is needed to read it,
+Values are stored as round((value - offset) / scale), offset being the middle of the
+grid's range (0 for older grids), so a 1 cm DEM fits int16 at any altitude. Only numpy is needed to read it,
 so the grid can be inspected anywhere without GDAL.
 """
 from __future__ import annotations
@@ -38,9 +38,11 @@ def save_grid(
         bad |= nodata_mask
     # Stored relative to the grid's lowest value, so heights far above sea level fit int16
     # (before Dec 2026 a 1 cm DEM capped at 327.67 m and flattened Wynn, Trosper and 14 more).
+    # Centred on the middle of the grid's range, so int16 holds +-327 m at 1 cm either side: a
+    # 1 cm DEM spanning up to 655 m (Oak Quarry's box spans 377 m).
     good = ~bad
-    offset = float(np.floor(np.min(arr[good]))) if good.any() else 0.0
-    if not (np.isfinite(offset) and offset > 0):
+    offset = float(np.floor((np.min(arr[good]) + np.max(arr[good])) / 2)) if good.any() else 0.0
+    if not np.isfinite(offset):
         offset = 0.0
     q = np.round((arr - offset) / scale)
     over = good & ((q < -32767) | (q > 32767))
