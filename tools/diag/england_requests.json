@@ -1,0 +1,6 @@
+[
+ {"name": "Royal Birkdale Golf Club", "slug": "royal-birkdale", "location": "Southport, England", "lat": 53.6217, "lon": -3.0325, "nameRegex": "Royal.*Birkdale", "osmId": 25720345, "osmType": "way", "mode": "area", "reload": true},
+ {"name": "Royal Liverpool Golf Club", "slug": "royal-liverpool", "location": "Hoylake, England", "lat": 53.3832, "lon": -3.1907, "nameRegex": "Royal.*Liverpool", "osmId": 155010530, "osmType": "way", "mode": "area", "reload": true},
+ {"name": "Royal Lytham and St Annes Golf Club", "slug": "royal-lytham", "location": "Lytham St Annes, England", "lat": 53.749, "lon": -3.019, "nameRegex": "Royal.*Lytham", "mode": "area", "reload": true},
+ {"name": "Royal St Georges", "slug": "royal-st-georges", "location": "Sandwich, England", "lat": 51.276, "lon": 1.386, "nameRegex": "Royal.*Georges", "osmId": 24494194, "osmType": "way", "mode": "area", "reload": true}
+]

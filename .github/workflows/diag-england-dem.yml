@@ -1,0 +1,16 @@
+name: diag-england-dem
+on:
+  push:
+    branches: [diag-england-dem]
+jobs:
+  dry-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements-course-geometry.txt numpy scipy scikit-image matplotlib affine 'laspy[lazrs]' >/dev/null
+      - run: python tools/course_model/load_course.py --requests tools/diag/england_requests.json || true
+      - run: python tools/diag/england_compare.py
