@@ -46,14 +46,8 @@ try {
   }
   const SEA = 'sea-island-seaside-course-st-simons-island-ga'
   const spots = [
-    [SEA, 6, 'tee', 166, [-4.9, 14.1], 'neil', 'LW', '3.41 strokes'],
-    [SEA, 3, 'tee', 200, [-0.65, -10.4], 'neil', 'PW', ''],
-    [SEA, 17, 'tee', 174, [-2.3, 16.7], 'neil', 'GW', ''],
-    [SEA, 12, 'tee', 208, [-0.6, -1.3], 'neil', '9i', ''],
-    [SEA, 7, 'tee', 526, [-1.5, 49.6], 'neil', 'PW', ''],
-    [SEA, 13, 'tee', 392, [-2.07, -9.85], 'neil', '6i aim +97', ''],
-    [SEA, 9, 'tee', 416, [0.78, -7.38], 'neil', 'GW', ''],
-    [SEA, 18, 'tee', 441, [-3.0, 30.8], 'neil', '3W', ''],
+    [SEA, 6, 'tee', 166, [-4.9, 14.1], 'neil', 'LW 107/-23.3/3.41, SW 123.8/-26.8/3.50', ''],
+    [SEA, 13, 'tee', 392, [-2.07, -9.85], 'neil', '6i 194.5/+97/3.80', ''],
   ]
   const NOW = Date.parse('2026-12-01T12:00:00Z')
   const pct = (n, of) => `${Math.round((n / Math.max(1, of)) * 100)}%`.padStart(4)
@@ -106,16 +100,17 @@ try {
     const tz = estimateGreywolfTerrain(hole, ball), pz = estimateGreywolfTerrain(hole, pin)
     const gpz = gd ? sampleCourseGreenElevation(gd, pin) : null
     console.log(`    heights: ball ${tz?.elevationFt?.toFixed(1)} (${tz?.source})  pin terrain ${pz?.elevationFt?.toFixed(1)}  pin green-detail ${gpz?.toFixed(1)}  green-detail loaded ${Boolean(gd)}`)
-    for (const [label, withGreen] of [['worker, no green heights', false], ['worker, green heights', true]]) {
+    for (const [ud, lr] of [[0, 0], [-6, 0], [-12, 0], [-20, 0], [6, 0], [0, 8], [0, -8], [0, 15], [-12, 8], [-12, -8], [-20, 12], [-20, -12]]) {
       const out = await new Promise((resolve) => {
         globalThis.self.postMessage = resolve
         globalThis.self.onmessage({ data: { sessions: [], hole, ball, target: liveTarget(hole, ball, pin), nowMs: NOW,
           environment: { quickBag: bags[bagName], windMph: 0, windRelativeDeg: 0, elevationDeltaFt: pz && tz ? pz.elevationFt - tz.elevationFt : null,
             elevationSource: 'target terrain', airAltitudeFt: 0, surfaceOverride: surface, shotOrigin: surface === 'tee' ? 'tee' : 'non-tee',
-            exactPinLocalYds: pin, greenDetail: withGreen ? gd : null } } })
+            lieUpDownDeg: ud, lieLeftRightDeg: lr, lieSource: 'test',
+            exactPinLocalYds: pin, greenDetail: gd } } })
       })
-      const ev = (out.evaluations ?? []).slice().sort((a, b) => (a.decisionRank ?? 99) - (b.decisionRank ?? 99)).slice(0, 5)
-      console.log(`    ${label}: ` + ev.map((e) => `${e.club} ${nextStateValueForAimCandidate(e.bestCandidate)?.expectedFutureStrokes?.toFixed(2)} aim ${e.bestCandidate?.aimOffsetYds} dz ${e.landingElevation?.deltaFt?.toFixed?.(1) ?? e.bestCandidate?.environment?.elevationDeltaFt ?? '?'}`).join(' | ') + (out.error ? ' ERROR ' + out.error : ''))
+      const ev = (out.evaluations ?? []).slice().sort((a, b) => (a.decisionRank ?? 99) - (b.decisionRank ?? 99)).slice(0, 4)
+      console.log(`    lie up/down ${ud} left/right ${lr}: ` + ev.map((e) => `${e.club} ${Math.round(e.modeledCarryYds ?? 0)}/${Math.round(e.bestCandidate?.aimOffsetYds ?? 0)}/${nextStateValueForAimCandidate(e.bestCandidate)?.expectedFutureStrokes?.toFixed(2)}`).join(' | ') + (out.error ? ' ERROR ' + out.error : ''))
     }
   }
 } finally {
