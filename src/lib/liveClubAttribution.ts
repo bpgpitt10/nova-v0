@@ -604,19 +604,41 @@ export const noteShownShortGameCard = (card: ShownShortGameCard) => {
   if (shownCards.length > SHOWN_KEEP) shownCards.splice(0, shownCards.length - SHOWN_KEEP)
 }
 
-/** The chip or wedge card on screen just before `observedAt`, by the same rules as the recommendation. */
+/** How close (yd) a card's distance must be to a spot's distance to count as that spot's card. */
+const CARD_SPOT_MATCH_YDS = 1.5
+
+const isFiniteNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value)
+
+/**
+ * The chip or wedge card on screen just before `observedAt`, by the same rules as the recommendation.
+ *
+ * GSPro's shot record reaches Looper a second or two after the ball stops, and by then Live Caddie
+ * may already show the card for the spot the ball came to rest on. Pass the shot's own distances
+ * (`landedDistanceYds`: to the pin where it finished; `startDistanceYds`: where it was hit from, when
+ * known) and a card for the finishing spot is passed over, so the shot keeps the card it was hit with
+ * (4 Dec: about a third of saved cards were the next spot's, e.g. a 253 yd drive saved a 27 yd bump).
+ */
 export const shownShortGameCardBefore = (
   observedAt: string,
   notBefore: string | null = null,
   samples: readonly ShownShortGameCard[] = shownCards,
+  shot: { landedDistanceYds?: number | null; startDistanceYds?: number | null } = {},
 ): ShownShortGameCard | null => {
   const at = Date.parse(observedAt)
   if (!Number.isFinite(at)) return null
   const floor = notBefore ? Date.parse(notBefore) : Number.NEGATIVE_INFINITY
+  const landed = shot.landedDistanceYds
+  const start = shot.startDistanceYds
+  const isLandedSpotCard = (card: ShownShortGameCard) =>
+    isFiniteNumber(landed) && isFiniteNumber(card.distanceYds)
+    && Math.abs(card.distanceYds - landed) <= CARD_SPOT_MATCH_YDS
+    && !(isFiniteNumber(start) && Math.abs(card.distanceYds - start) <= CARD_SPOT_MATCH_YDS)
   for (let index = samples.length - 1; index >= 0; index -= 1) {
     const seen = Date.parse(samples[index].seenAt)
     if (!Number.isFinite(seen) || seen > at) continue
     if (at - seen > SHOWN_MAX_AGE_MS || seen < floor) return null
+    if (isLandedSpotCard(samples[index])) continue
     return samples[index]
   }
   return null
