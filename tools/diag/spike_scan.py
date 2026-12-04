@@ -30,23 +30,14 @@ def scan(name, pkg):
         spikes += int(deep.sum())
         worst = min(worst, float(v.min() - floor))
         sources.add(str(t.get('source') or t.get('sourceResolutionMeters')))
+        print(f'   heights ft: min {v.min():.0f}  median {np.median(v):.0f}  max {v.max():.0f}  spread {v.max()-v.min():.0f}')
     flag = 'SPIKES' if spikes else 'ok'
     print(f'{flag:6} {name:45} cells {spikes:6}  deepest {worst:9.0f} ft below 1st pct  {sorted(sources)}')
     return spikes
 
 
-items = json.loads(Path('tools/diag/packages.json').read_text())
 bad = 0
-for kind, slug in items:
-    if kind == 'area':
-        continue  # scanned already
-    for fname in ('course-v1-lidar.json',):
-        try:
-            pkg = json.loads(urllib.request.urlopen(STORE.format(slug, fname), timeout=120).read())
-        except Exception as exc:
-            print(f'skip   {slug}/{fname}: {exc}')
-            continue
-        bad += scan(f'lidar:{slug}', pkg) > 0
-for path in []:
-    bad += scan(f'built-in:{path.parent.name}/{path.name}', json.loads(path.read_text())) > 0
+for slug in ('paiute-snow-mountain-area',):
+    pkg = json.loads(urllib.request.urlopen(STORE.format(slug, 'course-area-v1.json'), timeout=120).read())
+    bad += scan(f'area:{slug}', pkg) > 0
 print('packages with spikes:', bad)
