@@ -310,6 +310,18 @@ const isFreshArmedSelection = (armedAt: string, observedAt: string) => {
   return observedMs >= armedMs && observedMs - armedMs <= ARMED_CLUB_MAX_AGE_MS
 }
 
+/** Distance to the pin where `shot` was hit from: the previous stroke's finish on the same hole, when Looper has it. */
+export const startDistanceYds = (
+  shots: readonly BrowserGsproCourseArchiveShot[],
+  shot: BrowserGsproCourseArchiveShot,
+): number | null => {
+  if (shot.holeShot == null || shot.holeShot <= 1) return null
+  const previous = shots.find((other) => other.holeNumber === shot.holeNumber
+    && other.holeShot === (shot.holeShot as number) - 1
+    && other.player?.key === shot.player?.key)
+  return finiteOrNull(previous?.distanceToPinYds)
+}
+
 const annotateNewShots = ({
   round,
   newShots,
@@ -352,8 +364,12 @@ const annotateNewShots = ({
       ? shownRecommendationBefore(observedAt)
       : null
     // The chip or wedge card, whether or not a club was armed: what it expected this shot to do.
+    // Not the card for where this shot finished, which may already be up when GSPro's record arrives.
     const shownCard = allowArm && archived.startingSurfaceRaw !== 5 && archived.shownCard == null
-      ? shownShortGameCardBefore(observedAt)
+      ? shownShortGameCardBefore(observedAt, null, undefined, {
+        landedDistanceYds: archived.distanceToPinYds,
+        startDistanceYds: startDistanceYds(round.shots, archived),
+      })
       : null
 
     const next: ArchivedGsproCourseShot = {
