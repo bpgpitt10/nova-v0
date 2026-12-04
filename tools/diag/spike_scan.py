@@ -38,13 +38,15 @@ def scan(name, pkg):
 items = json.loads(Path('tools/diag/packages.json').read_text())
 bad = 0
 for kind, slug in items:
-    fname = 'course-area-v1.json' if kind == 'area' else 'course-v1.json'
-    try:
-        pkg = json.loads(urllib.request.urlopen(STORE.format(slug, fname), timeout=120).read())
-    except Exception as exc:
-        print(f'skip   {slug}: {exc}')
-        continue
-    bad += scan(f'{kind}:{slug}', pkg) > 0
+    if kind == 'area':
+        continue  # scanned already
+    for fname in ('course-v1-lidar.json',):
+        try:
+            pkg = json.loads(urllib.request.urlopen(STORE.format(slug, fname), timeout=120).read())
+        except Exception as exc:
+            print(f'skip   {slug}/{fname}: {exc}')
+            continue
+        bad += scan(f'lidar:{slug}', pkg) > 0
 for path in []:
     bad += scan(f'built-in:{path.parent.name}/{path.name}', json.loads(path.read_text())) > 0
 print('packages with spikes:', bad)
