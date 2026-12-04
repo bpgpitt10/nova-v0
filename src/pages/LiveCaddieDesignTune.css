@@ -4,7 +4,7 @@
 
 /* Make the aim instruction unmistakable without introducing an emoji/icon font. */
 .live-aim-hero::before {
-  content: '◎  AIM · ';
+  content: '◎  ';
   color: #d7b52d;
   font-size: 0.54em;
   font-weight: 800;
@@ -602,4 +602,58 @@
 
 .live-condition-after-landing small {
   color: #7f9785 !important;
+}
+
+/* Subtraction pass (Brian, 3 Dec). */
+/* "136 yd · plays like 161" under the club name. */
+.live-club-hero .live-plays-like {
+  display: block;
+  margin-top: 4px;
+  color: #d7b52d;
+  font-size: clamp(18px, 1.45vw, 24px);
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1.2;
+}
+
+/* The aim reads "◎ Aim 16 yd right of the left bunker": one row most of the time. */
+@media (min-width: 1260px) {
+  .live-decision-card .live-aim-hero {
+    font-size: clamp(19px, 1.5vw, 25px) !important;
+  }
+}
+
+/* Factor rows: the gray explanation shows on hover, unless something is missing. */
+.live-condition-row {
+  position: relative;
+}
+
+.live-condition-row > small.is-hover-detail {
+  position: absolute;
+  top: calc(100% - 6px);
+  right: 12px;
+  left: 12px;
+  z-index: 5;
+  margin: 0 !important;
+  padding: 7px 10px;
+  border: 1px solid rgba(116, 140, 112, 0.45);
+  border-radius: 7px;
+  background: #0d1a12;
+  color: #cfd8cd !important;
+  white-space: normal;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.live-condition-row:hover > small.is-hover-detail,
+.live-condition-row:focus-within > small.is-hover-detail,
+.live-condition-row:focus > small.is-hover-detail {
+  opacity: 1;
+}
+
+@media (min-width: 1260px) {
+  .live-condition-rows {
+    grid-auto-rows: minmax(44px, auto) !important;
+  }
 }
