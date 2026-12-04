@@ -1,0 +1,18 @@
+name: diag-seaside
+on:
+  push:
+    branches: [diag-seaside]
+    paths: ['tools/diag/**', '.github/workflows/diag-seaside.yml']
+permissions:
+  contents: write
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/diag/seaside_dump.py
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add diag-results && git commit -m "Throwaway: Seaside package without terrain" && git push origin HEAD:diag-seaside
