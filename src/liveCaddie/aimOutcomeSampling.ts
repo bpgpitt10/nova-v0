@@ -342,6 +342,7 @@ export const sampleModeledAimDistribution = ({
   landingTransform,
   flightCheck,
   shotDraws,
+  keepOneIn,
 }: {
   hole: CourseHoleGeometry
   ball: CoursePointYds
@@ -365,6 +366,13 @@ export const sampleModeledAimDistribution = ({
    * replace the bell curve; carry/lateral sigmas still size the map's rings.
    */
   shotDraws?: readonly ShotDraw[] | null
+  /**
+   * Screening: play 1 shot in this many (a quick look at a line before the full cloud). The
+   * player's own draws are laid out shot by shot, so every Nth keeps each shot's share; the
+   * bell curve's are a low-discrepancy sequence in mirrored pairs, so its start is itself a
+   * centered, even cloud.
+   */
+  keepOneIn?: number
 }): {
   distribution: AimSurfaceDistribution
   meanCarryLanding: CoursePointYds
@@ -393,9 +401,10 @@ export const sampleModeledAimDistribution = ({
     typeof totalSigmaYds === 'number' && Number.isFinite(totalSigmaYds) && totalSigmaYds > 0
       ? totalSigmaYds
       : carrySigmaYds
+  const thin = typeof keepOneIn === 'number' && keepOneIn > 1 ? Math.floor(keepOneIn) : 1
   const draws: readonly ShotDraw[] = shotDraws && shotDraws.length > 0
-    ? shotDraws
-    : STANDARDIZED_SAMPLES.map(({ carryZ, lateralZ }) => {
+    ? (thin > 1 ? shotDraws.filter((_, index) => index % thin === 0) : shotDraws)
+    : (thin > 1 ? STANDARDIZED_SAMPLES.slice(0, Math.max(2, 2 * Math.floor(STANDARDIZED_SAMPLES.length / thin / 2))) : STANDARDIZED_SAMPLES).map(({ carryZ, lateralZ }) => {
         const carry = Math.max(0, carryMeanYds + carryZ * carrySigmaYds)
         // Use the same longitudinal quantile for carry and total so the modeled
         // rollout does not invent an independent second source of shot-length noise.

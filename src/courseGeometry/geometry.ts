@@ -221,7 +221,100 @@ const insideGsproPolygon = (point: CoursePointYds, polygon: CoursePolygonYds) =>
   return raster.cells[row * raster.width + col] === 1
 }
 
+// One recommendation classifies a quarter of a million landings on the same hole, and each one
+// walked every surface (30 Nov: a third of the wait). Away from every outline the answer can't
+// change, so the hole is cut into SURFACE_GRID_YDS cells: a cell no outline comes near gives one
+// answer for every point in it (worked out once, at its middle); a cell an outline touches is
+// still worked out point by point. The answers are the same as before, to the last point.
+const SURFACE_GRID_YDS = 2
+const SURFACE_GRID_MAX_CELLS = 2_000_000
+const GRID_UNSEEN = 0
+const GRID_NEAR_OUTLINE = 1
+type SurfaceGrid = {
+  minX: number; minY: number; cols: number; rows: number
+  /** GRID_UNSEEN, GRID_NEAR_OUTLINE, or 2 + the index of the cell's one answer. */
+  cells: Uint16Array
+  answers: SurfaceClassificationResult[]
+}
+const surfaceGrids = new WeakMap<CourseHoleGeometry['surfaces'], SurfaceGrid | null>()
+
+const buildSurfaceGrid = (surfaces: CourseHoleGeometry['surfaces']): SurfaceGrid | null => {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+  for (const surface of surfaces) {
+    for (const polygon of surface.polygons) {
+      for (const [x, y] of polygon) {
+        if (x < minX) minX = x
+        if (x > maxX) maxX = x
+        if (y < minY) minY = y
+        if (y > maxY) maxY = y
+      }
+    }
+  }
+  if (!Number.isFinite(minX)) return null
+  // A margin of cells all round, so the outermost outlines have neighbors to mark.
+  minX -= 2 * SURFACE_GRID_YDS
+  minY -= 2 * SURFACE_GRID_YDS
+  const cols = Math.ceil((maxX - minX) / SURFACE_GRID_YDS) + 3
+  const rows = Math.ceil((maxY - minY) / SURFACE_GRID_YDS) + 3
+  if (cols * rows > SURFACE_GRID_MAX_CELLS) return null
+  const cells = new Uint16Array(cols * rows)
+  // Walk every outline in steps well under a cell and mark the cell and the eight round it: any
+  // cell an outline crosses is then marked, with room for GSPro's half-yard raster (its edge sits
+  // up to 0.71 yd off the outline) and for the on-the-line tolerance.
+  const step = SURFACE_GRID_YDS / 4
+  for (const surface of surfaces) {
+    for (const polygon of surface.polygons) {
+      for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+        const ax = polygon[j][0], ay = polygon[j][1]
+        const dx = polygon[i][0] - ax, dy = polygon[i][1] - ay
+        const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / step))
+        for (let k = 0; k <= steps; k += 1) {
+          const col = Math.floor((ax + (dx * k) / steps - minX) / SURFACE_GRID_YDS)
+          const row = Math.floor((ay + (dy * k) / steps - minY) / SURFACE_GRID_YDS)
+          for (let r = row - 1; r <= row + 1; r += 1) {
+            if (r < 0 || r >= rows) continue
+            for (let c = col - 1; c <= col + 1; c += 1) {
+              if (c >= 0 && c < cols) cells[r * cols + c] = GRID_NEAR_OUTLINE
+            }
+          }
+        }
+      }
+    }
+  }
+  return { minX, minY, cols, rows, cells, answers: [] }
+}
+
 export function classifyPoint(
+  hole: CourseHoleGeometry,
+  point: CoursePointYds,
+): SurfaceClassificationResult {
+  let grid = surfaceGrids.get(hole.surfaces)
+  if (grid === undefined) {
+    grid = buildSurfaceGrid(hole.surfaces)
+    surfaceGrids.set(hole.surfaces, grid)
+  }
+  if (!grid) return classifyPointExact(hole, point)
+  const col = Math.floor((point[0] - grid.minX) / SURFACE_GRID_YDS)
+  const row = Math.floor((point[1] - grid.minY) / SURFACE_GRID_YDS)
+  // Off the grid no outline is near either, but that ground is rare: work it out.
+  if (!(col >= 0 && row >= 0 && col < grid.cols && row < grid.rows)) return classifyPointExact(hole, point)
+  const index = row * grid.cols + col
+  const state = grid.cells[index]
+  if (state === GRID_NEAR_OUTLINE) return classifyPointExact(hole, point)
+  if (state !== GRID_UNSEEN) return grid.answers[state - 2]
+  const answer = classifyPointExact(hole, [grid.minX + (col + 0.5) * SURFACE_GRID_YDS, grid.minY + (row + 0.5) * SURFACE_GRID_YDS])
+  // Cells of the same surface share one answer object (a hole has a few dozen surfaces, not 65,000).
+  let slot = grid.answers.findIndex((known) => known.surfaceId === answer.surfaceId && known.kind === answer.kind)
+  if (slot < 0) {
+    if (grid.answers.length >= 65_000) return classifyPointExact(hole, point)
+    slot = grid.answers.push(answer) - 1
+  }
+  grid.cells[index] = slot + 2
+  return grid.answers[slot]
+}
+
+/** The surface under a point, worked out against every outline (classifyPoint gives the same answer, faster). */
+export function classifyPointExact(
   hole: CourseHoleGeometry,
   point: CoursePointYds,
 ): SurfaceClassificationResult {
