@@ -44,23 +44,28 @@ type LandingElevationAwareEvaluation = ClubAimEvaluation & {
 const finite = (value: number | null | undefined): value is number =>
   typeof value === 'number' && Number.isFinite(value)
 
-const signedYards = (value: number | null | undefined) =>
-  finite(value) ? `${value >= 0 ? '+' : ''}${value.toFixed(1)} yd` : '—'
+// Whole yards (Brian, 3 Dec): tenths read as precision nobody plays off.
+const signedYards = (value: number | null | undefined) => {
+  if (!finite(value)) return '—'
+  const yds = Math.round(value)
+  return yds === 0 ? '0 yd' : `${yds > 0 ? '+' : '−'}${Math.abs(yds)} yd`
+}
 
 const lateralYards = (value: number | null | undefined) => {
   if (!finite(value)) return '—'
-  if (Math.abs(value) < 0.05) return '0.0 yd'
-  return `${Math.abs(value).toFixed(1)} yd ${value > 0 ? 'R' : 'L'}`
+  const yds = Math.round(Math.abs(value))
+  if (yds === 0) return '0 yd'
+  return `${yds} yd ${value > 0 ? 'R' : 'L'}`
 }
 
 const carrySummary = (value: number | null | undefined) => {
-  if (!finite(value) || Math.abs(value) < 0.05) return 'no carry change'
-  return `${Math.abs(value).toFixed(1)} yd ${value > 0 ? 'longer' : 'shorter'}`
+  if (!finite(value) || Math.round(Math.abs(value)) === 0) return 'no carry change'
+  return `${Math.round(Math.abs(value))} yd ${value > 0 ? 'longer' : 'shorter'}`
 }
 
 const lateralSummary = (value: number | null | undefined) => {
-  if (!finite(value) || Math.abs(value) < 0.05) return 'no lateral change'
-  return `${Math.abs(value).toFixed(1)} yd ${value > 0 ? 'right' : 'left'}`
+  if (!finite(value) || Math.round(Math.abs(value)) === 0) return 'no lateral change'
+  return `${Math.round(Math.abs(value))} yd ${value > 0 ? 'right' : 'left'}`
 }
 
 /**
@@ -82,17 +87,18 @@ const pct = (value: number | null | undefined) => {
   return `${Math.round(percentage)}%`
 }
 
+// The lie row shows its effect in yards; the slope angles move to the row's hover note.
 const upDownLie = (value: number | null | undefined) => {
-  if (!finite(value)) return '—'
-  if (Math.abs(value) < 0.05) return '0.0° UP'
-  return `${Math.abs(value).toFixed(1)}° ${value > 0 ? 'UP' : 'DOWN'}`
+  if (!finite(value)) return null
+  if (Math.abs(value) < 0.05) return 'level'
+  return `${Math.abs(value).toFixed(1)}° ${value > 0 ? 'uphill' : 'downhill'}`
 }
 
 const leftRightLie = (value: number | null | undefined) => {
-  if (!finite(value)) return '—'
-  if (Math.abs(value) < 0.05) return '0.0° RIGHT'
+  if (!finite(value)) return null
+  if (Math.abs(value) < 0.05) return null
   // Live Caddie's model convention is +LEFT / -RIGHT.
-  return `${Math.abs(value).toFixed(1)}° ${value > 0 ? 'LEFT' : 'RIGHT'}`
+  return `${Math.abs(value).toFixed(1)}° ${value > 0 ? 'left' : 'right'}`
 }
 
 /** GSPro's Course Type, in the words its menu uses. */
@@ -156,6 +162,7 @@ function AdjustmentRow({
   detail,
   muted = false,
   action = null,
+  showDetail = false,
 }: {
   label: string
   distance: string
@@ -163,13 +170,15 @@ function AdjustmentRow({
   detail: string
   muted?: boolean
   action?: ReactNode
+  /** Keep the gray note on the row; otherwise it shows on hover (Brian, 3 Dec). */
+  showDetail?: boolean
 }) {
   return (
-    <div className={`live-condition-row${muted ? ' muted' : ''}`}>
+    <div className={`live-condition-row${muted ? ' muted' : ''}`} tabIndex={showDetail ? undefined : 0}>
       <span className="live-condition-factor">{label}{action}</span>
       <strong className="live-condition-distance">{distance}</strong>
       <strong className="live-condition-lateral">{lateral}</strong>
-      <small>{detail}</small>
+      <small className={showDetail ? undefined : 'is-hover-detail'}>{detail}</small>
     </div>
   )
 }
@@ -265,7 +274,8 @@ export default function ConditionsMathPanel({
   const hasLie = finite(lieUpDownDeg) || finite(lieLeftRightDeg)
   const lieUpDownLabel = upDownLie(lieUpDownDeg)
   const lieLeftRightLabel = leftRightLie(lieLeftRightDeg)
-  const lieDetail = hasLie ? 'GSPro minimap lie input' : 'Lie angle not captured yet'
+  const lieAngles = [lieUpDownLabel, lieLeftRightLabel].filter(Boolean).join(', ')
+  const lieDetail = hasLie ? `${lieAngles || 'Level'} · from GSPro's minimap` : 'Lie angle not captured yet'
 
   const outcomeDetails = risk ? [
     ['Bunker', risk.bySurface.bunker ?? 0],
@@ -364,12 +374,14 @@ export default function ConditionsMathPanel({
             distance={evaluation ? signedYards(evaluation.altitudeCarryDeltaYds * adjustmentScale) : '—'}
             lateral={evaluation ? lateralYards(evaluation.altitudeLateralDeltaYds * adjustmentScale) : '—'}
             detail={altitudeDetail}
+            showDetail={evaluation?.airAltitudeFt == null}
           />
           <AdjustmentRow
             label="Elevation"
             distance={evaluation ? signedYards(elevationCarryLedgerDelta) : '—'}
             lateral={evaluation ? lateralYards(elevationLateralLedgerDelta) : '—'}
             detail={elevationDetail}
+            showDetail={!finite(modeledLandingElevationDeltaFt)}
           />
           <AdjustmentRow
             label="Wind"
@@ -377,6 +389,7 @@ export default function ConditionsMathPanel({
             lateral={evaluation && hasLiveWind ? lateralYards(windLateralDelta) : '—'}
             detail={windDetail}
             muted={!hasLiveWind}
+            showDetail={!hasLiveWind}
             action={onRefreshWind ? (
               <button type="button" className={`live-condition-refresh${windRefreshing ? ' is-refreshing' : ''}`}
                 disabled={windRefreshing} onClick={onRefreshWind}
@@ -390,13 +403,15 @@ export default function ConditionsMathPanel({
             distance={evaluation ? signedYards(evaluation.surfaceCarryDeltaYds * adjustmentScale) : '—'}
             lateral={evaluation ? lateralYards(evaluation.surfaceLateralDeltaYds * adjustmentScale) : '—'}
             detail={evaluation?.surfaceLabel ?? 'Surface unavailable'}
+            showDetail={!evaluation?.surfaceLabel}
           />
           <AdjustmentRow
             label="Lie"
-            distance={hasLie ? lieUpDownLabel : '—'}
-            lateral={hasLie ? lieLeftRightLabel : '—'}
+            distance={hasLie && evaluation ? signedYards((evaluation.lieCarryDeltaYds ?? 0) * adjustmentScale) : '—'}
+            lateral={hasLie && evaluation ? lateralYards((evaluation.lieLateralDeltaYds ?? 0) * adjustmentScale) : '—'}
             detail={lieDetail}
             muted={!hasLie}
+            showDetail={!hasLie}
           />
         </div>
 
@@ -409,11 +424,11 @@ export default function ConditionsMathPanel({
         {landing ? (
           // Set apart from the carry factors: it is part of the total, not the carry.
           <div className="live-condition-after-landing">
-            <div className="live-condition-row">
+            <div className="live-condition-row" tabIndex={0}>
               <span className="live-condition-factor">Expected rollout</span>
               <strong className="live-condition-distance">{signedYards(landing.yards)}</strong>
               <strong className="live-condition-lateral" aria-hidden="true" />
-              <small>{landing.detail} Carry plus this is the Total.</small>
+              <small className="is-hover-detail">{landing.detail} Carry plus this is the Total.</small>
             </div>
           </div>
         ) : null}

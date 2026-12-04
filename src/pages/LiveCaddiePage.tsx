@@ -3060,9 +3060,14 @@ export default function LiveCaddiePage() {
                   <div className="live-club-hero" hidden={pickPending}>{isShotStrategy && shotStrategy
                     ? `PLAY ${Math.round(shotStrategy.effectiveDistanceYds)} YDS`
                     : displayedClub ?? '—'}
-                    {closeCall && !isShotStrategy && (displayedClub === closeCall.club || displayedClub === closeCall.pick.club) ? (
-                      <span className="live-close-call-tag" title={`${closeCall.pick.club} and ${closeCall.club} are within ${closeCall.gapStrokes < 0.005 ? 'a hundredth' : `${closeCall.gapStrokes.toFixed(2)}`} of a stroke. A couple of yards either way would flip it.`}>
-                        Close call · {closeCall.pick.club} or {closeCall.club}
+                    {/* "136 yd · plays like 161" (Brian, 3 Dec): where it carries today, and the
+                        club's normal carry, so the club makes sense at a glance. The close-call
+                        pill that sat here is gone: the card under the arm button says it. */}
+                    {!isShotStrategy && viewedEvaluation && displayedClub === viewedEvaluation.club ? (
+                      <span className="live-plays-like">
+                        {Math.round(viewedEvaluation.modeledCarryYds)} yd
+                        <span aria-hidden="true"> · </span>
+                        plays like {Math.round(viewedEvaluation.stockCarryYds)}
                       </span>
                     ) : null}
                     {/* 40 to 90 yd: PLAY is the carry to the target; the window is where it can land and be on the green. */}
