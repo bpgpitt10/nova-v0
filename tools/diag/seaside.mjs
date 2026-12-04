@@ -13,7 +13,10 @@ globalThis.fetch = async (url, init) => {
   try { return new Response(await readFile(`public${new URL(text, 'http://local').pathname}`), { status: 200, headers: { 'content-type': 'application/json' } }) }
   catch { return new Response('missing', { status: 404 }) }
 }
+globalThis.self = { postMessage: () => {} }
+const workerReady = vite.ssrLoadModule('/src/pages/LiveCaddieWorker.ts')
 try {
+  await workerReady
   const catalog = await vite.ssrLoadModule('/src/courseGeometry/courseCatalog.ts')
   const runtime = await vite.ssrLoadModule('/src/courseGeometry/runtimeCourses.ts')
   const { loadCourseHoleGeometry } = await vite.ssrLoadModule('/src/courseGeometry/courseProvider.ts')
@@ -96,6 +99,24 @@ try {
     }
     const top = (list) => list.find((e) => e.decisionRank === 1)?.club
     console.log(`    NEW PICK: ${top(withTrees)}   (live pick was ${picked})`)
+    // The live worker path: landing elevation re-solve, with and without the green's 1-yd heights.
+    const { loadCourseGreenDetail, sampleCourseGreenElevation } = await vite.ssrLoadModule('/src/courseGeometry/courseGreenDetail.ts')
+    const { estimateGreywolfTerrain } = await vite.ssrLoadModule('/src/courseGeometry/lidar.ts')
+    const gd = await loadCourseGreenDetail('sea-island-seaside', holeNumber)
+    const tz = estimateGreywolfTerrain(hole, ball), pz = estimateGreywolfTerrain(hole, pin)
+    const gpz = gd ? sampleCourseGreenElevation(gd, pin) : null
+    console.log(`    heights: ball ${tz?.elevationFt?.toFixed(1)} (${tz?.source})  pin terrain ${pz?.elevationFt?.toFixed(1)}  pin green-detail ${gpz?.toFixed(1)}  green-detail loaded ${Boolean(gd)}`)
+    for (const [label, withGreen] of [['worker, no green heights', false], ['worker, green heights', true]]) {
+      const out = await new Promise((resolve) => {
+        globalThis.self.postMessage = resolve
+        globalThis.self.onmessage({ data: { sessions: [], hole, ball, target: liveTarget(hole, ball, pin), nowMs: NOW,
+          environment: { quickBag: bags[bagName], windMph: 0, windRelativeDeg: 0, elevationDeltaFt: pz && tz ? pz.elevationFt - tz.elevationFt : null,
+            elevationSource: 'target terrain', airAltitudeFt: 0, surfaceOverride: surface, shotOrigin: surface === 'tee' ? 'tee' : 'non-tee',
+            exactPinLocalYds: pin, greenDetail: withGreen ? gd : null } } })
+      })
+      const ev = (out.evaluations ?? []).slice().sort((a, b) => (a.decisionRank ?? 99) - (b.decisionRank ?? 99)).slice(0, 5)
+      console.log(`    ${label}: ` + ev.map((e) => `${e.club} ${nextStateValueForAimCandidate(e.bestCandidate)?.expectedFutureStrokes?.toFixed(2)} aim ${e.bestCandidate?.aimOffsetYds} dz ${e.landingElevation?.deltaFt?.toFixed?.(1) ?? e.bestCandidate?.environment?.elevationDeltaFt ?? '?'}`).join(' | ') + (out.error ? ' ERROR ' + out.error : ''))
+    }
   }
 } finally {
   await vite.close()
