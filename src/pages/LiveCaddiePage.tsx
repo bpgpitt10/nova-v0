@@ -2536,13 +2536,11 @@ export default function LiveCaddiePage() {
         </LooperNoticeModal>
       ) : null}
       {fidelityOpen && fidelity === 'area' ? (
-        <LooperNoticeModal tone="basic" title="Partly mapped course" onClose={closeFidelity}>
-          <p className="looper-notice__why">
-            OpenStreetMap has this course's fairways, bunkers and trees, but not its holes, so The Looper places GSPro's own holes on that map.
-            Where the map has no green, the caddie uses GSPro's green.
+        <LooperNoticeModal tone="basic" title="Lighter course map" onClose={closeFidelity}>
+          <p>
+            Club picks and distances work like any course. A hazard can occasionally be missing, and putts are rough here due to limited data.
+            Your shots and stats save as normal.
           </p>
-          <p><strong>What to expect:</strong> club picks, hazards and trees work as usual. Green slopes and putt reads can be rough or missing, and a hazard the map doesn't have won't be avoided.</p>
-          <p>Every shot is still saved: strokes gained, club stats and your round review work the same as on any course.</p>
         </LooperNoticeModal>
       ) : null}
       <div className="live-caddie-shell">
