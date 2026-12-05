@@ -4,7 +4,7 @@ import { confidenceConfig } from '../lib/confidenceConfig'
 import {
   isShotIncludedInAnalysis,
   isSystemOldExcludedSession,
-  sessionHistoricalWeightForClub,
+  shotHistoricalWeightForSession,
 } from '../lib/historicalModel'
 import { buildShotProfilesForIdentity } from '../lib/shotProfiles'
 import {
@@ -57,13 +57,12 @@ const weightedIdentityShots = (
       return
     }
 
-    const sessionWeight = sessionHistoricalWeightForClub(session, club, nowMs)
-    if (sessionWeight <= 0) {
+    const normalizedShotWeight = shotHistoricalWeightForSession(session, nowMs)
+    if (normalizedShotWeight <= 0) {
       return
     }
 
     supportingSessions += 1
-    const normalizedShotWeight = sessionWeight / identityShots.length
     identityShots.forEach((shot) => {
       shots.push(shot)
       if (!weights.has(shot.id)) {

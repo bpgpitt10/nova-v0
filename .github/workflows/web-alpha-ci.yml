@@ -182,6 +182,8 @@ jobs:
         run: node tools/test-safe-pick.mjs
       - name: Locking in the safe play saves the safe club
         run: node tools/test-safe-pick-arm-club.mjs
+      - name: Every range swing counts for itself
+        run: node tools/test-shot-weights.mjs
       - name: Full browser storage doesn't blank the page
         run: node tools/test-storage-full.mjs
       - name: Aim line pills (best, 2nd best, safest)

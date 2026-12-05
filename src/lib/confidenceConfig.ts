@@ -87,7 +87,8 @@ export type ConfidenceConfig = {
 
 export const confidenceConfig: ConfidenceConfig = {
   historicalWindowDays: 180,
-  historicalTimeDecayLambda: 0.02,
+  // Half the weight after 75 days (was 35, with one vote per session; 5 Dec).
+  historicalTimeDecayLambda: Math.LN2 / 75,
   historicalSessionTargetShotCount: 12,
   displayCarryOutlierThresholdPct: 0.12,
   displayCarryOutlierThresholdFloorYards: 18,
