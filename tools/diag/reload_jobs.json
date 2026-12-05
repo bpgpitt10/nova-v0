@@ -1,0 +1,101 @@
+{
+ "royal-birkdale": {
+  "kind": "area-reload",
+  "name": "Royal Birkdale Golf Club",
+  "location": "Southport, England",
+  "lat": 53.6217,
+  "lon": -3.0325,
+  "nameRegex": "Royal.*Birkdale",
+  "osmId": 25720345,
+  "osmType": "way"
+ },
+ "royal-liverpool": {
+  "kind": "area-reload",
+  "name": "Royal Liverpool Golf Club",
+  "location": "Hoylake, England",
+  "lat": 53.3832,
+  "lon": -3.1907,
+  "nameRegex": "Royal.*Liverpool",
+  "osmId": 155010530,
+  "osmType": "way"
+ },
+ "royal-lytham": {
+  "kind": "area-reload",
+  "name": "Royal Lytham and St Annes Golf Club",
+  "location": "Lytham St Annes, England",
+  "lat": 53.749,
+  "lon": -3.019,
+  "nameRegex": "Royal.*Lytham"
+ },
+ "royal-st-georges": {
+  "kind": "area-reload",
+  "name": "Royal St Georges",
+  "location": "Sandwich, England",
+  "lat": 51.276,
+  "lon": 1.386,
+  "nameRegex": "Royal.*Georges",
+  "osmId": 24494194,
+  "osmType": "way"
+ },
+ "cape-kidnappers": {
+  "kind": "area-reload",
+  "name": "Cape Kidnappers Golf Course",
+  "location": "Te Awanga, Hawke's Bay",
+  "lat": -39.6532857,
+  "lon": 177.0417661,
+  "nameRegex": "Cape.*Kidnappers",
+  "osmId": 13189122,
+  "osmType": "relation",
+  "alsoBackup": [
+   "cape-kidnappers-area"
+  ]
+ },
+ "greywolf-golf-course": {
+  "kind": "area-reload",
+  "name": "Greywolf Golf Course",
+  "location": "Panorama, BC",
+  "nameRegex": "Greywolf",
+  "osmId": 1209552048,
+  "osmType": "way"
+ },
+ "bethpage-black": {
+  "kind": "area-same",
+  "name": "Bethpage Black",
+  "location": "Farmingdale, NY",
+  "lat": 40.745,
+  "lon": -73.454,
+  "nameRegex": "Bethpage.*Black",
+  "osmId": 29468839,
+  "osmType": "way"
+ },
+ "chambers-bay": {
+  "kind": "holes-same",
+  "name": "Chambers Bay",
+  "location": "University Place, WA",
+  "lat": 47.2003,
+  "lon": -122.571,
+  "nameRegex": "Chambers.*Bay",
+  "osmId": 26787026,
+  "osmType": "way"
+ },
+ "pasatiempo": {
+  "kind": "holes-same",
+  "name": "Pasatiempo Golf Club",
+  "location": "Santa Cruz, Ca",
+  "lat": 37.0021,
+  "lon": -122.026,
+  "nameRegex": "Pasatiempo",
+  "osmId": 13921737,
+  "osmType": "relation"
+ },
+ "cape-kidnappers-area": {
+  "kind": "area-reload",
+  "name": "Cape Kidnappers",
+  "location": "Hawke's Bay, New Zealand",
+  "lat": -39.6532857,
+  "lon": 177.0417661,
+  "nameRegex": "Cape.*Kidnappers",
+  "osmId": 13189122,
+  "osmType": "relation"
+ }
+}

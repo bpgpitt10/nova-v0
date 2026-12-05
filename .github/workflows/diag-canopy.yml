@@ -1,0 +1,28 @@
+name: diag-canopy
+on:
+  push:
+    branches: [diag-canopy]
+    paths: ['tools/diag/canopy.py', '.github/workflows/diag-canopy.yml']
+permissions:
+  contents: read
+jobs:
+  course:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        slug: [cape-kidnappers-area, greywolf-golf-course]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: |
+          pip install -r requirements-course-geometry.txt numpy scipy scikit-image matplotlib affine 'laspy[lazrs]' >/dev/null
+          npm ci >/dev/null
+      - run: python tools/diag/canopy.py ${{ matrix.slug }} 2>&1 | grep -E "^==|^  |attempt failed|Error|Traceback" || true
