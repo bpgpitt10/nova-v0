@@ -1,0 +1,17 @@
+name: diag-cape-trees
+on:
+  push:
+    branches: [diag-cape-trees]
+    paths: ['tools/diag/cape_trees.py', '.github/workflows/diag-cape-trees.yml']
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -I tools/diag/cape_trees.py
