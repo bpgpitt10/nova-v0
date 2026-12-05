@@ -52,9 +52,12 @@ try {
   assert.equal(step('4-3', 'r|c|4', stale(w8), { nowMs: T0 + ANCHOR_MAX_AGE_MS + 1000 }).wind, null)
   // Not following GSPro: nothing kept.
   assert.equal(nextWindMemory({ shot: null, hole: null }, { shotKey: null, holeKey: null, fresh: w8, isTee: false, canAnchor: true, nowMs: T0 }).shot, null)
-  // A shot-relative read (old capture path) is never kept as a hole's wind.
+  // A shot-relative read (GSPro 4's arrow, from the aim line) is used for its own shot
+  // (dropped from 2 to 5 Dec: no GSPro 4 wind reached a pick), but never kept as a hole's wind.
   m = { shot: null, hole: null }
-  step('5-1', 'r|c|5', wind(7, 0, { referenceFrame: 'shot-relative' }), { isTee: true })
+  const rel = wind(7, 0, { referenceFrame: 'shot-relative' })
+  assert.equal(step('5-1', 'r|c|5', rel, { isTee: true }).wind, rel)
+  assert.equal(step('5-1', 'r|c|5', rel, { isTee: true }).basis, 'read')
   assert.equal(step('5-2', 'r|c|5', null).wind, null)
   console.log('PASS: the last wind on a hole starts the next shot until its own read; tees, new holes, old or unmatched winds never carry over.')
 } finally {
