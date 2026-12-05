@@ -438,6 +438,15 @@ const createRound = (
   return lineageRoundId
 }
 
+/** The active record round is the manual start begun at `startedAt`. */
+const isActiveManualStart = (store: LiveCaddieLineageStore, startedAt: string) => {
+  if (!store.activeRoundId) return false
+  const round = store.records.find((record) => (
+    record.id === store.activeRoundId && record.recordType === 'round'
+  ))
+  return round?.payload.source === 'manual-start' && round.payload.startedAt === startedAt
+}
+
 const ensureActiveRound = (store: LiveCaddieLineageStore, createdAt = new Date().toISOString()) =>
   store.activeRoundId ?? createRound(store, createdAt, 'implicit-resume')
 
@@ -1089,6 +1098,12 @@ export const startLiveCaddieShotLineage = () => {
   const onStartRound = (event: Event) => {
     const detail = (event as CustomEvent<LiveCaddieStartRoundDetail>).detail
     const store = loadLiveCaddieLineageStore()
+    // The same round announced again: Live Caddie re-announces an armed round 0.6, 1.6 and 3 s
+    // after it opens (main.tsx, LiveCaddieRoundBootstrap). Each announcement used to start a new
+    // record round, so the hole 1 tee spot, saved in between, was left in an earlier one: the first
+    // tee shot never found it, got a rebuilt spot at the distance where the ball finished, and lost
+    // its pick (overnight fix, 5 Dec 2026: 34 of 34 first tee shots after Start in 30 days).
+    if (detail?.startedAt && isActiveManualStart(store, detail.startedAt)) return
     const baseline = archivePhysicalKeys()
     baselinePhysicalKeys.clear()
     baseline.forEach((key) => baselinePhysicalKeys.add(key))
