@@ -78,6 +78,8 @@ export type LiveGsproRoundArchiveState = {
 }
 
 const MAX_ARCHIVED_ROUNDS = 20
+/** Rounds kept on this PC when browser storage is full. */
+const QUOTA_FALLBACK_ROUNDS = 3
 const ARCHIVE_POLL_INTERVAL_MS = 3000
 const ARMED_CLUB_MAX_AGE_MS = 30 * 60 * 1000
 
@@ -186,7 +188,17 @@ const saveLiveGsproRoundArchive = (state: LiveGsproRoundArchiveState) => {
   } catch (error) {
     // The cloud archive is authoritative long-term. A browser quota failure must
     // not prevent the current round from continuing to sync to Supabase.
-    console.warn('[GSPro course archive] local safety cache could not be updated.', error)
+    // Keep a smaller copy (newest rounds first) instead of leaving the old, full
+    // one in place: a full archive is what filled Brian's storage (5 Dec).
+    try {
+      const smaller = JSON.stringify({ ...state, rounds: state.rounds.slice(0, QUOTA_FALLBACK_ROUNDS) })
+      window.localStorage.removeItem(LIVE_GSPRO_ROUND_ARCHIVE_STORAGE_KEY)
+      persistWorkingCacheValueForActiveUser(LIVE_GSPRO_ROUND_ARCHIVE_STORAGE_KEY, null)
+      window.localStorage.setItem(LIVE_GSPRO_ROUND_ARCHIVE_STORAGE_KEY, smaller)
+      persistWorkingCacheValueForActiveUser(LIVE_GSPRO_ROUND_ARCHIVE_STORAGE_KEY, smaller)
+    } catch {
+      console.warn('[GSPro course archive] local safety cache could not be updated.', error)
+    }
   }
 }
 
