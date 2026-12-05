@@ -365,14 +365,33 @@ const syncRecordsToCloud = async (records: readonly LiveCaddieLineageRecord[]) =
   if (result.error) throw new Error(result.error.message)
 }
 
+/** The cloud already has an attempt for this GSPro shot (saved under another id, e.g. before a reload). */
+export const isDuplicateShotAttemptError = (error: unknown) =>
+  /live_caddie_lineage_attempt_gspro_shot_unique/.test(error instanceof Error ? error.message : String(error))
+
 const flushCloud = () => {
   cloudTimer = null
   const batch = [...pendingCloud.values()]
   if (batch.length === 0) return
   void syncRecordsToCloud(batch)
     .then(() => batch.forEach((record) => pendingCloud.delete(record.id)))
-    .catch((error) => {
-      console.warn('[Live Caddie lineage] cloud sync failed; local lineage retained.', error)
+    .catch(async (error) => {
+      // One duplicate shot attempt used to fail the whole batch, every 5 s, for the
+      // rest of the page: nothing else reached the cloud (Brian, 5 Dec). Send the
+      // batch one record at a time and drop only the duplicates, which the cloud has.
+      if (isDuplicateShotAttemptError(error)) {
+        for (const record of batch) {
+          try {
+            await syncRecordsToCloud([record])
+            pendingCloud.delete(record.id)
+          } catch (single) {
+            if (isDuplicateShotAttemptError(single)) pendingCloud.delete(record.id)
+          }
+        }
+        if (pendingCloud.size === 0) return
+      } else {
+        console.warn('[Live Caddie lineage] cloud sync failed; local lineage retained.', error)
+      }
       if (cloudTimer == null && typeof window !== 'undefined') {
         cloudTimer = window.setTimeout(flushCloud, 5000)
       }

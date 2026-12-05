@@ -6,6 +6,7 @@ import {
   SESSION_HISTORY_STORAGE_KEY,
   persistWorkingCacheValueForActiveUser,
   workingCacheBelongsToThisTab,
+  writeMakingRoom,
 } from './localUserScope'
 import { installMishitPlanningState } from './mishitPlanningPopulation'
 import { resolveHandedOpenGolfCoachValue } from './openGolfCoach'
@@ -193,8 +194,11 @@ export const saveSessionHistory = (sessions: SavedSession[]) => {
 
   const serialized = JSON.stringify(normalizedSessions)
   if (!workingCacheBelongsToThisTab()) return
-  window.localStorage.setItem(SESSION_HISTORY_STORAGE_KEY, serialized)
-  persistWorkingCacheValueForActiveUser(SESSION_HISTORY_STORAGE_KEY, serialized)
+  // A full browser must not stop the sessions syncing to the cloud below.
+  writeMakingRoom(() => {
+    window.localStorage.setItem(SESSION_HISTORY_STORAGE_KEY, serialized)
+    persistWorkingCacheValueForActiveUser(SESSION_HISTORY_STORAGE_KEY, serialized)
+  }, 'range history')
 
   // Derived mishit state follows the latest raw history immediately. It is not
   // written back into the source Shot records and does not alter human Pure tags.
@@ -225,8 +229,10 @@ export const saveActiveSessionDraft = (session: ActiveSessionDraft) => {
     shots: session.shots.map(normalizeOgcDerivedShotFields),
   }
   const serialized = JSON.stringify(normalizedSession)
-  window.localStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, serialized)
-  persistWorkingCacheValueForActiveUser(ACTIVE_SESSION_STORAGE_KEY, serialized)
+  writeMakingRoom(() => {
+    window.localStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, serialized)
+    persistWorkingCacheValueForActiveUser(ACTIVE_SESSION_STORAGE_KEY, serialized)
+  }, 'the range session in progress')
 }
 
 export const loadActiveSessionDraft = (): ActiveSessionDraft | null => {
