@@ -1307,10 +1307,11 @@ export default function LiveCaddiePage() {
     // A putt doesn't climb or drop more than a few feet: anything else is a mismatched pin or ball.
     return Number.isFinite(rise) && Math.abs(rise) <= 96 ? rise : null
   })()
-  // The green map first where there is one (checked against GSPro on FarmLinks 3, 21 Nov); GSPro's
-  // files on courses without one.
-  const puttRiseIn = puttMapRiseIn ?? puttGsproRiseIn
-  const puttElevationSource = puttMapRiseIn != null ? 'green map' as const : puttGsproRiseIn != null ? 'GSPro' as const : null
+  // GSPro's own heights first; the green map only when GSPro's files can't give one. Brian, 5 Dec
+  // (Pasatiempo 1): the map read 2 in uphill on a 6-ft putt GSPro had 1 in downhill, and the card
+  // said it played like 8.9 ft. On a short putt a couple of inches is inside the map's error.
+  const puttRiseIn = puttGsproRiseIn ?? puttMapRiseIn
+  const puttElevationSource = puttGsproRiseIn != null ? 'GSPro' as const : puttMapRiseIn != null ? 'green map' as const : null
   // Chip lab (on unless ?chipLab=off): around the green, the four chip options in place of the shot card.
   // Not from deep rough (GSPro's chips were measured from clean lies). From sand only the pitch and
   // flop are offered, sized for what GSPro's sand takes off (Brian, 21 Nov).

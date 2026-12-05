@@ -402,7 +402,8 @@ function RoundsList({
   onCountState: (roundIds: readonly number[], state: RoundCountChoice | null) => void
   onDelete: (rounds: readonly RoundSummary[]) => Promise<void>
 }) {
-  const [filter, setFilter] = useState<ListFilter>('full')
+  // Counts first, and where End round lands (Brian, 5 Dec).
+  const [filter, setFilter] = useState<ListFilter>('counts')
   // Manage: tick rounds, then Counts / Doesn't count / Delete.
   const [managing, setManaging] = useState(false)
   const [ticked, setTicked] = useState<ReadonlySet<number>>(() => new Set())
@@ -455,7 +456,7 @@ function RoundsList({
           <GsproPlayerLine />
         </div>
         <div className="rounds-segment" role="group" aria-label="Filter rounds">
-          {(['full', 'counts', 'all', 'live-caddie'] as const).map((value) => (
+          {(['counts', 'full', 'all', 'live-caddie'] as const).map((value) => (
             <button
               aria-pressed={filter === value}
               className={filter === value ? 'is-active' : undefined}
