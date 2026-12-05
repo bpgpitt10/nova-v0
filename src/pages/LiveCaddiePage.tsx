@@ -318,6 +318,8 @@ export default function LiveCaddiePage() {
   const [livePrepared, setLivePrepared] = useState(false)
   const [liveStatus, setLiveStatus] = useState<BrowserGsproCourseStatus>('idle')
   const [liveSnapshot, setLiveSnapshot] = useState<BrowserGsproCourseSnapshot | null>(null)
+  // GSPro's course key, once the live round reports it.
+  const gkdCourseKey = liveSnapshot?.courseKey ?? null
   const [liveError, setLiveError] = useState<string | null>(null)
   const [connectionVersion, setConnectionVersion] = useState(0)
   const [windObservation, setWindObservation] = useState<WindObservation | null>(null)
@@ -601,13 +603,16 @@ export default function LiveCaddiePage() {
     let active = true
     setHoleHeadingDegreesTrue(null)
     if (courseId === UNSELECTED_COURSE_ID) return () => { active = false }
-    void loadCourseHoleHeadingDegreesTrue(courseId, holeNumber).then((heading) => {
-      if (active) setHoleHeadingDegreesTrue(heading)
+    // With GSPro's course key: on map-area courses the heading comes from GSPro's course
+    // file, and a lookup with no key could miss it, leaving every wind read unusable
+    // (Cape Kidnappers and Grey Wolf: wind read on 87 shots, used on 0; Brian, 5 Dec).
+    void loadCourseHoleHeadingDegreesTrue(courseId, holeNumber, gkdCourseKey).then((heading) => {
+      if (active) setHoleHeadingDegreesTrue((current) => heading ?? current)
     })
     return () => {
       active = false
     }
-  }, [courseId, holeNumber])
+  }, [courseId, holeNumber, gkdCourseKey])
 
   useEffect(() => {
     let active = true
@@ -688,7 +693,6 @@ export default function LiveCaddiePage() {
   // GSPro's penalty areas and OB for this hole, through the course registration.
   // Keyed by course|hole; the GSPro key arrives with the live round, so the
   // effect also re-runs once it's known.
-  const gkdCourseKey = liveSnapshot?.courseKey ?? null
   useEffect(() => {
     if (!rawHole || !(isNativePositionsEnabled() || courseUsesGsproHoles(courseId))) {
       setGkdOverlay(null)
@@ -712,6 +716,12 @@ export default function LiveCaddiePage() {
           ? gkdHazardSurfaces(layout, context.registration, anchoredHole)
           : { surfaces: [], summary: { penaltyAreas: 0, innerOob: 0, obMode: null, obOnHole: false } }
         const placed = registrationForHole(context.registration, rawHole.holeNumber)
+        // The same course file gives the hole's true heading: fill it in if the
+        // heading lookup came back empty, so GSPro's compass wind can be used.
+        const nativeHeading = context.registration.holes[String(rawHole.holeNumber)]?.headingDegreesTrue
+        if (courseUsesGsproHoles(courseId) && typeof nativeHeading === 'number' && Number.isFinite(nativeHeading)) {
+          setHoleHeadingDegreesTrue((current) => current ?? nativeHeading)
+        }
         setGkdOverlay({
           key,
           source: rawHole,
@@ -1483,6 +1493,7 @@ export default function LiveCaddiePage() {
   // companion has twice said it can't read it for this shot. Reads carry on in the background.
   const [windWait, setWindWait] = useState<ShotWindWait>({ key: null, failed: 0, calmRound: false })
   const [windMinWaitKey, setWindMinWaitKey] = useState<string | null>(null)
+  const [windReadReadyKey, setWindReadReadyKey] = useState<string | null>(null)
   const windWaitStartRef = useRef<{ key: string | null; atMs: number }>({ key: null, atMs: 0 })
   if (windWaitStartRef.current.key !== shotConditionsKey) windWaitStartRef.current = { key: shotConditionsKey, atMs: Date.now() }
   useEffect(() => {
@@ -1498,10 +1509,14 @@ export default function LiveCaddiePage() {
     if (!Number.isFinite(seenAt) || seenAt < windWaitStartRef.current.atMs) return
     const read = nativeObservations.ocr?.wind ?? null
     if (read) noteRoundWindRead(captureRoundId ?? null, shotConditionsKey, read)
+    if (read?.status === 'READY' && Number.isFinite(read.speedMph)) setWindReadReadyKey(shotConditionsKey)
     setWindWait((current) => afterWindRead(current, shotConditionsKey, read))
   }, [nativeObservations, shotConditionsKey, captureRoundId])
   const calmRound = windWait.key === shotConditionsKey && windWait.calmRound
-  const windWaitDone = windWaitOver(windWait, shotConditionsKey, windMinWaitKey === shotConditionsKey)
+  // The wind was read but Looper can't use it for this shot: waiting longer won't change
+  // that, so go ahead after the minimum wait instead of the 12 s cap (Brian, 5 Dec).
+  const windReadButUnused = windReadReadyKey === shotConditionsKey && windMinWaitKey === shotConditionsKey
+  const windWaitDone = windReadButUnused || windWaitOver(windWait, shotConditionsKey, windMinWaitKey === shotConditionsKey)
   const waitingForConditions = companionReadsConditions
     && shotConditionsKey != null
     && !(conditionsWait?.key === shotConditionsKey && conditionsWait.expired)
