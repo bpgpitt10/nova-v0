@@ -1,4 +1,5 @@
-import { tacticalKindNear, woodsNear } from '../courseGeometry/tacticalClassification'
+import { canopyNear, tacticalKindNear, woodsNear } from '../courseGeometry/tacticalClassification'
+import { terrainFt } from '../courseGeometry/greenDetailFromTerrain'
 import { TACTICAL_SURFACE_SEMANTICS } from '../courseGeometry/semantics'
 import type {
   CourseHoleGeometry,
@@ -258,6 +259,32 @@ const LATE_CERTAINTY = { 1: 0.5, 2: 0.85 } as const
 /** Two points in a row (16 yd of trees) to six or more (a stand). */
 const midCertainty = (pointsInARow: number) => Math.min(0.9, 0.3 + (pointsInARow - 2) * 0.15)
 
+/**
+ * For a flight from `from` to `to`: at distance d along it, how far (yards) the ground sits below
+ * the straight line between the two ends' ground. 0 everywhere without terrain, or where any of
+ * the three heights is missing (sea, off the grid).
+ */
+export const groundReliefAlong = (
+  hole: CourseHoleGeometry,
+  from: CoursePointYds,
+  to: CoursePointYds,
+): ((d: number) => number) => {
+  const terrain = hole.terrain
+  if (!terrain) return () => 0
+  const startFt = terrainFt(terrain, from[0], from[1])
+  const endFt = terrainFt(terrain, to[0], to[1])
+  if (!Number.isFinite(startFt) || !Number.isFinite(endFt)) return () => 0
+  const length = Math.hypot(to[0] - from[0], to[1] - from[1])
+  if (length <= 0) return () => 0
+  const ux = (to[0] - from[0]) / length, uy = (to[1] - from[1]) / length
+  return (d: number) => {
+    const groundFt = terrainFt(terrain, from[0] + ux * d, from[1] + uy * d)
+    if (!Number.isFinite(groundFt)) return 0
+    const lineFt = startFt + (endFt - startFt) * Math.min(1, Math.max(0, d / length))
+    return (lineFt - groundFt) / 3
+  }
+}
+
 export const flightBlockedAt = (
   hole: CourseHoleGeometry,
   ball: CoursePointYds,
@@ -286,8 +313,23 @@ export const flightBlockedAt = (
   const at = (d: number): CoursePointYds => [ball[0] + ux * d, ball[1] + uy * d]
   // Trees whatever the ground under them (trees on mapped rough used to be missed), or mapped deep rough/scrub.
   const woods = (p: CoursePointYds) => woodsNear(hole, p) || tacticalKindNear(hole, p) === 'deep-rough'
+  const peak = typeof peakHeightYds === 'number' && peakHeightYds > 5 ? peakHeightYds : DEFAULT_PEAK_YDS
+  // How far the ground under the flight sits below the straight line from the ball's ground to
+  // the landing's (yards): a valley under the flight lifts the ball that much clear of its trees,
+  // a rise between brings it closer (Cape Kidnappers 6: tee and green high, scrub in the valley).
+  const relief = groundReliefAlong(hole, ball, carryLanding)
+  // Trees of known height (LiDAR canopy): in the way only where the ball is below their tops.
+  // Unknown height: as before.
+  const knownCanopy = (p: CoursePointYds) => {
+    const canopy = canopyNear(hole, p)
+    return canopy > 0 && Number.isFinite(canopy) ? canopy : null
+  }
   if (!ballOnFairway && !(ballOnPlayableLie && woods(ball))) {
-    const early = LAUNCH_CHECK_YDS.filter((d) => d < carry - 10).map((d) => ({ d, hit: woods(at(d)) }))
+    const early = LAUNCH_CHECK_YDS.filter((d) => d < carry - 10).map((d) => {
+      const p = at(d)
+      const known = knownCanopy(p)
+      return { d, hit: known != null ? ballHeightAt(d, carry, peak, descentDeg) + relief(d) < known : woods(p) }
+    })
     const hits = early.filter((e) => e.hit).length
     if (hits >= 2) {
       return { point: at(early.find((e) => e.hit)!.d), tag: 'trees-early', certainty: EARLY_CERTAINTY[hits as 2 | 3] }
@@ -298,22 +340,26 @@ export const flightBlockedAt = (
     let first: CoursePointYds | null = null
     let hits = 0
     for (const back of [...DESCENT_CHECK_YDS].reverse()) {
-      if (back * tan >= TREE_HEIGHT_YDS || back > carry - 40) continue
+      if (back > carry - 40) continue
       const p = at(carry - back)
-      if (woods(p)) {
+      const known = knownCanopy(p)
+      const hit = known != null
+        ? back * tan + relief(carry - back) < known
+        : back * tan < TREE_HEIGHT_YDS && woods(p)
+      if (hit) {
         hits += 1
         first ??= p
       }
     }
     if (first) return { point: first, tag: 'trees-late', certainty: LATE_CERTAINTY[hits as 1 | 2] }
   }
-  const peak = typeof peakHeightYds === 'number' && peakHeightYds > 5 ? peakHeightYds : DEFAULT_PEAK_YDS
   // The longest run of points in a row inside mapped trees with the ball below the canopy.
   let run = 0, runStart: number | null = null
   let longest = 0, longestStart: number | null = null
   for (let d = LAUNCH_CHECK_YDS[LAUNCH_CHECK_YDS.length - 1] + MID_STEP_YDS; d < carry - DESCENT_CHECK_YDS[0]; d += MID_STEP_YDS) {
-    const low = ballHeightAt(d, carry, peak, descentDeg) < CANOPY_YDS
-    if (low && woodsNear(hole, at(d))) {
+    const canopy = canopyNear(hole, at(d))
+    const low = canopy > 0 && ballHeightAt(d, carry, peak, descentDeg) + relief(d) < (Number.isFinite(canopy) ? canopy : CANOPY_YDS)
+    if (low) {
       if (run === 0) runStart = d
       run += 1
       if (run > longest) { longest = run; longestStart = runStart }

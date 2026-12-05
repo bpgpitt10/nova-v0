@@ -49,6 +49,11 @@ export type CourseContextLayer = {
   kind: CourseContextKind
   polygons: readonly CoursePolygonYds[]
   provenance: CourseSurfaceProvenance
+  /**
+   * Woods only: the canopy height of every ring in this layer, in yards, from the course's
+   * LiDAR (5 Dec). Absent: height unknown, and the caddie assumes tall trees.
+   */
+  canopyYds?: number
 }
 
 export type CourseContourLine = {
