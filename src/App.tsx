@@ -102,6 +102,7 @@ import {
 import {
   isShotIncludedInAnalysis,
   sessionHistoricalWeightForClub,
+  shotHistoricalWeightForSession,
   weightedSessionMetricAverage,
 } from './lib/historicalModel'
 import {
@@ -2452,14 +2453,7 @@ function App({
         ? shotsForClubVariant(session.shots, sharedProfileClub, selectedShotVariantId)
         : shotsForClubVariant(session.shots, sharedProfileClub, selectedDetailShotVariantId)
       const analysisIdentityShots = identityShots.filter(isShotIncludedInAnalysis)
-      const clubIncludedCount = analysisIdentityShots.length
-      const sessionWeight = sessionHistoricalWeightForClub(
-        session,
-        sharedProfileClub,
-        historicalModelNowMs,
-      )
-      const normalizedShotWeight =
-        clubIncludedCount > 0 ? sessionWeight / clubIncludedCount : 0
+      const normalizedShotWeight = shotHistoricalWeightForSession(session, historicalModelNowMs)
       analysisIdentityShots.forEach((shot) => {
         if (!map.has(shot.id)) {
           map.set(shot.id, normalizedShotWeight)

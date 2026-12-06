@@ -35,7 +35,7 @@ const load = globalThis.__looperTestLoad ?? (async (path) => {
 
 const book = await load('/src/lib/bagYardageBook.ts')
 const { installMishitPlanningState } = await load('/src/lib/mishitPlanningPopulation.ts')
-const { isShotIncludedInAnalysis, sessionHistoricalWeightForClub } = await load('/src/lib/historicalModel.ts')
+const { isShotIncludedInAnalysis, shotHistoricalWeightForSession } = await load('/src/lib/historicalModel.ts')
 const { buildShotProfilesForIdentity } = await load('/src/lib/shotProfiles.ts')
 const { summarizeReviewClub } = await load('/src/lib/scoring.ts')
 const { shotsForClubVariant } = await load('/src/lib/shotVariants.ts')
@@ -89,8 +89,7 @@ const clubDetail = (club, variantId) => {
   const weights = new Map()
   sessions.forEach((session) => {
     const identity = shotsForClubVariant(session.shots, club, variantId).filter(isShotIncludedInAnalysis)
-    const sessionWeight = sessionHistoricalWeightForClub(session, club, nowMs)
-    const each = identity.length > 0 ? sessionWeight / identity.length : 0
+    const each = shotHistoricalWeightForSession(session, nowMs)
     identity.forEach((s) => { if (!weights.has(s.id)) weights.set(s.id, each) })
   })
   return {
