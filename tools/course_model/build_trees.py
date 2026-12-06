@@ -69,6 +69,25 @@ def power_corridor_half_width_m(tags: dict) -> float:
     return 5.0
 
 
+def canopy_heights_by_label(chm, labels, count: int) -> dict[int, float]:
+    """90th-percentile canopy height (m, one decimal) of each labelled woodland region."""
+    if count == 0:
+        return {}
+    flat_labels = labels.ravel()
+    flat_heights = chm.ravel()
+    keep = flat_labels > 0
+    order = np.argsort(flat_labels[keep], kind='stable')
+    sorted_labels = flat_labels[keep][order]
+    sorted_heights = flat_heights[keep][order]
+    starts = np.searchsorted(sorted_labels, np.arange(1, count + 1), side='left')
+    ends = np.searchsorted(sorted_labels, np.arange(1, count + 1), side='right')
+    out: dict[int, float] = {}
+    for label, a, b in zip(range(1, count + 1), starts, ends):
+        if b > a:
+            out[label] = round(float(np.percentile(sorted_heights[a:b], 90)), 1)
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--chm', required=True, help='chm-utm-1m.json grid header')
@@ -133,15 +152,21 @@ def main() -> int:
         })
 
     wood = ndi.binary_opening(chm >= MIN_TREE_M, structure=np.ones((3, 3)))
+    # Each woodland outline keeps how tall its canopy is (the 90th percentile of
+    # its cells), so the caddie can tell 4 m coastal scrub from 25 m pines
+    # (Brian, 5 Dec: Cape Kidnappers' scrub was flown into as if it were pines).
+    wood_labels, n_woods = ndi.label(wood)
+    canopy_p90 = canopy_heights_by_label(chm, wood_labels, n_woods)
     woods = []
     proj = lambda xx, yy, zz=None: to_ll.transform(xx, yy)  # noqa: E731
-    for geom, val in features.shapes(wood.astype('uint8'), mask=wood, transform=aff):
+    for geom, val in features.shapes(wood_labels.astype('int32'), mask=wood, transform=aff):
         poly = shape(geom)
         if poly.area < MIN_WOOD_AREA_M2:
             continue
         poly = poly.simplify(0.75, preserve_topology=True)
         woods.append({'type': 'Feature', 'geometry': mapping(shp_transform(proj, poly)),
-                      'properties': {'area_m2': round(poly.area, 1)}})
+                      'properties': {'area_m2': round(poly.area, 1),
+                                     'height_m': canopy_p90.get(int(val))}})
 
     out = Path(args.out)
     attribution = 'Derived from USGS 3DEP LiDAR AL_17Co_2_2020 (public domain)'

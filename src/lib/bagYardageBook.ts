@@ -4,7 +4,7 @@ import { confidenceConfig } from './confidenceConfig'
 import {
   isShotIncludedInAnalysis,
   isShotSourceIncluded,
-  sessionHistoricalWeightForClub,
+  shotHistoricalWeightForSession,
 } from './historicalModel'
 import { getInstalledMishitClassification } from './mishitPlanningPopulation'
 import { summarizeReviewClub } from './scoring'
@@ -91,8 +91,7 @@ export const buildIdentityInputs = (
   const shotWeightsById = new Map<string, number>()
   analysisSessions.forEach((session, index) => {
     const identityShots = sessions[index].shots
-    const sessionWeight = sessionHistoricalWeightForClub(session, club, nowMs)
-    const shotWeight = identityShots.length > 0 ? sessionWeight / identityShots.length : 0
+    const shotWeight = shotHistoricalWeightForSession(session, nowMs)
     identityShots.forEach((shot) => {
       if (!shotWeightsById.has(shot.id)) {
         shotWeightsById.set(shot.id, shotWeight)

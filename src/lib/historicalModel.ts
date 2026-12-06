@@ -61,6 +61,10 @@ export const includedClubShotsForSession = (
   club: Club,
 ) => session.shots.filter((shot) => shot.club === club && isShotIncludedInAnalysis(shot))
 
+/** One swing's weight in the stock numbers: its session's age only (0 past the history window). */
+export const shotHistoricalWeightForSession = (session: SavedSession, nowMs = Date.now()) =>
+  isSystemOldExcludedSession(session, nowMs) ? 0 : timeWeightForAgeDays(sessionAgeInDays(session, nowMs))
+
 export const sessionHistoricalWeightForClub = (
   session: SavedSession,
   club: Club,
@@ -70,10 +74,12 @@ export const sessionHistoricalWeightForClub = (
   if (isSystemOldExcludedSession(session, nowMs)) {
     return 0
   }
+  // Every swing counts for itself, so a session weighs as much as the swings in it.
+  // Before 5 Dec a session had one vote however short (3 swings: half a vote; 12 or
+  // more: one), shared among its swings: Brian's 3 new SW swings outweighed 34 older
+  // ones, 51% of his stock number.
   const includedCount = includedClubShotsForSession(session, club).length
-  const timeWeight = timeWeightForAgeDays(sessionAgeInDays(session, nowMs))
-  const sizeWeight = sizeWeightForShotCount(includedCount)
-  return timeWeight * sizeWeight * qualityWeight
+  return shotHistoricalWeightForSession(session, nowMs) * includedCount * qualityWeight
 }
 
 export const weightedAverageDefined = (

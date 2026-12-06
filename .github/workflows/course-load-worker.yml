@@ -47,6 +47,8 @@ jobs:
         if: steps.queue.outputs.count != '0'
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-course-geometry.txt
 
       - uses: actions/setup-node@v4
         if: steps.queue.outputs.count != '0'

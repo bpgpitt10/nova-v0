@@ -419,6 +419,19 @@ def work(request: dict, key: str) -> None:
         'osmType': request.get('osm_type'),
         'gsproAliases': [request['gspro_course_key']] if request.get('gspro_course_key') else [],
     }
+    if reload:
+        # Rebuilding a course area already loaded and checked: keep it an area, and skip the up-front
+        # outline checks (Sand Hollow, Paiute and We-Ko-Pa's outlines hold more than one course).
+        job['reload'] = True
+        live = rest('GET', f'loaded_course_areas?slug=eq.{urllib.parse.quote(slug)}&select=slug,course_id,gspro_aliases',
+                    key=key)
+        if live:
+            job['mode'] = 'area'
+            # Keep the live course's identity: its course id (round history, saved fits) and every
+            # GSPro name it already matches. A rebuild would otherwise take a new id from the
+            # name and location, and only the names this request happens to carry.
+            job['courseId'] = live[0].get('course_id') or None
+            job['gsproAliases'] = list(dict.fromkeys([*job['gsproAliases'], *(live[0].get('gspro_aliases') or [])]))
     report = load_course.load_one(
         job, on_stage=lambda name, index, count: patch(stage=name, stage_index=index, stage_count=count))
     summary = {k: report.get(k) for k in ('ready', 'totalSeconds', 'stages', 'osmCourse', 'center', 'lidar', 'publishedBytes',

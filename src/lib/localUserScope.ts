@@ -344,3 +344,55 @@ export const deactivateLocalUserScope = () => {
   window.localStorage.removeItem(ACTIVE_LOCAL_USER_KEY)
   dispatchLocalDataChanged()
 }
+
+// ------------------------------------------------------------ full storage
+
+const isQuotaError = (error: unknown) => {
+  if (!error || typeof error !== 'object') return false
+  const { name, code } = error as { name?: unknown; code?: unknown }
+  return name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED' || code === 22 || code === 1014
+}
+
+/**
+ * Caches the cloud already holds, so clearing them loses nothing: the GSPro
+ * round archive (rebuilt from the cloud) in every account's copy on this PC.
+ * Brian, 5 Dec: these filled the site's storage, saving the range session
+ * threw, and the page went blank.
+ */
+export const freeRegenerableBrowserStorage = (): number => {
+  if (typeof window === 'undefined') return 0
+  let freed = 0
+  for (const key of Object.keys(window.localStorage)) {
+    if (key === LIVE_GSPRO_ROUND_ARCHIVE_STORAGE_KEY || key.startsWith(`${LIVE_GSPRO_ROUND_ARCHIVE_STORAGE_KEY}:user:`)) {
+      freed += window.localStorage.getItem(key)?.length ?? 0
+      window.localStorage.removeItem(key)
+    }
+  }
+  return freed
+}
+
+/**
+ * Run a browser-storage write; if storage is full, clear the caches the cloud
+ * holds and try once more. Never throws: returns false when it still won't fit,
+ * and the caller keeps the value in memory.
+ */
+export const writeMakingRoom = (write: () => void, label: string): boolean => {
+  try {
+    write()
+    return true
+  } catch (error) {
+    if (!isQuotaError(error)) {
+      console.warn(`[Storage] ${label} could not be saved on this PC.`, error)
+      return false
+    }
+  }
+  const freed = freeRegenerableBrowserStorage()
+  try {
+    write()
+    console.warn(`[Storage] browser storage was full; cleared ${Math.round(freed / 1024)} KB of cloud-backed cache to save ${label}.`)
+    return true
+  } catch (error) {
+    console.warn(`[Storage] browser storage is full; ${label} is kept on this page only.`, error)
+    return false
+  }
+}

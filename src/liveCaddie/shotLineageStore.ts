@@ -18,6 +18,7 @@ import {
   persistWorkingCacheValueForActiveUser,
 } from '../lib/localUserScope'
 import { loadSavedSessions } from '../lib/sessions'
+import { SITE_BUILD } from '../lib/siteBuild'
 import { buildLiveCaddieProfileSet } from './profileProvider'
 import {
   LIVE_CADDIE_SHOT_STATE_CHANGED_EVENT,
@@ -112,6 +113,37 @@ export const shotWindBetween = (fromIso: string, toIso: string): LiveShotWind | 
     if (at >= from - 1000 && at <= to + 1000) {
       const { mph, relativeFromDeg, basis } = shotWinds[index]
       return { mph, relativeFromDeg, basis }
+    }
+  }
+  return null
+}
+
+/**
+ * Test mode (Brian, 5 Dec): a putt's rise or fall, ball to hole, in inches, from both sources:
+ * the green map (what the card shows first) and GSPro's own files. Saved with the putt so the two
+ * can be compared with what GSPro's records show once the ball is holed, before the order changes.
+ */
+export type LivePuttRise = { mapIn: number | null; gsproIn: number | null; shown: 'green map' | 'GSPro' | null; lengthFt: number | null }
+const puttRises: (LivePuttRise & { notedAt: string })[] = []
+const tenth = (value: number | null) => (value == null || !Number.isFinite(value) ? null : Math.round(value * 10) / 10)
+
+export const noteLivePuttRise = (rise: LivePuttRise, notedAt = new Date().toISOString()) => {
+  const next = { mapIn: tenth(rise.mapIn), gsproIn: tenth(rise.gsproIn), shown: rise.shown, lengthFt: tenth(rise.lengthFt), notedAt }
+  const last = puttRises[puttRises.length - 1]
+  if (last && last.mapIn === next.mapIn && last.gsproIn === next.gsproIn && last.shown === next.shown && last.lengthFt === next.lengthFt) return
+  puttRises.push(next)
+  if (puttRises.length > 48) puttRises.splice(0, puttRises.length - 48)
+}
+
+/** The latest rise Live Caddie had for the putt between the ball stopping (`fromIso`) and the putt (`toIso`). */
+export const puttRiseBetween = (fromIso: string, toIso: string): LivePuttRise | null => {
+  const from = Date.parse(fromIso), to = Date.parse(toIso)
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null
+  for (let index = puttRises.length - 1; index >= 0; index -= 1) {
+    const at = Date.parse(puttRises[index].notedAt)
+    if (at >= from - 1000 && at <= to + 1000) {
+      const { mapIn, gsproIn, shown, lengthFt } = puttRises[index]
+      return { mapIn, gsproIn, shown, lengthFt }
     }
   }
   return null
@@ -364,14 +396,33 @@ const syncRecordsToCloud = async (records: readonly LiveCaddieLineageRecord[]) =
   if (result.error) throw new Error(result.error.message)
 }
 
+/** The cloud already has an attempt for this GSPro shot (saved under another id, e.g. before a reload). */
+export const isDuplicateShotAttemptError = (error: unknown) =>
+  /live_caddie_lineage_attempt_gspro_shot_unique/.test(error instanceof Error ? error.message : String(error))
+
 const flushCloud = () => {
   cloudTimer = null
   const batch = [...pendingCloud.values()]
   if (batch.length === 0) return
   void syncRecordsToCloud(batch)
     .then(() => batch.forEach((record) => pendingCloud.delete(record.id)))
-    .catch((error) => {
-      console.warn('[Live Caddie lineage] cloud sync failed; local lineage retained.', error)
+    .catch(async (error) => {
+      // One duplicate shot attempt used to fail the whole batch, every 5 s, for the
+      // rest of the page: nothing else reached the cloud (Brian, 5 Dec). Send the
+      // batch one record at a time and drop only the duplicates, which the cloud has.
+      if (isDuplicateShotAttemptError(error)) {
+        for (const record of batch) {
+          try {
+            await syncRecordsToCloud([record])
+            pendingCloud.delete(record.id)
+          } catch (single) {
+            if (isDuplicateShotAttemptError(single)) pendingCloud.delete(record.id)
+          }
+        }
+        if (pendingCloud.size === 0) return
+      } else {
+        console.warn('[Live Caddie lineage] cloud sync failed; local lineage retained.', error)
+      }
       if (cloudTimer == null && typeof window !== 'undefined') {
         cloudTimer = window.setTimeout(flushCloud, 5000)
       }
@@ -385,12 +436,19 @@ const queueCloudRecord = (record: LiveCaddieLineageRecord) => {
   }
 }
 
+const STAMPED_RECORDS = new Set<string>(['decision', 'shot_spec', 'shot_attempt'])
+
 const appendRecord = (
   store: LiveCaddieLineageStore,
   input: Omit<LiveCaddieLineageRecord, 'id'> & { id?: string },
 ) => {
   const record: LiveCaddieLineageRecord = {
     ...input,
+    // Picks and locked-in shots carry the site build that made them, so a change to the
+    // caddie can be judged by the shots hit before and after it.
+    ...(STAMPED_RECORDS.has(input.recordType)
+      ? { payload: { ...input.payload, siteBuild: SITE_BUILD } }
+      : {}),
     id: input.id ?? uuid(),
   }
   store.records.push(record)
@@ -995,6 +1053,7 @@ const processPhysicalShot = (store: LiveCaddieLineageStore, shot: ArchivedGsproC
       pickTiming: isPutt ? null : pickTimingBetween(preState.createdAt, shot.observedAt),
       wind: isPutt ? null : shotWindBetween(preState.createdAt, shot.observedAt),
       autoAim: isPutt ? null : autoAimBetween(preState.createdAt, shot.observedAt),
+      puttRise: isPutt ? puttRiseBetween(preState.createdAt, shot.observedAt) : null,
       modeledSurface: isPutt ? 'green' : spec?.payload.modeledSurface ?? preState.payload.surface ?? null,
       modeledSurfaceSource: isPutt
         ? 'gspro-starting-surface'

@@ -210,6 +210,12 @@ def check_hole(rep: Report, key: str, hole: dict, expect_lidar_trees: bool) -> N
     for kind, polys in surfaces.items():
         check_rings(rep, f'{where} {kind}', polys, view, counts)
     for kind, polys in (hole.get('context') or {}).items():
+        if kind.endswith('-heights'):
+            # Per-ring numbers (canopy heights), not rings: one per ring of the layer it names.
+            base = (hole.get('context') or {}).get(kind[:-len('-heights')]) or []
+            if not isinstance(polys, list) or len(polys) != len(base):
+                rep.fail(f'{where} context {kind}: {len(polys) if isinstance(polys, list) else "not a list"} heights for {len(base)} rings')
+            continue
         check_rings(rep, f'{where} context {kind}', polys, view, counts, CONTEXT_RING_MAX_POINTS)
     if not list(iter_rings(surfaces.get('green'))):
         rep.fail(f'{where}: no green polygon')

@@ -9,7 +9,7 @@ import { getClubLabel, type Club } from '../lib/bagConfig'
 import { confidenceConfig } from '../lib/confidenceConfig'
 import {
   isShotIncludedInAnalysis,
-  sessionHistoricalWeightForClub,
+  shotHistoricalWeightForSession,
 } from '../lib/historicalModel'
 import {
   isSessionEligibleForAnalysis,
@@ -697,8 +697,7 @@ export default function TheReadPage() {
             shots: [],
             shotWeightsById: new Map<string, number>(),
           }
-        const sessionWeight = sessionHistoricalWeightForClub(session, firstShot.club)
-        const shotWeight = shots.length > 0 ? sessionWeight / shots.length : 0
+        const shotWeight = shotHistoricalWeightForSession(session)
         shots.forEach((shot) => {
           group.shots.push(shot)
           if (!group.shotWeightsById.has(shot.id)) {

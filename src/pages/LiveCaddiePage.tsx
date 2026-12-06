@@ -1,4 +1,4 @@
-import { noteLiveAutoAim, noteLivePickTiming, noteLiveShotWind } from '../liveCaddie/shotLineageStore'
+import { noteLiveAutoAim, noteLivePickTiming, noteLivePuttRise, noteLiveShotWind } from '../liveCaddie/shotLineageStore'
 import { nextWindMemory, type WindMemory } from '../liveCaddie/windAnchor'
 import { GIVE_UP_AFTER_MS, afterWindRead, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait } from '../liveCaddie/windWait'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -46,6 +46,7 @@ import { anchorGreenToGkd, greenAnchorLine, greenShareOutsideDetail, type GreenA
 import {
   loadCourseGreenDetail, sampleCourseGreenElevation, type CourseGreenDetail,
 } from '../courseGeometry/courseGreenDetail'
+import { greenDetailFromTerrain, greenRingsOf } from '../courseGeometry/greenDetailFromTerrain'
 import { buildCourseGreenApproachTarget } from '../liveCaddie/greenTargeting'
 import { analyzeGreen, greenReadLine } from '../liveCaddie/greenRead'
 import { buildUnderRangeShotStrategy } from '../liveCaddie/shotStrategy'
@@ -165,6 +166,7 @@ import { SIM_LABEL, loadSimChoice, resolveSim, saveSimChoice, type SimChoice } f
 import { outcomeTiles } from '../liveCaddie/outcomeShares'
 import { aimClickPoint } from '../liveCaddie/aimClickPoint'
 import { reconcilePinWithHud } from '../liveCaddie/pinReconcile'
+import { mapDistanceDisagrees } from '../liveCaddie/mapDistanceCheck'
 
 const round1 = (value: number) => Math.round(value * 10) / 10
 
@@ -281,7 +283,7 @@ export default function LiveCaddiePage() {
   // mounted, so it follows Round Setup's selection event.
   const [courseId, setCourseId] = useState<CourseId>(() => loadLastSelectedCourseId())
   const [holeNumber, setHoleNumber] = useState(1)
-  const [greenDetail, setGreenDetail] = useState<CourseGreenDetail | null>(null)
+  const [packagedGreenDetail, setGreenDetail] = useState<CourseGreenDetail | null>(null)
   const [rawHole, setHole] = useState<CourseHoleGeometry | null>(null)
   // GSPro's own penalty areas and OB, and the green anchored to GSPro's green
   // (both from the player's GKD through the registration), on this hole.
@@ -321,6 +323,8 @@ export default function LiveCaddiePage() {
   const [livePrepared, setLivePrepared] = useState(false)
   const [liveStatus, setLiveStatus] = useState<BrowserGsproCourseStatus>('idle')
   const [liveSnapshot, setLiveSnapshot] = useState<BrowserGsproCourseSnapshot | null>(null)
+  // GSPro's course key, once the live round reports it.
+  const gkdCourseKey = liveSnapshot?.courseKey ?? null
   const [liveError, setLiveError] = useState<string | null>(null)
   const [connectionVersion, setConnectionVersion] = useState(0)
   const [windObservation, setWindObservation] = useState<WindObservation | null>(null)
@@ -501,6 +505,15 @@ export default function LiveCaddiePage() {
   const visualCaptureRef = useRef<BrowserGsproVisualCaptureConnection | null>(null)
 
   const selectedCourse = courseId === UNSELECTED_COURSE_ID ? null : getCourseCatalogEntry(courseId)
+  // Map-area courses have no green package, but their 2-yd LiDAR covers the greens: build the same
+  // 1-yd green grid here (Brian, 24 Nov, 3s Greenville: "no green map here").
+  // tools/test-area-green-detail.mjs checks it against the packaged greens.
+  const areaGreenDetail = useMemo(() => (
+    selectedCourse?.packageKind === 'area' && hole && hole.holeNumber === holeNumber
+      ? greenDetailFromTerrain(holeNumber, hole.terrain, greenRingsOf(hole.surfaces))
+      : null
+  ), [selectedCourse?.packageKind, hole, holeNumber])
+  const greenDetail = packagedGreenDetail ?? areaGreenDetail
   // Holes from GSPro's course file (GSPro-only or a map area): ground the map
   // doesn't cover is unmapped, not trouble.
   const gsproOnlyCourse = selectedCourse?.source === 'gspro-only' || selectedCourse?.packageKind === 'area'
@@ -650,13 +663,16 @@ export default function LiveCaddiePage() {
     let active = true
     setHoleHeadingDegreesTrue(null)
     if (courseId === UNSELECTED_COURSE_ID) return () => { active = false }
-    void loadCourseHoleHeadingDegreesTrue(courseId, holeNumber).then((heading) => {
-      if (active) setHoleHeadingDegreesTrue(heading)
+    // With GSPro's course key: on map-area courses the heading comes from GSPro's course
+    // file, and a lookup with no key could miss it, leaving every wind read unusable
+    // (Cape Kidnappers and Grey Wolf: wind read on 87 shots, used on 0; Brian, 5 Dec).
+    void loadCourseHoleHeadingDegreesTrue(courseId, holeNumber, gkdCourseKey).then((heading) => {
+      if (active) setHoleHeadingDegreesTrue((current) => heading ?? current)
     })
     return () => {
       active = false
     }
-  }, [courseId, holeNumber])
+  }, [courseId, holeNumber, gkdCourseKey])
 
   useEffect(() => {
     let active = true
@@ -788,7 +804,6 @@ export default function LiveCaddiePage() {
   // GSPro's penalty areas and OB for this hole, through the course registration.
   // Keyed by course|hole; the GSPro key arrives with the live round, so the
   // effect also re-runs once it's known.
-  const gkdCourseKey = liveSnapshot?.courseKey ?? null
   useEffect(() => {
     if (!rawHole || !(isNativePositionsEnabled() || courseUsesGsproHoles(courseId))) {
       setGkdOverlay(null)
@@ -812,6 +827,12 @@ export default function LiveCaddiePage() {
           ? gkdHazardSurfaces(layout, context.registration, anchoredHole)
           : { surfaces: [], summary: { penaltyAreas: 0, innerOob: 0, obMode: null, obOnHole: false } }
         const placed = registrationForHole(context.registration, rawHole.holeNumber)
+        // The same course file gives the hole's true heading: fill it in if the
+        // heading lookup came back empty, so GSPro's compass wind can be used.
+        const nativeHeading = context.registration.holes[String(rawHole.holeNumber)]?.headingDegreesTrue
+        if (courseUsesGsproHoles(courseId) && typeof nativeHeading === 'number' && Number.isFinite(nativeHeading)) {
+          setHoleHeadingDegreesTrue((current) => current ?? nativeHeading)
+        }
         setGkdOverlay({
           key,
           source: rawHole,
@@ -1300,10 +1321,21 @@ export default function LiveCaddiePage() {
   // The original tee is NOT the next physical ball location. Imported GSPro
   // shot files can contain true distances/lie while lacking a validated map
   // transform. Never recommend Driver/hazard lines using the previous tee.
-  const spatialPositionUnavailable = liveMatchesHole
+  // A tee shot where GSPro's own start distance is far from Looper's ball-to-pin
+  // distance: the tee or pin is from another layout, so no club is ranked from it.
+  const teeMapPin = trustedLivePin ?? pinEstimate
+  const teeMapMismatch = liveMatchesHole
+    && liveSnapshot?.nextShotNumber === 1
+    && liveSnapshot.surfaceSource === 'gspro-startingpos'
+    && teeMapPin != null
+    && mapDistanceDisagrees(
+      Math.hypot(teeMapPin[0] - ball[0], teeMapPin[1] - ball[1]),
+      liveSnapshot.distanceToPinYds ?? null,
+    )
+  const spatialPositionUnavailable = teeMapMismatch || (liveMatchesHole
     && nextShotNumber != null && nextShotNumber > 1
     && !liveSnapshot?.ballLocalYds
-    && liveSnapshot?.ballSource !== 'cached-tee'
+    && liveSnapshot?.ballSource !== 'cached-tee')
   const spatialPositionProvisional = liveMatchesHole
     && liveSnapshot?.ballSource === 'world-provisional'
   const savedNativeTee = liveMatchesHole
@@ -1438,9 +1470,15 @@ export default function LiveCaddiePage() {
     return Number.isFinite(rise) && Math.abs(rise) <= 96 ? rise : null
   })()
   // The green map first where there is one (checked against GSPro on FarmLinks 3, 21 Nov); GSPro's
-  // files on courses without one.
+  // files on courses without one. Test mode (Brian, 5 Dec; Pasatiempo 1: the map read 2 in uphill
+  // on a 6-ft putt GSPro had 1 in downhill): the order stays, and both are saved with every putt
+  // so they can be compared before it changes.
   const puttRiseIn = puttMapRiseIn ?? puttGsproRiseIn
   const puttElevationSource = puttMapRiseIn != null ? 'green map' as const : puttGsproRiseIn != null ? 'GSPro' as const : null
+  useEffect(() => {
+    if (!isGreenSurface || (puttMapRiseIn == null && puttGsproRiseIn == null)) return
+    noteLivePuttRise({ mapIn: puttMapRiseIn, gsproIn: puttGsproRiseIn, shown: puttElevationSource, lengthFt: puttDistanceFt })
+  }, [isGreenSurface, puttMapRiseIn, puttGsproRiseIn, puttElevationSource, puttDistanceFt])
   // Chip lab (on unless ?chipLab=off): around the green, the four chip options in place of the shot card.
   // Not from deep rough (GSPro's chips were measured from clean lies). From sand only the pitch and
   // flop are offered, sized for what GSPro's sand takes off (Brian, 21 Nov).
@@ -1624,6 +1662,7 @@ export default function LiveCaddiePage() {
   // companion has twice said it can't read it for this shot. Reads carry on in the background.
   const [windWait, setWindWait] = useState<ShotWindWait>({ key: null, failed: 0, calmRound: false })
   const [windMinWaitKey, setWindMinWaitKey] = useState<string | null>(null)
+  const [windReadReadyKey, setWindReadReadyKey] = useState<string | null>(null)
   const windWaitStartRef = useRef<{ key: string | null; atMs: number }>({ key: null, atMs: 0 })
   if (windWaitStartRef.current.key !== shotConditionsKey) windWaitStartRef.current = { key: shotConditionsKey, atMs: Date.now() }
   useEffect(() => {
@@ -1639,10 +1678,14 @@ export default function LiveCaddiePage() {
     if (!Number.isFinite(seenAt) || seenAt < windWaitStartRef.current.atMs) return
     const read = nativeObservations.ocr?.wind ?? null
     if (read) noteRoundWindRead(captureRoundId ?? null, shotConditionsKey, read)
+    if (read?.status === 'READY' && Number.isFinite(read.speedMph)) setWindReadReadyKey(shotConditionsKey)
     setWindWait((current) => afterWindRead(current, shotConditionsKey, read))
   }, [nativeObservations, shotConditionsKey, captureRoundId])
   const calmRound = windWait.key === shotConditionsKey && windWait.calmRound
-  const windWaitDone = windWaitOver(windWait, shotConditionsKey, windMinWaitKey === shotConditionsKey)
+  // The wind was read but Looper can't use it for this shot: waiting longer won't change
+  // that, so go ahead after the minimum wait instead of the 12 s cap (Brian, 5 Dec).
+  const windReadButUnused = windReadReadyKey === shotConditionsKey && windMinWaitKey === shotConditionsKey
+  const windWaitDone = windReadButUnused || windWaitOver(windWait, shotConditionsKey, windMinWaitKey === shotConditionsKey)
   const waitingForConditions = companionReadsConditions
     && shotConditionsKey != null
     && !(conditionsWait?.key === shotConditionsKey && conditionsWait.expired)
@@ -2694,13 +2737,11 @@ export default function LiveCaddiePage() {
         </LooperNoticeModal>
       ) : null}
       {fidelityOpen && fidelity === 'area' ? (
-        <LooperNoticeModal tone="basic" title="Partly mapped course" onClose={closeFidelity}>
-          <p className="looper-notice__why">
-            OpenStreetMap has this course's fairways, bunkers and trees, but not its holes, so The Looper places GSPro's own holes on that map.
-            Where the map has no green, the caddie uses GSPro's green.
+        <LooperNoticeModal tone="basic" title="Lighter course map" onClose={closeFidelity}>
+          <p>
+            Club picks and distances work like any course. A hazard can occasionally be missing, and putts are rough here due to limited data.
+            Your shots and stats save as normal.
           </p>
-          <p><strong>What to expect:</strong> club picks, hazards and trees work as usual. Green slopes and putt reads can be rough or missing, and a hazard the map doesn't have won't be avoided.</p>
-          <p>Every shot is still saved: strokes gained, club stats and your round review work the same as on any course.</p>
         </LooperNoticeModal>
       ) : null}
       <div className="live-caddie-shell">
@@ -2968,7 +3009,7 @@ export default function LiveCaddiePage() {
             ±{provisionalPositionRadiusYds ?? 50} yards.
           </div>
         ) : null}
-        {spatialPositionUnavailable ? (
+        {spatialPositionUnavailable && !teeMapMismatch ? (
           <div className="live-caddie-alert bad" data-spatial-position="unavailable" data-error-code="E1">
             {ERROR_TEXT.E1} <span className="live-error-code">E1</span>
           </div>
@@ -3142,12 +3183,19 @@ export default function LiveCaddiePage() {
           </section>
         ) : spatialPositionUnavailable ? (
           <section className="live-empty-state" data-recommendation-gate="unregistered-ball">
-            <span className="live-kicker">POSITION NOT REGISTERED</span>
-            <h1>Shot {nextShotNumber} recognized. Mapping pending.</h1>
+            <span className="live-kicker">{teeMapMismatch ? 'MAP DOESN’T MATCH GSPRO' : 'POSITION NOT REGISTERED'}</span>
+            <h1>{teeMapMismatch
+              ? `GSPro has ${liveSnapshot?.distanceToPinYds != null ? Math.round(liveSnapshot.distanceToPinYds) : '—'} yd to the pin.`
+              : `Shot ${nextShotNumber} recognized. Mapping pending.`}</h1>
+            {teeMapMismatch ? (
+              <p>Looper’s map has this hole at a different length (other tees or another layout), so it
+                won’t pick a club or an aim here. Play GSPro’s distance. Your shots are still tracked.</p>
+            ) : (
             <p>GSPro distance to pin: {liveSnapshot?.distanceToPinYds != null
               ? `${Math.round(liveSnapshot.distanceToPinYds)} yd` : 'unavailable'}.
               We will not reuse the old tee point to calculate a misleading club or aim.
               Physical shot tracking remains active.</p>
+            )}
           </section>
         ) : (
           <>
