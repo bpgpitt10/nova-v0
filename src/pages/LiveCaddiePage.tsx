@@ -1,4 +1,4 @@
-import { noteLiveAutoAim, noteLivePickTiming, noteLiveShotWind } from '../liveCaddie/shotLineageStore'
+import { noteLiveAutoAim, noteLivePickTiming, noteLivePuttRise, noteLiveShotWind } from '../liveCaddie/shotLineageStore'
 import { nextWindMemory, type WindMemory } from '../liveCaddie/windAnchor'
 import { GIVE_UP_AFTER_MS, afterWindRead, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait } from '../liveCaddie/windWait'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -1308,9 +1308,15 @@ export default function LiveCaddiePage() {
     return Number.isFinite(rise) && Math.abs(rise) <= 96 ? rise : null
   })()
   // The green map first where there is one (checked against GSPro on FarmLinks 3, 21 Nov); GSPro's
-  // files on courses without one.
+  // files on courses without one. Test mode (Brian, 5 Dec; Pasatiempo 1: the map read 2 in uphill
+  // on a 6-ft putt GSPro had 1 in downhill): the order stays, and both are saved with every putt
+  // so they can be compared before it changes.
   const puttRiseIn = puttMapRiseIn ?? puttGsproRiseIn
   const puttElevationSource = puttMapRiseIn != null ? 'green map' as const : puttGsproRiseIn != null ? 'GSPro' as const : null
+  useEffect(() => {
+    if (!isGreenSurface || (puttMapRiseIn == null && puttGsproRiseIn == null)) return
+    noteLivePuttRise({ mapIn: puttMapRiseIn, gsproIn: puttGsproRiseIn, shown: puttElevationSource, lengthFt: puttDistanceFt })
+  }, [isGreenSurface, puttMapRiseIn, puttGsproRiseIn, puttElevationSource, puttDistanceFt])
   // Chip lab (on unless ?chipLab=off): around the green, the four chip options in place of the shot card.
   // Not from deep rough (GSPro's chips were measured from clean lies). From sand only the pitch and
   // flop are offered, sized for what GSPro's sand takes off (Brian, 21 Nov).

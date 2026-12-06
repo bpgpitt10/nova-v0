@@ -119,6 +119,37 @@ export const shotWindBetween = (fromIso: string, toIso: string): LiveShotWind | 
 }
 
 /**
+ * Test mode (Brian, 5 Dec): a putt's rise or fall, ball to hole, in inches, from both sources:
+ * the green map (what the card shows first) and GSPro's own files. Saved with the putt so the two
+ * can be compared with what GSPro's records show once the ball is holed, before the order changes.
+ */
+export type LivePuttRise = { mapIn: number | null; gsproIn: number | null; shown: 'green map' | 'GSPro' | null; lengthFt: number | null }
+const puttRises: (LivePuttRise & { notedAt: string })[] = []
+const tenth = (value: number | null) => (value == null || !Number.isFinite(value) ? null : Math.round(value * 10) / 10)
+
+export const noteLivePuttRise = (rise: LivePuttRise, notedAt = new Date().toISOString()) => {
+  const next = { mapIn: tenth(rise.mapIn), gsproIn: tenth(rise.gsproIn), shown: rise.shown, lengthFt: tenth(rise.lengthFt), notedAt }
+  const last = puttRises[puttRises.length - 1]
+  if (last && last.mapIn === next.mapIn && last.gsproIn === next.gsproIn && last.shown === next.shown && last.lengthFt === next.lengthFt) return
+  puttRises.push(next)
+  if (puttRises.length > 48) puttRises.splice(0, puttRises.length - 48)
+}
+
+/** The latest rise Live Caddie had for the putt between the ball stopping (`fromIso`) and the putt (`toIso`). */
+export const puttRiseBetween = (fromIso: string, toIso: string): LivePuttRise | null => {
+  const from = Date.parse(fromIso), to = Date.parse(toIso)
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null
+  for (let index = puttRises.length - 1; index >= 0; index -= 1) {
+    const at = Date.parse(puttRises[index].notedAt)
+    if (at >= from - 1000 && at <= to + 1000) {
+      const { mapIn, gsproIn, shown, lengthFt } = puttRises[index]
+      return { mapIn, gsproIn, shown, lengthFt }
+    }
+  }
+  return null
+}
+
+/**
  * What happened when Looper went to aim GSPro for a shot (Arm, or a chip's Aim button): the
  * aim was seen where Looper clicked, clicked but not seen, seen somewhere else, or not sent
  * (and why). Saved with the shot so "did the player use Auto Aim?" has an answer (2 Dec 2026).
@@ -1022,6 +1053,7 @@ const processPhysicalShot = (store: LiveCaddieLineageStore, shot: ArchivedGsproC
       pickTiming: isPutt ? null : pickTimingBetween(preState.createdAt, shot.observedAt),
       wind: isPutt ? null : shotWindBetween(preState.createdAt, shot.observedAt),
       autoAim: isPutt ? null : autoAimBetween(preState.createdAt, shot.observedAt),
+      puttRise: isPutt ? puttRiseBetween(preState.createdAt, shot.observedAt) : null,
       modeledSurface: isPutt ? 'green' : spec?.payload.modeledSurface ?? preState.payload.surface ?? null,
       modeledSurfaceSource: isPutt
         ? 'gspro-starting-surface'
