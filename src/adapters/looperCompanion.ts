@@ -31,6 +31,8 @@ export type LooperCompanionStatus = {
   version: string
   gspro: LooperCompanionGsproState
   dataFolder: LooperCompanionDataFolder
+  /** EXPERIMENTAL: Muni Golf's game window is open (companions that follow Muni only). */
+  muniRunning?: boolean
   capabilities: {
     windowDiscovery: boolean
     folderDiscovery: boolean
@@ -76,7 +78,7 @@ const LOCAL_BASE = 'http://127.0.0.1:8787/companion/v1'
 export const LOOPER_COMPANION_STATUS_URL = `${LOCAL_BASE}/status`
 
 const getCompanionReadOnly = async <T>(
-  path: 'status' | 'capture-check' | 'observations' | `observations?${string}` | 'course-library' | 'round-pars' | `course-layouts?${string}` | `aim-preview?${string}`,
+  path: 'status' | 'capture-check' | 'observations' | `observations?${string}` | 'course-library' | 'round-pars' | 'muni-rounds' | 'muni-live' | 'muni-screen' | 'muni-screen?wind=1' | `course-layouts?${string}` | `aim-preview?${string}`,
   timeoutMs: number,
 ): Promise<T> => {
   if (!Number.isFinite(timeoutMs) || timeoutMs < 200) {
@@ -310,6 +312,39 @@ export const readLooperCompanionRoundPars = async (timeoutMs = 8000) => {
     throw new Error('Looper Companion does not record round pars yet (update the companion).')
   }
   return data.rounds
+}
+
+/**
+ * EXPERIMENTAL (28 Nov): Muni Golf's rounds from its local store on the sim PC (helpers/muni_files.py).
+ * Status "absent" when Muni isn't installed, "busy" when Muni was saving (try again shortly).
+ */
+export const readLooperCompanionMuniRounds = async (timeoutMs = 8000) => {
+  const data = await getCompanionReadOnly<{ schemaVersion?: string; status: string } & Record<string, unknown>>(
+    'muni-rounds', timeoutMs)
+  if (data.schemaVersion !== 'looper-companion-muni-rounds-v1') {
+    throw new Error('This Looper Companion does not read Muni Golf rounds (experimental build needed).')
+  }
+  return data
+}
+
+/** EXPERIMENTAL (29 Nov): the Muni round in progress and whether Muni is running (helpers/muni_files.py). */
+export const readLooperCompanionMuniLive = async (timeoutMs = 4000) => {
+  const data = await getCompanionReadOnly<{ schemaVersion?: string; status: string; muniRunning?: boolean } & Record<string, unknown>>(
+    'muni-live', timeoutMs)
+  if (data.schemaVersion !== 'looper-companion-muni-live-v1') {
+    throw new Error('This Looper Companion does not follow Muni Golf (experimental build needed).')
+  }
+  return data
+}
+
+/** EXPERIMENTAL (30 Nov): the slope under the ball (and, when asked, the wind) off Muni's own screen (helpers/muni_screen.py). */
+export const readLooperCompanionMuniScreen = async (wind: boolean, timeoutMs = 30000) => {
+  const data = await getCompanionReadOnly<{ schemaVersion?: string; status: string } & Record<string, unknown>>(
+    wind ? 'muni-screen?wind=1' : 'muni-screen', timeoutMs)
+  if (data.schemaVersion !== 'looper-companion-muni-screen-v1') {
+    throw new Error("This Looper Companion does not read Muni Golf's screen (experimental build needed).")
+  }
+  return data
 }
 
 /** Native companion live observations are separate from course/OSM registration.

@@ -1,0 +1,1212 @@
+{
+  "allHolesStaticGeometryReady": true,
+  "builderFingerprintSha256": "17db9bb5ca43ab4050834823445eb5dd07201948575e8d2d7ac2cfa91df327ff",
+  "canonicalImport": {
+    "complete": true,
+    "completedAt": "2026-11-29T12:28:30.057024Z",
+    "demSourceMetadata": "artifacts/course-geometry/jefferson-district/dem-source-v1.json",
+    "freshOsm": true,
+    "greenDetail": true,
+    "greenDetailSha256": "914c6ceeae09fe3458f545f616cab5613335d0a0711f168a25ffec34adb694e0",
+    "landcoverContext": true,
+    "packageSha256": "0332b41c603edcfa5534fe2e9d6270a083167422f14f3cbb45c4843d5d6c5569",
+    "reason": "one-click-course-load",
+    "runtimeContract": "round-setup-to-live-caddie-v1",
+    "runtimeReady": true,
+    "runtimeReceipt": "artifacts/course-geometry/jefferson-district/runtime-ready-v1.json",
+    "schemaVersion": "looper-canonical-import-completion-v2",
+    "staticGeometry": true,
+    "terrainComposeReport": "artifacts/course-geometry/jefferson-district/terrain-compose-v1.json",
+    "terrainProvider": "usgs-3dep",
+    "wholeHoleTerrain": true,
+    "worldcoverAudit": "artifacts/course-geometry/jefferson-district/worldcover-context-audit-v1.json"
+  },
+  "compiler": "build_osm_course_package_v7",
+  "contextSourceNote": "Standalone OSM context features were present and topology-clipped to the tactical route corridor.",
+  "contextSourceStatus": "available",
+  "contextSourceTagCounts": {
+    "natural=scrub": 1,
+    "natural=wood": 1
+  },
+  "courseId": "jefferson-district-golf-course-falls-church-va",
+  "courseName": "Jefferson District Golf Course",
+  "generatedAt": "2026-11-29T12:28:23.483939Z",
+  "holes": [
+    {
+      "anchorMethod": "selected-tee-route-owned",
+      "axisBasis": "osm-hole-route-start-to-target-green",
+      "contextPolygons": {
+        "dune-sand": 0,
+        "grass-context": 2,
+        "native-grass": 0,
+        "scrub": 0,
+        "woods": 0
+      },
+      "courseTeeSets": [
+        "Tee 1 (Back)",
+        "Tee 2",
+        "Tee 3 (Front)"
+      ],
+      "excludedForeignSurfaceFeatures": {
+        "fairway": 10,
+        "rough": 0
+      },
+      "fairwayRequired": true,
+      "greenEndpointGapYards": 0.2,
+      "headingDegreesTrue": 268.93,
+      "hole": 1,
+      "mapFeatureCounts": {
+        "cartpathLines": 2
+      },
+      "nearbyTeeCandidates": [
+        {
+          "currentRouteGapYards": 0.0,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 1,
+          "osmId": 761063526,
+          "ownedByCurrentHole": true,
+          "startCentroidGapYards": 0.3,
+          "startPolygonGapYards": 0.0
+        },
+        {
+          "currentRouteGapYards": 9.2,
+          "nearestRouteGapYards": 9.2,
+          "nearestRouteHole": 1,
+          "osmId": 760945001,
+          "ownedByCurrentHole": true,
+          "startCentroidGapYards": 16.6,
+          "startPolygonGapYards": 9.1
+        },
+        {
+          "currentRouteGapYards": 1.7,
+          "nearestRouteGapYards": 1.7,
+          "nearestRouteHole": 1,
+          "osmId": 761063527,
+          "ownedByCurrentHole": true,
+          "startCentroidGapYards": 25.9,
+          "startPolygonGapYards": 20.3
+        },
+        {
+          "currentRouteGapYards": 72.2,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 5,
+          "osmId": 1096487114,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 91.5,
+          "startPolygonGapYards": 72.2
+        },
+        {
+          "currentRouteGapYards": 106.5,
+          "nearestRouteGapYards": 24.9,
+          "nearestRouteHole": 5,
+          "osmId": 1096487113,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 125.1,
+          "startPolygonGapYards": 110.1
+        }
+      ],
+      "nearestMappedTeeSurfaceYards": 0.0,
+      "ownedTeeCandidateCount": 3,
+      "ownedTeeCandidates": [
+        {
+          "coursePoint": [
+            -1.264,
+            25.994
+          ],
+          "label": null,
+          "osmId": 761063527,
+          "selectedAnchor": false,
+          "teeAliases": [
+            "Tee 3 (Front)"
+          ],
+          "teeSet": "Tee 3 (Front)",
+          "teeToGreenCentroidYards": 223.8
+        },
+        {
+          "coursePoint": [
+            0.0,
+            0.0
+          ],
+          "label": null,
+          "osmId": 761063526,
+          "selectedAnchor": true,
+          "teeAliases": [
+            "Tee 2"
+          ],
+          "teeSet": "Tee 2",
+          "teeToGreenCentroidYards": 249.8
+        },
+        {
+          "coursePoint": [
+            11.207,
+            -11.79
+          ],
+          "label": null,
+          "osmId": 760945001,
+          "selectedAnchor": false,
+          "teeAliases": [
+            "Tee 1 (Back)"
+          ],
+          "teeSet": "Tee 1 (Back)",
+          "teeToGreenCentroidYards": 261.8
+        }
+      ],
+      "par": 4,
+      "ready": true,
+      "referenceYards": 269.5,
+      "routeDirection": "as-mapped",
+      "routeEndpointGreenGapsYards": {
+        "mappedEnd": 0.2,
+        "mappedStart": 75.1
+      },
+      "routeLengthResidualYards": 0.0,
+      "routeLengthYards": 269.5,
+      "routeOwnedSurfaceFeatures": {
+        "fairway": 1,
+        "rough": 0
+      },
+      "selectedTeeNearestRouteHole": 1,
+      "selectedTeeOffsetFromRouteStartYds": [
+        0.3,
+        -0.1
+      ],
+      "selectedTeeOsmId": 761063526,
+      "selectedTeeRouteGapYards": 0.0,
+      "selectionCorridorYards": 110.0,
+      "straightTeeToGreenYards": 249.8,
+      "surfacePolygons": {
+        "bunker": 5,
+        "fairway": 1,
+        "green": 1,
+        "rough": 0,
+        "tee": 1,
+        "water": 2
+      },
+      "tacticalDeepRoughPolygons": 0,
+      "tacticalSurfacePolicy": "woods/scrub/native grass are preserved and mirrored as deep-rough; runtime precedence makes water/penalty/bunker/green/tee/fairway beat vegetation, and vegetation beat ordinary rough",
+      "targetGreenOsmId": 761063529,
+      "warnings": []
+    },
+    {
+      "anchorMethod": "selected-tee-route-owned",
+      "axisBasis": "osm-hole-route-start-to-target-green",
+      "contextPolygons": {
+        "dune-sand": 0,
+        "grass-context": 0,
+        "native-grass": 0,
+        "scrub": 0,
+        "woods": 1
+      },
+      "courseTeeSets": [
+        "Tee 1 (Back)",
+        "Tee 2",
+        "Tee 3 (Front)"
+      ],
+      "excludedForeignSurfaceFeatures": {
+        "fairway": 10,
+        "rough": 0
+      },
+      "fairwayRequired": true,
+      "greenEndpointGapYards": 3.0,
+      "headingDegreesTrue": 52.9,
+      "hole": 2,
+      "mapFeatureCounts": {
+        "cartpathLines": 2
+      },
+      "nearbyTeeCandidates": [
+        {
+          "currentRouteGapYards": 0.0,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 2,
+          "osmId": 761063530,
+          "ownedByCurrentHole": true,
+          "startCentroidGapYards": 1.7,
+          "startPolygonGapYards": 0.0
+        },
+        {
+          "currentRouteGapYards": 0.5,
+          "nearestRouteGapYards": 0.5,
+          "nearestRouteHole": 2,
+          "osmId": 761063531,
+          "ownedByCurrentHole": true,
+          "startCentroidGapYards": 28.8,
+          "startPolygonGapYards": 23.3
+        }
+      ],
+      "nearestMappedTeeSurfaceYards": 0.0,
+      "ownedTeeCandidateCount": 2,
+      "ownedTeeCandidates": [
+        {
+          "coursePoint": [
+            4.3,
+            26.773
+          ],
+          "label": null,
+          "osmId": 761063531,
+          "selectedAnchor": false,
+          "teeAliases": [
+            "Tee 3 (Front)"
+          ],
+          "teeSet": "Tee 3 (Front)",
+          "teeToGreenCentroidYards": 262.5
+        },
+        {
+          "coursePoint": [
+            0.0,
+            0.0
+          ],
+          "label": null,
+          "osmId": 761063530,
+          "selectedAnchor": true,
+          "teeAliases": [
+            "Tee 1 (Back)",
+            "Tee 2"
+          ],
+          "teeSet": "Tee 1 (Back)",
+          "teeToGreenCentroidYards": 289.3
+        }
+      ],
+      "par": 4,
+      "ready": true,
+      "referenceYards": 298.5,
+      "routeDirection": "as-mapped",
+      "routeEndpointGreenGapsYards": {
+        "mappedEnd": 3.0,
+        "mappedStart": 108.5
+      },
+      "routeLengthResidualYards": 0.0,
+      "routeLengthYards": 298.5,
+      "routeOwnedSurfaceFeatures": {
+        "fairway": 1,
+        "rough": 0
+      },
+      "selectedTeeNearestRouteHole": 2,
+      "selectedTeeOffsetFromRouteStartYds": [
+        -0.2,
+        1.7
+      ],
+      "selectedTeeOsmId": 761063530,
+      "selectedTeeRouteGapYards": 0.0,
+      "selectionCorridorYards": 110.0,
+      "straightTeeToGreenYards": 289.3,
+      "surfacePolygons": {
+        "bunker": 2,
+        "fairway": 1,
+        "green": 1,
+        "rough": 0,
+        "tee": 1,
+        "water": 2
+      },
+      "tacticalDeepRoughPolygons": 1,
+      "tacticalSurfacePolicy": "woods/scrub/native grass are preserved and mirrored as deep-rough; runtime precedence makes water/penalty/bunker/green/tee/fairway beat vegetation, and vegetation beat ordinary rough",
+      "targetGreenOsmId": 262298968,
+      "warnings": []
+    },
+    {
+      "anchorMethod": "selected-tee-route-owned",
+      "axisBasis": "osm-hole-route-start-to-target-green",
+      "contextPolygons": {
+        "dune-sand": 0,
+        "grass-context": 0,
+        "native-grass": 0,
+        "scrub": 0,
+        "woods": 0
+      },
+      "courseTeeSets": [
+        "Tee 1 (Back)",
+        "Tee 2",
+        "Tee 3 (Front)"
+      ],
+      "excludedForeignSurfaceFeatures": {
+        "fairway": 10,
+        "rough": 0
+      },
+      "fairwayRequired": false,
+      "greenEndpointGapYards": 5.1,
+      "headingDegreesTrue": 45.89,
+      "hole": 3,
+      "mapFeatureCounts": {
+        "cartpathLines": 1
+      },
+      "nearbyTeeCandidates": [
+        {
+          "currentRouteGapYards": 0.0,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 3,
+          "osmId": 1096487119,
+          "ownedByCurrentHole": true,
+          "startCentroidGapYards": 1.8,
+          "startPolygonGapYards": 0.0
+        },
+        {
+          "currentRouteGapYards": 154.2,
+          "nearestRouteGapYards": 24.9,
+          "nearestRouteHole": 5,
+          "osmId": 1096487113,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 166.1,
+          "startPolygonGapYards": 154.2
+        },
+        {
+          "currentRouteGapYards": 193.8,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 5,
+          "osmId": 1096487114,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 208.5,
+          "startPolygonGapYards": 193.8
+        }
+      ],
+      "nearestMappedTeeSurfaceYards": 0.0,
+      "ownedTeeCandidateCount": 1,
+      "ownedTeeCandidates": [
+        {
+          "coursePoint": [
+            0.0,
+            0.0
+          ],
+          "label": null,
+          "osmId": 1096487119,
+          "selectedAnchor": true,
+          "teeAliases": [
+            "Tee 1 (Back)",
+            "Tee 2",
+            "Tee 3 (Front)"
+          ],
+          "teeSet": "Tee 1 (Back)",
+          "teeToGreenCentroidYards": 136.5
+        }
+      ],
+      "par": 3,
+      "ready": true,
+      "referenceYards": 140.2,
+      "routeDirection": "as-mapped",
+      "routeEndpointGreenGapsYards": {
+        "mappedEnd": 5.1,
+        "mappedStart": 62.4
+      },
+      "routeLengthResidualYards": 0.0,
+      "routeLengthYards": 140.2,
+      "routeOwnedSurfaceFeatures": {
+        "fairway": 1,
+        "rough": 0
+      },
+      "selectedTeeNearestRouteHole": 3,
+      "selectedTeeOffsetFromRouteStartYds": [
+        -1.2,
+        -1.3
+      ],
+      "selectedTeeOsmId": 1096487119,
+      "selectedTeeRouteGapYards": 0.0,
+      "selectionCorridorYards": 110.0,
+      "straightTeeToGreenYards": 136.5,
+      "surfacePolygons": {
+        "bunker": 1,
+        "fairway": 1,
+        "green": 1,
+        "rough": 0,
+        "tee": 1,
+        "water": 1
+      },
+      "tacticalDeepRoughPolygons": 0,
+      "tacticalSurfacePolicy": "woods/scrub/native grass are preserved and mirrored as deep-rough; runtime precedence makes water/penalty/bunker/green/tee/fairway beat vegetation, and vegetation beat ordinary rough",
+      "targetGreenOsmId": 262298967,
+      "warnings": []
+    },
+    {
+      "anchorMethod": "route-start-virtual-tee",
+      "axisBasis": "osm-hole-route-start-to-target-green",
+      "contextPolygons": {
+        "dune-sand": 0,
+        "grass-context": 2,
+        "native-grass": 0,
+        "scrub": 0,
+        "woods": 0
+      },
+      "courseTeeSets": [
+        "Tee 1 (Back)",
+        "Tee 2",
+        "Tee 3 (Front)"
+      ],
+      "excludedForeignSurfaceFeatures": {
+        "fairway": 10,
+        "rough": 0
+      },
+      "fairwayRequired": true,
+      "greenEndpointGapYards": 3.7,
+      "headingDegreesTrue": 192.45,
+      "hole": 4,
+      "mapFeatureCounts": {
+        "cartpathLines": 1
+      },
+      "nearbyTeeCandidates": [
+        {
+          "currentRouteGapYards": 64.4,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 3,
+          "osmId": 1096487119,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 118.3,
+          "startPolygonGapYards": 99.9
+        },
+        {
+          "currentRouteGapYards": 125.0,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 9,
+          "osmId": 1096487098,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 130.9,
+          "startPolygonGapYards": 124.8
+        },
+        {
+          "currentRouteGapYards": 46.0,
+          "nearestRouteGapYards": 24.9,
+          "nearestRouteHole": 5,
+          "osmId": 1096487113,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 179.0,
+          "startPolygonGapYards": 161.7
+        },
+        {
+          "currentRouteGapYards": 169.4,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 6,
+          "osmId": 262298957,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 178.5,
+          "startPolygonGapYards": 169.4
+        },
+        {
+          "currentRouteGapYards": 188.7,
+          "nearestRouteGapYards": 3.5,
+          "nearestRouteHole": 6,
+          "osmId": 262298958,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 194.2,
+          "startPolygonGapYards": 188.7
+        },
+        {
+          "currentRouteGapYards": 42.2,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 5,
+          "osmId": 1096487114,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 215.2,
+          "startPolygonGapYards": 195.7
+        }
+      ],
+      "nearestMappedTeeSurfaceYards": 99.9,
+      "ownedTeeCandidateCount": 0,
+      "ownedTeeCandidates": [],
+      "par": 4,
+      "ready": true,
+      "referenceYards": 293.2,
+      "routeDirection": "as-mapped",
+      "routeEndpointGreenGapsYards": {
+        "mappedEnd": 3.7,
+        "mappedStart": 56.7
+      },
+      "routeLengthResidualYards": 0.0,
+      "routeLengthYards": 293.2,
+      "routeOwnedSurfaceFeatures": {
+        "fairway": 1,
+        "rough": 0
+      },
+      "selectedTeeOffsetFromRouteStartYds": [
+        0.0,
+        0.0
+      ],
+      "selectedTeeOsmId": null,
+      "selectionCorridorYards": 110.0,
+      "straightTeeToGreenYards": 238.1,
+      "surfacePolygons": {
+        "bunker": 4,
+        "fairway": 1,
+        "green": 1,
+        "rough": 0,
+        "tee": 0,
+        "water": 2
+      },
+      "syntheticRouteStartTee": true,
+      "tacticalDeepRoughPolygons": 0,
+      "tacticalSurfacePolicy": "woods/scrub/native grass are preserved and mirrored as deep-rough; runtime precedence makes water/penalty/bunker/green/tee/fairway beat vegetation, and vegetation beat ordinary rough",
+      "targetGreenOsmId": 262298970,
+      "warnings": [
+        "No mapped tee surface was confidently owned by this hole route; using golf=hole route start as a virtual tee anchor. Nearest mapped tee is 99.9 yd from route start."
+      ]
+    },
+    {
+      "anchorMethod": "selected-tee-route-owned",
+      "axisBasis": "osm-hole-route-start-to-target-green",
+      "contextPolygons": {
+        "dune-sand": 0,
+        "grass-context": 2,
+        "native-grass": 0,
+        "scrub": 0,
+        "woods": 0
+      },
+      "courseTeeSets": [
+        "Tee 1 (Back)",
+        "Tee 2",
+        "Tee 3 (Front)"
+      ],
+      "excludedForeignSurfaceFeatures": {
+        "fairway": 10,
+        "rough": 0
+      },
+      "fairwayRequired": true,
+      "greenEndpointGapYards": 2.2,
+      "headingDegreesTrue": 17.53,
+      "hole": 5,
+      "mapFeatureCounts": {
+        "cartpathLines": 0
+      },
+      "nearbyTeeCandidates": [
+        {
+          "currentRouteGapYards": 0.0,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 5,
+          "osmId": 1096487114,
+          "ownedByCurrentHole": true,
+          "startCentroidGapYards": 1.6,
+          "startPolygonGapYards": 0.0
+        },
+        {
+          "currentRouteGapYards": 24.9,
+          "nearestRouteGapYards": 24.9,
+          "nearestRouteHole": 5,
+          "osmId": 1096487113,
+          "ownedByCurrentHole": true,
+          "startCentroidGapYards": 42.0,
+          "startPolygonGapYards": 31.0
+        },
+        {
+          "currentRouteGapYards": 74.0,
+          "nearestRouteGapYards": 9.2,
+          "nearestRouteHole": 1,
+          "osmId": 760945001,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 78.7,
+          "startPolygonGapYards": 74.0
+        },
+        {
+          "currentRouteGapYards": 88.6,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 1,
+          "osmId": 761063526,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 92.6,
+          "startPolygonGapYards": 88.6
+        },
+        {
+          "currentRouteGapYards": 98.0,
+          "nearestRouteGapYards": 1.7,
+          "nearestRouteHole": 1,
+          "osmId": 761063527,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 104.8,
+          "startPolygonGapYards": 98.0
+        },
+        {
+          "currentRouteGapYards": 58.2,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 9,
+          "osmId": 1096487098,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 206.3,
+          "startPolygonGapYards": 184.2
+        },
+        {
+          "currentRouteGapYards": 148.7,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 3,
+          "osmId": 1096487119,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 209.0,
+          "startPolygonGapYards": 201.4
+        }
+      ],
+      "nearestMappedTeeSurfaceYards": 0.0,
+      "ownedTeeCandidateCount": 2,
+      "ownedTeeCandidates": [
+        {
+          "coursePoint": [
+            -30.721,
+            29.363
+          ],
+          "label": null,
+          "osmId": 1096487113,
+          "selectedAnchor": false,
+          "teeAliases": [
+            "Tee 3 (Front)"
+          ],
+          "teeSet": "Tee 3 (Front)",
+          "teeToGreenCentroidYards": 344.6
+        },
+        {
+          "coursePoint": [
+            0.0,
+            0.0
+          ],
+          "label": null,
+          "osmId": 1096487114,
+          "selectedAnchor": true,
+          "teeAliases": [
+            "Tee 1 (Back)",
+            "Tee 2"
+          ],
+          "teeSet": "Tee 1 (Back)",
+          "teeToGreenCentroidYards": 372.5
+        }
+      ],
+      "par": 5,
+      "ready": true,
+      "referenceYards": 381.9,
+      "routeDirection": "as-mapped",
+      "routeEndpointGreenGapsYards": {
+        "mappedEnd": 2.2,
+        "mappedStart": 46.0
+      },
+      "routeLengthResidualYards": 0.0,
+      "routeLengthYards": 381.9,
+      "routeOwnedSurfaceFeatures": {
+        "fairway": 1,
+        "rough": 0
+      },
+      "selectedTeeNearestRouteHole": 5,
+      "selectedTeeOffsetFromRouteStartYds": [
+        -0.7,
+        -1.4
+      ],
+      "selectedTeeOsmId": 1096487114,
+      "selectedTeeRouteGapYards": 0.0,
+      "selectionCorridorYards": 110.0,
+      "straightTeeToGreenYards": 372.5,
+      "surfacePolygons": {
+        "bunker": 6,
+        "fairway": 1,
+        "green": 1,
+        "rough": 0,
+        "tee": 1,
+        "water": 4
+      },
+      "tacticalDeepRoughPolygons": 0,
+      "tacticalSurfacePolicy": "woods/scrub/native grass are preserved and mirrored as deep-rough; runtime precedence makes water/penalty/bunker/green/tee/fairway beat vegetation, and vegetation beat ordinary rough",
+      "targetGreenOsmId": 262298966,
+      "warnings": []
+    },
+    {
+      "anchorMethod": "selected-tee-route-owned",
+      "axisBasis": "osm-hole-route-start-to-target-green",
+      "contextPolygons": {
+        "dune-sand": 0,
+        "grass-context": 0,
+        "native-grass": 0,
+        "scrub": 1,
+        "woods": 0
+      },
+      "courseTeeSets": [
+        "Tee 1 (Back)",
+        "Tee 2",
+        "Tee 3 (Front)"
+      ],
+      "excludedForeignSurfaceFeatures": {
+        "fairway": 9,
+        "rough": 0
+      },
+      "fairwayRequired": true,
+      "greenEndpointGapYards": 5.2,
+      "headingDegreesTrue": 30.13,
+      "hole": 6,
+      "mapFeatureCounts": {
+        "cartpathLines": 0
+      },
+      "nearbyTeeCandidates": [
+        {
+          "currentRouteGapYards": 0.0,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 6,
+          "osmId": 262298957,
+          "ownedByCurrentHole": true,
+          "startCentroidGapYards": 2.1,
+          "startPolygonGapYards": 0.0
+        },
+        {
+          "currentRouteGapYards": 3.5,
+          "nearestRouteGapYards": 3.5,
+          "nearestRouteHole": 6,
+          "osmId": 262298958,
+          "ownedByCurrentHole": true,
+          "startCentroidGapYards": 18.0,
+          "startPolygonGapYards": 13.8
+        },
+        {
+          "currentRouteGapYards": 124.5,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 9,
+          "osmId": 1096487098,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 147.8,
+          "startPolygonGapYards": 124.5
+        }
+      ],
+      "nearestMappedTeeSurfaceYards": 0.0,
+      "ownedTeeCandidateCount": 2,
+      "ownedTeeCandidates": [
+        {
+          "coursePoint": [
+            3.853,
+            15.567
+          ],
+          "label": null,
+          "osmId": 262298958,
+          "selectedAnchor": false,
+          "teeAliases": [
+            "Tee 3 (Front)"
+          ],
+          "teeSet": "Tee 3 (Front)",
+          "teeToGreenCentroidYards": 213.6
+        },
+        {
+          "coursePoint": [
+            0.0,
+            0.0
+          ],
+          "label": null,
+          "osmId": 262298957,
+          "selectedAnchor": true,
+          "teeAliases": [
+            "Tee 1 (Back)",
+            "Tee 2"
+          ],
+          "teeSet": "Tee 1 (Back)",
+          "teeToGreenCentroidYards": 229.2
+        }
+      ],
+      "par": 4,
+      "ready": true,
+      "referenceYards": 241.4,
+      "routeDirection": "as-mapped",
+      "routeEndpointGreenGapsYards": {
+        "mappedEnd": 5.2,
+        "mappedStart": 51.4
+      },
+      "routeLengthResidualYards": 0.0,
+      "routeLengthYards": 241.4,
+      "routeOwnedSurfaceFeatures": {
+        "fairway": 2,
+        "rough": 0
+      },
+      "selectedTeeNearestRouteHole": 6,
+      "selectedTeeOffsetFromRouteStartYds": [
+        -0.3,
+        2.1
+      ],
+      "selectedTeeOsmId": 262298957,
+      "selectedTeeRouteGapYards": 0.0,
+      "selectionCorridorYards": 110.0,
+      "straightTeeToGreenYards": 229.2,
+      "surfacePolygons": {
+        "bunker": 4,
+        "fairway": 2,
+        "green": 1,
+        "rough": 0,
+        "tee": 1,
+        "water": 2
+      },
+      "tacticalDeepRoughPolygons": 1,
+      "tacticalSurfacePolicy": "woods/scrub/native grass are preserved and mirrored as deep-rough; runtime precedence makes water/penalty/bunker/green/tee/fairway beat vegetation, and vegetation beat ordinary rough",
+      "targetGreenOsmId": 262298956,
+      "warnings": []
+    },
+    {
+      "anchorMethod": "selected-tee-route-owned",
+      "axisBasis": "osm-hole-route-start-to-target-green",
+      "contextPolygons": {
+        "dune-sand": 0,
+        "grass-context": 0,
+        "native-grass": 0,
+        "scrub": 1,
+        "woods": 0
+      },
+      "courseTeeSets": [
+        "Tee 1 (Back)",
+        "Tee 2",
+        "Tee 3 (Front)"
+      ],
+      "excludedForeignSurfaceFeatures": {
+        "fairway": 10,
+        "rough": 0
+      },
+      "fairwayRequired": false,
+      "greenEndpointGapYards": 1.5,
+      "headingDegreesTrue": 135.46,
+      "hole": 7,
+      "mapFeatureCounts": {
+        "cartpathLines": 0
+      },
+      "nearbyTeeCandidates": [
+        {
+          "currentRouteGapYards": 0.0,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 7,
+          "osmId": 1096487104,
+          "ownedByCurrentHole": true,
+          "startCentroidGapYards": 0.9,
+          "startPolygonGapYards": 0.0
+        },
+        {
+          "currentRouteGapYards": 1.0,
+          "nearestRouteGapYards": 1.0,
+          "nearestRouteHole": 7,
+          "osmId": 1096487105,
+          "ownedByCurrentHole": true,
+          "startCentroidGapYards": 19.9,
+          "startPolygonGapYards": 13.0
+        },
+        {
+          "currentRouteGapYards": 45.6,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 8,
+          "osmId": 1096487102,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 141.6,
+          "startPolygonGapYards": 134.9
+        }
+      ],
+      "nearestMappedTeeSurfaceYards": 0.0,
+      "ownedTeeCandidateCount": 2,
+      "ownedTeeCandidates": [
+        {
+          "coursePoint": [
+            0.225,
+            19.045
+          ],
+          "label": null,
+          "osmId": 1096487105,
+          "selectedAnchor": false,
+          "teeAliases": [
+            "Tee 3 (Front)"
+          ],
+          "teeSet": "Tee 3 (Front)",
+          "teeToGreenCentroidYards": 74.4
+        },
+        {
+          "coursePoint": [
+            0.0,
+            0.0
+          ],
+          "label": null,
+          "osmId": 1096487104,
+          "selectedAnchor": true,
+          "teeAliases": [
+            "Tee 1 (Back)",
+            "Tee 2"
+          ],
+          "teeSet": "Tee 1 (Back)",
+          "teeToGreenCentroidYards": 93.4
+        }
+      ],
+      "par": 3,
+      "ready": true,
+      "referenceYards": 94.7,
+      "routeDirection": "as-mapped",
+      "routeEndpointGreenGapsYards": {
+        "mappedEnd": 1.5,
+        "mappedStart": 33.9
+      },
+      "routeLengthResidualYards": 0.0,
+      "routeLengthYards": 94.7,
+      "routeOwnedSurfaceFeatures": {
+        "fairway": 1,
+        "rough": 0
+      },
+      "selectedTeeNearestRouteHole": 7,
+      "selectedTeeOffsetFromRouteStartYds": [
+        -0.2,
+        0.9
+      ],
+      "selectedTeeOsmId": 1096487104,
+      "selectedTeeRouteGapYards": 0.0,
+      "selectionCorridorYards": 110.0,
+      "straightTeeToGreenYards": 93.4,
+      "surfacePolygons": {
+        "bunker": 3,
+        "fairway": 1,
+        "green": 1,
+        "rough": 0,
+        "tee": 1,
+        "water": 0
+      },
+      "tacticalDeepRoughPolygons": 1,
+      "tacticalSurfacePolicy": "woods/scrub/native grass are preserved and mirrored as deep-rough; runtime precedence makes water/penalty/bunker/green/tee/fairway beat vegetation, and vegetation beat ordinary rough",
+      "targetGreenOsmId": 262298965,
+      "warnings": []
+    },
+    {
+      "anchorMethod": "selected-tee-route-owned",
+      "axisBasis": "osm-hole-route-start-to-target-green",
+      "contextPolygons": {
+        "dune-sand": 0,
+        "grass-context": 0,
+        "native-grass": 0,
+        "scrub": 1,
+        "woods": 0
+      },
+      "courseTeeSets": [
+        "Tee 1 (Back)",
+        "Tee 2",
+        "Tee 3 (Front)"
+      ],
+      "excludedForeignSurfaceFeatures": {
+        "fairway": 9,
+        "rough": 0
+      },
+      "fairwayRequired": true,
+      "greenEndpointGapYards": 4.2,
+      "headingDegreesTrue": 232.78,
+      "hole": 8,
+      "mapFeatureCounts": {
+        "cartpathLines": 0
+      },
+      "nearbyTeeCandidates": [
+        {
+          "currentRouteGapYards": 0.0,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 8,
+          "osmId": 1096487102,
+          "ownedByCurrentHole": true,
+          "startCentroidGapYards": 0.6,
+          "startPolygonGapYards": 0.0
+        },
+        {
+          "currentRouteGapYards": 100.9,
+          "nearestRouteGapYards": 1.0,
+          "nearestRouteHole": 7,
+          "osmId": 1096487105,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 122.3,
+          "startPolygonGapYards": 114.1
+        },
+        {
+          "currentRouteGapYards": 122.1,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 7,
+          "osmId": 1096487104,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 140.5,
+          "startPolygonGapYards": 134.1
+        }
+      ],
+      "nearestMappedTeeSurfaceYards": 0.0,
+      "ownedTeeCandidateCount": 1,
+      "ownedTeeCandidates": [
+        {
+          "coursePoint": [
+            0.0,
+            0.0
+          ],
+          "label": null,
+          "osmId": 1096487102,
+          "selectedAnchor": true,
+          "teeAliases": [
+            "Tee 1 (Back)",
+            "Tee 2",
+            "Tee 3 (Front)"
+          ],
+          "teeSet": "Tee 1 (Back)",
+          "teeToGreenCentroidYards": 355.7
+        }
+      ],
+      "par": 4,
+      "ready": true,
+      "referenceYards": 360.5,
+      "routeDirection": "as-mapped",
+      "routeEndpointGreenGapsYards": {
+        "mappedEnd": 4.2,
+        "mappedStart": 56.0
+      },
+      "routeLengthResidualYards": 0.0,
+      "routeLengthYards": 360.5,
+      "routeOwnedSurfaceFeatures": {
+        "fairway": 2,
+        "rough": 0
+      },
+      "selectedTeeNearestRouteHole": 8,
+      "selectedTeeOffsetFromRouteStartYds": [
+        -0.3,
+        0.5
+      ],
+      "selectedTeeOsmId": 1096487102,
+      "selectedTeeRouteGapYards": 0.0,
+      "selectionCorridorYards": 110.0,
+      "straightTeeToGreenYards": 355.7,
+      "surfacePolygons": {
+        "bunker": 4,
+        "fairway": 2,
+        "green": 1,
+        "rough": 0,
+        "tee": 1,
+        "water": 3
+      },
+      "tacticalDeepRoughPolygons": 1,
+      "tacticalSurfacePolicy": "woods/scrub/native grass are preserved and mirrored as deep-rough; runtime precedence makes water/penalty/bunker/green/tee/fairway beat vegetation, and vegetation beat ordinary rough",
+      "targetGreenOsmId": 262298972,
+      "warnings": []
+    },
+    {
+      "anchorMethod": "selected-tee-route-owned",
+      "axisBasis": "osm-hole-route-start-to-target-green",
+      "contextPolygons": {
+        "dune-sand": 0,
+        "grass-context": 2,
+        "native-grass": 0,
+        "scrub": 0,
+        "woods": 0
+      },
+      "courseTeeSets": [
+        "Tee 1 (Back)",
+        "Tee 2",
+        "Tee 3 (Front)"
+      ],
+      "excludedForeignSurfaceFeatures": {
+        "fairway": 10,
+        "rough": 0
+      },
+      "fairwayRequired": true,
+      "greenEndpointGapYards": 1.1,
+      "headingDegreesTrue": 202.62,
+      "hole": 9,
+      "mapFeatureCounts": {
+        "cartpathLines": 0
+      },
+      "nearbyTeeCandidates": [
+        {
+          "currentRouteGapYards": 0.0,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 9,
+          "osmId": 1096487098,
+          "ownedByCurrentHole": true,
+          "startCentroidGapYards": 4.8,
+          "startPolygonGapYards": 0.0
+        },
+        {
+          "currentRouteGapYards": 135.1,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 6,
+          "osmId": 262298957,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 145.1,
+          "startPolygonGapYards": 135.1
+        },
+        {
+          "currentRouteGapYards": 151.8,
+          "nearestRouteGapYards": 3.5,
+          "nearestRouteHole": 6,
+          "osmId": 262298958,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 158.5,
+          "startPolygonGapYards": 151.8
+        },
+        {
+          "currentRouteGapYards": 73.7,
+          "nearestRouteGapYards": 24.9,
+          "nearestRouteHole": 5,
+          "osmId": 1096487113,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 197.1,
+          "startPolygonGapYards": 179.5
+        },
+        {
+          "currentRouteGapYards": 41.8,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 5,
+          "osmId": 1096487114,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 212.1,
+          "startPolygonGapYards": 192.6
+        },
+        {
+          "currentRouteGapYards": 206.7,
+          "nearestRouteGapYards": 0.0,
+          "nearestRouteHole": 3,
+          "osmId": 1096487119,
+          "ownedByCurrentHole": false,
+          "startCentroidGapYards": 234.9,
+          "startPolygonGapYards": 219.3
+        }
+      ],
+      "nearestMappedTeeSurfaceYards": 0.0,
+      "ownedTeeCandidateCount": 1,
+      "ownedTeeCandidates": [
+        {
+          "coursePoint": [
+            0.0,
+            0.0
+          ],
+          "label": null,
+          "osmId": 1096487098,
+          "selectedAnchor": true,
+          "teeAliases": [
+            "Tee 1 (Back)",
+            "Tee 2",
+            "Tee 3 (Front)"
+          ],
+          "teeSet": "Tee 1 (Back)",
+          "teeToGreenCentroidYards": 209.4
+        }
+      ],
+      "par": 4,
+      "ready": true,
+      "referenceYards": 213.6,
+      "routeDirection": "as-mapped",
+      "routeEndpointGreenGapsYards": {
+        "mappedEnd": 1.1,
+        "mappedStart": 71.1
+      },
+      "routeLengthResidualYards": 0.0,
+      "routeLengthYards": 213.6,
+      "routeOwnedSurfaceFeatures": {
+        "fairway": 1,
+        "rough": 0
+      },
+      "selectedTeeNearestRouteHole": 9,
+      "selectedTeeOffsetFromRouteStartYds": [
+        -1.2,
+        4.7
+      ],
+      "selectedTeeOsmId": 1096487098,
+      "selectedTeeRouteGapYards": 0.0,
+      "selectionCorridorYards": 110.0,
+      "straightTeeToGreenYards": 209.4,
+      "surfacePolygons": {
+        "bunker": 4,
+        "fairway": 1,
+        "green": 1,
+        "rough": 0,
+        "tee": 1,
+        "water": 2
+      },
+      "tacticalDeepRoughPolygons": 0,
+      "tacticalSurfacePolicy": "woods/scrub/native grass are preserved and mirrored as deep-rough; runtime precedence makes water/penalty/bunker/green/tee/fairway beat vegetation, and vegetation beat ordinary rough",
+      "targetGreenOsmId": 262298971,
+      "warnings": []
+    }
+  ],
+  "readyHoleCount": 9,
+  "readyHoles": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "registrationNote": "Static geometry preserves cached route-axis orientation, rebases the origin to a mapped tee when confidently owned, packages true heading metadata and route-owned OSM tee candidates, and preserves woods/scrub as source context while mirroring them to tactical deep-rough; runtime precedence resolves overlaps.",
+  "registrationStatus": "approximate",
+  "schemaVersion": "looper-course-package-validation-v1",
+  "sourceBaseTimestamp": null
+}

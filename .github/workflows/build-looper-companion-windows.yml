@@ -66,6 +66,9 @@ on:
       - "helpers/looper_companion_setup.iss"
       - "helpers/looper_voice.py"
       - "helpers/gspro_hotkeys.py"
+      - "helpers/muni_files.py"
+      - "helpers/muni_screen.py"
+      - "tests/test_muni_companion.py"
       - ".github/workflows/build-looper-companion-windows.yml"
 
 permissions:
@@ -599,6 +602,26 @@ jobs:
             --target "$env:GITHUB_SHA" `
             --title "EXPERIMENTAL: Looper Companion with voice arming ($tag)" `
             --notes "Test build for Brian's sim. Not a player release. Voice arming is experimental and unmerged." `
+            --prerelease
+          if ($LASTEXITCODE -ne 0) { throw "experimental release failed" }
+          Write-Host "download: https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/LooperCompanionSetup.exe"
+
+      # EXPERIMENTAL Muni Golf rounds (28 Nov): a test installer for Brian's sim only, run by hand
+      # (gh workflow run --ref muni-round-capture). Not the players' download; no one is told to update.
+      - name: Publish the experimental Muni installer
+        if: github.ref == 'refs/heads/muni-round-capture' || github.ref == 'refs/heads/muni-live-caddie'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "experimental-muni-$($env:GITHUB_SHA.Substring(0, 8))"
+          gh release view $tag --repo "$env:GITHUB_REPOSITORY" *> $null
+          if ($LASTEXITCODE -eq 0) { Write-Host "$tag already published"; exit 0 }
+          gh release create $tag LooperCompanionSetup.exe `
+            --repo "$env:GITHUB_REPOSITORY" `
+            --target "$env:GITHUB_SHA" `
+            --title "EXPERIMENTAL: Looper Companion with Muni Golf rounds ($tag)" `
+            --notes "Test build for Brian's sim. Not a player release. Reads Muni Golf's rounds (read-only) for Looper's Rounds pages." `
             --prerelease
           if ($LASTEXITCODE -ne 0) { throw "experimental release failed" }
           Write-Host "download: https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/LooperCompanionSetup.exe"

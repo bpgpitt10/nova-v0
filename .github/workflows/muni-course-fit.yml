@@ -1,0 +1,59 @@
+name: Muni course fit (background load, not released)
+
+# Loads the courses in config/muni/course-requests.json with the normal loader, on this branch only,
+# so Muni Golf's world coordinates can be fitted to Looper's map of the same OpenStreetMap course
+# (28 Nov; re-run 29 Nov with nine-hole support, 3). Nothing here reaches the production branch, so the course isn't offered in The Looper.
+on:
+  push:
+    branches:
+      - muni-jefferson-district
+    paths:
+      - 'config/muni/course-requests.json'
+      - '.github/workflows/muni-course-fit.yml'
+
+concurrency:
+  group: muni-course-fit
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements-course-geometry.txt numpy scipy scikit-image matplotlib affine 'laspy[lazrs]'
+          npm ci
+
+      - name: Load courses
+        run: python tools/course_model/load_course.py --requests config/muni/course-requests.json
+
+      - name: Commit outputs back to this branch
+        if: always()
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A public/course-geometry config/course-geometry artifacts/course-geometry artifacts/course-load src/courseGeometry
+          if git diff --cached --quiet; then echo 'Nothing to commit.'; exit 0; fi
+          git commit -m "data(muni): background course load for the Muni fit (run ${GITHUB_RUN_ID})"
+          for attempt in 1 2 3; do
+            git pull --rebase origin muni-jefferson-district && git push origin HEAD:muni-jefferson-district && exit 0
+            sleep 10
+          done
+          exit 1
