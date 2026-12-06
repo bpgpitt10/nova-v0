@@ -667,6 +667,7 @@
 .live-decision-card.is-simple .live-shot-stat-grid,
 .live-decision-card.is-simple .live-conditions-panel,
 .live-decision-card.is-simple .live-green-read,
+.live-decision-card.is-simple .live-starting-bag,
 .live-decision-card.is-simple .live-aim-width ~ *,
 .live-decision-card.is-simple .live-rollout-block {
   display: none !important;
@@ -694,3 +695,5 @@
     max-width: 760px;
   }
 }
+
+.live-simple-reason b { color: #fff; font-weight: 700; }

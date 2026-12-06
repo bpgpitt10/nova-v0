@@ -1942,23 +1942,13 @@ export default function LiveCaddiePage() {
       ? Math.hypot(inspectedCandidate.meanLanding[0] - aimPin[0], inspectedCandidate.meanLanding[1] - aimPin[1])
       : null
     const reaching = leavesYds != null ? leavesYds <= 40 : totalYds >= toPinYds - 40
-    // Name the factor only when one is doing most of the work.
-    const factors: Array<[string, number]> = [
-      ['altitude', ev.altitudeCarryDeltaYds ?? 0],
-      [(ev.elevationCarryDeltaYds ?? 0) < 0 ? 'uphill' : 'downhill', ev.elevationCarryDeltaYds ?? 0],
-      [(ev.windCarryDeltaYds ?? 0) < 0 ? 'into the wind' : 'downwind', ev.windCarryDeltaYds ?? 0],
-      [ev.surfaceLabel?.toLowerCase() ?? 'the lie', ev.surfaceCarryDeltaYds ?? 0],
-      ['the slope under the ball', ev.lieCarryDeltaYds ?? 0],
-    ]
-    const biggest = [...factors].sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0]
-    const reason = Math.abs(carryChange) >= 4 && Math.abs(biggest[1]) >= 0.6 * Math.abs(carryChange) && Math.sign(biggest[1]) === Math.sign(carryChange)
-      ? `Mostly ${biggest[0]}.`
-      : !hasLiveWind && !calmRound ? 'No wind read: calm assumed.' : null
+    // A missing wind read is the one thing this view still says in words.
+    const reason = !hasLiveWind && !calmRound ? 'No wind read: calm assumed.' : null
     const signed = (yds: number) => (yds === 0 ? '0' : `${yds > 0 ? '+' : '−'}${Math.abs(yds)}`)
     // Left or right: what wind, slope and lie move the ball, already allowed for in the aim.
     const sideYds = Math.round(ev.modeledLateralBiasYds - ev.lateralBiasYds)
     return {
-      side: sideYds === 0 ? null : `Moves ${Math.abs(sideYds)} yd ${sideYds > 0 ? 'right' : 'left'} in the air: the aim allows for it.`,
+      side: sideYds === 0 ? '0 yd' : `${Math.abs(sideYds)} yd ${sideYds > 0 ? 'right' : 'left'}`,
       toPin: `${Math.round(toPinYds)}`,
       adjust: signed(playsLonger),
       playsLike: reaching ? `${Math.round(toPinYds) + playsLonger}` : null,
@@ -3148,14 +3138,13 @@ export default function LiveCaddiePage() {
                         ) : simpleRow.leaves != null ? (
                           <div className="is-plays"><span>Leaves</span><strong>{simpleRow.leaves}</strong></div>
                         ) : null}
-                        <div className="is-how">
-                          <span>To pin</span>
-                          <strong>{simpleRow.toPin}<i>{simpleRow.adjust === '0' ? '' : ` ${simpleRow.adjust.slice(0, 1)} ${simpleRow.adjust.slice(1)}`}</i></strong>
-                        </div>
+                        <div className="is-how"><span>To pin</span><strong>{simpleRow.toPin}</strong></div>
+                        <div className="is-how"><span>Adjustments</span><strong>{simpleRow.adjust}</strong></div>
                       </div>
-                      {simpleRow.reason || simpleRow.side ? (
-                        <p className="live-simple-reason">{[simpleRow.reason, simpleRow.side].filter(Boolean).join(' ')}</p>
-                      ) : null}
+                      <p className="live-simple-reason">
+                        Left / right adjustment: <b>{simpleRow.side}</b>
+                        {simpleRow.reason ? <> · {simpleRow.reason}</> : null}
+                      </p>
                     </div>
                   ) : null}
                   <div className="live-club-hero" hidden={pickPending}>{isShotStrategy && shotStrategy
