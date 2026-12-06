@@ -1955,7 +1955,10 @@ export default function LiveCaddiePage() {
       ? `Mostly ${biggest[0]}.`
       : !hasLiveWind && !calmRound ? 'No wind read: calm assumed.' : null
     const signed = (yds: number) => (yds === 0 ? '0' : `${yds > 0 ? '+' : '−'}${Math.abs(yds)}`)
+    // Left or right: what wind, slope and lie move the ball, already allowed for in the aim.
+    const sideYds = Math.round(ev.modeledLateralBiasYds - ev.lateralBiasYds)
     return {
+      side: sideYds === 0 ? null : `Moves ${Math.abs(sideYds)} yd ${sideYds > 0 ? 'right' : 'left'} in the air: the aim allows for it.`,
       toPin: `${Math.round(toPinYds)}`,
       adjust: signed(playsLonger),
       playsLike: reaching ? `${Math.round(toPinYds) + playsLonger}` : null,
@@ -3137,18 +3140,22 @@ export default function LiveCaddiePage() {
                   ) : null}
                   {simpleShot && simpleRow ? (
                     <div className="live-simple" hidden={pickPending}>
+                      {/* The club, what the shot plays like, then how Looper got there (Brian, 6 Dec). */}
                       <div className="live-simple-row">
-                        <div><span>To pin</span><strong>{simpleRow.toPin}</strong></div>
-                        <div className="is-adjust"><span>Adjust</span><strong>{simpleRow.adjust}</strong></div>
+                        <div className="is-club"><span>Club</span><strong>{displayedClub}</strong></div>
                         {simpleRow.playsLike != null ? (
                           <div className="is-plays"><span>Plays like</span><strong>{simpleRow.playsLike}</strong></div>
+                        ) : simpleRow.leaves != null ? (
+                          <div className="is-plays"><span>Leaves</span><strong>{simpleRow.leaves}</strong></div>
                         ) : null}
-                        <div className="is-club"><span>Club</span><strong>{displayedClub}</strong></div>
-                        {simpleRow.leaves != null ? (
-                          <div><span>Leaves</span><strong>{simpleRow.leaves}</strong></div>
-                        ) : null}
+                        <div className="is-how">
+                          <span>To pin</span>
+                          <strong>{simpleRow.toPin}<i>{simpleRow.adjust === '0' ? '' : ` ${simpleRow.adjust.slice(0, 1)} ${simpleRow.adjust.slice(1)}`}</i></strong>
+                        </div>
                       </div>
-                      {simpleRow.reason ? <p className="live-simple-reason">{simpleRow.reason}</p> : null}
+                      {simpleRow.reason || simpleRow.side ? (
+                        <p className="live-simple-reason">{[simpleRow.reason, simpleRow.side].filter(Boolean).join(' ')}</p>
+                      ) : null}
                     </div>
                   ) : null}
                   <div className="live-club-hero" hidden={pickPending}>{isShotStrategy && shotStrategy

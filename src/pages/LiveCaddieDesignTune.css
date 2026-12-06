@@ -633,15 +633,33 @@
   letter-spacing: -0.02em;
 }
 
-.live-simple-row .is-adjust strong {
-  color: #cfd8cd;
+.live-simple-row .is-how span,
+.live-simple-row .is-how strong {
+  color: #7fa387;
+}
+
+.live-simple-row .is-how strong {
   font-size: clamp(34px, 3.2vw, 54px);
+  font-weight: 700;
+  padding-bottom: 6px;
+}
+
+.live-simple-row .is-how i {
+  font-style: normal;
+}
+
+/* Nothing wider than the eye takes in at a glance. */
+.live-decision-card.is-simple .live-hero-outcomes,
+.live-decision-card.is-simple .live-arm-recommendation,
+.live-decision-card.is-simple .live-safe-pick,
+.live-decision-card.is-simple .live-close-call-card {
+  max-width: 520px;
 }
 
 .live-simple-reason {
   margin: 10px 0 0;
-  color: #cfd8cd;
-  font-size: 18px;
+  color: #aebbad;
+  font-size: 16px;
 }
 
 .live-decision-card.is-simple .live-club-hero,
