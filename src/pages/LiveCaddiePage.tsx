@@ -1498,6 +1498,18 @@ export default function LiveCaddiePage() {
   // Two ways to stop waiting for the wind (see windWait.ts): the round has none, or the
   // companion has twice said it can't read it for this shot. Reads carry on in the background.
   const [windWait, setWindWait] = useState<ShotWindWait>({ key: null, failed: 0, calmRound: false })
+  // Simple view (Brian, 6 Dec): to the pin, the adjustment, plays like, the club, the odds. The
+  // full page is one tap away ("Why?"). ?view=simple|full sets it for a preview.
+  const [simpleView, setSimpleView] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false
+    const asked = new URLSearchParams(window.location.search).get('view')
+    if (asked === 'simple' || asked === 'full') return asked === 'simple'
+    try { return window.localStorage.getItem('looper-live-caddie-view') === 'simple' } catch { return false }
+  })
+  const chooseSimpleView = (simple: boolean) => {
+    setSimpleView(simple)
+    try { window.localStorage.setItem('looper-live-caddie-view', simple ? 'simple' : 'full') } catch { /* this page only */ }
+  }
   const [windMinWaitKey, setWindMinWaitKey] = useState<string | null>(null)
   const [windReadReadyKey, setWindReadReadyKey] = useState<string | null>(null)
   const windWaitStartRef = useRef<{ key: string | null; atMs: number }>({ key: null, atMs: 0 })
@@ -1914,6 +1926,43 @@ export default function LiveCaddiePage() {
   // ---- Arm: a half-second fill (let go of the mouse), then aim in GSPro ----
   const ARM_FILL_MS = 600
   const aimPin = trustedLivePin ?? (liveMatchesHole ? pinEstimate : null)
+  // Simple view: full shots only (not Shot Strategy, the chip lab or the wedge lab).
+  const simpleShot = simpleView && !isShotStrategy && !chipLab && !!displayedClub
+  const simpleRow = (() => {
+    if (!simpleShot || !viewedEvaluation || viewedEvaluation.club !== displayedClub) return null
+    const toPinYds = hudShotOneYds ?? (pinEstimate ? pointDistance(ball, pinEstimate) : null)
+    if (toPinYds == null) return null
+    const ev = viewedEvaluation
+    // What today takes off or adds to this club's carry. A shot that plays longer loses carry.
+    const carryChange = ev.modeledCarryYds - ev.stockCarryYds
+    const playsLonger = Math.round(-carryChange)
+    const totalYds = ev.expectedTotalYds ?? ev.modeledTotalYds
+    // A club that isn't meant to reach (tee shots, layups): what it leaves, not what the pin plays like.
+    const leavesYds = inspectedCandidate && aimPin
+      ? Math.hypot(inspectedCandidate.meanLanding[0] - aimPin[0], inspectedCandidate.meanLanding[1] - aimPin[1])
+      : null
+    const reaching = leavesYds != null ? leavesYds <= 40 : totalYds >= toPinYds - 40
+    // Name the factor only when one is doing most of the work.
+    const factors: Array<[string, number]> = [
+      ['altitude', ev.altitudeCarryDeltaYds ?? 0],
+      [(ev.elevationCarryDeltaYds ?? 0) < 0 ? 'uphill' : 'downhill', ev.elevationCarryDeltaYds ?? 0],
+      [(ev.windCarryDeltaYds ?? 0) < 0 ? 'into the wind' : 'downwind', ev.windCarryDeltaYds ?? 0],
+      [ev.surfaceLabel?.toLowerCase() ?? 'the lie', ev.surfaceCarryDeltaYds ?? 0],
+      ['the slope under the ball', ev.lieCarryDeltaYds ?? 0],
+    ]
+    const biggest = [...factors].sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0]
+    const reason = Math.abs(carryChange) >= 4 && Math.abs(biggest[1]) >= 0.6 * Math.abs(carryChange) && Math.sign(biggest[1]) === Math.sign(carryChange)
+      ? `Mostly ${biggest[0]}.`
+      : !hasLiveWind && !calmRound ? 'No wind read: calm assumed.' : null
+    const signed = (yds: number) => (yds === 0 ? '0' : `${yds > 0 ? '+' : '−'}${Math.abs(yds)}`)
+    return {
+      toPin: `${Math.round(toPinYds)}`,
+      adjust: signed(playsLonger),
+      playsLike: reaching ? `${Math.round(toPinYds) + playsLonger}` : null,
+      leaves: !reaching && leavesYds != null ? `${Math.round(leavesYds)}` : null,
+      reason,
+    }
+  })()
   // Punch-out mode: in the trees, Looper says so and leaves the aim to the player.
   const inTrees = useMemo(
     () => (shotOrigin === 'non-tee' && !isShotStrategy ? ballInTrees(hole, ball, aimPin) : false),
@@ -3016,7 +3065,7 @@ export default function LiveCaddiePage() {
           <>
             <section className="live-caddie-main-grid">
               <aside className="live-decision-column">
-                <article className={`live-decision-card${isShotStrategy && !chipLab ? ' strategy-mode' : ''}`}>
+                <article className={`live-decision-card${isShotStrategy && !chipLab ? ' strategy-mode' : ''}${simpleShot ? ' is-simple' : ''}`}>
                   <div className="live-decision-label-row">
                     <span className="live-recommended-pill">
                       {inTrees
@@ -3084,6 +3133,22 @@ export default function LiveCaddiePage() {
                         {usualPickSeconds ? `Usually about ${usualPickSeconds} seconds. ` : ''}
                         {chosenClub ? <>You chose <b>{chosenClub}</b>. That&rsquo;s your pick, not Looper&rsquo;s.</> : 'No pick yet.'}
                       </span>
+                    </div>
+                  ) : null}
+                  {simpleShot && simpleRow ? (
+                    <div className="live-simple" hidden={pickPending}>
+                      <div className="live-simple-row">
+                        <div><span>To pin</span><strong>{simpleRow.toPin}</strong></div>
+                        <div className="is-adjust"><span>Adjust</span><strong>{simpleRow.adjust}</strong></div>
+                        {simpleRow.playsLike != null ? (
+                          <div className="is-plays"><span>Plays like</span><strong>{simpleRow.playsLike}</strong></div>
+                        ) : null}
+                        <div className="is-club"><span>Club</span><strong>{displayedClub}</strong></div>
+                        {simpleRow.leaves != null ? (
+                          <div><span>Leaves</span><strong>{simpleRow.leaves}</strong></div>
+                        ) : null}
+                      </div>
+                      {simpleRow.reason ? <p className="live-simple-reason">{simpleRow.reason}</p> : null}
                     </div>
                   ) : null}
                   <div className="live-club-hero" hidden={pickPending}>{isShotStrategy && shotStrategy
@@ -3189,6 +3254,11 @@ export default function LiveCaddiePage() {
                     decisionOptions={decisionOptionsJson}
                     altitudeSource={gsproAltitudeFt != null ? 'gspro' : airAltitudeFt != null ? 'map' : null}
                   />
+                  {!isShotStrategy ? (
+                    <button type="button" className="live-view-switch" onClick={() => chooseSimpleView(!simpleView)}>
+                      {simpleView ? 'Why? Show the details' : 'Simple view'}
+                    </button>
+                  ) : null}
                   </>)}
 
                   {chipLab ? null : (

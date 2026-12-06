@@ -603,3 +603,76 @@
 .live-condition-after-landing small {
   color: #7f9785 !important;
 }
+
+/* Simple view (Brian, 6 Dec): to the pin, the adjustment, plays like, the club, then the odds. */
+.live-simple-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 34px;
+}
+
+.live-simple-row > div {
+  display: grid;
+  gap: 4px;
+}
+
+.live-simple-row span {
+  color: #d7b52d;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.live-simple-row strong {
+  color: #fff;
+  font-size: clamp(54px, 5.4vw, 92px);
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: -0.02em;
+}
+
+.live-simple-row .is-adjust strong {
+  color: #cfd8cd;
+  font-size: clamp(34px, 3.2vw, 54px);
+}
+
+.live-simple-reason {
+  margin: 10px 0 0;
+  color: #cfd8cd;
+  font-size: 18px;
+}
+
+.live-decision-card.is-simple .live-club-hero,
+.live-decision-card.is-simple .live-expected-shot-heading,
+.live-decision-card.is-simple .live-shot-stat-grid,
+.live-decision-card.is-simple .live-conditions-panel,
+.live-decision-card.is-simple .live-green-read,
+.live-decision-card.is-simple .live-aim-width ~ *,
+.live-decision-card.is-simple .live-rollout-block {
+  display: none !important;
+}
+
+.live-view-switch {
+  justify-self: start;
+  margin-top: 8px;
+  padding: 8px 14px;
+  border: 1px solid rgba(215, 181, 45, 0.45);
+  border-radius: 999px;
+  background: transparent;
+  color: #e9d27a;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+@media (min-width: 1260px) {
+  .live-decision-card > .live-simple { grid-area: club; }
+  .live-decision-card > .live-view-switch { grid-area: label; justify-self: end; align-self: center; margin-top: 0; }
+  .live-decision-card.is-simple {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-areas: 'label' 'club' 'aim' 'reason' 'shot' 'arm' 'note' !important;
+    max-width: 760px;
+  }
+}
