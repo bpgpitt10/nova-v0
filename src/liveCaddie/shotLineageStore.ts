@@ -19,7 +19,9 @@ import {
 } from '../lib/localUserScope'
 import { loadSavedSessions } from '../lib/sessions'
 import { SITE_BUILD } from '../lib/siteBuild'
+import { loadQuickBagPrior } from '../lib/quickBagStore'
 import { buildLiveCaddieProfileSet } from './profileProvider'
+import { applyQuickBagToProfileSet } from './quickBagProfiles'
 import {
   LIVE_CADDIE_SHOT_STATE_CHANGED_EVENT,
   LIVE_CADDIE_START_ROUND_EVENT,
@@ -526,11 +528,20 @@ const readUiAimOffset = () => {
   return match[2].toLowerCase() === 'left' ? -yards : yards
 }
 
+/**
+ * The club's stock carry as Live Caddie's engine sees it: range shots with the Quick Bag
+ * underneath (aimOptimization does the same). Overnight fix, 6 Dec 2026: without the Quick Bag,
+ * clubs the player hasn't hit on the range had no stock carry, so 168 of 212 locked-in picks of
+ * starting-bag clubs in 10 days saved none (Woodhaven HD hole 2 tee, 6 Dec: Driver locked in
+ * with 240 yd on the card, saved with no stock carry).
+ */
 const profileStockCarry = (club: string | null) => {
   if (!club) return null
-  const profile = buildLiveCaddieProfileSet(loadSavedSessions(), Date.now()).clubs.find(
-    (candidate) => candidate.club === club,
-  )
+  const nowMs = Date.now()
+  const profile = applyQuickBagToProfileSet(
+    buildLiveCaddieProfileSet(loadSavedSessions(), nowMs),
+    loadQuickBagPrior(),
+  ).clubs.find((candidate) => candidate.club === club)
   return profile && finite(profile.stock_carry_yds) ? profile.stock_carry_yds : null
 }
 
@@ -562,7 +573,13 @@ const handleArmedClubChanged = () => {
 
     const modeledSurface = readUiSurface()
     if (modeledSurface === 'green') return
-    const recommendedStockCarryYds = profileStockCarry(armed.recommendedClub)
+    // The card's numbers are for the club locked in (#301); when that is Looper's pick, its
+    // stock carry is the pick's, exactly as shown.
+    const recommendedStockCarryYds = armed.recommendedClub != null
+      && armed.club === armed.recommendedClub
+      && finite(armed.intent?.stockCarryYds)
+      ? armed.intent.stockCarryYds
+      : profileStockCarry(armed.recommendedClub)
     // Caddie vs you: the engine's expected strokes for its pick and the
     // alternatives, so a club change can be priced later, not just named.
     const options = armed.intent?.options ?? null
