@@ -2011,13 +2011,13 @@ export default function LiveCaddiePage() {
       toPin: `${Math.round(toPinYds)}`,
       adjust: signed(playsLonger),
       playsLike: reaching ? `${Math.round(toPinYds) + playsLonger}` : null,
-      leaves: !reaching ? `${Math.round(leavesYds ?? Math.max(0, toPinYds - totalYds))}` : null,
       // What this club is expected to do today, so "plays like 155" is never read as "this club goes 155".
       carry: Math.round(ev.modeledCarryYds),
       roll: Math.round(totalYds) - Math.round(ev.modeledCarryYds),
       total: Math.round(totalYds),
-      // Worth saying once the ball is meant to finish clearly off the pin.
-      finishShort: reaching && (leavesYds ?? toPinYds - totalYds) >= 15 ? Math.round(leavesYds ?? toPinYds - totalYds) : null,
+      // "Leaves" lives only here, and "Plays like" only in the big row, so each word means one thing
+      // on every shot (Brian, 7 Dec).
+      finishShort: (leavesYds ?? toPinYds - totalYds) >= 15 ? Math.round(leavesYds ?? toPinYds - totalYds) : null,
       reason,
     }
   })()
@@ -3210,8 +3210,6 @@ export default function LiveCaddiePage() {
                         <div className="is-club"><span>Club</span><strong>{displayedClub}</strong></div>
                         {simpleRow.playsLike != null ? (
                           <div className="is-plays"><span>Plays like</span><strong>{simpleRow.playsLike}</strong></div>
-                        ) : simpleRow.leaves != null ? (
-                          <div className="is-plays"><span>Leaves</span><strong>{simpleRow.leaves}</strong></div>
                         ) : null}
                         <div className="is-how"><span>To pin</span><strong>{simpleRow.toPin}</strong></div>
                         <div className="is-how">
