@@ -49,6 +49,8 @@ export type RoundShotRecord = {
   recommendedClub: string | null
   /** armed − recommended expected strokes at arm time; null when Looper didn't price it. */
   paperCostStrokes?: number | null
+  /** What Looper expected its own pick to leave: strokes still to play after the shot. */
+  pickExpectedStrokes?: number | null
   /** 'starting-bag' | 'learning' | 'measured': what the recommendation rested on. */
   modelBasis?: string | null
   /** Launch monitor ball speed, mph. */
@@ -75,6 +77,10 @@ export type RoundShot = {
   clubConfidence: number | null
   recommendedClub: string | null
   paperCostStrokes: number | null
+  /** What Looper expected its own pick to leave: strokes still to play after the shot. */
+  pickExpectedStrokes?: number | null
+  /** Strokes the player really took on the hole after this shot, penalties included; null on an unfinished hole. */
+  strokesAfter?: number | null
   modelBasis: string | null
   isPutt: boolean
   /** A conceded putt (gimme): counts as a stroke, not as a made putt. */
@@ -193,7 +199,8 @@ const CHAIN_TOLERANCE_M = 1.0
 const REHIT_TOLERANCE_M = 3.0
 /** A drop can sit a touch nearer the hole than a ball that finished in the water. */
 const DROP_NEARER_TOLERANCE_M = 2.0
-const AROUND_GREEN_MAX_YDS = 30
+/** Around the green is 50 yd and in, to the pin (Brian, 7 Dec: closer to how trackers like Arccos count the short game than the tour's 30 yd from the green's edge, which we can't measure everywhere). */
+export const AROUND_GREEN_MAX_YDS = 50
 const LONG_TEE_SHOT_YDS = 250
 
 const SURFACE_LIES: Readonly<Record<number, ShotLie>> = {
@@ -461,6 +468,7 @@ const buildHole = (
       clubConfidence: record.clubConfidence,
       recommendedClub: record.recommendedClub,
       paperCostStrokes: record.paperCostStrokes ?? null,
+      pickExpectedStrokes: record.pickExpectedStrokes ?? null,
       modelBasis: record.modelBasis ?? null,
       isPutt,
       conceded: record.isGimme,
@@ -490,6 +498,14 @@ const buildHole = (
 
   const putts = shots.filter((shot) => shot.isPutt).length
   const penaltyStrokes = shots.reduce((sum, shot) => sum + (shot.penaltyStrokes ?? 0), 0)
+  // Strokes really taken after each shot (penalties included), for Caddie vs you: what Looper
+  // expected its pick to leave against what the player went on to take.
+  const shotsWithAfter = complete
+    ? shots.map((shot, index) => ({
+      ...shot,
+      strokesAfter: shots.slice(index).reduce((sum, later) => sum + (later.penaltyStrokes ?? 0), 0) + (shots.length - 1 - index),
+    }))
+    : shots
   let gir: boolean | null = null
   if (complete && par != null) {
     const firstOnGreen = shots.findIndex((shot) => shot.endLie === 'green' || shot.endLie === 'holed')
@@ -515,7 +531,7 @@ const buildHole = (
     fir,
     sg,
     pin,
-    shots,
+    shots: shotsWithAfter,
   }
 }
 
@@ -741,6 +757,7 @@ export type LiveCourseShotRow = {
   inference_confidence: number | null
   recommended_club: string | null
   paper_cost_strokes?: number | null
+  recommended_expected_strokes?: number | null
   model_basis?: string | null
 }
 
@@ -769,6 +786,7 @@ export const recordFromCloudRow = (row: LiveCourseShotRow): RoundShotRecord => {
     clubConfidence: armed ? 1 : num(row.inference_confidence),
     recommendedClub: row.recommended_club,
     paperCostStrokes: num(row.paper_cost_strokes),
+    pickExpectedStrokes: num(row.recommended_expected_strokes),
     modelBasis: row.model_basis ?? null,
     ...launchFromRaw(raw),
   }
@@ -795,6 +813,7 @@ export type ArchivedShotLike = {
   clubSource?: 'user' | null
   recommendedClub?: string | null
   paperCostStrokes?: number | null
+  recommendedExpectedStrokes?: number | null
   modelBasis?: string | null
   clubInference?: { predictedClub?: string | null; confidence?: number | null } | null
 }
@@ -824,6 +843,7 @@ export const recordFromArchivedShot = (shot: ArchivedShotLike): RoundShotRecord 
     clubConfidence: armed ? 1 : shot.clubInference?.confidence ?? null,
     recommendedClub: shot.recommendedClub ?? null,
     paperCostStrokes: shot.paperCostStrokes ?? null,
+    pickExpectedStrokes: shot.recommendedExpectedStrokes ?? null,
     modelBasis: shot.modelBasis ?? null,
     ...launchFromRaw(shot.rawMetrics),
   }

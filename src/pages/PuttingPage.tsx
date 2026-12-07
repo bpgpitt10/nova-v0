@@ -19,6 +19,7 @@ import {
   profilePutts,
 } from '../lib/puttingProfile'
 import { describeRoundWindow, EARLY_READ_ROUNDS, roundsInWindow, type RoundWindow } from '../lib/roundWindow'
+import { buildYourGame } from '../lib/yourGame'
 import './PuttingPage.css'
 
 const MINUS = '−'
@@ -237,6 +238,17 @@ export function PuttingPage({ rounds, roundWindow, onRoundWindow }: {
     if (roundWindow === 'all') return everything
     return buildPuttingProfile(roundsInWindow(rounds, roundWindow, now, hasPutts))
   }, [everything, roundWindow, rounds, now])
+  // The putts that made Your game's Hero shots and Carnage for these rounds, to tag them in the list.
+  const momentTags = useMemo(() => {
+    const game = buildYourGame(roundsInWindow(rounds, roundWindow, now))
+    const tags = new Map<string, 'Hero' | 'Carnage'>()
+    const note = (label: 'Hero' | 'Carnage', buckets: typeof game.heroes) => buckets
+      .filter((bucket) => bucket.category === 'putting')
+      .forEach((bucket) => bucket.moments.forEach((moment) => tags.set(`${moment.roundId}-${moment.shot.holeNumber}-${moment.shot.number}`, label)))
+    note('Hero', game.heroes)
+    note('Carnage', game.carnage)
+    return tags
+  }, [rounds, roundWindow, now])
   const thinWindow = roundWindow === 'recent' && profile.rounds < EARLY_READ_ROUNDS && everything.rounds > profile.rounds
 
   const shown = profile.putts.filter((putt) =>
@@ -576,12 +588,13 @@ export function PuttingPage({ rounds, roundWindow, onRoundWindow }: {
                   <th scope="col">Finished</th>
                   <th scope="col">Main cause</th>
                   <th className="is-num" scope="col">SG</th>
+                  <th scope="col"><span className="putting-visually-hidden">Hero or carnage</span></th>
                 </tr>
               </thead>
               <tbody>
                 {listed.slice(0, listLimit).map((putt) => (
                   <tr key={`${putt.roundId}-${putt.holeNumber}-${putt.number}`}>
-                    <td><a className="putting-quiet-link" href={`/rounds/${putt.roundId}`}>{putt.courseName}</a></td>
+                    <td><a className="putting-quiet-link" href={`/rounds/${putt.roundId}?hole=${putt.holeNumber}`}>{putt.courseName}</a></td>
                     <td><strong>{putt.holeNumber}</strong></td>
                     <td className="is-num">{Math.round(putt.lengthFt)} ft</td>
                     <td>{putt.slope && putt.riseIn != null ? `${SLOPE_LABEL[putt.slope]}${putt.slope === 'flat' ? '' : `, ${feet(putt.riseIn / 12)}`}` : '–'}</td>
@@ -593,6 +606,10 @@ export function PuttingPage({ rounds, roundWindow, onRoundWindow }: {
                         : `${feet(putt.alongFt)} ${putt.alongFt < 0 ? 'short' : 'past'}, ${feet(putt.lateralFt)} ${putt.lateralFt < 0 ? 'left' : 'right'}`}</td>
                     <td style={putt.cause ? { color: SKILL_COLOR[putt.cause] } : undefined}>{putt.holed ? 'Holed' : putt.cause ? SKILL_LABEL[putt.cause] : '–'}</td>
                     <td className={`is-num ${tone(putt.sg)}`}>{putt.sg != null ? signed(putt.sg) : '–'}</td>
+                    <td>{(() => {
+                      const tag = momentTags.get(`${putt.roundId}-${putt.holeNumber}-${putt.number}`)
+                      return tag ? <span className={`putting-moment-tag ${tag === 'Hero' ? 'is-hero' : 'is-carnage'}`}>{tag}</span> : null
+                    })()}</td>
                   </tr>
                 ))}
               </tbody>

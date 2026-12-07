@@ -37,6 +37,8 @@ try {
   assert.equal(ob.penaltyStrokes, 1)
   assert.equal(ob.shots[0].penalty, 're-hit')
   assert.ok(Math.abs(ob.shots[0].sg + 2) < 0.01, `stroke and distance costs two: ${ob.shots[0].sg}`)
+  assert.equal(ob.shots[0].strokesAfter, 4, 'the penalty stroke and three more swings came after it')
+  assert.equal(ob.shots[3].strokesAfter, 0, 'nothing after the holed putt')
   assert.equal(ob.fir, false, 'not a fairway hit')
   assert.equal(ob.gir, false, 'on the green with the fourth stroke')
   assert.ok(Math.abs(ob.shots[1].startYds - 400) < 1, 'the next shot is from the tee again')
@@ -90,6 +92,8 @@ try {
   // No penalty: nothing changes.
   const plain = hole([shot(1, at(0, 0), TEE, at(0, 250), FAIRWAY), ...finish(2, at(0, 250), FAIRWAY)])
   assert.equal(plain.strokes, 3)
+  assert.deepEqual(plain.shots.map((s) => s.strokesAfter), [2, 1, 0])
+  assert.equal(missed.shots.every((s) => s.strokesAfter == null), true, 'an unfinished hole has no count')
   assert.equal(plain.shots.every((s) => s.penaltyStrokes === 0 && s.penalty == null), true)
   console.log('round penalties ok')
 } finally {

@@ -241,3 +241,9 @@
   align-items: center;
   gap: 16px;
 }
+
+/* Every putt: the ones that made Your game's Hero shots and Carnage. */
+.putting-moment-tag { display: inline-block; padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; white-space: nowrap; }
+.putting-moment-tag.is-hero { color: var(--rounds-gain); }
+.putting-moment-tag.is-carnage { color: var(--rounds-loss); }
+.putting-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
