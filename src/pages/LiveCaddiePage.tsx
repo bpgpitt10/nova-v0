@@ -201,6 +201,16 @@ const unitFromTo = (from: CoursePointYds, to: CoursePointYds): CoursePointYds =>
   return length > 1e-9 ? [dx / length, dy / length] : [0, 1]
 }
 
+/** ?drop=tee looks at the tee shot; &hole=6 picks the hole. Preview links only, like ?drop=65. */
+const previewParam = (name: string) => {
+  try { return new URLSearchParams(window.location.search).get(name) } catch { return null }
+}
+const previewFromTee = () => previewParam('drop') === 'tee'
+const previewHole = () => {
+  const value = Number(previewParam('hole'))
+  return (previewFromTee() || previewDropYds() != null) && Number.isInteger(value) && value >= 1 && value <= 18 ? value : null
+}
+
 /** ?drop=65 on the Live Caddie address: yards short of the pin to drop the ball, for looking at a card without GSPro. */
 const previewDropYds = () => {
   try {
@@ -276,7 +286,7 @@ export default function LiveCaddiePage() {
   // The course is chosen in Round Setup (display only here); this page stays
   // mounted, so it follows Round Setup's selection event.
   const [courseId, setCourseId] = useState<CourseId>(() => loadLastSelectedCourseId())
-  const [holeNumber, setHoleNumber] = useState(1)
+  const [holeNumber, setHoleNumber] = useState(() => previewHole() ?? 1)
   const [packagedGreenDetail, setGreenDetail] = useState<CourseGreenDetail | null>(null)
   const [rawHole, setHole] = useState<CourseHoleGeometry | null>(null)
   // GSPro's own penalty areas and OB, and the green anchored to GSPro's green
@@ -495,7 +505,7 @@ export default function LiveCaddiePage() {
   // ?drop=65 with no course picked on this site yet (a preview has its own memory): take one, so the
   // link works on its own. &course=briarwood asks for one by name; otherwise the first with a map.
   useEffect(() => {
-    if (previewDropYds() == null || courseId !== UNSELECTED_COURSE_ID) return
+    if ((previewDropYds() == null && !previewFromTee()) || courseId !== UNSELECTED_COURSE_ID) return
     const pick = () => {
       let wanted = ''
       try { wanted = (new URLSearchParams(window.location.search).get('course') ?? '').trim().toLowerCase() } catch { /* no address */ }
@@ -2001,7 +2011,7 @@ export default function LiveCaddiePage() {
       toPin: `${Math.round(toPinYds)}`,
       adjust: signed(playsLonger),
       playsLike: reaching ? `${Math.round(toPinYds) + playsLonger}` : null,
-      leaves: !reaching && leavesYds != null ? `${Math.round(leavesYds)}` : null,
+      leaves: !reaching ? `${Math.round(leavesYds ?? Math.max(0, toPinYds - totalYds))}` : null,
       // What this club is expected to do today, so "plays like 155" is never read as "this club goes 155".
       carry: Math.round(ev.modeledCarryYds),
       roll: Math.round(totalYds) - Math.round(ev.modeledCarryYds),
@@ -3115,13 +3125,15 @@ export default function LiveCaddiePage() {
               <aside className="live-decision-column">
                 <article className={`live-decision-card${isShotStrategy && !chipLab ? ' strategy-mode' : ''}${simpleShot ? ' is-simple' : ''}`}>
                   <div className={`live-decision-label-row${!inTrees && !chipLab && !evaluationPending && !isShotStrategy && !spatialPositionProvisional && !isAlternateClub ? ' is-plain' : ''}`}>
-                    {/* The view switch sits on the card, above the club, where the eye already is
-                        (Brian, 7 Dec); in the full view the status pill follows it. */}
+                    {/* The view switch sits on the card, above the club, where the eye already is, and is a
+                        two-part toggle so it reads as something to press (Brian, 7 Dec). */}
                     {!isShotStrategy ? (
-                      <button type="button" className="live-view-switch" onClick={() => chooseSimpleView(!simpleView)}
-                        title={simpleView ? 'Show the full card, with the reasons behind the pick.' : 'Show only the club, the number to play and the odds.'}>
-                        {simpleView ? 'Show details' : 'Show simple'}
-                      </button>
+                      <div className="live-view-switch" role="group" aria-label="Card view">
+                        <button type="button" aria-pressed={simpleView} onClick={() => chooseSimpleView(true)}
+                          title="Only the club, the number to play and the odds.">Simple</button>
+                        <button type="button" aria-pressed={!simpleView} onClick={() => chooseSimpleView(false)}
+                          title="The full card, with the reasons behind the pick.">Details</button>
+                      </div>
                     ) : null}
                     <span className="live-recommended-pill">
                       {inTrees

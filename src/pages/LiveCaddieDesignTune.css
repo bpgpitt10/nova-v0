@@ -704,20 +704,27 @@
 }
 
 
-/* Simple / details switch: a pill at the top of the card, with the status pill right after it. */
+/* Simple / details switch: a two-part toggle at the top of the card, the status pill right after it. */
 .live-view-switch {
-  padding: 5px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.28);
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  color: #e6ece4;
+  background: rgba(0, 0, 0, 0.28);
+}
+.live-view-switch button {
+  padding: 5px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #aab5a9;
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  white-space: nowrap;
   cursor: pointer;
 }
-.live-view-switch:hover, .live-view-switch:focus-visible { border-color: rgba(234, 179, 8, 0.6); color: #f8dc70; outline: none; }
+.live-view-switch button:hover, .live-view-switch button:focus-visible { color: #fff; outline: none; }
+.live-view-switch button[aria-pressed='true'] { background: #d7b52d; color: #14180f; cursor: default; }
 .live-view-switch + .live-recommended-pill { margin-right: auto; }
 
 /* Simple view: what the club itself is expected to do today, under the big numbers. */
