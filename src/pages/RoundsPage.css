@@ -2142,7 +2142,7 @@ button.rounds-count-chip:focus-visible {
 .yourgame-moments-col h2 { margin: 0 0 6px; font-size: 1.05rem; color: var(--rounds-text); }
 .yourgame-moments-col ol { list-style: none; margin: 0; padding: 0; }
 .yourgame-moments-col li + li { border-top: 1px solid var(--rounds-surface-line); }
-.yourgame-moments-col a { display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: baseline; gap: 12px; padding: 10px 0; color: inherit; text-decoration: none; }
+.yourgame-moments-col a { display: grid; grid-template-columns: 112px 54px minmax(0, 1fr); align-items: baseline; gap: 12px; padding: 10px 0; color: inherit; text-decoration: none; }
 .yourgame-moments-col a:hover > span > span:first-child { text-decoration: underline; }
 .yourgame-moments-col a strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 .yourgame-moments-col a > span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
@@ -2151,3 +2151,4 @@ button.rounds-count-chip:focus-visible {
 @media (max-width: 760px) { .yourgame-moments { grid-template-columns: minmax(0, 1fr); } }
 .yourgame-moments-col h3 { margin: 18px 0 2px; font-size: 0.78rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--rounds-muted); }
 .yourgame-moments-col a strong small { font-size: 0.7em; font-weight: 500; }
+.yourgame-moment-tag { font-size: 0.7rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--rounds-muted); white-space: nowrap; }

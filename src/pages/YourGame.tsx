@@ -147,7 +147,7 @@ const MOMENTS_SHOWN = 5
 
 const LIE_WORDS: Record<string, string> = { rough: 'rough', 'deep-rough': 'deep rough', sand: 'sand', fringe: 'fringe' }
 
-const AREA_WORDS: Record<string, string> = { 'off-the-tee': 'Tee shot', approach: 'Approach', 'around-green': 'Around the green', putting: 'Putt' }
+const AREA_WORDS: Record<string, string> = { 'off-the-tee': 'Tee', approach: 'Approach', 'around-green': 'Around green', putting: 'Putting' }
 
 /**
  * The shot in a line. The club is named only when the player locked it in beside Live Caddie:
@@ -194,10 +194,11 @@ function Moments({ title, kind, moments }: { title: string; kind: 'is-hero' | 'i
           {shown.map((moment) => (
             <li key={`${moment.roundId}-${moment.shot.holeNumber}-${moment.shot.number}`}>
               <a href={`/rounds/${moment.roundId}`}>
+                <span className="yourgame-moment-tag">{AREA_WORDS[moment.shot.category ?? ''] ?? ''}</span>
                 <strong className={tone(moment.shot.sg)}>{signed(moment.shot.sg as number)}</strong>
                 <span>
                   <span>{momentLine(moment)}</span>
-                  <span className="rounds-muted">{[AREA_WORDS[moment.shot.category ?? ''], moment.courseName, `hole ${moment.shot.holeNumber}`, momentDay(moment.playedAt)].filter(Boolean).join(' · ')}</span>
+                  <span className="rounds-muted">{[moment.courseName, `hole ${moment.shot.holeNumber}`, momentDay(moment.playedAt)].filter(Boolean).join(' · ')}</span>
                 </span>
               </a>
             </li>
