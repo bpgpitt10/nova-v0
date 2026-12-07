@@ -1095,7 +1095,14 @@ function RoundDetail({
                         const priced = liveCaddieShots.filter(pricedOnMeasuredModel)
                         const total = priced.reduce((sum, shot) => sum + (shot.paperCostStrokes ?? 0), 0)
                         const unpriced = liveCaddieShots.filter((shot) => shot.paperCostStrokes != null && !pricedOnMeasuredModel(shot)).length
-                        return (priced.length > 1 ? ` Over ${priced.length} shots: ${total > 0 ? '+' : ''}${total.toFixed(2)}.` : '')
+                        // The total says both halves: what the changes looked like on paper, then how those shots turned out.
+                        const played = priced.filter((shot) => shot.sg != null)
+                        const actual = played.reduce((sum, shot) => sum + (shot.sg ?? 0), 0)
+                        const paper = Math.abs(total) < 0.005 ? 'a wash on paper' : `${Math.abs(total).toFixed(2)} ${total > 0 ? 'worse' : 'better'} on paper`
+                        const outcome = played.length === priced.length
+                          ? `, and those shots ended up ${Math.abs(actual).toFixed(2)} ${actual >= 0 ? 'better' : 'worse'} than the tour`
+                          : ''
+                        return (priced.length > 1 ? ` Over ${priced.length} shots: ${paper}${outcome}.` : '')
                           + (unpriced > 0 ? ` ${unpriced} starting-bag ${unpriced === 1 ? 'decision is' : 'decisions are'} shown but not counted.` : '')
                       })()}
                     </p>
