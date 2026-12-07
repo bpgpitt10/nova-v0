@@ -962,6 +962,68 @@ function RoundDetail({
         </section>
       ) : null}
 
+      {liveCaddieShots.length > 0 ? (
+      <section className="rounds-section rounds-caddie" aria-label="Caddie vs you">
+        <div className="rounds-section-head">
+          <h2>Caddie vs you</h2>
+          <span className="rounds-muted">The whole round. Tap a shot to open its hole.</span>
+        </div>
+        {liveCaddieShots.length > 0 ? (
+          <>
+            <ul className="rounds-caddie-list">
+              {liveCaddieShots.slice(0, 6).map((shot) => (
+                <li key={`${shot.holeNumber}-${shot.number}`}>
+                  <button
+                    className="rounds-caddie-jump"
+                    onClick={() => {
+                      setSelectedHole(shot.holeNumber)
+                      document.getElementById('rounds-hole-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                    }}
+                    type="button"
+                  >Hole {shot.holeNumber}, shot {shot.number}</button>: Looper said {clubName(shot.recommendedClub)}, you hit {clubName(shot.club)}
+                  {paperCostText(shot) ? <span className="rounds-muted"> · {paperCostText(shot)}</span> : null}
+                  {/* What actually happened (Brian, 7 Dec): it said X, you did Y, and it worked or it didn't. */}
+                  {shot.sg != null ? (
+                    <span className="rounds-caddie-result">
+                      {' → '}{shotTo(shot)}, <span className={tone(shot.sg)}>{signed(shot.sg)}</span>
+                      {' · '}{shot.sg >= CADDIE_WORKED_SG ? 'it worked' : shot.sg <= -CADDIE_WORKED_SG ? "it didn't" : 'about even'}
+                    </span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            {liveCaddieShots.some((shot) => shot.paperCostStrokes != null) ? (() => {
+              // One short line (Brian, 7 Dec): what the choices looked like on paper, how the shots
+              // turned out against the tour, and a verdict.
+              const priced = liveCaddieShots.filter(pricedOnMeasuredModel)
+              const total = priced.reduce((sum, shot) => sum + (shot.paperCostStrokes ?? 0), 0)
+              const played = priced.filter((shot) => shot.sg != null)
+              const actual = played.reduce((sum, shot) => sum + (shot.sg ?? 0), 0)
+              const unpriced = liveCaddieShots.filter((shot) => shot.paperCostStrokes != null && !pricedOnMeasuredModel(shot)).length
+              const paper = Math.abs(total) < 0.005 ? 'even' : `${Math.abs(total).toFixed(2)} ${total > 0 ? 'worse' : 'better'}`
+              const verdict = actual >= CADDIE_VERDICT_SG ? 'Your choices worked.' : actual <= -CADDIE_VERDICT_SG ? 'They cost you.' : 'A mixed bag.'
+              return (
+                <>
+                  {priced.length > 0 && played.length === priced.length ? (
+                    <p className="rounds-caddie-verdict" title="On paper: what Looper expected your club changes to cost or save before the swing. Result: what those shots gained or lost against the tour.">
+                      <span>Club choices <strong>{paper}</strong> on paper</span>
+                      <span>Result <strong className={tone(actual)}>{signed(actual)}</strong></span>
+                      <span>{verdict}</span>
+                    </p>
+                  ) : null}
+                  {unpriced > 0 ? (
+                    <p className="rounds-muted rounds-small">{unpriced} starting-bag {unpriced === 1 ? 'decision is' : 'decisions are'} shown but not counted.</p>
+                  ) : null}
+                </>
+              )
+            })() : (
+              <p className="rounds-muted">What each choice cost or saved on paper shows for rounds armed from 6 Nov on.</p>
+            )}
+          </>
+        ) : null}
+      </section>
+      ) : null}
+
       <section className="rounds-card rounds-section">
         <div className="rounds-section-head">
           <h2>Hole by hole</h2>
@@ -1070,57 +1132,12 @@ function RoundDetail({
                   </tbody>
                 </table>
               </div>
-            </div>
-            <div className="rounds-card is-dashed">
-              <strong>Caddie vs you</strong>
-              {liveCaddieShots.length > 0 ? (
-                <>
-                  <ul className="rounds-caddie-list">
-                    {liveCaddieShots.slice(0, 6).map((shot) => (
-                      <li key={`${shot.holeNumber}-${shot.number}`}>
-                        Hole {shot.holeNumber}, shot {shot.number}: Looper said {clubName(shot.recommendedClub)}, you hit {clubName(shot.club)}
-                        {paperCostText(shot) ? <span className="rounds-muted"> · {paperCostText(shot)}</span> : null}
-                        {/* What actually happened (Brian, 7 Dec): it said X, you did Y, and it worked or it didn't. */}
-                        {shot.sg != null ? (
-                          <span className="rounds-caddie-result">
-                            {' → '}{shotTo(shot)}, <span className={tone(shot.sg)}>{signed(shot.sg)}</span>
-                            {' · '}{shot.sg >= CADDIE_WORKED_SG ? 'it worked' : shot.sg <= -CADDIE_WORKED_SG ? "it didn't" : 'about even'}
-                          </span>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                  {liveCaddieShots.some((shot) => shot.paperCostStrokes != null) ? (() => {
-                    // One short line (Brian, 7 Dec): what the choices looked like on paper, how the shots
-                    // turned out against the tour, and a verdict.
-                    const priced = liveCaddieShots.filter(pricedOnMeasuredModel)
-                    const total = priced.reduce((sum, shot) => sum + (shot.paperCostStrokes ?? 0), 0)
-                    const played = priced.filter((shot) => shot.sg != null)
-                    const actual = played.reduce((sum, shot) => sum + (shot.sg ?? 0), 0)
-                    const unpriced = liveCaddieShots.filter((shot) => shot.paperCostStrokes != null && !pricedOnMeasuredModel(shot)).length
-                    const paper = Math.abs(total) < 0.005 ? 'even' : `${Math.abs(total).toFixed(2)} ${total > 0 ? 'worse' : 'better'}`
-                    const verdict = actual >= CADDIE_VERDICT_SG ? 'Your choices worked.' : actual <= -CADDIE_VERDICT_SG ? 'They cost you.' : 'A mixed bag.'
-                    return (
-                      <>
-                        {priced.length > 0 && played.length === priced.length ? (
-                          <p className="rounds-caddie-verdict" title="On paper: what Looper expected your club changes to cost or save before the swing. Result: what those shots gained or lost against the tour.">
-                            <span>Club choices <strong>{paper}</strong> on paper</span>
-                            <span>Result <strong className={tone(actual)}>{signed(actual)}</strong></span>
-                            <span>{verdict}</span>
-                          </p>
-                        ) : null}
-                        {unpriced > 0 ? (
-                          <p className="rounds-muted rounds-small">{unpriced} starting-bag {unpriced === 1 ? 'decision is' : 'decisions are'} shown but not counted.</p>
-                        ) : null}
-                      </>
-                    )
-                  })() : (
-                    <p className="rounds-muted">What each choice cost or saved on paper shows for rounds armed from 6 Nov on.</p>
-                  )}
-                </>
-              ) : (
-                <p className="rounds-muted">On Live Caddie rounds each shot shows Looper’s pick, whether you took it, and what the difference cost or saved. This round was played without Live Caddie.</p>
-              )}
+              {liveCaddieShots.filter((shot) => shot.holeNumber === hole.holeNumber).map((shot) => (
+                <p className="rounds-hole-caddie" key={shot.number}>
+                  Shot {shot.number}: Looper said {clubName(shot.recommendedClub)}, you hit {clubName(shot.club)}
+                  {shot.sg != null ? <> · {shot.sg >= CADDIE_WORKED_SG ? 'it worked' : shot.sg <= -CADDIE_WORKED_SG ? "it didn't" : 'about even'}</> : null}
+                </p>
+              ))}
             </div>
           </div>
         </section>
