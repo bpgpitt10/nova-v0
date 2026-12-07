@@ -1,4 +1,5 @@
 import { generatedImportedCourseRegistry } from './generatedImportedCourseRegistry'
+import { gsproCourseNameFor, samePlace } from './gsproCourseNames'
 import { gsproLinks } from './gsproLinks'
 
 export const GREYWOLF_COURSE_ID = 'greywolf-panorama-bc' as const
@@ -161,6 +162,20 @@ const normalizeCourseName = (value: string) =>
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
 
+/** The one loaded course (map, not GSPro-only) named exactly this, in the same place, or null. */
+const loadedCourseNamed = (courseName: string, location: string): RegisteredCourseId | null => {
+  const normalized = normalizeCourseName(courseName)
+  if (!normalized) return null
+  const ids = new Set<string>()
+  for (const entry of courseRegistry) {
+    if (entry.source === 'gspro-only') continue
+    if (!entry.gsproAliases.some((alias) => normalizeCourseName(alias) === normalized)) continue
+    if (!samePlace(entry.location, location)) continue
+    ids.add(entry.id)
+  }
+  return ids.size === 1 ? [...ids][0] : null
+}
+
 /**
  * Course identity is explicit data, not fuzzy name equality at shot time.
  * Deliberately renamed GSPro courses can add a reviewed alias to the course
@@ -188,6 +203,12 @@ export const resolveCourseIdFromGsproName = (
     const entry = courseRegistry.find((candidate) => candidate.slug === link.courseSlug)
     if (entry) return entry.id
   }
+  // GSPro's own name for this folder key, exactly a loaded course's name ("BondHeadNorth" is
+  // "The Club at Bond Head - North"). Only when exactly one loaded course has that name, in the
+  // same place: Berry Hills' name is on two loaded courses, so it links neither.
+  const named = gsproCourseNameFor(gsproName)
+  const byGsproName = named ? loadedCourseNamed(named.courseName, named.location) : null
+  if (byGsproName) return byGsproName
   if (options.includeGsproOnly !== false) {
     for (const entry of courseRegistry) {
       if (entry.source !== 'gspro-only') continue
