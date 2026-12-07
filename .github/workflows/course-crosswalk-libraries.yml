@@ -1,0 +1,42 @@
+name: Course crosswalk from players' GSPro lists
+
+# Nightly: every course installed on players' PCs (gspro_library) -> the real course in the
+# crosswalk, and GSPro keys onto maps already loaded for the same course
+# (tools/course_model/crosswalk_from_libraries.py). Loads no maps.
+#
+# Secrets: SUPABASE_SECRET_KEY (service-role secret key). Without it, the run exits in seconds.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Print the plan; write nothing'
+        type: boolean
+        default: true
+  schedule:
+    - cron: '23 8 * * *'
+
+concurrency:
+  group: course-crosswalk-libraries
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  match:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: web-alpha-mishits
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Match players' courses
+        env:
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '--dry-run' || '' }}
+        run: python3 tools/course_model/crosswalk_from_libraries.py $DRY_RUN
