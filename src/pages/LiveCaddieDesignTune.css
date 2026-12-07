@@ -660,7 +660,7 @@
 .live-decision-card.is-simple .live-aim-width ~ *,
 .live-decision-card.is-simple .live-decision-reason,
 .live-decision-card.is-simple .live-hero-outcome-detail,
-.live-decision-card.is-simple .live-decision-label-row.is-plain,
+.live-decision-card.is-simple .live-decision-label-row.is-plain .live-recommended-pill,
 .live-decision-card.is-simple .live-rollout-block {
   display: none !important;
 }
@@ -677,8 +677,15 @@
     align-items: start;
     max-width: 1020px;
   }
+  /* The arm button and the close call are a pair: same height, the close call on one line. */
   .live-decision-card.is-simple > .live-arm-recommendation,
-  .live-decision-card.is-simple > .live-safe-pick { align-self: stretch; margin-top: 0; }
+  .live-decision-card.is-simple > .live-safe-pick { align-self: stretch; min-height: 64px; margin: 0 !important; }
+  .live-decision-card.is-simple > .live-safe-pick {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding-block: 0;
+  }
   /* The aim reads like the cells above it: a small label, then the call on one line with the
      fairway width after it. */
   .live-decision-card.is-simple > .live-aim-hero { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -696,3 +703,19 @@
   .live-decision-card.is-simple .live-aim-width { display: inline; margin: 0 0 0 22px; }
 }
 
+
+/* Simple / details switch: a pill at the top of the card, with the status pill right after it. */
+.live-view-switch {
+  padding: 5px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #e6ece4;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.live-view-switch:hover, .live-view-switch:focus-visible { border-color: rgba(234, 179, 8, 0.6); color: #f8dc70; outline: none; }
+.live-view-switch + .live-recommended-pill { margin-right: auto; }

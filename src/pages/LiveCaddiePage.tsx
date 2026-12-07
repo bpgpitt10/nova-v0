@@ -2712,12 +2712,6 @@ export default function LiveCaddiePage() {
               </button>
             ) : null}
             {/* Diagnostics remain available at /dev/aim-lab, without a primary Live Caddie header link. */}
-            {/* The whole card flips and stays flipped, so the switch lives up here with the page's other
-                settings; the top of the card is kept free for the players strip (Brian, 7 Dec). */}
-            <button type="button" className="live-diagnostics-toggle" onClick={() => chooseSimpleView(!simpleView)}
-              title={simpleView ? 'Show the full card, with the reasons behind the pick.' : 'Show only the club, the number to play and the odds.'}>
-              {simpleView ? 'Full view' : 'Simple view'}
-            </button>
             <button type="button" className="live-diagnostics-toggle" onClick={toggleDiagnostics}
               aria-pressed={showDiagnostics}>
               {showDiagnostics ? 'Hide details' : 'Details'}
@@ -3113,6 +3107,14 @@ export default function LiveCaddiePage() {
               <aside className="live-decision-column">
                 <article className={`live-decision-card${isShotStrategy && !chipLab ? ' strategy-mode' : ''}${simpleShot ? ' is-simple' : ''}`}>
                   <div className={`live-decision-label-row${!inTrees && !chipLab && !evaluationPending && !isShotStrategy && !spatialPositionProvisional && !isAlternateClub ? ' is-plain' : ''}`}>
+                    {/* The view switch sits on the card, above the club, where the eye already is
+                        (Brian, 7 Dec); in the full view the status pill follows it. */}
+                    {!isShotStrategy ? (
+                      <button type="button" className="live-view-switch" onClick={() => chooseSimpleView(!simpleView)}
+                        title={simpleView ? 'Show the full card, with the reasons behind the pick.' : 'Show only the club, the number to play and the odds.'}>
+                        {simpleView ? 'Show details' : 'Show simple'}
+                      </button>
+                    ) : null}
                     <span className="live-recommended-pill">
                       {inTrees
                         ? 'IN THE TREES'
