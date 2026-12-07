@@ -2114,11 +2114,11 @@ button.rounds-count-chip:focus-visible {
 /* Your game: every area as a slim stacked column, parts named beside it (7 Dec). */
 .yourgame-stack { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 36px; padding: 6px 0 10px; }
 .yourgame-stack-col { min-width: 0; }
-.yourgame-stack-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-bottom: 14px; color: inherit; text-decoration: none; font-weight: 500; }
-.yourgame-stack-head strong { font-size: 1.7rem; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; color: color-mix(in srgb, var(--rounds-gold) 62%, #fff); }
-/* Putting links to its own page but reads like the other three. */
-.rounds-page a.yourgame-stack-head, .rounds-page a.yourgame-stack-head > span { color: var(--rounds-text); }
+.yourgame-stack-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-bottom: 14px; text-decoration: none; font-weight: 600; font-size: 1.12rem; }
+/* The area's name is gold on all four (Putting links to its own page but reads like the rest); the number takes the colour of its bar. */
+.yourgame-stack-head > span, .rounds-page a.yourgame-stack-head > span { color: color-mix(in srgb, var(--rounds-gold) 62%, #fff); }
 .rounds-page a.yourgame-stack-head:hover > span { text-decoration: underline; }
+.yourgame-stack-head strong { font-size: 1.7rem; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 .yourgame-stack-body { position: relative; }
 .yourgame-stack-zero { position: absolute; left: -4px; width: 34px; height: 1px; background: rgba(255, 255, 255, 0.45); }
 .yourgame-stack-part { position: absolute; left: 0; width: 26px; border-radius: 3px; }

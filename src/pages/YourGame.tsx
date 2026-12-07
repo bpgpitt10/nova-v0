@@ -101,7 +101,7 @@ function GameStack({ columns }: { columns: readonly StackColumn[] }) {
         const head = (
           <>
             <span>{column.label}</span>
-            <strong>{column.total == null ? '–' : signed(column.total)}</strong>
+            <strong className={tone(column.total)}>{column.total == null ? '–' : signed(column.total)}</strong>
           </>
         )
         return (
