@@ -2149,3 +2149,5 @@ button.rounds-count-chip:focus-visible {
 .yourgame-moments-col a > span > .rounds-muted { font-size: 0.8rem; }
 .yourgame-moments-col .round-window-all { margin-top: 8px; }
 @media (max-width: 760px) { .yourgame-moments { grid-template-columns: minmax(0, 1fr); } }
+.yourgame-moments-col h3 { margin: 18px 0 2px; font-size: 0.78rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--rounds-muted); }
+.yourgame-moments-col a strong small { font-size: 0.7em; font-weight: 500; }

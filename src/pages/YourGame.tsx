@@ -1,4 +1,4 @@
-import { buildYourGame, FIRM_SHOTS, GIMME_CIRCLE_FT, SHOTS_PER_DOT, type LadderRung, type Moment, type Segment, type StackColumn } from '../lib/yourGame'
+import { buildYourGame, FIRM_SHOTS, GIMME_CIRCLE_FT, SHOTS_PER_DOT, type Drive, type LadderRung, type Moment, type Segment, type StackColumn } from '../lib/yourGame'
 import { useMemo, useState } from 'react'
 import type { RoundSummary } from '../lib/roundHistory'
 import { describeRoundWindow, EARLY_READ_ROUNDS, roundsInWindow, type RoundWindow } from '../lib/roundWindow'
@@ -172,13 +172,13 @@ const momentDay = (playedAt: string | null) => {
 }
 
 /** Hero shots or Carnage: five to start, the rest behind "Show all". Each row opens its round. */
-function Moments({ title, kind, moments }: { title: string; kind: 'is-hero' | 'is-carnage'; moments: readonly Moment[] }) {
+function Moments({ title, kind, moments, drives = [] }: { title: string; kind: 'is-hero' | 'is-carnage'; moments: readonly Moment[]; drives?: readonly Drive[] }) {
   const [all, setAll] = useState(false)
   const shown = all ? moments : moments.slice(0, MOMENTS_SHOWN)
   return (
     <div className="yourgame-moments-col">
       <h2 className={kind}>{title}</h2>
-      {moments.length === 0 ? <p className="rounds-muted">None yet in these rounds.</p> : (
+      {moments.length === 0 ? (drives.length ? null : <p className="rounds-muted">None yet in these rounds.</p>) : (
         <ol>
           {shown.map((moment) => (
             <li key={`${moment.roundId}-${moment.shot.holeNumber}-${moment.shot.number}`}>
@@ -197,6 +197,24 @@ function Moments({ title, kind, moments }: { title: string; kind: 'is-hero' | 'i
         <button className="round-window-all" onClick={() => setAll((value) => !value)} type="button">
           {all ? 'Show fewer' : `Show all ${moments.length}`}
         </button>
+      ) : null}
+      {drives.length ? (
+        <>
+          <h3>Longest drives in the fairway</h3>
+          <ol>
+            {drives.map((drive) => (
+              <li key={`${drive.roundId}-${drive.shot.holeNumber}-${drive.shot.number}`}>
+                <a href={`/rounds/${drive.roundId}`}>
+                  <strong className="is-gain">{Math.round(drive.yards)}<small> yd</small></strong>
+                  <span>
+                    <span>{drive.shot.club ? `${drive.shot.club} · ` : ''}{Math.round(drive.shot.endYds)} yd left</span>
+                    <span className="rounds-muted">{[drive.courseName, `hole ${drive.shot.holeNumber}`, momentDay(drive.playedAt)].filter(Boolean).join(' · ')}</span>
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ol>
+        </>
       ) : null}
     </div>
   )
@@ -437,9 +455,9 @@ export function YourGame({ rounds, roundWindow, onRoundWindow }: {
             </section>
           </div>
 
-          {game.heroes.length + game.carnage.length > 0 ? (
+          {game.heroes.length + game.carnage.length + game.longestDrives.length > 0 ? (
             <section className="rounds-section yourgame-moments" aria-label="Best and worst shots">
-              <Moments kind="is-hero" moments={game.heroes} title="Hero shots" />
+              <Moments drives={game.longestDrives} kind="is-hero" moments={game.heroes} title="Hero shots" />
               <Moments kind="is-carnage" moments={game.carnage} title="Carnage" />
             </section>
           ) : null}

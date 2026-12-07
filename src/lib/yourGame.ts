@@ -91,6 +91,10 @@ const MOMENTS = 10
 /** Putts swing strokes gained the most (a holed 40-footer, a three-putt), so they get only a few places. */
 const MOMENT_PUTTS = 3
 
+/** A drive that finished in the fairway, with how far it went. */
+export type Drive = Moment & Readonly<{ yards: number }>
+const LONGEST_DRIVES = 3
+
 export type YourGame = Readonly<{
   rounds: number
   holes: number
@@ -111,6 +115,8 @@ export type YourGame = Readonly<{
   /** The best and worst single shots across these rounds, best and worst first. */
   heroes: Moment[]
   carnage: Moment[]
+  /** Longest tee shots that found the fairway. No drive gains half a stroke on the tour (320 yd in the fairway is about +0.25), so these are heroes by the player's own measure. */
+  longestDrives: Drive[]
   vsNormal: Readonly<{ courseName: string; playedAt: string | null; normalHoles: number; rows: VsNormalRow[] }> | null
 }>
 
@@ -401,6 +407,15 @@ export const buildYourGame = (allRounds: readonly RoundSummary[]): YourGame => {
   const heroes = pick(everyShot.filter((moment) => (moment.shot.sg as number) >= MOMENT_SG).sort(bySg))
   const carnage = pick(everyShot.filter((moment) => (moment.shot.sg as number) <= -MOMENT_SG).sort((a, b) => bySg(b, a)))
 
+  const longestDrives: Drive[] = everyShot
+    .filter(({ shot }) => shot.category === 'off-the-tee' && shot.endLie === 'fairway' && !(shot.penaltyStrokes ?? 0) && shot.start != null && shot.end != null)
+    .map((moment) => {
+      const start = moment.shot.start as NonNullable<RoundShot['start']>, end = moment.shot.end as NonNullable<RoundShot['end']>
+      return { ...moment, yards: Math.hypot(end.x - start.x, end.z - start.z) * 1.0936133 }
+    })
+    .sort((a, b) => b.yards - a.yards)
+    .slice(0, LONGEST_DRIVES)
+
   return {
     rounds: rounds.length,
     holes,
@@ -415,6 +430,7 @@ export const buildYourGame = (allRounds: readonly RoundSummary[]): YourGame => {
     gimmes,
     heroes,
     carnage,
+    longestDrives,
     vsNormal,
   }
 }
