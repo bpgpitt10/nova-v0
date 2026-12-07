@@ -47,7 +47,7 @@ import { deactivateLocalUserScope } from './lib/localUserScope.ts'
 import { clearActiveSessionDraft, loadActiveSessionDraft } from './lib/sessions.ts'
 import { startLiveGsproCourseRoundArchiver } from './lib/liveGsproRoundArchive.ts'
 import { startLiveCaddieShotLineage } from './liveCaddie/shotLineageStore.ts'
-import { refreshGsproLinks, refreshLoadedCourses } from './courseLoading/courseLoads.ts'
+import { refreshGsproCourseNames, refreshGsproLinks, refreshLoadedCourses } from './courseLoading/courseLoads.ts'
 import { refreshGsproOnlyCourses } from './courseGeometry/gsproOnlyCourses.ts'
 import { startLiveCaddieRoundTeeValidator } from './liveCaddie/roundTeeValidator.ts'
 import {
@@ -160,6 +160,9 @@ function LiveGsproRoundArchiveBridge() {
     // GSPro → Looper course links made on the Load page ("DPC Pebble" is
     // Pebble Beach). A cached copy is used until this arrives.
     void refreshGsproLinks().catch(() => undefined)
+    // GSPro's own course names ("BondHeadNorth" is "The Club at Bond Head - North"), so a
+    // course whose folder key matches no loaded course still finds the map by its name.
+    void refreshGsproCourseNames().catch(() => undefined)
     // Courses loaded since this build (published at run time, not in the code).
     void refreshLoadedCourses().catch(() => undefined)
     // Every course installed in GSPro on this PC plays from its course file

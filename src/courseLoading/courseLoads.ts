@@ -1,6 +1,8 @@
 import { getSupabaseClient } from '../cloud/supabaseClient'
 import { courseNameMatchScore } from './courseNameMatch'
 import { gsproLinks, setGsproLinks } from '../courseGeometry/gsproLinks'
+import { addGsproCourseNames } from '../courseGeometry/gsproCourseNames'
+import { readLooperCompanionCourseLibrary } from '../adapters/looperCompanion'
 import {
   applyLoadedCourseAreaRows,
   applyLoadedCourseRows,
@@ -510,6 +512,35 @@ export const loadSavedGsproLibrary = async (): Promise<{ courses: SavedGsproCour
       .filter((row) => !latest || Math.abs(Date.parse(row.seen_at) - latestMs) < 60_000)
       .map((row) => ({ courseKey: row.course_key, courseName: row.course_name, location: row.location, designer: row.designer, holes: row.holes }))
       .sort((a, b) => (a.courseName || a.courseKey).localeCompare(b.courseName || b.courseKey)),
+  }
+}
+
+const LIBRARY_SAVED_KEY = 'looper.gspro-library-saved-day.v1'
+
+/**
+ * GSPro's own course names for the course lookup (gsproCourseNames.ts): the list saved to the
+ * account, then this PC's companion list on top (the sim PC's is the freshest). Best effort:
+ * no account, or no companion on this device, just leaves the other source.
+ */
+export const refreshGsproCourseNames = async (): Promise<void> => {
+  const saved = await loadSavedGsproLibrary().catch(() => null)
+  if (saved?.courses.length) addGsproCourseNames(saved.courses)
+  const onThisPc = await readLooperCompanionCourseLibrary(8000).catch(() => null)
+  if (!onThisPc?.courses.length) return
+  addGsproCourseNames(onThisPc.courses)
+  // Saved to the account once a day too (until now only the Load page saved it), so the course
+  // loader can name the player's GSPro course when they load a map (course_load_worker.py).
+  const today = new Date().toISOString().slice(0, 10)
+  try {
+    if (window.localStorage.getItem(LIBRARY_SAVED_KEY) === today) return
+  } catch {
+    // no storage: save anyway
+  }
+  await saveGsproLibrary(onThisPc.courses)
+  try {
+    window.localStorage.setItem(LIBRARY_SAVED_KEY, today)
+  } catch {
+    // saved; just not remembered
   }
 }
 
