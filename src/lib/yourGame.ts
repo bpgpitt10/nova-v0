@@ -258,15 +258,19 @@ export const buildYourGame = (allRounds: readonly RoundSummary[]): YourGame => {
   const lieCost = (shot: RoundShot) => (shot.endLie === 'holed' || shot.endLie === 'fairway' || shot.endLie === 'fringe' || shot.endLie === 'green'
     ? 0 : tourExpectedStrokes('fairway', shot.endYds) - tourExpectedStrokes(shot.endLie, shot.endYds))
   const inRough = (shot: RoundShot) => shot.endLie === 'rough' || shot.endLie === 'deep-rough'
-  const roughTee = teeShots.filter((shot) => inRough(shot) && lieCost(shot) !== 0)
-  const troubleTee = teeShots.filter((shot) => !inRough(shot) && lieCost(shot) !== 0)
+  // A penalised tee shot is a write-off: its whole cost is the Penalties part, none of it length or lie.
+  const penalised = (shot: RoundShot) => (shot.penaltyStrokes ?? 0) > 0
+  const cleanTee = teeShots.filter((shot) => !penalised(shot))
+  const roughTee = cleanTee.filter((shot) => inRough(shot) && lieCost(shot) !== 0)
+  const troubleTee = cleanTee.filter((shot) => !inRough(shot) && lieCost(shot) !== 0)
   const part = (label: string, shots: number, strokes: number): StackSlice | null =>
     shots ? { label, shots, perRound: strokes * perRoundFactor } : null
   const sumOf = (shots: readonly RoundShot[], value: (shot: RoundShot) => number) => shots.reduce((sum, shot) => sum + value(shot), 0)
   const teeParts = [
-    part('Length vs tour', teeShots.length, sumOf(teeShots, (shot) => (shot.sg as number) - lieCost(shot))),
+    part('Length vs tour', cleanTee.length, sumOf(cleanTee, (shot) => (shot.sg as number) - lieCost(shot))),
     part('In the rough', roughTee.length, sumOf(roughTee, lieCost)),
     part('Sand and trouble', troubleTee.length, sumOf(troubleTee, lieCost)),
+    slice('Penalties', teeShots.filter(penalised)),
   ]
   // Putting splits into Read, Line and Pace (Brian, 7 Dec), the same three as the Putting page;
   // they add up to the putting total. By length only until there are enough putts to split.
@@ -279,8 +283,11 @@ export const buildYourGame = (allRounds: readonly RoundSummary[]): YourGame => {
   const stackSlices: Record<ShotCategory, StackSlice[]> = {
     'off-the-tee': kept(teeParts),
     // Fewer, bigger parts than the table below, so the column isn't cut into slivers.
-    approach: kept(APPROACH_PARTS.map(([label, from, to]) => slice(label, allShots.filter((shot) =>
-      shot.category === 'approach' && (shot.startYds ?? -1) >= from && (to == null || (shot.startYds ?? Infinity) < to))))),
+    approach: kept([
+      ...APPROACH_PARTS.map(([label, from, to]) => slice(label, allShots.filter((shot) =>
+        shot.category === 'approach' && !penalised(shot) && (shot.startYds ?? -1) >= from && (to == null || (shot.startYds ?? Infinity) < to)))),
+      slice('Penalties', allShots.filter((shot) => shot.category === 'approach' && penalised(shot))),
+    ]),
     // 50 yd and in, split by the lie the shot started from.
     'around-green': kept([
       slice('From the fairway', aroundGreen.filter((shot) => shot.startLie === 'fairway' || shot.startLie === 'fringe')),

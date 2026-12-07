@@ -92,6 +92,10 @@ export type RoundShot = {
   category: ShotCategory | null
   /** Strokes gained vs the PGA Tour baseline; null without a start distance. */
   sg: number | null
+  /** Penalty strokes this shot cost (out of bounds, water): counted in the score and in its strokes gained. */
+  penaltyStrokes?: number
+  /** With a penalty: 're-hit' is played again from the same spot, 'drop' is a drop. */
+  penalty?: 're-hit' | 'drop' | null
   /** Start or end lie is a GSPro surface code we haven't identified yet. */
   provisional: boolean
   start: WorldPoint | null
@@ -113,6 +117,8 @@ export type RoundHole = {
   /** Re-hits from the same spot (GSPro mulligans): kept out of the score, as GSPro does. */
   mulligans: number
   strokes: number
+  /** Penalty strokes on the hole, already inside `strokes`. */
+  penaltyStrokes?: number
   putts: number
   gir: boolean | null
   fir: boolean | null
@@ -183,6 +189,10 @@ export const roundCounts = (
 export const GSPRO_PUTTER_CLUB_INDEX = 26
 const METERS_TO_YARDS = 1.0936132983377078
 const CHAIN_TOLERANCE_M = 1.0
+/** A re-hit after a penalty is from the same spot; re-teeing can move the ball a little. */
+const REHIT_TOLERANCE_M = 3.0
+/** A drop can sit a touch nearer the hole than a ball that finished in the water. */
+const DROP_NEARER_TOLERANCE_M = 2.0
 /** Around the green is 50 yd and in, to the pin (Brian, 7 Dec: closer to how trackers like Arccos count the short game than the tour's 30 yd from the green's edge, which we can't measure everywhere). */
 export const AROUND_GREEN_MAX_YDS = 50
 const LONG_TEE_SHOT_YDS = 250
@@ -375,6 +385,12 @@ const buildHole = (
   const resolved = resolveMulligans(records)
   const ordered = [...resolved.shots].sort((a, b) => a.holeShot - b.holeShot)
   const kept: RoundShotRecord[] = []
+  // Penalties (7 Dec). GSPro has no penalty flag, but a penalty stroke skips a shot number (shot 1,
+  // then shot 3), and the next shot is a re-hit from the same spot (out of bounds) or a drop no
+  // nearer the hole (water). Those holes used to be thrown out as "shots that don't follow on":
+  // 18 of 22 penalties in five weeks, so the worst holes were missing from the stats.
+  const penaltyAfter = new Map<RoundShotRecord, { kind: 're-hit' | 'drop'; next: RoundShotRecord }>()
+  const cup = ordered.find((record) => record.isHoled)?.end ?? null
   let broken = false
   for (const record of ordered) {
     const previous = kept[kept.length - 1]
@@ -382,7 +398,20 @@ const buildHole = (
       const chained = previous.end != null && record.start != null
         && horizontalMeters(previous.end, record.start) <= CHAIN_TOLERANCE_M
       const copied = samePoint(previous.start, record.start) && samePoint(previous.end, record.end)
-      if (!chained || copied) {
+      const skippedOne = record.holeShot === previous.holeShot + 2
+      // A re-hit after a ball that finished in play (fairway, fringe, green) is the player choosing
+      // to hit again, usually testing (Shinnecock, 21 Nov: chips re-hit from one spot). GSPro charges
+      // a stroke for it too, but it isn't golf: left for the chain check, as before.
+      const finishedInPlay = ['fairway', 'fringe', 'green'].includes(lieFromSurface(previous.endSurface))
+      const sameSpot = previous.start != null && record.start != null
+        && horizontalMeters(previous.start, record.start) <= REHIT_TOLERANCE_M
+      const reHit = skippedOne && sameSpot && !finishedInPlay
+      // A drop is never nearer the hole than where the ball finished; a shot the companion missed is.
+      const dropped = skippedOne && !sameSpot && !chained && cup != null && record.start != null && previous.end != null
+        && horizontalMeters(record.start, cup) >= horizontalMeters(previous.end, cup) - DROP_NEARER_TOLERANCE_M
+      if (skippedOne && !copied && (reHit || dropped || chained)) {
+        penaltyAfter.set(previous, { kind: reHit ? 're-hit' : 'drop', next: record })
+      } else if (!chained || copied) {
         broken = true
         break
       }
@@ -400,19 +429,26 @@ const buildHole = (
   kept.forEach((record, index) => {
     const startLie = lieFromSurface(record.startSurface)
     const isPutt = startLie === 'green'
-    const endLie: ShotLie | 'holed' = record.isHoled ? 'holed' : lieFromSurface(record.endSurface)
+    const landedLie: ShotLie | 'holed' = record.isHoled ? 'holed' : lieFromSurface(record.endSurface)
     let startYds: number | null = null
     if (index === 0) {
       startYds = pin && record.start ? horizontalMeters(record.start, pin) * METERS_TO_YARDS : null
     } else {
       startYds = previousEnd
     }
-    const endYds = record.isHoled ? 0 : Math.max(0, record.distanceToPinYds ?? 0)
-    previousEnd = record.isHoled ? 0 : record.distanceToPinYds
+    // After a penalty the ball is in play where the next shot starts (the same spot again, or the
+    // drop), and the shot is charged the extra stroke.
+    const penalty = penaltyAfter.get(record) ?? null
+    const playedFromYds = penalty && pin && penalty.next.start
+      ? horizontalMeters(penalty.next.start, pin) * METERS_TO_YARDS
+      : null
+    const endLie: ShotLie | 'holed' = penalty ? lieFromSurface(penalty.next.startSurface) : landedLie
+    const endYds = record.isHoled ? 0 : Math.max(0, playedFromYds ?? record.distanceToPinYds ?? 0)
+    previousEnd = record.isHoled ? 0 : playedFromYds ?? record.distanceToPinYds
     const provisional = startLie === 'unknown' || endLie === 'unknown'
     const startValue = startYds != null ? tourExpectedStrokes(startLie, startYds) : null
     const endValue = endLie === 'holed' ? 0 : tourExpectedStrokes(endLie, endYds)
-    const sg = startValue != null && (!isPutt || !autoPutt) ? startValue - endValue - 1 : null
+    const sg = startValue != null && (!isPutt || !autoPutt) ? startValue - endValue - 1 - (penalty ? 1 : 0) : null
     const putterByIndex = record.gsproClubIndex === GSPRO_PUTTER_CLUB_INDEX
     shots.push({
       holeNumber,
@@ -440,6 +476,8 @@ const buildHole = (
       spinAxisDegrees: record.spinAxisDegrees,
       category: categoryFor(isPutt, startLie, startYds, par),
       sg,
+      penaltyStrokes: penalty ? 1 : 0,
+      penalty: penalty?.kind ?? null,
       provisional,
       start: record.start,
       end: record.end,
@@ -452,10 +490,13 @@ const buildHole = (
   })
 
   const putts = shots.filter((shot) => shot.isPutt).length
+  const penaltyStrokes = shots.reduce((sum, shot) => sum + (shot.penaltyStrokes ?? 0), 0)
   let gir: boolean | null = null
   if (complete && par != null) {
     const firstOnGreen = shots.findIndex((shot) => shot.endLie === 'green' || shot.endLie === 'holed')
-    gir = firstOnGreen >= 0 && firstOnGreen + 1 <= par - 2
+    // Strokes taken to get there, penalty strokes included.
+    const strokesToGreen = firstOnGreen + 1 + shots.slice(0, firstOnGreen + 1).reduce((sum, shot) => sum + (shot.penaltyStrokes ?? 0), 0)
+    gir = firstOnGreen >= 0 && strokesToGreen <= par - 2
   }
   const fir = complete && par != null && par >= 4 ? shots[0]?.endLie === 'fairway' : null
   const sg = complete && shots.every((shot) => shot.sg != null || (shot.isPutt && autoPutt))
@@ -468,7 +509,8 @@ const buildHole = (
     complete,
     broken,
     mulligans: resolved.mulligans,
-    strokes: complete ? kept.length : shots.length,
+    strokes: (complete ? kept.length : shots.length) + penaltyStrokes,
+    penaltyStrokes,
     putts,
     gir,
     fir,
