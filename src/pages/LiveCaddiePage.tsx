@@ -2017,7 +2017,7 @@ export default function LiveCaddiePage() {
     // Left or right: what wind, slope and lie move the ball, already allowed for in the aim.
     const sideYds = Math.round(ev.modeledLateralBiasYds - ev.lateralBiasYds)
     return {
-      side: sideYds === 0 ? null : `${Math.abs(sideYds)}${sideYds > 0 ? 'R' : 'L'}`,
+      side: sideYds === 0 ? null : `${Math.abs(sideYds)} ${sideYds > 0 ? 'R' : 'L'}`,
       toPin: `${Math.round(toPinYds)}`,
       adjust: signed(playsLonger),
       playsLike: reaching ? `${Math.round(toPinYds) + playsLonger}` : null,
