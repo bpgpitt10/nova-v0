@@ -48,6 +48,8 @@ const FULL_ROUNDS_FOR_TRENDS = 5
 const CARNAGE_SG = -0.5
 /** Caddie vs you: a shot this far up on the tour worked, this far down didn't; in between is about even. */
 const CADDIE_WORKED_SG = 0.1
+/** The round's verdict on the player's club choices: this far up worked, this far down cost, between is mixed. */
+const CADDIE_VERDICT_SG = 0.2
 /** Hero shots: the round's best from each of these, in this order. */
 const HERO_AREAS: readonly ShotCategory[] = ['off-the-tee', 'approach', 'around-green', 'putting']
 const AREA_TAG: Record<ShotCategory, string> = { 'off-the-tee': 'Tee', approach: 'Approach', 'around-green': 'Around green', putting: 'Putting' }
@@ -1088,25 +1090,31 @@ function RoundDetail({
                       </li>
                     ))}
                   </ul>
-                  {liveCaddieShots.some((shot) => shot.paperCostStrokes != null) ? (
-                    <p className="rounds-muted">
-                      On paper: what Looper's model expected the club change to cost or save before the swing, in strokes. After the arrow: where the shot finished and what it gained or lost against the tour.
-                      {(() => {
-                        const priced = liveCaddieShots.filter(pricedOnMeasuredModel)
-                        const total = priced.reduce((sum, shot) => sum + (shot.paperCostStrokes ?? 0), 0)
-                        const unpriced = liveCaddieShots.filter((shot) => shot.paperCostStrokes != null && !pricedOnMeasuredModel(shot)).length
-                        // The total says both halves: what the changes looked like on paper, then how those shots turned out.
-                        const played = priced.filter((shot) => shot.sg != null)
-                        const actual = played.reduce((sum, shot) => sum + (shot.sg ?? 0), 0)
-                        const paper = Math.abs(total) < 0.005 ? 'a wash on paper' : `${Math.abs(total).toFixed(2)} ${total > 0 ? 'worse' : 'better'} on paper`
-                        const outcome = played.length === priced.length
-                          ? `, and those shots ended up ${Math.abs(actual).toFixed(2)} ${actual >= 0 ? 'better' : 'worse'} than the tour`
-                          : ''
-                        return (priced.length > 1 ? ` Over ${priced.length} shots: ${paper}${outcome}.` : '')
-                          + (unpriced > 0 ? ` ${unpriced} starting-bag ${unpriced === 1 ? 'decision is' : 'decisions are'} shown but not counted.` : '')
-                      })()}
-                    </p>
-                  ) : (
+                  {liveCaddieShots.some((shot) => shot.paperCostStrokes != null) ? (() => {
+                    // One short line (Brian, 7 Dec): what the choices looked like on paper, how the shots
+                    // turned out against the tour, and a verdict.
+                    const priced = liveCaddieShots.filter(pricedOnMeasuredModel)
+                    const total = priced.reduce((sum, shot) => sum + (shot.paperCostStrokes ?? 0), 0)
+                    const played = priced.filter((shot) => shot.sg != null)
+                    const actual = played.reduce((sum, shot) => sum + (shot.sg ?? 0), 0)
+                    const unpriced = liveCaddieShots.filter((shot) => shot.paperCostStrokes != null && !pricedOnMeasuredModel(shot)).length
+                    const paper = Math.abs(total) < 0.005 ? 'even' : `${Math.abs(total).toFixed(2)} ${total > 0 ? 'worse' : 'better'}`
+                    const verdict = actual >= CADDIE_VERDICT_SG ? 'Your choices worked.' : actual <= -CADDIE_VERDICT_SG ? 'They cost you.' : 'A mixed bag.'
+                    return (
+                      <>
+                        {priced.length > 0 && played.length === priced.length ? (
+                          <p className="rounds-caddie-verdict" title="On paper: what Looper expected your club changes to cost or save before the swing. Result: what those shots gained or lost against the tour.">
+                            <span>Club choices <strong>{paper}</strong> on paper</span>
+                            <span>Result <strong className={tone(actual)}>{signed(actual)}</strong></span>
+                            <span>{verdict}</span>
+                          </p>
+                        ) : null}
+                        {unpriced > 0 ? (
+                          <p className="rounds-muted rounds-small">{unpriced} starting-bag {unpriced === 1 ? 'decision is' : 'decisions are'} shown but not counted.</p>
+                        ) : null}
+                      </>
+                    )
+                  })() : (
                     <p className="rounds-muted">What each choice cost or saved on paper shows for rounds armed from 6 Nov on.</p>
                   )}
                 </>
