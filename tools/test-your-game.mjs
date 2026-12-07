@@ -79,6 +79,28 @@ try {
   // Auto putt rounds keep putting out.
   assert.equal(buildYourGame([{ ...old, autoPutt: true }]).putting.reduce((sum, b) => sum + b.putts, 0), 0)
 
+  // The stacked chart (7 Dec): each area's parts add up to its total, so the column is honest.
+  assert.deepEqual(game.stack.map((c) => c.id), ['off-the-tee', 'approach', 'around-green', 'putting'])
+  for (const column of game.stack) {
+    const sum = column.slices.reduce((total, slice) => total + slice.perRound, 0)
+    assert.ok(column.total == null || Math.abs(sum - column.total) < 1e-6, `${column.label}: parts ${sum} vs total ${column.total}`)
+    assert.ok(column.slices.every((slice) => slice.shots > 0), `${column.label} has no empty parts`)
+  }
+  assert.ok(game.stack[0].slices.some((slice) => slice.label === 'Length vs tour'))
+  // The short game is 50 yd and in: no approach starts inside it.
+  assert.ok(rounds.flatMap((r) => r.holes.flatMap((h) => h.shots)).every((shot) => shot.category !== 'approach' || shot.startYds == null || shot.startYds > 50))
+  // Hero shots and Carnage: by area, best (worst) first, five at most, heroes gain and carnage loses.
+  for (const [list, sign] of [[game.heroes, 1], [game.carnage, -1]]) {
+    assert.deepEqual(list.map((b) => b.category), ['off-the-tee', 'approach', 'around-green', 'putting'])
+    for (const bucket of list) {
+      assert.ok(bucket.moments.length <= 5)
+      assert.ok(bucket.moments.every((m) => m.shot.category === bucket.category && Math.sign(m.shot.sg) === sign))
+      const values = bucket.moments.map((m) => m.shot.sg * sign)
+      assert.deepEqual(values, [...values].sort((a, b) => b - a), `${bucket.category} is in order`)
+    }
+  }
+  assert.ok(game.heroes.some((b) => b.moments.length > 0) && game.carnage.some((b) => b.moments.length > 0))
+
   console.log(`PASS: your game from the Old Game: typical ${game.typical.toFixed(2)}, leaks [${game.leaks.map((s) => `${s.label} ${s.perRound.toFixed(2)}`).join('; ')}], strengths [${game.strengths.map((s) => `${s.label} ${s.perRound.toFixed(2)}`).join('; ')}], putts ${game.putting.map((b) => `${b.label} ${b.made}/${b.putts}`).join(', ')}.`)
 } finally {
   await server?.close()
