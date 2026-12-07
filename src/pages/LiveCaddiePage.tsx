@@ -2015,7 +2015,7 @@ export default function LiveCaddiePage() {
       carry: Math.round(ev.modeledCarryYds),
       roll: Math.round(totalYds) - Math.round(ev.modeledCarryYds),
       total: Math.round(totalYds),
-      // "Leaves" lives only here, and "Plays like" only in the big row, so each word means one thing
+      // "Leaves" is only ever a small cell beside To pin, and "Plays like" only the big number, so each word means one thing
       // on every shot (Brian, 7 Dec).
       finishShort: (leavesYds ?? toPinYds - totalYds) >= 15 ? Math.round(leavesYds ?? toPinYds - totalYds) : null,
       reason,
@@ -3212,6 +3212,9 @@ export default function LiveCaddiePage() {
                           <div className="is-plays"><span>Plays like</span><strong>{simpleRow.playsLike}</strong></div>
                         ) : null}
                         <div className="is-how"><span>To pin</span><strong>{simpleRow.toPin}</strong></div>
+                        {simpleRow.finishShort != null ? (
+                          <div className="is-how is-leaves"><span>Leaves</span><strong>{simpleRow.finishShort}</strong></div>
+                        ) : null}
                         <div className="is-how">
                           <span>Adjustments</span>
                           {/* Distance, then left or right when there is any (Brian, 7 Dec): "+5  2L". */}
@@ -3227,7 +3230,6 @@ export default function LiveCaddiePage() {
                         <b>Carry {simpleRow.carry}</b>
                         <b>Roll {simpleRow.roll}</b>
                         <b>Total {simpleRow.total}</b>
-                        {simpleRow.finishShort != null ? <b className="is-leaves">Leaves {simpleRow.finishShort}</b> : null}
                       </p>
                     </div>
                   ) : null}

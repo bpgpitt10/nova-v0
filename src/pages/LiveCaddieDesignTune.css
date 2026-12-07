@@ -731,4 +731,4 @@
 .live-simple-shot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 26px; margin: 16px 0 0; color: #cfd8cd; font-size: 19px; }
 .live-simple-shot span { color: #d7b52d; font-size: 13px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; }
 .live-simple-shot b { color: #fff; font-weight: 600; }
-.live-simple-shot b.is-leaves { color: #f3b27a; }
+.live-simple-row .is-how.is-leaves span, .live-simple-row .is-how.is-leaves strong { color: #f3b27a; }
