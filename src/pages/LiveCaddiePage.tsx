@@ -1235,6 +1235,9 @@ export default function LiveCaddiePage() {
     : 'No absolute terrain elevation'
   const surfaceOverride = confirmedCurrentLie ?? liveLieSurface
     ?? (liveMatchesHole ? liveSnapshot?.surface ?? null : null)
+    // A ball dropped for a look at the card (?drop=) sits on the fairway. With no lie at all the
+    // trees beside the hole count in full and the card shows a layup no real shot would get.
+    ?? (!liveMatchesHole && previewDropYds() != null ? 'fairway' : null)
   const localAimBearingDeg = localShotBearingDegrees(ball, target)
   const currentShotCompassBearingDeg = shotCompassBearingDegrees(
     holeHeadingDegreesTrue,
