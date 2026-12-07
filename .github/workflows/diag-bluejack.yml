@@ -1,0 +1,23 @@
+name: diag-bluejack
+on:
+  push:
+    branches: [diag-bluejack]
+    paths: ['.github/workflows/diag-bluejack.yml']
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          mkdir pkg
+          base=https://kdjfdchzfemjpmaqpobn.supabase.co/storage/v1/object/public/course-packages/bluejack-national
+          for f in course-v1.json green-detail-v1.json lidar-v1.json course-lidar-v1.json; do
+            curl -s -o pkg/$f -w "%{http_code} $f %{size_download}\n" $base/$f || true
+          done
+          ls -la pkg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bluejack
+          path: pkg
