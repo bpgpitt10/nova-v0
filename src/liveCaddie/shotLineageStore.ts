@@ -121,6 +121,40 @@ export const shotWindBetween = (fromIso: string, toIso: string): LiveShotWind | 
 }
 
 /**
+ * What the pick was calculated from (7 Dec): the pin Looper used and where it came from, the
+ * landing target, the heights, lie and conditions. Bluejack, 6 Dec: lob wedge off three tees, and
+ * the saved round could not say which pin the engine had been given. Saved with the shot that is
+ * hit next, so a bad pick can be replayed exactly. Numbers only: no screenshots, no bag.
+ */
+export type LivePickInputs = Record<string, unknown>
+const pickInputs: { inputs: LivePickInputs; notedAt: string }[] = []
+
+const trimNumbers = (value: unknown): unknown => {
+  if (typeof value === 'number') return Number.isFinite(value) ? Math.round(value * 10) / 10 : null
+  if (Array.isArray(value)) return value.map(trimNumbers)
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, trimNumbers(inner)]))
+  }
+  return value ?? null
+}
+
+export const noteLivePickInputs = (inputs: LivePickInputs, notedAt = new Date().toISOString()) => {
+  pickInputs.push({ inputs: trimNumbers(inputs) as LivePickInputs, notedAt })
+  if (pickInputs.length > 24) pickInputs.splice(0, pickInputs.length - 24)
+}
+
+/** The latest one: the inputs behind the pick that was on screen when the shot was hit. */
+export const pickInputsBetween = (fromIso: string, toIso: string): LivePickInputs | null => {
+  const from = Date.parse(fromIso), to = Date.parse(toIso)
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null
+  for (let index = pickInputs.length - 1; index >= 0; index -= 1) {
+    const at = Date.parse(pickInputs[index].notedAt)
+    if (at >= from - 1000 && at <= to + 1000) return pickInputs[index].inputs
+  }
+  return null
+}
+
+/**
  * Test mode (Brian, 5 Dec): a putt's rise or fall, ball to hole, in inches, from both sources:
  * the green map (what the card shows first) and GSPro's own files. Saved with the putt so the two
  * can be compared with what GSPro's records show once the ball is holed, before the order changes.
@@ -1077,6 +1111,8 @@ const processPhysicalShot = (store: LiveCaddieLineageStore, shot: ArchivedGsproC
       // How long the pick for this shot took to appear, split into the wait for wind and lie and the
       // math (1 Dec). Null: no pick was ready before the shot (or the shot wasn't played beside Live Caddie).
       pickTiming: isPutt ? null : pickTimingBetween(preState.createdAt, shot.observedAt),
+      // What that pick was calculated from: pin and its source, target, heights, lie (7 Dec).
+      pickInputs: isPutt ? null : pickInputsBetween(preState.createdAt, shot.observedAt),
       wind: isPutt ? null : shotWindBetween(preState.createdAt, shot.observedAt),
       autoAim: isPutt ? null : autoAimBetween(preState.createdAt, shot.observedAt),
       puttRise: isPutt ? puttRiseBetween(preState.createdAt, shot.observedAt) : null,

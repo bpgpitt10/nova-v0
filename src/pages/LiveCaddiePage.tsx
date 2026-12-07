@@ -1,4 +1,4 @@
-import { noteLiveAutoAim, noteLivePickTiming, noteLivePuttRise, noteLiveShotWind } from '../liveCaddie/shotLineageStore'
+import { noteLiveAutoAim, noteLivePickInputs, noteLivePickTiming, noteLivePuttRise, noteLiveShotWind } from '../liveCaddie/shotLineageStore'
 import { nextWindMemory, type WindMemory } from '../liveCaddie/windAnchor'
 import { GIVE_UP_AFTER_MS, afterWindRead, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait } from '../liveCaddie/windWait'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -1577,6 +1577,29 @@ export default function LiveCaddiePage() {
     shotTimingRef.current.conditionsAt = performance.now()
   }
 
+  // Where the pin came from, for the saved pick inputs (read when a pick lands).
+  const pickPinStoryRef = useRef<Record<string, unknown>>({})
+  pickPinStoryRef.current = {
+    source: liveSnapshot?.pinSource ?? null,
+    snapshotPin: snapshotExactPin,
+    snapshotPinErrorYds: liveSnapshot?.pinDistanceValidationErrorYds ?? null,
+    pinDayPicked,
+    playerBoxYds: hudShotOneYds,
+    playerBoxHeightFt: hudElevationFt,
+    courseFilePin: hudGuess?.pinLocal ?? null,
+    courseFilePinNote: hudGuess?.note ?? null,
+    replaced: pinCheck.overridden,
+    note: pinCheck.note,
+    gsproDistanceYds: liveSnapshot?.distanceToPinYds ?? null,
+    shownDistanceYds: effectiveDistanceToPinYds,
+    ballSource: liveSnapshot?.ballSource ?? null,
+    teePlacement: liveSnapshot?.teePlacement ?? null,
+    liveHole: liveSnapshot?.holeNumber ?? null,
+    liveShot: liveSnapshot?.nextShotNumber ?? null,
+    gsproHazards: gkdOverlay && gkdOverlay.source === rawHole ? gkdOverlay.hazardSummary ?? null : null,
+    greenMovedToGspro: Boolean(gkdOverlay && gkdOverlay.source === rawHole && gkdOverlay.anchoredSurfaces),
+  }
+
   useEffect(() => {
     if (!hole || isGreenSurface || spatialPositionUnavailable || holdFirstTeeRecommendation) {
       setEvaluations([])
@@ -1660,6 +1683,30 @@ export default function LiveCaddiePage() {
         noteLivePickTiming({ ...timing, read })
       }
       t.recorded = true
+      // Every pick, not only the first: the last one before the shot is what was on screen.
+      const best = evaluations.find((evaluation) => evaluation.decisionRank === 1) ?? null
+      const surfaceCounts: Record<string, number> = {}
+      for (const surface of hole.surfaces) surfaceCounts[surface.kind] = (surfaceCounts[surface.kind] ?? 0) + 1
+      noteLivePickInputs({
+        courseId, hole: hole.holeNumber,
+        ball, target,
+        pinUsed: request.environment.exactPinLocalYds,
+        layupPin: request.environment.layupPin ?? null,
+        mapPin: hole.markers.pin,
+        pin: pickPinStoryRef.current,
+        surface: surfaceOverride, shotOrigin,
+        heightFt: elevationDeltaFt, heightSource: elevationSource,
+        airFt: airAltitudeFt, airSource: airAltitudeSource,
+        lieUpDownDeg, lieLeftRightDeg, lieSource,
+        windMph, windRelativeDeg,
+        fairways: fairwayConditions ?? null, greens: greenConditions ?? null, roll: applyFairwayRoll,
+        greenDetail: request.environment.greenDetail != null,
+        learnedLies: request.learnedSurfaceFactors,
+        groundSource: hole.terrain?.source ?? null,
+        surfaces: surfaceCounts,
+        clubs: clubIds.length, workers: groups.length,
+        topClub: best?.club ?? null,
+      })
       setEvaluationPending(false)
     }
     const request = {
