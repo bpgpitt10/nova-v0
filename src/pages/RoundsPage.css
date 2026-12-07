@@ -2137,21 +2137,27 @@ button.rounds-count-chip:focus-visible {
 @media (max-width: 760px) { .yourgame-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .yourgame .putting-title h1 { margin: 0; }
 
-/* Your game: hero shots and carnage, the closer (7 Dec). */
-.yourgame-moments { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 48px; }
-.yourgame-moments-col h2 { margin: 0 0 6px; font-size: 1.05rem; color: var(--rounds-text); }
-.yourgame-moments-col ol { list-style: none; margin: 0; padding: 0; }
-.yourgame-moments-col li + li { border-top: 1px solid var(--rounds-surface-line); }
-.yourgame-moments-col a { display: grid; grid-template-columns: 112px 54px minmax(0, 1fr); align-items: baseline; gap: 12px; padding: 10px 0; color: inherit; text-decoration: none; }
-.yourgame-moments-col a:hover > span > span:first-child { text-decoration: underline; }
-.yourgame-moments-col a strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
-.yourgame-moments-col a > span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.yourgame-moments-col a > span > .rounds-muted { font-size: 0.8rem; }
-.yourgame-moments-more { grid-column: 1 / -1; justify-self: start; margin-top: 4px; }
-@media (max-width: 760px) { .yourgame-moments { grid-template-columns: minmax(0, 1fr); } }
-.yourgame-moments-col h3 { margin: 18px 0 2px; font-size: 0.78rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--rounds-muted); }
-.yourgame-moments-col a strong small { font-size: 0.7em; font-weight: 500; }
-.yourgame-moment-tag { font-size: 0.7rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--rounds-muted); white-space: nowrap; }
-.yourgame-moments-col h2 { display: flex; align-items: center; gap: 8px; }
+/* Your game: hero shots and carnage by area, the closer (7 Dec). */
+.yourgame-moments { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 48px; align-items: start; }
+.yourgame-moments-col h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 1.05rem; color: var(--rounds-text); }
 .yourgame-moments-col h2.is-hero .yourgame-moment-icon { color: var(--rounds-gain); }
 .yourgame-moments-col h2.is-carnage .yourgame-moment-icon { color: var(--rounds-loss); }
+/* One label on the left for the area's shots. */
+.yourgame-moment-area { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 0 12px; padding: 8px 0; border-top: 1px solid var(--rounds-surface-line); }
+.yourgame-moment-tag { padding-top: 5px; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--rounds-muted); white-space: nowrap; }
+.yourgame-moment-area ol { list-style: none; margin: 0; padding: 0; }
+.yourgame-moment-area a { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: baseline; gap: 10px; padding: 4px 0; color: inherit; text-decoration: none; }
+.yourgame-moment-area a:hover > span > span:first-child { text-decoration: underline; }
+.yourgame-moment-area a strong { font-size: 0.98rem; font-variant-numeric: tabular-nums; }
+/* One line a shot: what happened, then where and when, which gives way first when room is short. */
+.yourgame-moment-area a > span { display: flex; align-items: baseline; gap: 12px; min-width: 0; font-size: 0.93rem; line-height: 1.35; }
+.yourgame-moment-area a > span > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.yourgame-moment-area a > span > span:first-child { flex: 0 1 auto; min-width: 40%; }
+.yourgame-moment-area a > span > .rounds-muted { flex: 1 1 0; min-width: 0; text-align: right; font-size: 0.78rem; }
+@media (max-width: 760px) {
+  .yourgame-moment-area a > span { flex-wrap: wrap; gap: 0 10px; }
+  .yourgame-moment-area a > span > span { white-space: normal; }
+  .yourgame-moment-area a > span > .rounds-muted { flex-basis: 100%; text-align: left; }
+}
+.yourgame-moments-more { grid-column: 1 / -1; justify-self: start; margin-top: 4px; }
+@media (max-width: 760px) { .yourgame-moments { grid-template-columns: minmax(0, 1fr); } }

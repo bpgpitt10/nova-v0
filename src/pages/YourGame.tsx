@@ -1,4 +1,4 @@
-import { buildYourGame, FIRM_SHOTS, GIMME_CIRCLE_FT, SHOTS_PER_DOT, type LadderRung, type Moment, type Segment, type StackColumn } from '../lib/yourGame'
+import { buildYourGame, FIRM_SHOTS, GIMME_CIRCLE_FT, SHOTS_PER_DOT, type LadderRung, type Moment, type MomentBucket, type Segment, type StackColumn } from '../lib/yourGame'
 import { useMemo, useState } from 'react'
 import type { RoundSummary } from '../lib/roundHistory'
 import { describeRoundWindow, EARLY_READ_ROUNDS, roundsInWindow, type RoundWindow } from '../lib/roundWindow'
@@ -142,8 +142,8 @@ function GameStack({ columns }: { columns: readonly StackColumn[] }) {
   )
 }
 
-/** How many of each list show before "Show all". */
-const MOMENTS_SHOWN = 5
+/** Shots per area on show; "Show more" opens each area to five. */
+const MOMENTS_SHOWN = 3
 
 const LIE_WORDS: Record<string, string> = { rough: 'rough', 'deep-rough': 'deep rough', sand: 'sand', fringe: 'fringe' }
 
@@ -182,9 +182,9 @@ const momentDay = (playedAt: string | null) => {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
-/** Hero shots or Carnage: five to start, the rest behind the section's one "Show all". Each row opens its round. */
-function Moments({ title, kind, moments, all }: { title: string; kind: 'is-hero' | 'is-carnage'; moments: readonly Moment[]; all: boolean }) {
-  const shown = all ? moments : moments.slice(0, MOMENTS_SHOWN)
+/** Hero shots or Carnage, by area: one label on the left for the area's few shots. Each row opens its round. */
+function Moments({ title, kind, buckets, all }: { title: string; kind: 'is-hero' | 'is-carnage'; buckets: readonly MomentBucket[]; all: boolean }) {
+  const filled = buckets.filter((bucket) => bucket.moments.length > 0)
   return (
     <div className="yourgame-moments-col">
       <h2 className={kind}>
@@ -195,37 +195,39 @@ function Moments({ title, kind, moments, all }: { title: string; kind: 'is-hero'
         </svg>
         <span>{title}</span>
       </h2>
-      {moments.length === 0 ? <p className="rounds-muted">None yet in these rounds.</p> : (
-        <ol>
-          {shown.map((moment) => (
-            <li key={`${moment.roundId}-${moment.shot.holeNumber}-${moment.shot.number}`}>
-              <a href={`/rounds/${moment.roundId}`}>
-                <span className="yourgame-moment-tag">{AREA_WORDS[moment.shot.category ?? ''] ?? ''}</span>
-                <strong className={tone(moment.shot.sg)}>{signed(moment.shot.sg as number)}</strong>
-                <span>
-                  <span>{momentLine(moment)}</span>
-                  <span className="rounds-muted">{[moment.courseName, `hole ${moment.shot.holeNumber}`, momentDay(moment.playedAt)].filter(Boolean).join(' · ')}</span>
-                </span>
-              </a>
-            </li>
-          ))}
-        </ol>
-      )}
+      {filled.length === 0 ? <p className="rounds-muted">None yet in these rounds.</p> : filled.map((bucket) => (
+        <div className="yourgame-moment-area" key={bucket.category}>
+          <span className="yourgame-moment-tag">{AREA_WORDS[bucket.category]}</span>
+          <ol>
+            {(all ? bucket.moments : bucket.moments.slice(0, MOMENTS_SHOWN)).map((moment) => (
+              <li key={`${moment.roundId}-${moment.shot.holeNumber}-${moment.shot.number}`}>
+                <a href={`/rounds/${moment.roundId}`}>
+                  <strong className={tone(moment.shot.sg)}>{signed(moment.shot.sg as number)}</strong>
+                  <span>
+                    <span>{momentLine(moment)}</span>
+                    <span className="rounds-muted" title={momentDay(moment.playedAt)}>{moment.courseName} · hole {moment.shot.holeNumber}</span>
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ))}
     </div>
   )
 }
 
-/** Both lists side by side; one "Show all" opens both, so the columns stay level. */
-function MomentsSection({ heroes, carnage }: { heroes: readonly Moment[]; carnage: readonly Moment[] }) {
+/** Both lists side by side; one "Show more" opens every area in both, so the columns stay level. */
+function MomentsSection({ heroes, carnage }: { heroes: readonly MomentBucket[]; carnage: readonly MomentBucket[] }) {
   const [all, setAll] = useState(false)
-  const most = Math.max(heroes.length, carnage.length)
+  const more = [...heroes, ...carnage].some((bucket) => bucket.moments.length > MOMENTS_SHOWN)
   return (
-    <section className="rounds-section yourgame-moments" aria-label="Best and worst shots">
-      <Moments all={all} kind="is-hero" moments={heroes} title="Hero shots" />
-      <Moments all={all} kind="is-carnage" moments={carnage} title="Carnage" />
-      {most > MOMENTS_SHOWN ? (
+    <section className="rounds-section yourgame-moments" aria-label="Best and worst shots by area">
+      <Moments all={all} buckets={heroes} kind="is-hero" title="Hero shots" />
+      <Moments all={all} buckets={carnage} kind="is-carnage" title="Carnage" />
+      {more ? (
         <button className="round-window-all yourgame-moments-more" onClick={() => setAll((value) => !value)} type="button">
-          {all ? 'Show fewer' : `Show all ${most}`}
+          {all ? 'Show fewer' : 'Show more'}
         </button>
       ) : null}
     </section>
@@ -467,7 +469,7 @@ export function YourGame({ rounds, roundWindow, onRoundWindow }: {
             </section>
           </div>
 
-          {game.heroes.length + game.carnage.length > 0 ? (
+          {[...game.heroes, ...game.carnage].some((bucket) => bucket.moments.length > 0) ? (
             <MomentsSection carnage={game.carnage} heroes={game.heroes} />
           ) : null}
 
