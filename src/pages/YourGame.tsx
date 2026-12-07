@@ -188,7 +188,17 @@ export function YourGame({ rounds, roundWindow, onRoundWindow }: {
       <header className="yourgame-header">
         <div className="yourgame-intro">
           <span className="rounds-eyebrow">Your game</span>
-          <h1 className="rounds-display-title">Where you lose strokes</h1>
+          <div className="putting-title">
+            <h1 className="rounds-display-title">Where you lose strokes</h1>
+            <details className="putting-info">
+              <summary aria-label="Why the tour benchmark"><span aria-hidden="true">i</span></summary>
+              <div>
+                <p><b>Why the tour.</b> Every number here is strokes gained against the PGA Tour average: how many strokes a tour player takes to hole out from the same spot, compared with what you took.</p>
+                <p><b>Why not your handicap.</b> The tour is the only level with reliable, shot-by-shot numbers from every distance and lie. There is nothing as solid and widely usable for a 5, a 15 or a 25 handicap, so a handicap benchmark would be a guess.</p>
+                <p><b>How to read it.</b> Nearly everyone is minus against the tour, so the total matters less than the shape: the tallest bar is where your strokes go, and its biggest part is where to start.</p>
+              </div>
+            </details>
+          </div>
           <p className="rounds-muted">Strokes per round against the tour: lost below the line, gained above.</p>
         </div>
         <div className="yourgame-data">

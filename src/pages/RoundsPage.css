@@ -2115,8 +2115,8 @@ button.rounds-count-chip:focus-visible {
 .yourgame-stack { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 36px; padding: 6px 0 10px; }
 .yourgame-stack-col { min-width: 0; }
 .yourgame-stack-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-bottom: 14px; text-decoration: none; font-weight: 600; font-size: 1.12rem; }
-/* The area's name is gold on all four (Putting links to its own page but reads like the rest); the number takes the colour of its bar. */
-.yourgame-stack-head > span, .rounds-page a.yourgame-stack-head > span { color: color-mix(in srgb, var(--rounds-gold) 62%, #fff); }
+/* The area's name is white on all four (Putting links to its own page but reads like the rest); the number takes the colour of its bar. */
+.yourgame-stack-head > span, .rounds-page a.yourgame-stack-head > span { color: var(--rounds-text); }
 .rounds-page a.yourgame-stack-head:hover > span { text-decoration: underline; }
 .yourgame-stack-head strong { font-size: 1.7rem; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 .yourgame-stack-body { position: relative; }
@@ -2135,3 +2135,4 @@ button.rounds-count-chip:focus-visible {
 .yourgame-stack-num.is-loss { color: color-mix(in srgb, var(--rounds-loss) 80%, #fff); }
 .yourgame-stack-num.is-gain { color: color-mix(in srgb, var(--rounds-gain) 85%, #fff); }
 @media (max-width: 760px) { .yourgame-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.yourgame .putting-title h1 { margin: 0; }
