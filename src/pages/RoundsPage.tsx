@@ -1209,7 +1209,7 @@ type MapState =
 function ShotMap({ hole, courseKey, courseName }: { hole: RoundHole; courseKey: string | null; courseName: string }) {
   const [state, setState] = useState<MapState>({ status: 'loading' })
   // Muni Golf positions aren't placed on Looper's course maps yet (claude/multi-sim-plan-2026-11-28.md).
-  const shown: MapState = isMuniCourseKey(courseKey) ? { status: 'plain', reason: 'Muni Golf course maps are coming' } : state
+  const shown: MapState = isMuniCourseKey(courseKey) ? { status: 'plain', reason: 'Muni Golf course maps are coming', gap: 'muni' } : state
   const worldPoints = useMemo(
     () => hole.shots.flatMap((shot) => [shot.start, shot.end]).filter((point): point is NonNullable<typeof point> => point != null),
     [hole],
@@ -1246,7 +1246,7 @@ function ShotMap({ hole, courseKey, courseName }: { hole: RoundHole; courseKey: 
           ? 'Dashed lines are putts.'
           : shown.status === 'loading'
             ? 'Loading the hole…'
-            : `Dashed lines are putts. ${MAP_GAP_NOTE[state.gap]}`}
+            : `Dashed lines are putts. ${MAP_GAP_NOTE[shown.gap]}`}
       </p>
     </>
   )
@@ -1259,6 +1259,7 @@ const MAP_GAP_NOTE: Record<HoleMapGap, string> = {
   'area-needs-live-caddie': 'Play this course beside Live Caddie once more and the real hole will show on your GSPro PC.',
   'sim-pc-only': "This course's holes are drawn from GSPro's own course file, so the real hole shows on your GSPro PC only.",
   other: "The real hole couldn't be drawn for these shots.",
+  muni: 'Muni Golf course maps are coming.',
 }
 
 const SURFACE_ORDER: readonly CourseSurfaceKind[] = ['rough', 'deep-rough', 'fairway', 'tee', 'penalty', 'water', 'bunker', 'green']
