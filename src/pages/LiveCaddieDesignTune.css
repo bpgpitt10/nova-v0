@@ -648,19 +648,8 @@
   font-style: normal;
 }
 
-/* Nothing wider than the eye takes in at a glance. */
-.live-decision-card.is-simple .live-hero-outcomes,
-.live-decision-card.is-simple .live-arm-recommendation,
-.live-decision-card.is-simple .live-safe-pick,
-.live-decision-card.is-simple .live-close-call-card {
-  max-width: 520px;
-}
-
-.live-simple-reason {
-  margin: 10px 0 0;
-  color: #aebbad;
-  font-size: 16px;
-}
+.live-simple-side { margin-left: 14px; font-size: 0.62em; font-style: normal; opacity: 0.9; }
+.live-simple-flag { align-self: flex-end; margin: 0 0 12px 4px; padding: 4px 10px; border: 1px solid rgba(251, 146, 60, 0.5); border-radius: 999px; color: #f3b27a; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
 
 .live-decision-card.is-simple .live-club-hero,
 .live-decision-card.is-simple .live-expected-shot-heading,
@@ -669,31 +658,26 @@
 .live-decision-card.is-simple .live-green-read,
 .live-decision-card.is-simple .live-starting-bag,
 .live-decision-card.is-simple .live-aim-width ~ *,
+.live-decision-card.is-simple .live-decision-reason,
+.live-decision-card.is-simple .live-hero-outcome-detail,
+.live-decision-card.is-simple .live-decision-label-row.is-plain,
 .live-decision-card.is-simple .live-rollout-block {
   display: none !important;
 }
 
-.live-view-switch {
-  justify-self: start;
-  margin-top: 8px;
-  padding: 8px 14px;
-  border: 1px solid rgba(215, 181, 45, 0.45);
-  border-radius: 999px;
-  background: transparent;
-  color: #e9d27a;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
 @media (min-width: 1260px) {
   .live-decision-card > .live-simple { grid-area: club; }
-  .live-decision-card > .live-view-switch { grid-area: label; justify-self: end; align-self: center; margin-top: 0; }
+  /* Two columns under the main row, so the card uses its width and stays short: the aim beside
+     the odds, the arm button beside the close call. */
   .live-decision-card.is-simple {
-    grid-template-columns: minmax(0, 1fr) !important;
-    grid-template-areas: 'label' 'club' 'aim' 'reason' 'shot' 'arm' 'note' !important;
-    max-width: 760px;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) !important;
+    grid-template-areas: 'label label' 'club club' 'aim shot' 'arm note' !important;
+    column-gap: 36px;
+    row-gap: 22px;
+    align-items: start;
+    max-width: 1020px;
   }
+  .live-decision-card.is-simple > .live-arm-recommendation,
+  .live-decision-card.is-simple > .live-safe-pick { align-self: stretch; margin-top: 0; }
 }
 
-.live-simple-reason b { color: #fff; font-weight: 700; }

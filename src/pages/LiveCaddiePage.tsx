@@ -1990,12 +1990,12 @@ export default function LiveCaddiePage() {
       : null
     const reaching = leavesYds != null ? leavesYds <= 40 : totalYds >= toPinYds - 40
     // A missing wind read is the one thing this view still says in words.
-    const reason = !hasLiveWind && !calmRound ? 'No wind read: calm assumed.' : null
+    const reason = !hasLiveWind && !calmRound ? 'No wind read' : null
     const signed = (yds: number) => (yds === 0 ? '0' : `${yds > 0 ? '+' : '−'}${Math.abs(yds)}`)
     // Left or right: what wind, slope and lie move the ball, already allowed for in the aim.
     const sideYds = Math.round(ev.modeledLateralBiasYds - ev.lateralBiasYds)
     return {
-      side: sideYds === 0 ? '0 yd' : `${Math.abs(sideYds)} yd ${sideYds > 0 ? 'right' : 'left'}`,
+      side: sideYds === 0 ? null : `${Math.abs(sideYds)}${sideYds > 0 ? 'R' : 'L'}`,
       toPin: `${Math.round(toPinYds)}`,
       adjust: signed(playsLonger),
       playsLike: reaching ? `${Math.round(toPinYds) + playsLonger}` : null,
@@ -2712,6 +2712,12 @@ export default function LiveCaddiePage() {
               </button>
             ) : null}
             {/* Diagnostics remain available at /dev/aim-lab, without a primary Live Caddie header link. */}
+            {/* The whole card flips and stays flipped, so the switch lives up here with the page's other
+                settings; the top of the card is kept free for the players strip (Brian, 7 Dec). */}
+            <button type="button" className="live-diagnostics-toggle" onClick={() => chooseSimpleView(!simpleView)}
+              title={simpleView ? 'Show the full card, with the reasons behind the pick.' : 'Show only the club, the number to play and the odds.'}>
+              {simpleView ? 'Full view' : 'Simple view'}
+            </button>
             <button type="button" className="live-diagnostics-toggle" onClick={toggleDiagnostics}
               aria-pressed={showDiagnostics}>
               {showDiagnostics ? 'Hide details' : 'Details'}
@@ -3106,7 +3112,7 @@ export default function LiveCaddiePage() {
             <section className="live-caddie-main-grid">
               <aside className="live-decision-column">
                 <article className={`live-decision-card${isShotStrategy && !chipLab ? ' strategy-mode' : ''}${simpleShot ? ' is-simple' : ''}`}>
-                  <div className="live-decision-label-row">
+                  <div className={`live-decision-label-row${!inTrees && !chipLab && !evaluationPending && !isShotStrategy && !spatialPositionProvisional && !isAlternateClub ? ' is-plain' : ''}`}>
                     <span className="live-recommended-pill">
                       {inTrees
                         ? 'IN THE TREES'
@@ -3186,12 +3192,16 @@ export default function LiveCaddiePage() {
                           <div className="is-plays"><span>Leaves</span><strong>{simpleRow.leaves}</strong></div>
                         ) : null}
                         <div className="is-how"><span>To pin</span><strong>{simpleRow.toPin}</strong></div>
-                        <div className="is-how"><span>Adjustments</span><strong>{simpleRow.adjust}</strong></div>
+                        <div className="is-how">
+                          <span>Adjustments</span>
+                          {/* Distance, then left or right when there is any (Brian, 7 Dec): "+5  2L". */}
+                          <strong>
+                            {simpleRow.adjust}
+                            {simpleRow.side ? <i className="live-simple-side">{simpleRow.side}</i> : null}
+                          </strong>
+                        </div>
+                        {simpleRow.reason ? <span className="live-simple-flag">{simpleRow.reason}</span> : null}
                       </div>
-                      <p className="live-simple-reason">
-                        Left / right adjustment: <b>{simpleRow.side}</b>
-                        {simpleRow.reason ? <> · {simpleRow.reason}</> : null}
-                      </p>
                     </div>
                   ) : null}
                   <div className="live-club-hero" hidden={pickPending}>{isShotStrategy && shotStrategy
@@ -3297,11 +3307,6 @@ export default function LiveCaddiePage() {
                     decisionOptions={decisionOptionsJson}
                     altitudeSource={gsproAltitudeFt != null ? 'gspro' : airAltitudeFt != null ? 'map' : null}
                   />
-                  {!isShotStrategy ? (
-                    <button type="button" className="live-view-switch" onClick={() => chooseSimpleView(!simpleView)}>
-                      {simpleView ? 'Why? Show the details' : 'Simple view'}
-                    </button>
-                  ) : null}
                   </>)}
 
                   {chipLab ? null : (
@@ -3410,7 +3415,7 @@ export default function LiveCaddiePage() {
                         <>
                           <span className="live-safe-pick-label">Close call</span>
                           <span className="live-safe-pick-what"><strong>{closeCall.club}</strong></span>
-                          <span className="live-safe-pick-why">{describeCloseCall(closeCall)}</span>
+                          <span className="live-safe-pick-why">{simpleShot ? describeCloseCall(closeCall).split(' · ').slice(0, 2).join(' · ') : describeCloseCall(closeCall)}</span>
                         </>
                       )}
                     </button>
