@@ -85,15 +85,13 @@ export type StackColumn = Readonly<{ id: ShotCategory; label: string; total: num
 
 /** One shot worth remembering, with the round it came from. */
 export type Moment = Readonly<{ roundId: number; courseName: string; playedAt: string | null; shot: RoundShot }>
-/** A hero shot gains at least this on the tour; carnage loses at least this (the same bars as a round's page). */
+/** Carnage loses at least this against the tour (the same bar as a round's page), so a mild miss is never called carnage. */
 export const MOMENT_SG = 0.5
+/** Hero shots: the best few from each area. */
+const HERO_PLACES: ReadonlyArray<readonly [ShotCategory, number]> = [['off-the-tee', 3], ['approach', 3], ['around-green', 2], ['putting', 2]]
 const MOMENTS = 10
 /** Putts swing strokes gained the most (a holed 40-footer, a three-putt), so they get only a few places. */
 const MOMENT_PUTTS = 3
-
-/** A drive that finished in the fairway, with how far it went. */
-export type Drive = Moment & Readonly<{ yards: number }>
-const LONGEST_DRIVES = 3
 
 export type YourGame = Readonly<{
   rounds: number
@@ -115,8 +113,6 @@ export type YourGame = Readonly<{
   /** The best and worst single shots across these rounds, best and worst first. */
   heroes: Moment[]
   carnage: Moment[]
-  /** Longest tee shots that found the fairway. No drive gains half a stroke on the tour (320 yd in the fairway is about +0.25), so these are heroes by the player's own measure. */
-  longestDrives: Drive[]
   vsNormal: Readonly<{ courseName: string; playedAt: string | null; normalHoles: number; rows: VsNormalRow[] }> | null
 }>
 
@@ -404,17 +400,20 @@ export const buildYourGame = (allRounds: readonly RoundSummary[]): YourGame => {
     return out
   }
   const bySg = (a: Moment, b: Moment) => (b.shot.sg as number) - (a.shot.sg as number)
-  const heroes = pick(everyShot.filter((moment) => (moment.shot.sg as number) >= MOMENT_SG).sort(bySg))
+  // Heroes have no bar (Brian, 7 Dec): one flat bar can't be fair to every shot, since a putt can
+  // gain a stroke and no drive gains even half. The best few from each area instead, so the ten
+  // always cover the bag, from the first round on.
+  const heroBuckets = HERO_PLACES.map(([category, places]) => everyShot
+    .filter((moment) => moment.shot.category === category && (moment.shot.sg as number) > 0)
+    .sort(bySg)
+    .slice(0, places))
+  // Dealt in turn (best tee shot, best approach, best short-game shot, best putt, then the
+  // seconds), so the first few on show already cover the bag.
+  const heroes: Moment[] = []
+  for (let turn = 0; heroBuckets.some((bucket) => bucket.length > turn); turn += 1) {
+    heroBuckets.forEach((bucket) => { if (bucket[turn]) heroes.push(bucket[turn]) })
+  }
   const carnage = pick(everyShot.filter((moment) => (moment.shot.sg as number) <= -MOMENT_SG).sort((a, b) => bySg(b, a)))
-
-  const longestDrives: Drive[] = everyShot
-    .filter(({ shot }) => shot.category === 'off-the-tee' && shot.endLie === 'fairway' && !(shot.penaltyStrokes ?? 0) && shot.start != null && shot.end != null)
-    .map((moment) => {
-      const start = moment.shot.start as NonNullable<RoundShot['start']>, end = moment.shot.end as NonNullable<RoundShot['end']>
-      return { ...moment, yards: Math.hypot(end.x - start.x, end.z - start.z) * 1.0936133 }
-    })
-    .sort((a, b) => b.yards - a.yards)
-    .slice(0, LONGEST_DRIVES)
 
   return {
     rounds: rounds.length,
@@ -430,7 +429,6 @@ export const buildYourGame = (allRounds: readonly RoundSummary[]): YourGame => {
     gimmes,
     heroes,
     carnage,
-    longestDrives,
     vsNormal,
   }
 }

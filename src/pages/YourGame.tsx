@@ -1,4 +1,4 @@
-import { buildYourGame, FIRM_SHOTS, GIMME_CIRCLE_FT, SHOTS_PER_DOT, type Drive, type LadderRung, type Moment, type Segment, type StackColumn } from '../lib/yourGame'
+import { buildYourGame, FIRM_SHOTS, GIMME_CIRCLE_FT, SHOTS_PER_DOT, type LadderRung, type Moment, type Segment, type StackColumn } from '../lib/yourGame'
 import { useMemo, useState } from 'react'
 import type { RoundSummary } from '../lib/roundHistory'
 import { describeRoundWindow, EARLY_READ_ROUNDS, roundsInWindow, type RoundWindow } from '../lib/roundWindow'
@@ -147,22 +147,33 @@ const MOMENTS_SHOWN = 5
 
 const LIE_WORDS: Record<string, string> = { rough: 'rough', 'deep-rough': 'deep rough', sand: 'sand', fringe: 'fringe' }
 
-/** "7i from 164 yd in rough, to 6 ft": the shot in a line. */
+const AREA_WORDS: Record<string, string> = { 'off-the-tee': 'Tee shot', approach: 'Approach', 'around-green': 'Around the green', putting: 'Putt' }
+
+/**
+ * The shot in a line. The club is named only when the player locked it in beside Live Caddie:
+ * otherwise it is GSPro's guess from the bag mapping, which most players never set (Brian, 7 Dec),
+ * so the shot goes by its number on the hole.
+ */
 const momentLine = ({ shot }: Moment) => {
   const feet = (yards: number) => `${Math.max(1, Math.round(yards * 3))} ft`
+  const who = shot.clubSource === 'armed' && shot.club ? shot.club : `Shot ${shot.number}`
   if (shot.isPutt) {
-    const from = shot.startYds != null ? `${feet(shot.startYds)} putt` : 'Putt'
-    return shot.holed ? `${from}, holed` : `${from}, left ${feet(shot.endYds)}`
+    const from = shot.startYds != null ? `${feet(shot.startYds)} putt` : 'putt'
+    return `${who} · ${from}, ${shot.holed ? 'holed' : `left ${feet(shot.endYds)}`}`
   }
   const lie = LIE_WORDS[shot.startLie] ? ` in ${LIE_WORDS[shot.startLie]}` : ''
-  const from = shot.startLie === 'tee' && shot.category === 'off-the-tee' ? 'Tee shot' : shot.startYds != null ? `From ${Math.round(shot.startYds)} yd${lie}` : 'Shot'
-  const club = shot.club ? `${shot.club} · ` : ''
   const result = shot.penalty === 're-hit' ? 'out of bounds'
     : shot.penalty === 'drop' ? 'penalty drop'
       : shot.holed ? 'holed'
         : shot.endLie === 'green' ? `to ${feet(shot.endYds)}`
           : `${Math.round(shot.endYds)} yd left${LIE_WORDS[shot.endLie] ? ` in ${LIE_WORDS[shot.endLie]}` : ''}`
-  return `${club}${from}, ${result}`
+  if (shot.category === 'off-the-tee') {
+    // How far it went, when GSPro's positions are there to measure it.
+    const yards = shot.start && shot.end && !shot.penalty ? Math.round(Math.hypot(shot.end.x - shot.start.x, shot.end.z - shot.start.z) * 1.0936133) : null
+    const where = shot.penalty ? result : shot.endLie === 'fairway' ? 'fairway' : LIE_WORDS[shot.endLie] ?? null
+    return `${who} · ${yards != null ? `${yards} yd` : 'tee shot'}${where ? `, ${where}` : ''}${shot.penalty ? '' : `, ${Math.round(shot.endYds)} yd left`}`
+  }
+  return `${who} · ${shot.startYds != null ? `from ${Math.round(shot.startYds)} yd${lie}` : 'shot'}, ${result}`
 }
 
 const momentDay = (playedAt: string | null) => {
@@ -172,13 +183,13 @@ const momentDay = (playedAt: string | null) => {
 }
 
 /** Hero shots or Carnage: five to start, the rest behind "Show all". Each row opens its round. */
-function Moments({ title, kind, moments, drives = [] }: { title: string; kind: 'is-hero' | 'is-carnage'; moments: readonly Moment[]; drives?: readonly Drive[] }) {
+function Moments({ title, kind, moments }: { title: string; kind: 'is-hero' | 'is-carnage'; moments: readonly Moment[] }) {
   const [all, setAll] = useState(false)
   const shown = all ? moments : moments.slice(0, MOMENTS_SHOWN)
   return (
     <div className="yourgame-moments-col">
       <h2 className={kind}>{title}</h2>
-      {moments.length === 0 ? (drives.length ? null : <p className="rounds-muted">None yet in these rounds.</p>) : (
+      {moments.length === 0 ? <p className="rounds-muted">None yet in these rounds.</p> : (
         <ol>
           {shown.map((moment) => (
             <li key={`${moment.roundId}-${moment.shot.holeNumber}-${moment.shot.number}`}>
@@ -186,7 +197,7 @@ function Moments({ title, kind, moments, drives = [] }: { title: string; kind: '
                 <strong className={tone(moment.shot.sg)}>{signed(moment.shot.sg as number)}</strong>
                 <span>
                   <span>{momentLine(moment)}</span>
-                  <span className="rounds-muted">{[moment.courseName, `hole ${moment.shot.holeNumber}`, momentDay(moment.playedAt)].filter(Boolean).join(' · ')}</span>
+                  <span className="rounds-muted">{[AREA_WORDS[moment.shot.category ?? ''], moment.courseName, `hole ${moment.shot.holeNumber}`, momentDay(moment.playedAt)].filter(Boolean).join(' · ')}</span>
                 </span>
               </a>
             </li>
@@ -197,24 +208,6 @@ function Moments({ title, kind, moments, drives = [] }: { title: string; kind: '
         <button className="round-window-all" onClick={() => setAll((value) => !value)} type="button">
           {all ? 'Show fewer' : `Show all ${moments.length}`}
         </button>
-      ) : null}
-      {drives.length ? (
-        <>
-          <h3>Longest drives in the fairway</h3>
-          <ol>
-            {drives.map((drive) => (
-              <li key={`${drive.roundId}-${drive.shot.holeNumber}-${drive.shot.number}`}>
-                <a href={`/rounds/${drive.roundId}`}>
-                  <strong className="is-gain">{Math.round(drive.yards)}<small> yd</small></strong>
-                  <span>
-                    <span>{drive.shot.club ? `${drive.shot.club} · ` : ''}{Math.round(drive.shot.endYds)} yd left</span>
-                    <span className="rounds-muted">{[drive.courseName, `hole ${drive.shot.holeNumber}`, momentDay(drive.playedAt)].filter(Boolean).join(' · ')}</span>
-                  </span>
-                </a>
-              </li>
-            ))}
-          </ol>
-        </>
       ) : null}
     </div>
   )
@@ -455,9 +448,9 @@ export function YourGame({ rounds, roundWindow, onRoundWindow }: {
             </section>
           </div>
 
-          {game.heroes.length + game.carnage.length + game.longestDrives.length > 0 ? (
+          {game.heroes.length + game.carnage.length > 0 ? (
             <section className="rounds-section yourgame-moments" aria-label="Best and worst shots">
-              <Moments drives={game.longestDrives} kind="is-hero" moments={game.heroes} title="Hero shots" />
+              <Moments kind="is-hero" moments={game.heroes} title="Hero shots" />
               <Moments kind="is-carnage" moments={game.carnage} title="Carnage" />
             </section>
           ) : null}
