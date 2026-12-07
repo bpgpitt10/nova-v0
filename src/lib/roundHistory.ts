@@ -183,7 +183,8 @@ export const roundCounts = (
 export const GSPRO_PUTTER_CLUB_INDEX = 26
 const METERS_TO_YARDS = 1.0936132983377078
 const CHAIN_TOLERANCE_M = 1.0
-const AROUND_GREEN_MAX_YDS = 30
+/** Around the green is 50 yd and in, to the pin (Brian, 7 Dec: closer to how trackers like Arccos count the short game than the tour's 30 yd from the green's edge, which we can't measure everywhere). */
+export const AROUND_GREEN_MAX_YDS = 50
 const LONG_TEE_SHOT_YDS = 250
 
 const SURFACE_LIES: Readonly<Record<number, ShotLie>> = {

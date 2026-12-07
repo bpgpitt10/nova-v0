@@ -54,7 +54,7 @@ function Dots({ shots }: { shots: number }) {
 /** Height of the stacked chart's plot, px. */
 const STACK_HEIGHT = 340
 /** A slab this tall or taller has room for its name and number. */
-const STACK_LABEL_PX = 20
+const STACK_LABEL_PX = 16
 
 /**
  * Every area of the game as one column, split into its parts (Brian, 7 Dec: the spider idea as
@@ -72,7 +72,7 @@ function GameStack({ columns }: { columns: readonly StackColumn[] }) {
     const px = Math.abs(s.perRound) * perStroke
     return (
       <span
-        className={`yourgame-stack-slab${index ? ' has-divider' : ''}`}
+        className={`yourgame-stack-slab${index ? ' has-divider' : ''}${s.label === 'Length vs tour' ? ' is-given' : ''}`}
         key={s.label}
         style={{ height: `${px}px` }}
         title={`${s.label}: ${signed(s.perRound)} a round, ${s.shots} shots`}

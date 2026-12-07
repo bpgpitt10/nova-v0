@@ -2129,3 +2129,6 @@ button.rounds-count-chip:focus-visible {
 .yourgame-stack-small { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 3px; font-size: 0.78rem; color: var(--rounds-muted, rgba(255, 255, 255, 0.6)); }
 .yourgame-stack-small li { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
 @media (max-width: 760px) { .yourgame-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Length off the tee is what it is: kept in the column so the total is honest, drawn quietly. */
+.yourgame-stack-block.is-loss-block .yourgame-stack-slab.is-given { background: #6f6a60; color: rgba(255, 255, 255, 0.85); }
+.yourgame-stack-block.is-gain-block .yourgame-stack-slab.is-given { background: #5f7a68; color: rgba(255, 255, 255, 0.9); }

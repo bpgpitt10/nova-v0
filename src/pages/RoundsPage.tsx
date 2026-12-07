@@ -737,7 +737,7 @@ function RoundDetail({
     'off-the-tee': `${cats['off-the-tee'].shots} tee shots${round.fir.of > 0 ? `, ${round.fir.hit}/${round.fir.of} fairways` : ''}.`,
     approach: `${cats.approach.shots} shots${round.gir.of > 0 ? `, ${round.gir.hit}/${round.gir.of} greens in regulation` : ''}.`,
     'around-green': aroundGreen.length > 0
-      ? `${aroundGreen.length} shots inside 30 yd; up and down ${upAndDowns} of ${aroundGreen.length}.`
+      ? `${aroundGreen.length} shots inside 50 yd; up and down ${upAndDowns} of ${aroundGreen.length}.`
       : 'No shots from just off the green.',
     putting: round.autoPutt
       ? 'Auto putt was on, so putting is left out.'

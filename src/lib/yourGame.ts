@@ -116,6 +116,11 @@ const isGreenFinish = (shot: RoundShot) => shot.holed || shot.endLie === 'green'
 const fromRough = (shot: RoundShot) => shot.startLie === 'rough' || shot.startLie === 'deep-rough'
 
 
+const PUTT_PART_LABEL: Record<PuttSkill, string> = { read: 'Read', line: 'Start line', pace: 'Pace' }
+/** Approach parts for the stacked chart: from just outside the short game, in 50s. */
+const APPROACH_PARTS: ReadonlyArray<readonly [string, number, number | null]> = [
+  ['50–100 yd', 0, 100], ['100–150 yd', 100, 150], ['150–200 yd', 150, 200], ['200+ yd', 200, null],
+]
 const PUTT_SKILL_LABEL: Record<PuttSkill, string> = { read: 'Putting: read', line: 'Putting: start line', pace: 'Putting: pace' }
 
 const feetAndInches = (feet: number) => {
@@ -243,10 +248,6 @@ export const buildYourGame = (allRounds: readonly RoundSummary[]): YourGame => {
   // The stacked chart: each area split into parts that add up to its total.
   const slice = (label: string, shots: readonly { sg: number | null }[], factor = perRoundFactor): StackSlice | null =>
     shots.length ? { label, shots: shots.length, perRound: shots.reduce((sum, shot) => sum + (shot.sg ?? 0), 0) * factor } : null
-  const byRung = (category: ShotCategory) => RUNGS.map(([from, to]) => slice(
-    rungLabel(from, to),
-    allShots.filter((shot) => shot.category === category && (shot.startYds ?? -1) >= from && (to == null || (shot.startYds ?? Infinity) < to)),
-  ))
   const puttFactor = puttingProfile.holes > 0 ? 18 / puttingProfile.holes : 0
   const puttLengths: ReadonlyArray<readonly [string, number, number | null]> = [
     ['Under 10 ft', 0, 10], ['10–15 ft', 10, 15], ['15–25 ft', 15, 25], ['25–35 ft', 25, 35], ['35–50 ft', 35, 50], ['50 ft +', 50, null],
@@ -263,23 +264,31 @@ export const buildYourGame = (allRounds: readonly RoundSummary[]): YourGame => {
     shots ? { label, shots, perRound: strokes * perRoundFactor } : null
   const sumOf = (shots: readonly RoundShot[], value: (shot: RoundShot) => number) => shots.reduce((sum, shot) => sum + value(shot), 0)
   const teeParts = [
-    part('Distance', teeShots.length, sumOf(teeShots, (shot) => (shot.sg as number) - lieCost(shot))),
+    part('Length vs tour', teeShots.length, sumOf(teeShots, (shot) => (shot.sg as number) - lieCost(shot))),
     part('In the rough', roughTee.length, sumOf(roughTee, lieCost)),
     part('Sand and trouble', troubleTee.length, sumOf(troubleTee, lieCost)),
   ]
+  // Putting splits into Read, Line and Pace (Brian, 7 Dec), the same three as the Putting page;
+  // they add up to the putting total. By length only until there are enough putts to split.
+  const skillStrokes = puttingProfile.skillStrokes
+  const puttSkillParts: StackSlice[] | null = skillStrokes
+    ? PUTT_SKILLS.map((skill) => ({ label: PUTT_PART_LABEL[skill], shots: puttingProfile.putts.length, perRound: skillStrokes[skill] }))
+    : null
   const aroundGreen = allShots.filter((shot) => shot.category === 'around-green')
   const kept = (slices: readonly (StackSlice | null)[]) => slices.filter((s): s is StackSlice => s != null)
   const stackSlices: Record<ShotCategory, StackSlice[]> = {
     'off-the-tee': kept(teeParts),
-    approach: kept(byRung('approach')),
-    // Nearly every shot here is inside 20 yd, so distance gives one block; the lie splits it.
+    // Fewer, bigger parts than the table below, so the column isn't cut into slivers.
+    approach: kept(APPROACH_PARTS.map(([label, from, to]) => slice(label, allShots.filter((shot) =>
+      shot.category === 'approach' && (shot.startYds ?? -1) >= from && (to == null || (shot.startYds ?? Infinity) < to))))),
+    // 50 yd and in, split by the lie the shot started from.
     'around-green': kept([
       slice('From the fairway', aroundGreen.filter((shot) => shot.startLie === 'fairway' || shot.startLie === 'fringe')),
       slice('From the rough', aroundGreen.filter(fromRough)),
       slice('From the sand', aroundGreen.filter((shot) => shot.startLie === 'sand')),
       slice('Other lies', aroundGreen.filter((shot) => !['fairway', 'fringe', 'rough', 'deep-rough', 'sand'].includes(shot.startLie))),
     ]),
-    putting: kept(puttLengths.map(([label, from, to]) => slice(label, puttingProfile.putts.filter((putt) =>
+    putting: puttSkillParts ?? kept(puttLengths.map(([label, from, to]) => slice(label, puttingProfile.putts.filter((putt) =>
       putt.lengthFt >= from && (to == null || putt.lengthFt < to)), puttFactor))),
   }
   const stack: StackColumn[] = categories.map((category) => ({
