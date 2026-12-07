@@ -2110,3 +2110,21 @@ button.rounds-count-chip:focus-visible {
 .yourgame-catcell.is-static:hover { background: transparent; }
 .yourgame-leak-link { color: inherit; text-decoration: none; }
 .yourgame-leak-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Your game: every area as a stacked column (7 Dec). */
+.yourgame-stack { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px; padding: 6px 0 4px; }
+.yourgame-stack-col { display: flex; flex-direction: column; min-width: 0; }
+.yourgame-stack-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-bottom: 12px; color: inherit; text-decoration: none; font-weight: 600; }
+.yourgame-stack-head strong { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.yourgame-stack-up { display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; padding-bottom: 2px; }
+.yourgame-stack-down { display: flex; flex-direction: column; gap: 2px; padding-top: 2px; }
+.yourgame-stack-axis { height: 2px; background: rgba(255, 255, 255, 0.55); border-radius: 1px; }
+.yourgame-stack-slab { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 10px; border-radius: 3px; min-height: 0; overflow: hidden; font-size: 0.8rem; line-height: 1; color: #1b1407; white-space: nowrap; }
+.yourgame-stack-slab strong { font-variant-numeric: tabular-nums; }
+.yourgame-stack-slab.is-loss-slab { background: var(--rounds-loss); }
+.yourgame-stack-slab.is-loss-slab.is-alt { background: color-mix(in srgb, var(--rounds-loss) 78%, #000); }
+.yourgame-stack-slab.is-gain-slab { background: var(--rounds-gain); color: #0c2414; }
+.yourgame-stack-slab.is-gain-slab.is-alt { background: color-mix(in srgb, var(--rounds-gain) 78%, #000); }
+.yourgame-stack-small { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 3px; font-size: 0.78rem; color: var(--rounds-muted, rgba(255, 255, 255, 0.6)); }
+.yourgame-stack-small li { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { .yourgame-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

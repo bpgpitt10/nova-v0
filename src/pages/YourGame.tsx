@@ -1,4 +1,4 @@
-import { buildYourGame, FIRM_SHOTS, GIMME_CIRCLE_FT, SHOTS_PER_DOT, type LadderRung, type Segment } from '../lib/yourGame'
+import { buildYourGame, FIRM_SHOTS, GIMME_CIRCLE_FT, SHOTS_PER_DOT, type LadderRung, type Segment, type StackColumn } from '../lib/yourGame'
 import { useMemo } from 'react'
 import type { RoundSummary } from '../lib/roundHistory'
 import { describeRoundWindow, EARLY_READ_ROUNDS, roundsInWindow, type RoundWindow } from '../lib/roundWindow'
@@ -48,6 +48,68 @@ function Dots({ shots }: { shots: number }) {
     <span className="yourgame-dots" aria-label={`${shots} of ${FIRM_SHOTS} shots for a firm call`} role="img">
       {[0, 1, 2, 3, 4].map((i) => <span className={i < on ? 'is-on' : undefined} key={i} />)}
     </span>
+  )
+}
+
+/** Height of the stacked chart's plot, px. */
+const STACK_HEIGHT = 340
+/** A slab this tall or taller has room for its name and number. */
+const STACK_LABEL_PX = 20
+
+/**
+ * Every area of the game as one column, split into its parts (Brian, 7 Dec: the spider idea as
+ * stacked bars). Slabs below the line are strokes lost per round, above it strokes gained; all
+ * four columns share one scale, so the tallest slab on the page is the biggest leak.
+ */
+function GameStack({ columns }: { columns: readonly StackColumn[] }) {
+  const down = (column: StackColumn) => column.slices.reduce((sum, s) => sum + Math.max(0, -s.perRound), 0)
+  const up = (column: StackColumn) => column.slices.reduce((sum, s) => sum + Math.max(0, s.perRound), 0)
+  const maxDown = Math.max(0.2, ...columns.map(down))
+  const maxUp = Math.max(0.2, ...columns.map(up))
+  const perStroke = STACK_HEIGHT / (maxDown + maxUp)
+  const slab = (s: StackColumn['slices'][number], index: number) => {
+    const px = Math.abs(s.perRound) * perStroke
+    return (
+      <span
+        className={`yourgame-stack-slab ${s.perRound >= 0 ? 'is-gain-slab' : 'is-loss-slab'}${index % 2 ? ' is-alt' : ''}`}
+        key={s.label}
+        style={{ height: `${px}px` }}
+        title={`${s.label}: ${signed(s.perRound)} a round, ${s.shots} shots`}
+      >
+        {px >= STACK_LABEL_PX ? <><span>{s.label}</span><strong>{signed(s.perRound, 1)}</strong></> : null}
+      </span>
+    )
+  }
+  return (
+    <div className="yourgame-stack" role="group" aria-label="Strokes gained per round by area, split into parts">
+      {columns.map((column) => {
+        // Slivers under 4 px read as a second axis line; they are listed under the column instead.
+        const drawn = (s: StackColumn['slices'][number]) => Math.abs(s.perRound) * perStroke >= 4
+        const gains = column.slices.filter((s) => s.perRound > 0 && drawn(s))
+        const losses = column.slices.filter((s) => s.perRound < 0 && drawn(s))
+        const head = (
+          <>
+            <span>{column.label}</span>
+            <strong className={tone(column.total)}>{column.total == null ? '–' : signed(column.total)}</strong>
+          </>
+        )
+        return (
+          <div className="yourgame-stack-col" key={column.id}>
+            {column.href
+              ? <a className="yourgame-stack-head" href={column.href}>{head}</a>
+              : <div className="yourgame-stack-head">{head}</div>}
+            <div className="yourgame-stack-up" style={{ height: `${maxUp * perStroke}px` }}>{gains.map(slab)}</div>
+            <div className="yourgame-stack-axis" />
+            <div className="yourgame-stack-down" style={{ height: `${maxDown * perStroke}px` }}>{losses.map(slab)}</div>
+            <ul className="yourgame-stack-small">
+              {column.slices.filter((s) => Math.abs(s.perRound) * perStroke < STACK_LABEL_PX).map((s) => (
+                <li key={s.label}><span>{s.label}</span><span className={tone(s.perRound)}>{signed(s.perRound, 1)}</span></li>
+              ))}
+            </ul>
+          </div>
+        )
+      })}
+    </div>
   )
 }
 
@@ -126,33 +188,9 @@ export function YourGame({ rounds, roundWindow, onRoundWindow }: {
       ) : (
         <>
           <section className="rounds-catstrip yourgame-catstrip">
-            <div className="rounds-catstrip-row" role="group" aria-label="Strokes gained per round by category">
-              {game.categories.map((category) => {
-                const width = category.perRound == null ? 0 : (Math.min(Math.abs(category.perRound), 3) / 3) * 100
-                const inner = (
-                  <>
-                    <span className="rounds-catcell-top">
-                      <span>{category.label}</span>
-                      <strong className={tone(category.perRound)}>{category.perRound == null ? '–' : signed(category.perRound)}</strong>
-                    </span>
-                    <span className="rounds-diverge" aria-hidden="true">
-                      <span className="rounds-diverge-half is-left">
-                        {category.perRound != null && category.perRound < 0 ? <span className="is-loss-bar" style={{ width: `${width}%` }} /> : null}
-                      </span>
-                      <span className="rounds-diverge-axis" />
-                      <span className="rounds-diverge-half">
-                        {category.perRound != null && category.perRound > 0 ? <span className="is-gain-bar" style={{ width: `${width}%` }} /> : null}
-                      </span>
-                    </span>
-                  </>
-                )
-                return category.href
-                  ? <a className="rounds-catcell yourgame-catcell" href={category.href} key={category.id}>{inner}</a>
-                  : <div className="rounds-catcell yourgame-catcell is-static" key={category.id}>{inner}</div>
-              })}
-            </div>
+            <GameStack columns={game.stack} />
             <p className="rounds-catstrip-foot rounds-muted">
-              Strokes gained per round against the tour. Putting counts the putts you stroked yourself; gimmes are left out.
+              Strokes per round against the tour. Below the line is lost, above it is gained, and every column uses the same scale. Putting counts the putts you stroked yourself; gimmes are left out.
             </p>
           </section>
 
