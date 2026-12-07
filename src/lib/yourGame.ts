@@ -267,11 +267,18 @@ export const buildYourGame = (allRounds: readonly RoundSummary[]): YourGame => {
     part('In the rough', roughTee.length, sumOf(roughTee, lieCost)),
     part('Sand and trouble', troubleTee.length, sumOf(troubleTee, lieCost)),
   ]
+  const aroundGreen = allShots.filter((shot) => shot.category === 'around-green')
   const kept = (slices: readonly (StackSlice | null)[]) => slices.filter((s): s is StackSlice => s != null)
   const stackSlices: Record<ShotCategory, StackSlice[]> = {
     'off-the-tee': kept(teeParts),
     approach: kept(byRung('approach')),
-    'around-green': kept(byRung('around-green')),
+    // Nearly every shot here is inside 20 yd, so distance gives one block; the lie splits it.
+    'around-green': kept([
+      slice('From the fairway', aroundGreen.filter((shot) => shot.startLie === 'fairway' || shot.startLie === 'fringe')),
+      slice('From the rough', aroundGreen.filter(fromRough)),
+      slice('From the sand', aroundGreen.filter((shot) => shot.startLie === 'sand')),
+      slice('Other lies', aroundGreen.filter((shot) => !['fairway', 'fringe', 'rough', 'deep-rough', 'sand'].includes(shot.startLie))),
+    ]),
     putting: kept(puttLengths.map(([label, from, to]) => slice(label, puttingProfile.putts.filter((putt) =>
       putt.lengthFt >= from && (to == null || putt.lengthFt < to)), puttFactor))),
   }
