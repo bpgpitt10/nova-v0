@@ -101,7 +101,7 @@ function GameStack({ columns }: { columns: readonly StackColumn[] }) {
         const head = (
           <>
             <span>{column.label}</span>
-            <strong className={tone(column.total)}>{column.total == null ? '–' : signed(column.total)}</strong>
+            <strong>{column.total == null ? '–' : signed(column.total)}</strong>
           </>
         )
         return (
@@ -189,18 +189,12 @@ export function YourGame({ rounds, roundWindow, onRoundWindow }: {
         <div className="yourgame-intro">
           <span className="rounds-eyebrow">Your game</span>
           <h1 className="rounds-display-title">Where you lose strokes</h1>
-          <p className="rounds-muted">
-            Strokes gained against the tour benchmark, per round. Each part of your game is weighted by how often it
-            comes up, so a small leak you face five times a round outranks a big one you face once a month.
-          </p>
+          <p className="rounds-muted">Strokes per round against the tour: lost below the line, gained above.</p>
         </div>
         <div className="yourgame-data">
           <span className="rounds-label">Data behind this page</span>
           <strong>{game.holes} holes</strong>
           <div className="rounds-progress" aria-hidden="true"><div style={{ width: `${progress}%` }} /></div>
-          <span className="rounds-muted">
-            {game.courses.length ? `${game.courses.join(', ')}. ` : ''}Test sessions left out. Firm calls start around 5 rounds.
-          </span>
           <span className="rounds-muted">
             From {describeRoundWindow(roundWindow, inWindow.length)}.
             {thinWindow ? (
@@ -218,9 +212,6 @@ export function YourGame({ rounds, roundWindow, onRoundWindow }: {
         <>
           <section className="rounds-catstrip yourgame-catstrip">
             <GameStack columns={game.stack} />
-            <p className="rounds-catstrip-foot rounds-muted">
-              Strokes per round against the tour. Below the line is lost, above it is gained, and every column uses the same scale. Putting counts the putts you stroked yourself; gimmes are left out.
-            </p>
           </section>
 
           <section className="rounds-section">
