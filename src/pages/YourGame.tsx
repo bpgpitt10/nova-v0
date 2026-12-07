@@ -53,6 +53,10 @@ function Dots({ shots }: { shots: number }) {
 
 /** Height of the stacked chart's plot, px. */
 const STACK_HEIGHT = 240
+/** Room each part's name needs, px. */
+const STACK_ROW_PX = 22
+/** Width of the lines tying names to their parts, px. */
+const STACK_TIE_PX = 18
 
 /**
  * Every area of the game as one slim column, split into its parts (Brian, 7 Dec: the spider idea
@@ -66,24 +70,34 @@ function GameStack({ columns }: { columns: readonly StackColumn[] }) {
   const maxDown = Math.max(0.2, ...columns.map(down))
   const maxUp = Math.max(0.2, ...columns.map(up))
   const perStroke = STACK_HEIGHT / (maxDown + maxUp)
+  const zero = maxUp * perStroke
   return (
     <div className="yourgame-stack" role="group" aria-label="Strokes gained per round by area, split into parts">
       {columns.map((column) => {
         // The biggest part of each side is the strongest tint; smaller parts fade.
+        const gains = column.slices.filter((s) => s.perRound > 0)
+        const losses = column.slices.filter((s) => s.perRound <= 0)
         const tintOf = new Map<string, number>()
-        for (const side of [column.slices.filter((s) => s.perRound < 0), column.slices.filter((s) => s.perRound >= 0)]) {
+        for (const side of [losses, gains]) {
           [...side].sort((x, y) => Math.abs(y.perRound) - Math.abs(x.perRound))
-            .forEach((s, rank) => tintOf.set(s.label, Math.max(0.3, 0.82 - rank * 0.17)))
+            .forEach((s, rank) => tintOf.set(s.label, Math.max(0.24, 0.6 - rank * 0.12)))
         }
-        const kind = (s: StackColumn['slices'][number]) => (s.label === 'Length vs tour' ? 'is-given' : s.perRound >= 0 ? 'is-gain-part' : 'is-loss-part')
-        const part = (s: StackColumn['slices'][number]) => (
-          <span
-            className={`yourgame-stack-part ${kind(s)}`}
-            key={s.label}
-            style={{ height: `${Math.abs(s.perRound) * perStroke}px`, opacity: tintOf.get(s.label) }}
-            title={`${s.label}: ${signed(s.perRound)} a round, ${s.shots} shots`}
-          />
-        )
+        const kind = (s: StackColumn['slices'][number]) => (s.label === 'Length vs tour' ? 'is-given' : s.perRound > 0 ? 'is-gain-part' : 'is-loss-part')
+        // Where each part sits: gains stack up from the zero line, losses down from it.
+        const placed: { slice: StackColumn['slices'][number]; top: number; height: number }[] = []
+        let cursor = zero - gains.reduce((sum, s) => sum + s.perRound, 0) * perStroke
+        for (const s of gains) { const height = s.perRound * perStroke; placed.push({ slice: s, top: cursor, height }); cursor += height }
+        cursor = zero
+        for (const s of losses) { const height = -s.perRound * perStroke; placed.push({ slice: s, top: cursor, height }); cursor += height }
+        // Each name sits level with its part; where parts are thin the names spread out and a line ties them back.
+        const labelY = placed.map((p) => p.top + p.height / 2)
+        for (let i = 1; i < labelY.length; i += 1) labelY[i] = Math.max(labelY[i], labelY[i - 1] + STACK_ROW_PX)
+        const floor = Math.max(STACK_HEIGHT, labelY.length * STACK_ROW_PX) - STACK_ROW_PX / 2
+        if (labelY.length && labelY[labelY.length - 1] > floor) {
+          labelY[labelY.length - 1] = floor
+          for (let i = labelY.length - 2; i >= 0; i -= 1) labelY[i] = Math.min(labelY[i], labelY[i + 1] - STACK_ROW_PX)
+        }
+        const height = Math.max(STACK_HEIGHT, (labelY[labelY.length - 1] ?? 0) + STACK_ROW_PX / 2)
         const head = (
           <>
             <span>{column.label}</span>
@@ -95,18 +109,28 @@ function GameStack({ columns }: { columns: readonly StackColumn[] }) {
             {column.href
               ? <a className="yourgame-stack-head" href={column.href}>{head}</a>
               : <div className="yourgame-stack-head">{head}</div>}
-            <div className="yourgame-stack-body">
-              <span className="yourgame-stack-zero" style={{ top: `${maxUp * perStroke}px` }} />
-              <div className="yourgame-stack-bar" aria-hidden="true">
-                <div className="yourgame-stack-up" style={{ height: `${maxUp * perStroke}px` }}>{column.slices.filter((s) => s.perRound > 0).map(part)}</div>
-                <div className="yourgame-stack-down" style={{ height: `${maxDown * perStroke}px` }}>{column.slices.filter((s) => s.perRound < 0).map(part)}</div>
-              </div>
-              <ul className="yourgame-stack-key" style={{ paddingTop: `${maxUp * perStroke + 12}px` }}>
-                {[...column.slices.filter((s) => s.perRound > 0), ...column.slices.filter((s) => s.perRound <= 0)].map((s) => (
-                  <li key={s.label}>
-                    <i className={kind(s)} style={{ opacity: tintOf.get(s.label) }} />
-                    <span>{s.label}</span>
-                    <span className={`yourgame-stack-num ${s.label === 'Length vs tour' ? '' : tone(s.perRound)}`}>{signed(s.perRound, 1)}</span>
+            <div className="yourgame-stack-body" style={{ height: `${height}px` }}>
+              <span className="yourgame-stack-zero" style={{ top: `${zero}px` }} />
+              {placed.map((p) => (
+                <span
+                  aria-hidden="true"
+                  className={`yourgame-stack-part ${kind(p.slice)}`}
+                  key={p.slice.label}
+                  style={{ top: `${p.top}px`, height: `${Math.max(1, p.height - 1)}px`, opacity: tintOf.get(p.slice.label) }}
+                  title={`${p.slice.label}: ${signed(p.slice.perRound)} a round, ${p.slice.shots} shots`}
+                />
+              ))}
+              <svg aria-hidden="true" className="yourgame-stack-ties" height={height} width={STACK_TIE_PX}>
+                {placed.map((p, i) => (
+                  <line key={p.slice.label} x1={0} x2={STACK_TIE_PX} y1={p.top + p.height / 2} y2={labelY[i]} />
+                ))}
+              </svg>
+              <ul className="yourgame-stack-key">
+                {placed.map((p, i) => (
+                  <li key={p.slice.label} style={{ top: `${labelY[i]}px` }}>
+                    <i className={kind(p.slice)} style={{ opacity: Math.min(1, (tintOf.get(p.slice.label) ?? 0.5) + 0.25) }} />
+                    <span>{p.slice.label}</span>
+                    <span className={`yourgame-stack-num ${p.slice.label === 'Length vs tour' ? '' : tone(p.slice.perRound)}`}>{signed(p.slice.perRound, 1)}</span>
                   </li>
                 ))}
               </ul>

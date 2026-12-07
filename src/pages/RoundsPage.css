@@ -2116,24 +2116,19 @@ button.rounds-count-chip:focus-visible {
 .yourgame-stack-col { min-width: 0; }
 .yourgame-stack-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-bottom: 14px; color: inherit; text-decoration: none; font-weight: 500; }
 .yourgame-stack-head strong { font-size: 1.3rem; font-weight: 600; font-variant-numeric: tabular-nums; }
-.yourgame-stack-body { display: flex; gap: 16px; align-items: flex-start; }
-.yourgame-stack-bar { flex: 0 0 26px; position: relative; }
-/* The zero line runs the width of the column, hair-thin. */
 .yourgame-stack-body { position: relative; }
-.yourgame-stack-up { display: flex; flex-direction: column; justify-content: flex-end; gap: 1px; padding-bottom: 2px; box-sizing: border-box; }
-.yourgame-stack-zero { position: absolute; left: 0; right: 0; height: 1px; background: rgba(255, 255, 255, 0.22); }
-.yourgame-stack-down { display: flex; flex-direction: column; gap: 1px; padding-top: 2px; }
-.yourgame-stack-part { display: block; border-radius: 2px; }
-.yourgame-stack-up .yourgame-stack-part:first-child { border-radius: 6px 6px 2px 2px; }
-.yourgame-stack-down .yourgame-stack-part:last-child { border-radius: 2px 2px 6px 6px; }
+.yourgame-stack-zero { position: absolute; left: -4px; width: 34px; height: 1px; background: rgba(255, 255, 255, 0.45); }
+.yourgame-stack-part { position: absolute; left: 0; width: 26px; border-radius: 3px; }
 .is-loss-part { background: var(--rounds-loss); }
 .is-gain-part { background: var(--rounds-gain); }
-.is-given { background: #b9b3a6; }
-.yourgame-stack-key { list-style: none; margin: 0; padding: 0; flex: 1; min-width: 0; display: grid; gap: 9px; font-size: 0.82rem; color: rgba(255, 255, 255, 0.72); }
-.yourgame-stack-key li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 9px; }
-.yourgame-stack-key i { width: 8px; height: 8px; border-radius: 50%; }
+.is-given { background: #d8d2c4; }
+.yourgame-stack-ties { position: absolute; left: 30px; top: 0; overflow: visible; }
+.yourgame-stack-ties line { stroke: rgba(255, 255, 255, 0.2); stroke-width: 1; }
+.yourgame-stack-key { list-style: none; margin: 0; padding: 0; font-size: 0.82rem; color: rgba(255, 255, 255, 0.72); }
+.yourgame-stack-key li { position: absolute; left: 52px; right: 0; transform: translateY(-50%); display: grid; grid-template-columns: 7px minmax(0, 1fr) auto; align-items: center; gap: 8px; line-height: 1.2; }
+.yourgame-stack-key i { width: 7px; height: 7px; border-radius: 50%; }
 .yourgame-stack-key li > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .yourgame-stack-num { font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.72); }
-.yourgame-stack-num.is-loss { color: var(--rounds-loss); }
-.yourgame-stack-num.is-gain { color: var(--rounds-gain); }
+.yourgame-stack-num.is-loss { color: color-mix(in srgb, var(--rounds-loss) 80%, #fff); }
+.yourgame-stack-num.is-gain { color: color-mix(in srgb, var(--rounds-gain) 85%, #fff); }
 @media (max-width: 760px) { .yourgame-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
