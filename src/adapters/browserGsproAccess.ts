@@ -348,3 +348,44 @@ export const readGsproRangeShotsAfter = async (
     database.close()
   }
 }
+
+/** Names worth a look when hunting for where GSPro keeps a setting or a score. */
+const INTERESTING = /conced|gimme|pick.?up|max|score|stroke|putt|setting|option|round|hole|player/i
+
+/**
+ * What GSPro.db holds, for working out where GSPro keeps something (7 Dec: the concede score and
+ * the hole scores). Table and column names, row counts, and for the few values whose column or
+ * key name looks relevant, the value itself, cut short. Read on this PC and shown on screen;
+ * nothing is sent anywhere.
+ */
+export const describeGsproDatabase = async (directoryHandle: BrowserDirectoryHandle): Promise<string> => {
+  const databaseHandle = await directoryHandle.getFileHandle(GSPRO_DATABASE_NAME)
+  const databaseFile = await databaseHandle.getFile()
+  const SQL = await loadSqlJs()
+  const database = new SQL.Database(new Uint8Array(await databaseFile.arrayBuffer()))
+  const lines: string[] = [`GSPro.db: ${databaseFile.size} bytes`]
+  const short = (value: SqlValue) => {
+    const text = value == null ? 'null' : value instanceof Uint8Array ? `[${value.length} bytes]` : String(value)
+    return text.length > 160 ? `${text.slice(0, 160)}… (${text.length} chars)` : text
+  }
+  try {
+    const tables = (database.exec("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")[0]?.values ?? []).map((row) => String(row[0]))
+    for (const table of tables) {
+      const quoted = `"${table.replace(/"/g, '""')}"`
+      const columns = (database.exec(`PRAGMA table_info(${quoted})`)[0]?.values ?? []).map((row) => `${String(row[1])} ${String(row[2] ?? '')}`.trim())
+      const count = Number(database.exec(`SELECT COUNT(*) FROM ${quoted}`)[0]?.values[0]?.[0] ?? 0)
+      lines.push('', `${table} (${count} rows)`, `  ${columns.join(', ')}`)
+      const interestingTable = INTERESTING.test(table)
+      const names = columns.map((column) => column.split(' ')[0])
+      if (!interestingTable && !names.some((name) => INTERESTING.test(name))) continue
+      // The newest few rows: enough to see what a row looks like without listing a history.
+      const sample = database.exec(`SELECT * FROM ${quoted} ORDER BY rowid DESC LIMIT ${count <= 40 ? 40 : 3}`)[0]
+      for (const row of sample?.values ?? []) {
+        lines.push(`  · ${row.map((value, index) => `${sample.columns[index]}=${short(value)}`).join(' | ')}`)
+      }
+    }
+  } finally {
+    database.close()
+  }
+  return lines.join('\n')
+}

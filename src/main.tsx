@@ -28,6 +28,7 @@ import GsproMarkerAlignmentLab from './dev/GsproMarkerAlignmentLab.tsx'
 import AimLabPage from './dev/AimLabPage.tsx'
 import CaddieInputsPage from './dev/CaddieInputsPage.tsx'
 import GsproReplayDevPage from './dev/GsproReplayDevPage.tsx'
+import GsproFilesCheckPage from './dev/GsproFilesCheckPage.tsx'
 import DecisionReplayDevPage from './dev/DecisionReplayDevPage.tsx'
 import DecisionAuditDevPage from './dev/DecisionAuditDevPage.tsx'
 import OcrTestPage from './dev/OcrTestPage.tsx'
@@ -320,6 +321,7 @@ function RootRouter() {
   const showLoadCourse = pathname === '/courses' || pathname === '/load-course'
   const showCaddieInputs = pathname === '/caddie-inputs' || pathname === '/dev/caddie-inputs'
   const showGsproReplay = pathname === '/dev/gspro-replay'
+  const showGsproFilesCheck = pathname === '/dev/gspro-files'
   const showDecisionReplay = pathname === '/dev/decision-replay'
   const showDecisionAudit = pathname === '/dev/decision-audit'
   const showOcrTest = pathname === '/ocr-test' || pathname === '/dev/ocr-test'
@@ -330,7 +332,7 @@ function RootRouter() {
   const showInsights = pathname === '/insights' || pathname.startsWith('/insights/')
   // Public: how Looper works, five cards. Linked from Insights and the sign-in card.
   const showTour = pathname === '/tour'
-  const showDevPage = showCourseRenderDev || showCourseGeometryDev || showGsproCourseAlignment || showAimLab || showDevLiveCaddie || showCaddieInputs || showGsproReplay || showDecisionReplay || showDecisionAudit || showOcrTest || showPuttReadPreview || showChipLabPreview
+  const showDevPage = showCourseRenderDev || showCourseGeometryDev || showGsproCourseAlignment || showAimLab || showDevLiveCaddie || showCaddieInputs || showGsproReplay || showGsproFilesCheck || showDecisionReplay || showDecisionAudit || showOcrTest || showPuttReadPreview || showChipLabPreview
 
   useEffect(() => {
     if (showLiveCaddie) {
@@ -363,6 +365,7 @@ function RootRouter() {
     if (showLoadCourse) return <LoadCoursePage />
     if (showCaddieInputs) return <CaddieInputsPage />
     if (showGsproReplay) return <GsproReplayDevPage />
+    if (showGsproFilesCheck) return <GsproFilesCheckPage />
     if (showDecisionReplay) return <DecisionReplayDevPage />
     if (showDecisionAudit) return <DecisionAuditDevPage />
     if (showOcrTest) return <OcrTestPage />
@@ -413,6 +416,7 @@ function RootRouter() {
     showDecisionReplay,
     showFaq,
     showGsproReplay,
+    showGsproFilesCheck,
     showLiveCaddie,
     showOcrTest,
     showPuttReadPreview,
