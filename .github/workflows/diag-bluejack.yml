@@ -13,7 +13,7 @@ jobs:
       - run: |
           mkdir pkg
           base=https://kdjfdchzfemjpmaqpobn.supabase.co/storage/v1/object/public/course-packages/bluejack-national
-          for f in course-v1.json green-detail-v1.json lidar-v1.json course-lidar-v1.json; do
+          for f in course-v1.json green-detail-v1.json course-v1-lidar.json; do
             curl -s -o pkg/$f -w "%{http_code} $f %{size_download}\n" $base/$f || true
           done
           ls -la pkg
