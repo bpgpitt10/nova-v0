@@ -58,8 +58,9 @@ const STACK_LABEL_PX = 20
 
 /**
  * Every area of the game as one column, split into its parts (Brian, 7 Dec: the spider idea as
- * stacked bars). Slabs below the line are strokes lost per round, above it strokes gained; all
- * four columns share one scale, so the tallest slab on the page is the biggest leak.
+ * stacked bars). Each area is one solid block, so the four compare at a glance; its parts are
+ * faint lines inside it and only compare with each other. Below the line is strokes lost per
+ * round, above it strokes gained, on one scale for all four.
  */
 function GameStack({ columns }: { columns: readonly StackColumn[] }) {
   const down = (column: StackColumn) => column.slices.reduce((sum, s) => sum + Math.max(0, -s.perRound), 0)
@@ -71,7 +72,7 @@ function GameStack({ columns }: { columns: readonly StackColumn[] }) {
     const px = Math.abs(s.perRound) * perStroke
     return (
       <span
-        className={`yourgame-stack-slab ${s.perRound >= 0 ? 'is-gain-slab' : 'is-loss-slab'}${index % 2 ? ' is-alt' : ''}`}
+        className={`yourgame-stack-slab${index ? ' has-divider' : ''}`}
         key={s.label}
         style={{ height: `${px}px` }}
         title={`${s.label}: ${signed(s.perRound)} a round, ${s.shots} shots`}
@@ -98,9 +99,13 @@ function GameStack({ columns }: { columns: readonly StackColumn[] }) {
             {column.href
               ? <a className="yourgame-stack-head" href={column.href}>{head}</a>
               : <div className="yourgame-stack-head">{head}</div>}
-            <div className="yourgame-stack-up" style={{ height: `${maxUp * perStroke}px` }}>{gains.map(slab)}</div>
+            <div className="yourgame-stack-up" style={{ height: `${maxUp * perStroke}px` }}>
+              {gains.length ? <div className="yourgame-stack-block is-gain-block">{gains.map(slab)}</div> : null}
+            </div>
             <div className="yourgame-stack-axis" />
-            <div className="yourgame-stack-down" style={{ height: `${maxDown * perStroke}px` }}>{losses.map(slab)}</div>
+            <div className="yourgame-stack-down" style={{ height: `${maxDown * perStroke}px` }}>
+              {losses.length ? <div className="yourgame-stack-block is-loss-block">{losses.map(slab)}</div> : null}
+            </div>
             <ul className="yourgame-stack-small">
               {column.slices.filter((s) => Math.abs(s.perRound) * perStroke < STACK_LABEL_PX).map((s) => (
                 <li key={s.label}><span>{s.label}</span><span className={tone(s.perRound)}>{signed(s.perRound, 1)}</span></li>

@@ -1,4 +1,4 @@
-import { scoredShots, type RoundShot, type RoundSummary, type ShotCategory } from './roundHistory'
+import { scoredShots, tourExpectedStrokes, type RoundShot, type RoundSummary, type ShotCategory } from './roundHistory'
 import { buildPuttingProfile, profilePutts, PUTT_SKILLS, summarizeLine, summarizePace, summarizeRead, type PuttSkill, type SkillSummary } from './puttingProfile'
 
 /**
@@ -251,12 +251,25 @@ export const buildYourGame = (allRounds: readonly RoundSummary[]): YourGame => {
   const puttLengths: ReadonlyArray<readonly [string, number, number | null]> = [
     ['Under 10 ft', 0, 10], ['10–15 ft', 10, 15], ['15–25 ft', 15, 25], ['25–35 ft', 25, 35], ['35–50 ft', 35, 50], ['50 ft +', 50, null],
   ]
+  // Tee shots, split so the column has parts like the others. The lie's cost is what the tour
+  // expects from where the ball finished against the fairway at the same distance; the rest of
+  // the shot's strokes gained is distance. The three add up to the tee total.
+  const lieCost = (shot: RoundShot) => (shot.endLie === 'holed' || shot.endLie === 'fairway' || shot.endLie === 'fringe' || shot.endLie === 'green'
+    ? 0 : tourExpectedStrokes('fairway', shot.endYds) - tourExpectedStrokes(shot.endLie, shot.endYds))
+  const inRough = (shot: RoundShot) => shot.endLie === 'rough' || shot.endLie === 'deep-rough'
+  const roughTee = teeShots.filter((shot) => inRough(shot) && lieCost(shot) !== 0)
+  const troubleTee = teeShots.filter((shot) => !inRough(shot) && lieCost(shot) !== 0)
+  const part = (label: string, shots: number, strokes: number): StackSlice | null =>
+    shots ? { label, shots, perRound: strokes * perRoundFactor } : null
+  const sumOf = (shots: readonly RoundShot[], value: (shot: RoundShot) => number) => shots.reduce((sum, shot) => sum + value(shot), 0)
+  const teeParts = [
+    part('Distance', teeShots.length, sumOf(teeShots, (shot) => (shot.sg as number) - lieCost(shot))),
+    part('In the rough', roughTee.length, sumOf(roughTee, lieCost)),
+    part('Sand and trouble', troubleTee.length, sumOf(troubleTee, lieCost)),
+  ]
   const kept = (slices: readonly (StackSlice | null)[]) => slices.filter((s): s is StackSlice => s != null)
   const stackSlices: Record<ShotCategory, StackSlice[]> = {
-    'off-the-tee': kept([
-      slice('Found the fairway', teeShots.filter((shot) => shot.endLie === 'fairway')),
-      slice('Missed the fairway', teeShots.filter((shot) => shot.endLie !== 'fairway')),
-    ]),
+    'off-the-tee': kept(teeParts),
     approach: kept(byRung('approach')),
     'around-green': kept(byRung('around-green')),
     putting: kept(puttLengths.map(([label, from, to]) => slice(label, puttingProfile.putts.filter((putt) =>
