@@ -128,12 +128,16 @@ const shotTo = (shot: RoundShot) => {
 }
 
 const keyShotHeadline = (shot: RoundShot) => {
-  if (shot.isPutt && shot.holed && !shot.conceded && shot.startYds != null) {
-    return `Hole ${shot.holeNumber} · ${Math.round(shot.startYds * 3)}-ft putt, holed`
+  // The club is named only when it was locked in beside Live Caddie; GSPro's own label is a guess
+  // from the bag mapping, which most players never set (Brian, 7 Dec).
+  const who = shot.clubSource === 'armed' && shot.club ? clubName(shot.club) : `Shot ${shot.number}`
+  if (shot.isPutt && shot.startYds != null) {
+    const feet = (yards: number) => `${Math.max(1, Math.round(yards * 3))} ft`
+    return `Hole ${shot.holeNumber} · ${Math.round(shot.startYds * 3)}-ft putt, ${shot.holed ? 'holed' : `left ${feet(shot.endYds)}`}`
   }
-  if (shot.startYds == null) return `Hole ${shot.holeNumber} · ${clubName(shot.club)}`
+  if (shot.startYds == null) return `Hole ${shot.holeNumber} · ${who}`
   const lie = shot.startLie === 'tee' || shot.startLie === 'fairway' ? '' : ` in ${LIE_LABEL[shot.startLie].toLowerCase()}`
-  return `Hole ${shot.holeNumber} · ${clubName(shot.club)} from ${distance(shot.startYds, shot.startLie)}${lie}`
+  return `Hole ${shot.holeNumber} · ${who} from ${distance(shot.startYds, shot.startLie)}${lie}`
 }
 
 /** Scorecard shape for a finished hole with a known par: circle under par, square over. */
