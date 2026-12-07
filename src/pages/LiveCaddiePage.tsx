@@ -1999,6 +1999,12 @@ export default function LiveCaddiePage() {
       adjust: signed(playsLonger),
       playsLike: reaching ? `${Math.round(toPinYds) + playsLonger}` : null,
       leaves: !reaching && leavesYds != null ? `${Math.round(leavesYds)}` : null,
+      // What this club is expected to do today, so "plays like 155" is never read as "this club goes 155".
+      carry: Math.round(ev.modeledCarryYds),
+      roll: Math.round(totalYds) - Math.round(ev.modeledCarryYds),
+      total: Math.round(totalYds),
+      // Worth saying once the ball is meant to finish clearly off the pin.
+      finishShort: reaching && (leavesYds ?? toPinYds - totalYds) >= 15 ? Math.round(leavesYds ?? toPinYds - totalYds) : null,
       reason,
     }
   })()
@@ -3203,6 +3209,13 @@ export default function LiveCaddiePage() {
                         </div>
                         {simpleRow.reason ? <span className="live-simple-flag">{simpleRow.reason}</span> : null}
                       </div>
+                      <p className="live-simple-shot">
+                        <span>Your {displayedClub} today</span>
+                        <b>Carry {simpleRow.carry}</b>
+                        <b>Roll {simpleRow.roll}</b>
+                        <b>Total {simpleRow.total}</b>
+                        {simpleRow.finishShort != null ? <b className="is-leaves">Leaves {simpleRow.finishShort}</b> : null}
+                      </p>
                     </div>
                   ) : null}
                   <div className="live-club-hero" hidden={pickPending}>{isShotStrategy && shotStrategy

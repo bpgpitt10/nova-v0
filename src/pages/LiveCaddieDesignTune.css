@@ -719,3 +719,9 @@
 }
 .live-view-switch:hover, .live-view-switch:focus-visible { border-color: rgba(234, 179, 8, 0.6); color: #f8dc70; outline: none; }
 .live-view-switch + .live-recommended-pill { margin-right: auto; }
+
+/* Simple view: what the club itself is expected to do today, under the big numbers. */
+.live-simple-shot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 26px; margin: 16px 0 0; color: #cfd8cd; font-size: 19px; }
+.live-simple-shot span { color: #d7b52d; font-size: 13px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; }
+.live-simple-shot b { color: #fff; font-weight: 600; }
+.live-simple-shot b.is-leaves { color: #f3b27a; }
