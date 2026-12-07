@@ -4,20 +4,19 @@ on:
     branches: [diag-bluejack]
     paths: ['.github/workflows/diag-bluejack.yml']
 permissions:
-  contents: read
+  contents: write
 jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
       - run: |
-          mkdir pkg
+          mkdir -p diag-results/bluejack
           base=https://kdjfdchzfemjpmaqpobn.supabase.co/storage/v1/object/public/course-packages/bluejack-national
           for f in course-v1.json green-detail-v1.json course-v1-lidar.json; do
-            curl -s -o pkg/$f -w "%{http_code} $f %{size_download}\n" $base/$f || true
+            curl -s -o diag-results/bluejack/$f -w "%{http_code} $f %{size_download}\n" $base/$f || true
           done
-          ls -la pkg
-      - uses: actions/upload-artifact@v4
-        with:
-          name: bluejack
-          path: pkg
+          ls -la diag-results/bluejack
+          git config user.name diag && git config user.email diag@users.noreply.github.com
+          git add diag-results/bluejack && git commit -qm "Throwaway: Bluejack package copy (never merge)" && git push -q
