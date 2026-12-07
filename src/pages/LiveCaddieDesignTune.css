@@ -670,8 +670,8 @@
   /* Two columns under the main row, so the card uses its width and stays short: the aim beside
      the odds, the arm button beside the close call. */
   .live-decision-card.is-simple {
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) !important;
-    grid-template-areas: 'label label' 'club club' 'aim shot' 'arm note' !important;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
+    grid-template-areas: 'label label' 'club club' 'aim aim' 'shot shot' 'arm note' !important;
     column-gap: 36px;
     row-gap: 22px;
     align-items: start;
@@ -679,5 +679,20 @@
   }
   .live-decision-card.is-simple > .live-arm-recommendation,
   .live-decision-card.is-simple > .live-safe-pick { align-self: stretch; margin-top: 0; }
+  /* The aim reads like the cells above it: a small label, then the call on one line with the
+     fairway width after it. */
+  .live-decision-card.is-simple > .live-aim-hero { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .live-decision-card.is-simple > .live-aim-hero::before {
+    content: 'Aim';
+    display: block;
+    margin-bottom: 6px;
+    color: #d7b52d;
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    vertical-align: baseline;
+  }
+  .live-decision-card.is-simple .live-aim-width { display: inline; margin: 0 0 0 22px; }
 }
 

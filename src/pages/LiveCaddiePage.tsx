@@ -3229,7 +3229,10 @@ export default function LiveCaddiePage() {
                         {armedOffsetHere === shownAimOffset ? 'ARMED' : `ARMED ON ${aimLabel(armedOffsetHere).toUpperCase()}`}
                       </span>
                     ) : null}
-                    {playerFacingAim}
+                    {/* Simple view: the label already says "Aim", so the call drops its own (Brian, 7 Dec). */}
+                    {simpleShot
+                      ? playerFacingAim.replace(/^aim\s+(?:at\s+|for\s+)?(?:the\s+)?/i, '').replace(/^./, (c) => c.toUpperCase())
+                      : playerFacingAim}
                     {aimWidthFact && !isShotStrategy ? <span className="live-aim-width">{aimWidthFact}</span> : null}
                   </div>
                   {isShotStrategy && shotStrategy ? (
