@@ -649,7 +649,8 @@
 }
 
 /* Left or right carries the same weight as the distance: same size, a thin rule between them. */
-.live-simple-side { margin-left: 0.34em; padding-left: 0.34em; border-left: 2px solid rgba(127, 163, 135, 0.45); font-style: normal; }
+.live-simple-side { position: relative; margin-left: 0.34em; padding-left: 0.34em; font-style: normal; }
+.live-simple-side::before { content: ''; position: absolute; left: 0; top: 54%; width: 2px; height: 0.6em; transform: translateY(-50%); background: rgba(127, 163, 135, 0.45); }
 .live-simple-flag { align-self: flex-end; margin: 0 0 12px 4px; padding: 4px 10px; border: 1px solid rgba(251, 146, 60, 0.5); border-radius: 999px; color: #f3b27a; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
 
 .live-decision-card.is-simple .live-club-hero,
