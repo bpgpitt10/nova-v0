@@ -2161,3 +2161,4 @@ button.rounds-count-chip:focus-visible {
 }
 .yourgame-moments-more { grid-column: 1 / -1; justify-self: start; margin-top: 4px; }
 @media (max-width: 760px) { .yourgame-moments { grid-template-columns: minmax(0, 1fr); } }
+.rounds-shot-moment { width: 1%; white-space: nowrap; padding-left: 10px; }

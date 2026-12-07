@@ -39,7 +39,8 @@ import './RoundsPage.css'
 import { LooperTagline } from '../components/LooperTagline'
 import { YourGame } from './YourGame'
 import { PuttingPage } from './PuttingPage'
-import { defaultRoundWindow, ROUND_WINDOWS, type RoundWindow } from '../lib/roundWindow'
+import { defaultRoundWindow, ROUND_WINDOWS, roundsInWindow, type RoundWindow } from '../lib/roundWindow'
+import { buildYourGame } from '../lib/yourGame'
 import { RoundWindowPills } from '../components/RoundWindowPills'
 
 const FULL_ROUNDS_FOR_TRENDS = 5
@@ -250,6 +251,17 @@ export default function RoundsPage({ pathname }: { pathname: string }) {
   }, [data, flags, countChoices, deletedIds])
   // Your game and Putting share one choice of rounds; it opens on the last six months (or All, with nothing that recent).
   const roundWindow = useMemo(() => pickedWindow ?? defaultRoundWindow(rounds), [pickedWindow, rounds])
+  // The shots on Your game's Hero shots and Carnage lists, so a round's own shot list can tag them.
+  const momentTags = useMemo(() => {
+    const tags = new Map<string, 'Hero' | 'Carnage'>()
+    if (!rounds.length) return tags
+    const game = buildYourGame(roundsInWindow(rounds, roundWindow, new Date()))
+    const note = (label: 'Hero' | 'Carnage', buckets: typeof game.heroes) => buckets.forEach((bucket) => bucket.moments
+      .forEach((moment) => tags.set(`${moment.roundId}-${moment.shot.holeNumber}-${moment.shot.number}`, label)))
+    note('Hero', game.heroes)
+    note('Carnage', game.carnage)
+    return tags
+  }, [rounds, roundWindow])
   const chooseRoundWindow = useCallback((next: RoundWindow) => {
     setPickedWindow(next)
     try { window.sessionStorage.setItem(ROUND_WINDOW_KEY, next) } catch { /* private window: the choice lasts for this page */ }
@@ -324,6 +336,7 @@ export default function RoundsPage({ pathname }: { pathname: string }) {
         ) : null}
         {data.status === 'ready' && selected ? (
           <RoundDetail
+            momentTags={momentTags}
             course={selected.courseKey ? data.courses[selected.courseKey] ?? null : null}
             onBackdrop={(backdrop) => selected.courseKey && chooseBackdrop(selected.courseKey, backdrop)}
             scene={scene}
@@ -683,8 +696,10 @@ function RoundDetail({
   manageError,
   scene,
   onBackdrop,
+  momentTags,
 }: {
   round: RoundSummary
+  momentTags: ReadonlyMap<string, 'Hero' | 'Carnage'>
   course: StoredCourseInfo | null
   onAutoPutt: (value: boolean) => void
   onCountState: (state: RoundCountChoice | null) => void
@@ -1028,6 +1043,10 @@ function RoundDetail({
                               <span className={`rounds-sgnum ${tone(shot.sg)}`}>{shot.sg != null ? signed(shot.sg) : '–'}</span>
                             </span>
                           </td>
+                          <td className="rounds-shot-moment">{(() => {
+                            const tag = momentTags.get(`${round.roundId}-${shot.holeNumber}-${shot.number}`)
+                            return tag ? <span className={`putting-moment-tag ${tag === 'Hero' ? 'is-hero' : 'is-carnage'}`}>{tag}</span> : null
+                          })()}</td>
                         </tr>
                       )
                     })}
