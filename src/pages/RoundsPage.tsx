@@ -1070,13 +1070,29 @@ function RoundDetail({
                   </tbody>
                 </table>
               </div>
-              {liveCaddieShots.filter((shot) => shot.holeNumber === hole.holeNumber).map((shot) => (
-                <p className="rounds-hole-caddie" key={shot.number}>
-                  Shot {shot.number}: Looper said {clubName(shot.recommendedClub)}, you hit {clubName(shot.club)}
-                  {shot.sg != null ? <> · {shot.sg >= CADDIE_WORKED_SG ? 'it worked' : shot.sg <= -CADDIE_WORKED_SG ? "it didn't" : 'about even'}</> : null}
-                </p>
-              ))}
             </div>
+            {/* This hole only; the whole round's list is its own section further down. */}
+            {liveCaddieShots.length > 0 ? (
+              <div className="rounds-card is-dashed">
+                <strong>Caddie vs you · hole {hole.holeNumber}</strong>
+                {liveCaddieShots.some((shot) => shot.holeNumber === hole.holeNumber) ? (
+                  <ul className="rounds-caddie-list">
+                    {liveCaddieShots.filter((shot) => shot.holeNumber === hole.holeNumber).map((shot) => (
+                      <li key={shot.number}>
+                        Shot {shot.number}: Looper said {clubName(shot.recommendedClub)}, you hit {clubName(shot.club)}
+                        {paperCostText(shot) ? <span className="rounds-muted"> · {paperCostText(shot)}</span> : null}
+                        {shot.sg != null ? (
+                          <span className="rounds-caddie-result">
+                            {' → '}{shotTo(shot)}, <span className={tone(shot.sg)}>{signed(shot.sg)}</span>
+                            {' · '}{shot.sg >= CADDIE_WORKED_SG ? 'it worked' : shot.sg <= -CADDIE_WORKED_SG ? "it didn't" : 'about even'}
+                          </span>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="rounds-muted">No Looper pick was saved on this hole.</p>}
+              </div>
+            ) : null}
           </div>
         </section>
       ) : null}
