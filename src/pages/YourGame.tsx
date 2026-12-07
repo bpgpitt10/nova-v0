@@ -1,5 +1,5 @@
-import { buildYourGame, FIRM_SHOTS, GIMME_CIRCLE_FT, SHOTS_PER_DOT, type LadderRung, type Segment, type StackColumn } from '../lib/yourGame'
-import { useMemo } from 'react'
+import { buildYourGame, FIRM_SHOTS, GIMME_CIRCLE_FT, SHOTS_PER_DOT, type LadderRung, type Moment, type Segment, type StackColumn } from '../lib/yourGame'
+import { useMemo, useState } from 'react'
 import type { RoundSummary } from '../lib/roundHistory'
 import { describeRoundWindow, EARLY_READ_ROUNDS, roundsInWindow, type RoundWindow } from '../lib/roundWindow'
 
@@ -138,6 +138,66 @@ function GameStack({ columns }: { columns: readonly StackColumn[] }) {
           </div>
         )
       })}
+    </div>
+  )
+}
+
+/** How many of each list show before "Show all". */
+const MOMENTS_SHOWN = 5
+
+const LIE_WORDS: Record<string, string> = { rough: 'rough', 'deep-rough': 'deep rough', sand: 'sand', fringe: 'fringe' }
+
+/** "7i from 164 yd in rough, to 6 ft": the shot in a line. */
+const momentLine = ({ shot }: Moment) => {
+  const feet = (yards: number) => `${Math.max(1, Math.round(yards * 3))} ft`
+  if (shot.isPutt) {
+    const from = shot.startYds != null ? `${feet(shot.startYds)} putt` : 'Putt'
+    return shot.holed ? `${from}, holed` : `${from}, left ${feet(shot.endYds)}`
+  }
+  const lie = LIE_WORDS[shot.startLie] ? ` in ${LIE_WORDS[shot.startLie]}` : ''
+  const from = shot.startLie === 'tee' && shot.category === 'off-the-tee' ? 'Tee shot' : shot.startYds != null ? `From ${Math.round(shot.startYds)} yd${lie}` : 'Shot'
+  const club = shot.club ? `${shot.club} · ` : ''
+  const result = shot.penalty === 're-hit' ? 'out of bounds'
+    : shot.penalty === 'drop' ? 'penalty drop'
+      : shot.holed ? 'holed'
+        : shot.endLie === 'green' ? `to ${feet(shot.endYds)}`
+          : `${Math.round(shot.endYds)} yd left${LIE_WORDS[shot.endLie] ? ` in ${LIE_WORDS[shot.endLie]}` : ''}`
+  return `${club}${from}, ${result}`
+}
+
+const momentDay = (playedAt: string | null) => {
+  if (!playedAt) return ''
+  const date = new Date(playedAt)
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+/** Hero shots or Carnage: five to start, the rest behind "Show all". Each row opens its round. */
+function Moments({ title, kind, moments }: { title: string; kind: 'is-hero' | 'is-carnage'; moments: readonly Moment[] }) {
+  const [all, setAll] = useState(false)
+  const shown = all ? moments : moments.slice(0, MOMENTS_SHOWN)
+  return (
+    <div className="yourgame-moments-col">
+      <h2 className={kind}>{title}</h2>
+      {moments.length === 0 ? <p className="rounds-muted">None yet in these rounds.</p> : (
+        <ol>
+          {shown.map((moment) => (
+            <li key={`${moment.roundId}-${moment.shot.holeNumber}-${moment.shot.number}`}>
+              <a href={`/rounds/${moment.roundId}`}>
+                <strong className={tone(moment.shot.sg)}>{signed(moment.shot.sg as number)}</strong>
+                <span>
+                  <span>{momentLine(moment)}</span>
+                  <span className="rounds-muted">{[moment.courseName, `hole ${moment.shot.holeNumber}`, momentDay(moment.playedAt)].filter(Boolean).join(' · ')}</span>
+                </span>
+              </a>
+            </li>
+          ))}
+        </ol>
+      )}
+      {moments.length > MOMENTS_SHOWN ? (
+        <button className="round-window-all" onClick={() => setAll((value) => !value)} type="button">
+          {all ? 'Show fewer' : `Show all ${moments.length}`}
+        </button>
+      ) : null}
     </div>
   )
 }
@@ -376,6 +436,13 @@ export function YourGame({ rounds, roundWindow, onRoundWindow }: {
               </p>
             </section>
           </div>
+
+          {game.heroes.length + game.carnage.length > 0 ? (
+            <section className="rounds-section yourgame-moments" aria-label="Best and worst shots">
+              <Moments kind="is-hero" moments={game.heroes} title="Hero shots" />
+              <Moments kind="is-carnage" moments={game.carnage} title="Carnage" />
+            </section>
+          ) : null}
 
           <section className="yourgame-how rounds-muted">
             <strong>How this is worked out.</strong> Every number is strokes gained against the PGA Tour baseline. A leak is

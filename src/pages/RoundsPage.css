@@ -2136,3 +2136,16 @@ button.rounds-count-chip:focus-visible {
 .yourgame-stack-num.is-gain { color: color-mix(in srgb, var(--rounds-gain) 85%, #fff); }
 @media (max-width: 760px) { .yourgame-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .yourgame .putting-title h1 { margin: 0; }
+
+/* Your game: hero shots and carnage, the closer (7 Dec). */
+.yourgame-moments { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 48px; }
+.yourgame-moments-col h2 { margin: 0 0 6px; font-size: 1.05rem; color: var(--rounds-text); }
+.yourgame-moments-col ol { list-style: none; margin: 0; padding: 0; }
+.yourgame-moments-col li + li { border-top: 1px solid var(--rounds-surface-line); }
+.yourgame-moments-col a { display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: baseline; gap: 12px; padding: 10px 0; color: inherit; text-decoration: none; }
+.yourgame-moments-col a:hover > span > span:first-child { text-decoration: underline; }
+.yourgame-moments-col a strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.yourgame-moments-col a > span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.yourgame-moments-col a > span > .rounds-muted { font-size: 0.8rem; }
+.yourgame-moments-col .round-window-all { margin-top: 8px; }
+@media (max-width: 760px) { .yourgame-moments { grid-template-columns: minmax(0, 1fr); } }

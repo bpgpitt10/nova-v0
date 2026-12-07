@@ -83,6 +83,14 @@ export type StackSlice = Readonly<{ label: string; shots: number; perRound: numb
 /** One column of the stacked chart: an area of the game, split into its parts. The parts add up to `total`. */
 export type StackColumn = Readonly<{ id: ShotCategory; label: string; total: number | null; shots: number; slices: StackSlice[]; href?: string }>
 
+/** One shot worth remembering, with the round it came from. */
+export type Moment = Readonly<{ roundId: number; courseName: string; playedAt: string | null; shot: RoundShot }>
+/** A hero shot gains at least this on the tour; carnage loses at least this (the same bars as a round's page). */
+export const MOMENT_SG = 0.5
+const MOMENTS = 10
+/** Putts swing strokes gained the most (a holed 40-footer, a three-putt), so they get only a few places. */
+const MOMENT_PUTTS = 3
+
 export type YourGame = Readonly<{
   rounds: number
   holes: number
@@ -100,6 +108,9 @@ export type YourGame = Readonly<{
   /** Gimmes (conceded putts) across the rounds: counted in the score, not in putting. */
   gimmes: number
   /** The latest round against every round before it, or null with nothing to compare. */
+  /** The best and worst single shots across these rounds, best and worst first. */
+  heroes: Moment[]
+  carnage: Moment[]
   vsNormal: Readonly<{ courseName: string; playedAt: string | null; normalHoles: number; rows: VsNormalRow[] }> | null
 }>
 
@@ -373,6 +384,23 @@ export const buildYourGame = (allRounds: readonly RoundSummary[]): YourGame => {
     }
   }
 
+  // Hero shots and Carnage: single shots, the same bars as a round's own page.
+  const everyShot: Moment[] = rounds.flatMap((round) => [...shotsOf(round).filter((shot) => !shot.isPutt), ...realPutts(round)]
+    .map((shot) => ({ roundId: round.roundId, courseName: round.courseName, playedAt: round.playedAt, shot })))
+  const pick = (sorted: readonly Moment[]) => {
+    const out: Moment[] = []
+    let putts = 0
+    for (const moment of sorted) {
+      if (out.length >= MOMENTS) break
+      if (moment.shot.isPutt) { if (putts >= MOMENT_PUTTS) continue; putts += 1 }
+      out.push(moment)
+    }
+    return out
+  }
+  const bySg = (a: Moment, b: Moment) => (b.shot.sg as number) - (a.shot.sg as number)
+  const heroes = pick(everyShot.filter((moment) => (moment.shot.sg as number) >= MOMENT_SG).sort(bySg))
+  const carnage = pick(everyShot.filter((moment) => (moment.shot.sg as number) <= -MOMENT_SG).sort((a, b) => bySg(b, a)))
+
   return {
     rounds: rounds.length,
     holes,
@@ -385,6 +413,8 @@ export const buildYourGame = (allRounds: readonly RoundSummary[]): YourGame => {
     ladder,
     putting,
     gimmes,
+    heroes,
+    carnage,
     vsNormal,
   }
 }
