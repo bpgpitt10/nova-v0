@@ -2163,3 +2163,4 @@ button.rounds-count-chip:focus-visible {
 @media (max-width: 760px) { .yourgame-moments { grid-template-columns: minmax(0, 1fr); } }
 .rounds-shot-moment { width: 1%; white-space: nowrap; padding-left: 10px; }
 .rounds-keyshot-area { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--rounds-muted); }
+.rounds-caddie-result { white-space: nowrap; }

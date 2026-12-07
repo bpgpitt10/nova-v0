@@ -46,6 +46,8 @@ import { RoundWindowPills } from '../components/RoundWindowPills'
 const FULL_ROUNDS_FOR_TRENDS = 5
 /** A shot that lost at least half a stroke is carnage; anything milder just got away. */
 const CARNAGE_SG = -0.5
+/** Caddie vs you: a shot this far up on the tour worked, this far down didn't; in between is about even. */
+const CADDIE_WORKED_SG = 0.1
 /** Hero shots: the round's best from each of these, in this order. */
 const HERO_AREAS: readonly ShotCategory[] = ['off-the-tee', 'approach', 'around-green', 'putting']
 const AREA_TAG: Record<ShotCategory, string> = { 'off-the-tee': 'Tee', approach: 'Approach', 'around-green': 'Around green', putting: 'Putting' }
@@ -1076,12 +1078,19 @@ function RoundDetail({
                       <li key={`${shot.holeNumber}-${shot.number}`}>
                         Hole {shot.holeNumber}, shot {shot.number}: Looper said {clubName(shot.recommendedClub)}, you hit {clubName(shot.club)}
                         {paperCostText(shot) ? <span className="rounds-muted"> · {paperCostText(shot)}</span> : null}
+                        {/* What actually happened (Brian, 7 Dec): it said X, you did Y, and it worked or it didn't. */}
+                        {shot.sg != null ? (
+                          <span className="rounds-caddie-result">
+                            {' → '}{shotTo(shot)}, <span className={tone(shot.sg)}>{signed(shot.sg)}</span>
+                            {' · '}{shot.sg >= CADDIE_WORKED_SG ? 'it worked' : shot.sg <= -CADDIE_WORKED_SG ? "it didn't" : 'about even'}
+                          </span>
+                        ) : null}
                       </li>
                     ))}
                   </ul>
                   {liveCaddieShots.some((shot) => shot.paperCostStrokes != null) ? (
                     <p className="rounds-muted">
-                      On paper: what Looper's model expected the club change to cost or save before the swing, in strokes.
+                      On paper: what Looper's model expected the club change to cost or save before the swing, in strokes. After the arrow: where the shot finished and what it gained or lost against the tour.
                       {(() => {
                         const priced = liveCaddieShots.filter(pricedOnMeasuredModel)
                         const total = priced.reduce((sum, shot) => sum + (shot.paperCostStrokes ?? 0), 0)
