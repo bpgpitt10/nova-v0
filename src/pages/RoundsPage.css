@@ -2110,3 +2110,65 @@ button.rounds-count-chip:focus-visible {
 .yourgame-catcell.is-static:hover { background: transparent; }
 .yourgame-leak-link { color: inherit; text-decoration: none; }
 .yourgame-leak-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Your game: every area as a slim stacked column, parts named beside it (7 Dec). */
+.yourgame-stack { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 36px; padding: 6px 0 10px; }
+.yourgame-stack-col { min-width: 0; }
+.yourgame-stack-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-bottom: 14px; text-decoration: none; font-weight: 600; font-size: 1.12rem; }
+/* The area's name is white on all four (Putting links to its own page but reads like the rest); the number takes the colour of its bar. */
+.yourgame-stack-head > span, .rounds-page a.yourgame-stack-head > span { color: var(--rounds-text); }
+.rounds-page a.yourgame-stack-head:hover > span { text-decoration: underline; }
+.yourgame-stack-head strong { font-size: 1.7rem; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.yourgame-stack-body { position: relative; }
+.yourgame-stack-zero { position: absolute; left: -4px; width: 34px; height: 1px; background: rgba(255, 255, 255, 0.45); }
+.yourgame-stack-part { position: absolute; left: 0; width: 26px; border-radius: 3px; }
+.is-loss-part { background: var(--rounds-loss); }
+.is-gain-part { background: var(--rounds-gain); }
+.is-given { background: #d8d2c4; }
+.yourgame-stack-ties { position: absolute; left: 30px; top: 0; overflow: visible; }
+.yourgame-stack-ties line { stroke: rgba(255, 255, 255, 0.2); stroke-width: 1; }
+.yourgame-stack-key { list-style: none; margin: 0; padding: 0; font-size: 0.82rem; color: rgba(255, 255, 255, 0.72); }
+.yourgame-stack-key li { position: absolute; left: 52px; right: 0; transform: translateY(-50%); display: grid; grid-template-columns: 7px minmax(0, 1fr) auto; align-items: center; gap: 8px; line-height: 1.2; }
+.yourgame-stack-key i { width: 7px; height: 7px; border-radius: 50%; }
+.yourgame-stack-key li > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.yourgame-stack-num { font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.72); }
+.yourgame-stack-num.is-loss { color: color-mix(in srgb, var(--rounds-loss) 80%, #fff); }
+.yourgame-stack-num.is-gain { color: color-mix(in srgb, var(--rounds-gain) 85%, #fff); }
+@media (max-width: 760px) { .yourgame-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.yourgame .putting-title h1 { margin: 0; }
+
+/* Your game: hero shots and carnage by area, the closer (7 Dec). */
+.yourgame-moments { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 48px; align-items: start; }
+.yourgame-moments-col h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 1.05rem; color: var(--rounds-text); }
+.yourgame-moments-col h2.is-hero .yourgame-moment-icon { color: var(--rounds-gain); }
+.yourgame-moments-col h2.is-carnage .yourgame-moment-icon { color: var(--rounds-loss); }
+/* One label on the left for the area's shots. */
+.yourgame-moment-area { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 0 12px; padding: 8px 0; border-top: 1px solid var(--rounds-surface-line); }
+.yourgame-moment-tag { padding-top: 5px; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--rounds-muted); white-space: nowrap; }
+.yourgame-moment-area ol { list-style: none; margin: 0; padding: 0; }
+.yourgame-moment-area a { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: baseline; gap: 10px; padding: 4px 0; color: inherit; text-decoration: none; }
+.yourgame-moment-area a:hover > span > span:first-child { text-decoration: underline; }
+.yourgame-moment-area a strong { font-size: 0.98rem; font-variant-numeric: tabular-nums; }
+/* One line a shot: what happened, then where and when, which gives way first when room is short. */
+.yourgame-moment-area a > span { display: flex; align-items: baseline; gap: 12px; min-width: 0; font-size: 0.93rem; line-height: 1.35; }
+.yourgame-moment-area a > span > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.yourgame-moment-area a > span > span:first-child { flex: 0 1 auto; min-width: 40%; }
+.yourgame-moment-area a > span > .rounds-muted { flex: 1 1 0; min-width: 0; text-align: right; font-size: 0.78rem; }
+@media (max-width: 760px) {
+  .yourgame-moment-area a > span { flex-wrap: wrap; gap: 0 10px; }
+  .yourgame-moment-area a > span > span { white-space: normal; }
+  .yourgame-moment-area a > span > .rounds-muted { flex-basis: 100%; text-align: left; }
+}
+.yourgame-moments-more { grid-column: 1 / -1; justify-self: start; margin-top: 4px; }
+@media (max-width: 760px) { .yourgame-moments { grid-template-columns: minmax(0, 1fr); } }
+.rounds-shot-moment { width: 1%; white-space: nowrap; padding-left: 10px; }
+.rounds-keyshot-area { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--rounds-muted); }
+.rounds-caddie-result { white-space: nowrap; }
+.rounds-caddie-list { font-size: 0.88rem; }
+.rounds-caddie-verdict { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 28px; margin: 12px 0 0; font-size: 1.05rem; color: var(--rounds-text); }
+.rounds-caddie-verdict strong { font-variant-numeric: tabular-nums; }
+.rounds-caddie-verdict > span:last-child { font-weight: 600; }
+.rounds-caddie .rounds-caddie-list { margin: 0; }
+.rounds-caddie-jump { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.3); text-underline-offset: 3px; }
+.rounds-caddie-jump:hover { text-decoration-color: currentColor; }
+.rounds-hole-caddie { margin: 10px 0 0; font-size: 0.9rem; color: var(--rounds-muted); }

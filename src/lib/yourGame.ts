@@ -1,4 +1,4 @@
-import { scoredShots, type RoundShot, type RoundSummary, type ShotCategory } from './roundHistory'
+import { scoredShots, tourExpectedStrokes, type RoundShot, type RoundSummary, type ShotCategory } from './roundHistory'
 import { buildPuttingProfile, profilePutts, PUTT_SKILLS, summarizeLine, summarizePace, summarizeRead, type PuttSkill, type SkillSummary } from './puttingProfile'
 
 /**
@@ -78,12 +78,27 @@ export type VsNormalRow = Readonly<{
 /** One of the four strokes-gained categories, per round vs the tour (null with no shots). */
 export type CategoryRow = Readonly<{ id: ShotCategory; label: string; perRound: number | null; shots: number; href?: string }>
 
+/** One slab of a stack column: a part of the area, in strokes per round vs the tour. */
+export type StackSlice = Readonly<{ label: string; shots: number; perRound: number }>
+/** One column of the stacked chart: an area of the game, split into its parts. The parts add up to `total`. */
+export type StackColumn = Readonly<{ id: ShotCategory; label: string; total: number | null; shots: number; slices: StackSlice[]; href?: string }>
+
+/** One shot worth remembering, with the round it came from. */
+export type Moment = Readonly<{ roundId: number; courseName: string; playedAt: string | null; shot: RoundShot }>
+/** The best (or worst) few shots of one area. */
+export type MomentBucket = Readonly<{ category: ShotCategory; moments: Moment[] }>
+/** Each area keeps this many; the page shows three and opens to all five. */
+const MOMENTS_PER_AREA = 5
+const MOMENT_AREAS: readonly ShotCategory[] = ['off-the-tee', 'approach', 'around-green', 'putting']
+
 export type YourGame = Readonly<{
   rounds: number
   holes: number
   courses: string[]
   /** Off the tee, Approach, Around the green, Putting. Putting is real putts only, as on the Putting page. */
   categories: CategoryRow[]
+  /** The same four areas, each split into its parts, for the stacked chart. */
+  stack: StackColumn[]
   /** Your average non-tee, non-putt shot vs the tour. */
   typical: number | null
   leaks: Segment[]
@@ -93,6 +108,9 @@ export type YourGame = Readonly<{
   /** Gimmes (conceded putts) across the rounds: counted in the score, not in putting. */
   gimmes: number
   /** The latest round against every round before it, or null with nothing to compare. */
+  /** The best and worst single shots across these rounds, best and worst first. */
+  heroes: MomentBucket[]
+  carnage: MomentBucket[]
   vsNormal: Readonly<{ courseName: string; playedAt: string | null; normalHoles: number; rows: VsNormalRow[] }> | null
 }>
 
@@ -109,6 +127,11 @@ const isGreenFinish = (shot: RoundShot) => shot.holed || shot.endLie === 'green'
 const fromRough = (shot: RoundShot) => shot.startLie === 'rough' || shot.startLie === 'deep-rough'
 
 
+const PUTT_PART_LABEL: Record<PuttSkill, string> = { read: 'Read', line: 'Start line', pace: 'Pace' }
+/** Approach parts for the stacked chart: from just outside the short game, in 50s. */
+const APPROACH_PARTS: ReadonlyArray<readonly [string, number, number | null]> = [
+  ['50–100 yd', 0, 100], ['100–150 yd', 100, 150], ['150–200 yd', 150, 200], ['200+ yd', 200, null],
+]
 const PUTT_SKILL_LABEL: Record<PuttSkill, string> = { read: 'Putting: read', line: 'Putting: start line', pace: 'Putting: pace' }
 
 const feetAndInches = (feet: number) => {
@@ -233,6 +256,63 @@ export const buildYourGame = (allRounds: readonly RoundSummary[]): YourGame => {
     { id: 'putting', label: 'Putting', perRound: puttingProfile.sgPer18, shots: puttingProfile.putts.length, href: '/game/putting' },
   ]
 
+  // The stacked chart: each area split into parts that add up to its total.
+  const slice = (label: string, shots: readonly { sg: number | null }[], factor = perRoundFactor): StackSlice | null =>
+    shots.length ? { label, shots: shots.length, perRound: shots.reduce((sum, shot) => sum + (shot.sg ?? 0), 0) * factor } : null
+  const puttFactor = puttingProfile.holes > 0 ? 18 / puttingProfile.holes : 0
+  const puttLengths: ReadonlyArray<readonly [string, number, number | null]> = [
+    ['Under 10 ft', 0, 10], ['10–15 ft', 10, 15], ['15–25 ft', 15, 25], ['25–35 ft', 25, 35], ['35–50 ft', 35, 50], ['50 ft +', 50, null],
+  ]
+  // Tee shots, split so the column has parts like the others. The lie's cost is what the tour
+  // expects from where the ball finished against the fairway at the same distance; the rest of
+  // the shot's strokes gained is distance. The three add up to the tee total.
+  const lieCost = (shot: RoundShot) => (shot.endLie === 'holed' || shot.endLie === 'fairway' || shot.endLie === 'fringe' || shot.endLie === 'green'
+    ? 0 : tourExpectedStrokes('fairway', shot.endYds) - tourExpectedStrokes(shot.endLie, shot.endYds))
+  const inRough = (shot: RoundShot) => shot.endLie === 'rough' || shot.endLie === 'deep-rough'
+  // A penalised tee shot is a write-off: its whole cost is the Penalties part, none of it length or lie.
+  const penalised = (shot: RoundShot) => (shot.penaltyStrokes ?? 0) > 0
+  const cleanTee = teeShots.filter((shot) => !penalised(shot))
+  const roughTee = cleanTee.filter((shot) => inRough(shot) && lieCost(shot) !== 0)
+  const troubleTee = cleanTee.filter((shot) => !inRough(shot) && lieCost(shot) !== 0)
+  const part = (label: string, shots: number, strokes: number): StackSlice | null =>
+    shots ? { label, shots, perRound: strokes * perRoundFactor } : null
+  const sumOf = (shots: readonly RoundShot[], value: (shot: RoundShot) => number) => shots.reduce((sum, shot) => sum + value(shot), 0)
+  const teeParts = [
+    part('Length vs tour', cleanTee.length, sumOf(cleanTee, (shot) => (shot.sg as number) - lieCost(shot))),
+    part('In the rough', roughTee.length, sumOf(roughTee, lieCost)),
+    part('Sand and trouble', troubleTee.length, sumOf(troubleTee, lieCost)),
+    slice('Penalties', teeShots.filter(penalised)),
+  ]
+  // Putting splits into Read, Line and Pace (Brian, 7 Dec), the same three as the Putting page;
+  // they add up to the putting total. By length only until there are enough putts to split.
+  const skillStrokes = puttingProfile.skillStrokes
+  const puttSkillParts: StackSlice[] | null = skillStrokes
+    ? PUTT_SKILLS.map((skill) => ({ label: PUTT_PART_LABEL[skill], shots: puttingProfile.putts.length, perRound: skillStrokes[skill] }))
+    : null
+  const aroundGreen = allShots.filter((shot) => shot.category === 'around-green')
+  const kept = (slices: readonly (StackSlice | null)[]) => slices.filter((s): s is StackSlice => s != null)
+  const stackSlices: Record<ShotCategory, StackSlice[]> = {
+    'off-the-tee': kept(teeParts),
+    // Fewer, bigger parts than the table below, so the column isn't cut into slivers.
+    approach: kept([
+      ...APPROACH_PARTS.map(([label, from, to]) => slice(label, allShots.filter((shot) =>
+        shot.category === 'approach' && !penalised(shot) && (shot.startYds ?? -1) >= from && (to == null || (shot.startYds ?? Infinity) < to)))),
+      slice('Penalties', allShots.filter((shot) => shot.category === 'approach' && penalised(shot))),
+    ]),
+    // 50 yd and in, split by the lie the shot started from.
+    'around-green': kept([
+      slice('From the fairway', aroundGreen.filter((shot) => shot.startLie === 'fairway' || shot.startLie === 'fringe')),
+      slice('From the rough', aroundGreen.filter(fromRough)),
+      slice('From the sand', aroundGreen.filter((shot) => shot.startLie === 'sand')),
+      slice('Other lies', aroundGreen.filter((shot) => !['fairway', 'fringe', 'rough', 'deep-rough', 'sand'].includes(shot.startLie))),
+    ]),
+    putting: puttSkillParts ?? kept(puttLengths.map(([label, from, to]) => slice(label, puttingProfile.putts.filter((putt) =>
+      putt.lengthFt >= from && (to == null || putt.lengthFt < to)), puttFactor))),
+  }
+  const stack: StackColumn[] = categories.map((category) => ({
+    id: category.id, label: category.label, total: category.perRound, shots: category.shots, slices: stackSlices[category.id], href: category.href,
+  }))
+
   const segments = [teeSegment, ...rungSegments, roughSegment, sandSegment, ...puttSegments].filter((s): s is Segment => s != null)
   const leaks = segments.filter((s) => s.perRound <= -LEAK_THRESHOLD).sort((a, b) => a.perRound - b.perRound).slice(0, 3)
   const strengths = segments.filter((s) => s.perRound >= LEAK_THRESHOLD).sort((a, b) => b.perRound - a.perRound).slice(0, 3)
@@ -304,17 +384,35 @@ export const buildYourGame = (allRounds: readonly RoundSummary[]): YourGame => {
     }
   }
 
+  // Hero shots and Carnage: single shots, the same bars as a round's own page.
+  const everyShot: Moment[] = rounds.flatMap((round) => [...shotsOf(round).filter((shot) => !shot.isPutt), ...realPutts(round)]
+    .map((shot) => ({ roundId: round.roundId, courseName: round.courseName, playedAt: round.playedAt, shot })))
+  // By area, no bar (Brian, 7 Dec): one flat bar can't be fair to every shot, since a putt can
+  // gain a stroke and no drive gains even half. The best and worst few of each area instead, so
+  // both lists always cover the bag, from the first round on.
+  const bySg = (a: Moment, b: Moment) => (b.shot.sg as number) - (a.shot.sg as number)
+  const buckets = (keep: (sg: number) => boolean, order: (a: Moment, b: Moment) => number): MomentBucket[] =>
+    MOMENT_AREAS.map((category) => ({
+      category,
+      moments: everyShot.filter((moment) => moment.shot.category === category && keep(moment.shot.sg as number)).sort(order).slice(0, MOMENTS_PER_AREA),
+    }))
+  const heroes = buckets((sg) => sg > 0, bySg)
+  const carnage = buckets((sg) => sg < 0, (a, b) => bySg(b, a))
+
   return {
     rounds: rounds.length,
     holes,
     courses: [...new Set(rounds.map((round) => round.courseName))],
     categories,
+    stack,
     typical,
     leaks,
     strengths,
     ladder,
     putting,
     gimmes,
+    heroes,
+    carnage,
     vsNormal,
   }
 }

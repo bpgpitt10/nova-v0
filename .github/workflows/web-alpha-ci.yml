@@ -144,6 +144,10 @@ jobs:
 
       - name: Your game (where you lose strokes) from real rounds
         run: node tools/test-your-game.mjs
+      - name: Round penalties
+        run: node tools/test-round-penalties.mjs
+      - name: Round auto putt
+        run: node tools/test-round-autoputt.mjs
       - name: Putting profile (real putts, pace and line)
         run: node tools/test-putting-profile.mjs
       - name: Round window (last 6 months, last 5, last 15, all)
