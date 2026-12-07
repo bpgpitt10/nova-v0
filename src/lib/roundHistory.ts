@@ -400,6 +400,7 @@ const buildHole = (
   // nearer the hole (water). Those holes used to be thrown out as "shots that don't follow on":
   // 18 of 22 penalties in five weeks, so the worst holes were missing from the stats.
   const penaltyAfter = new Map<RoundShotRecord, { kind: 're-hit' | 'drop'; next: RoundShotRecord }>()
+  const givenFinishes = new Set<RoundShotRecord>()
   const cup = ordered.find((record) => record.isHoled)?.end ?? null
   let broken = false
   for (const record of ordered) {
@@ -410,7 +411,12 @@ const buildHole = (
       // GSPro's auto putt writes each putt as a record that goes nowhere, at the ball: a two-putt
       // is two identical records. That is not a doubled shot (Neil, 7 Dec: every auto two-putt hole
       // was thrown out, leaving "6 random holes" of 18).
-      const copied = samePoint(previous.start, record.start) && samePoint(previous.end, record.end) && !isAutoPuttRecord(record)
+      const identical = samePoint(previous.start, record.start) && samePoint(previous.end, record.end)
+      // The other way GSPro gives a putt: after a stroked putt it writes the same record again,
+      // marked holed (Neil's Pebble Beach, 3 Dec: a putt left 12 ft, then its copy "holed").
+      const givenFinish = identical && record.isHoled && !previous.isHoled && lieFromSurface(record.startSurface) === 'green'
+      if (givenFinish) givenFinishes.add(record)
+      const copied = identical && !isAutoPuttRecord(record) && !givenFinish
       const skippedOne = record.holeShot === previous.holeShot + 2
       // A re-hit after a ball that finished in play (fairway, fringe, green) is the player choosing
       // to hit again, usually testing (Shinnecock, 21 Nov: chips re-hit from one spot). GSPro charges
@@ -424,7 +430,7 @@ const buildHole = (
         && horizontalMeters(record.start, cup) >= horizontalMeters(previous.end, cup) - DROP_NEARER_TOLERANCE_M
       if (skippedOne && !copied && (reHit || dropped || chained)) {
         penaltyAfter.set(previous, { kind: reHit ? 're-hit' : 'drop', next: record })
-      } else if (!chained || copied) {
+      } else if ((!chained && !givenFinish) || copied) {
         broken = true
         break
       }
@@ -434,13 +440,17 @@ const buildHole = (
 
   const holedRecord = kept.find((record) => record.isHoled) ?? null
   const pin = holedRecord?.end ?? null
-  const startsAtTee = kept[0]?.holeShot === 1 && lieFromSurface(kept[0]?.startSurface ?? null) === 'tee'
+  // Shot 1 is the tee shot whatever turf GSPro says it was hit from: plenty of courses draw their
+  // tee boxes, or their forward tees, as fairway (187 of 1,404 first shots in five weeks; Neil's
+  // Cabot Cliffs lost 15 holes to it). A hole that starts on the green is putting practice.
+  const firstLie = lieFromSurface(kept[0]?.startSurface ?? null)
+  const startsAtTee = kept[0]?.holeShot === 1 && firstLie !== 'green'
   const complete = !broken && holedRecord != null && startsAtTee
 
   const shots: RoundShot[] = []
   let previousEnd: number | null = null
   kept.forEach((record, index) => {
-    const startLie = lieFromSurface(record.startSurface)
+    const startLie = index === 0 && startsAtTee ? 'tee' : lieFromSurface(record.startSurface)
     const isPutt = startLie === 'green'
     const landedLie: ShotLie | 'holed' = record.isHoled ? 'holed' : lieFromSurface(record.endSurface)
     let startYds: number | null = null
@@ -479,7 +489,7 @@ const buildHole = (
       modelBasis: record.modelBasis ?? null,
       isPutt,
       // An auto putt is given, like a gimme: a stroke, not a putt the player made or missed.
-      conceded: record.isGimme || isAutoPuttRecord(record),
+      conceded: record.isGimme || isAutoPuttRecord(record) || givenFinishes.has(record),
       holed: record.isHoled,
       startLie,
       endLie,

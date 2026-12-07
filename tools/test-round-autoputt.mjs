@@ -55,6 +55,21 @@ try {
     shot(1, 3, at(0, 250), FAIRWAY, ball, GREEN), given(1, 4, true),
   ], pars)
   assert.equal(doubled.holes[0].broken, true)
+  // The other way GSPro gives a putt: a stroked putt, then the same record again marked holed.
+  const leave = at(0, 396.5)
+  const firstPutt = shot(1, 3, ball, GREEN, leave, GREEN)
+  const finished = buildRound(901, [...toGreen(1), firstPutt, { ...firstPutt, holeShot: 4, isHoled: true, observedAt: new Date(Date.UTC(2026, 11, 7, 13, 0, 0)).toISOString() }], pars)
+  assert.deepEqual([finished.holes[0].complete, finished.holes[0].strokes, finished.holes[0].putts], [true, 4, 2])
+  assert.deepEqual(finished.holes[0].shots.filter((s) => s.isPutt).map((s) => s.conceded), [false, true], 'the stroked putt is a putt; the finish was given')
+  assert.equal(finished.autoPutt, false)
+
+  // Shot 1 from turf GSPro calls fairway (tee boxes drawn as fairway, forward tees) is still the tee shot.
+  const fairwayTee = buildRound(901, [shot(1, 1, at(0, 0), FAIRWAY, at(0, 250), FAIRWAY), shot(1, 2, at(0, 250), FAIRWAY, ball, GREEN), ...stroked(1, 3)], pars)
+  assert.equal(fairwayTee.holes[0].complete, true)
+  assert.equal(fairwayTee.holes[0].shots[0].startLie, 'tee')
+  assert.equal(fairwayTee.holes[0].shots[0].category, 'off-the-tee')
+  // A "hole" that starts on the green is putting practice.
+  assert.equal(buildRound(901, stroked(1, 1), pars).holes[0].complete, false)
   console.log('round auto putt ok')
 } finally {
   await server.close()
