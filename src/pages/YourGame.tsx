@@ -182,13 +182,19 @@ const momentDay = (playedAt: string | null) => {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
-/** Hero shots or Carnage: five to start, the rest behind "Show all". Each row opens its round. */
-function Moments({ title, kind, moments }: { title: string; kind: 'is-hero' | 'is-carnage'; moments: readonly Moment[] }) {
-  const [all, setAll] = useState(false)
+/** Hero shots or Carnage: five to start, the rest behind the section's one "Show all". Each row opens its round. */
+function Moments({ title, kind, moments, all }: { title: string; kind: 'is-hero' | 'is-carnage'; moments: readonly Moment[]; all: boolean }) {
   const shown = all ? moments : moments.slice(0, MOMENTS_SHOWN)
   return (
     <div className="yourgame-moments-col">
-      <h2 className={kind}>{title}</h2>
+      <h2 className={kind}>
+        <svg aria-hidden="true" className="yourgame-moment-icon" fill="none" height="18" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.7" viewBox="0 0 24 24" width="18">
+          {kind === 'is-hero'
+            ? <path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z" />
+            : <path d="M13.5 2.5L5 13.5h6l-1.5 8L19 10.5h-6z" />}
+        </svg>
+        <span>{title}</span>
+      </h2>
       {moments.length === 0 ? <p className="rounds-muted">None yet in these rounds.</p> : (
         <ol>
           {shown.map((moment) => (
@@ -205,12 +211,24 @@ function Moments({ title, kind, moments }: { title: string; kind: 'is-hero' | 'i
           ))}
         </ol>
       )}
-      {moments.length > MOMENTS_SHOWN ? (
-        <button className="round-window-all" onClick={() => setAll((value) => !value)} type="button">
-          {all ? 'Show fewer' : `Show all ${moments.length}`}
+    </div>
+  )
+}
+
+/** Both lists side by side; one "Show all" opens both, so the columns stay level. */
+function MomentsSection({ heroes, carnage }: { heroes: readonly Moment[]; carnage: readonly Moment[] }) {
+  const [all, setAll] = useState(false)
+  const most = Math.max(heroes.length, carnage.length)
+  return (
+    <section className="rounds-section yourgame-moments" aria-label="Best and worst shots">
+      <Moments all={all} kind="is-hero" moments={heroes} title="Hero shots" />
+      <Moments all={all} kind="is-carnage" moments={carnage} title="Carnage" />
+      {most > MOMENTS_SHOWN ? (
+        <button className="round-window-all yourgame-moments-more" onClick={() => setAll((value) => !value)} type="button">
+          {all ? 'Show fewer' : `Show all ${most}`}
         </button>
       ) : null}
-    </div>
+    </section>
   )
 }
 
@@ -450,10 +468,7 @@ export function YourGame({ rounds, roundWindow, onRoundWindow }: {
           </div>
 
           {game.heroes.length + game.carnage.length > 0 ? (
-            <section className="rounds-section yourgame-moments" aria-label="Best and worst shots">
-              <Moments kind="is-hero" moments={game.heroes} title="Hero shots" />
-              <Moments kind="is-carnage" moments={game.carnage} title="Carnage" />
-            </section>
+            <MomentsSection carnage={game.carnage} heroes={game.heroes} />
           ) : null}
 
           <section className="yourgame-how rounds-muted">
