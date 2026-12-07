@@ -2164,8 +2164,8 @@ button.rounds-count-chip:focus-visible {
 .rounds-shot-moment { width: 1%; white-space: nowrap; padding-left: 10px; }
 .rounds-keyshot-area { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--rounds-muted); }
 .rounds-caddie-result { white-space: nowrap; }
-.rounds-caddie-list { font-size: 1rem; }
-.rounds-caddie-verdict { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 28px; margin: 16px 0 0; font-size: 1.3rem; color: var(--rounds-text); }
+.rounds-caddie-list { font-size: 0.88rem; }
+.rounds-caddie-verdict { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 28px; margin: 12px 0 0; font-size: 1.05rem; color: var(--rounds-text); }
 .rounds-caddie-verdict strong { font-variant-numeric: tabular-nums; }
 .rounds-caddie-verdict > span:last-child { font-weight: 600; }
 .rounds-caddie .rounds-caddie-list { margin: 0; }
