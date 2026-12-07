@@ -1,0 +1,61 @@
+// Auto putt in a round (7 Dec). GSPro writes each auto putt as a record that goes nowhere, at the
+// ball, so a two-putt is two identical records. The rounds code read that as a doubled shot and
+// threw the hole out: a player on auto putt kept "6 random holes" of 18 (the one-putt holes).
+import assert from 'node:assert/strict'
+import { createServer } from 'vite'
+const server = await createServer({ appType: 'custom', logLevel: 'silent', server: { middlewareMode: true } })
+try {
+  const { buildRound } = await server.ssrLoadModule('/src/lib/roundHistory.ts')
+  const YD = 0.9144
+  const TEE = 18, FAIRWAY = 2, GREEN = 5
+  const at = (xYd, zYd) => ({ x: (xYd + 500) * YD, y: 0, z: (zYd + 500) * YD })
+  const cup = at(0, 400)
+  let clock = 0
+  const shot = (holeNumber, holeShot, from, fromLie, to, toLie, extra = {}) => ({
+    roundId: 901, courseKey: 'test_course', holeNumber, holeShot, observedAt: new Date(Date.UTC(2026, 11, 7, 12, 0, clock++)).toISOString(),
+    startSurface: fromLie, endSurface: toLie,
+    distanceToPinYds: Math.hypot(to.x - cup.x, to.z - cup.z) / YD,
+    carryYards: 100, totalYards: 100, spinAxisDegrees: 0, gsproClubIndex: null,
+    isHoled: false, isGimme: false, start: from, end: to, club: null, clubSource: null, clubConfidence: null, recommendedClub: null,
+    ...extra,
+  })
+  const ball = at(1, 396)
+  // GSPro's auto putt: the record sits on the ball, says 0 to the pin, and the last one is holed.
+  const given = (hole, n, holed) => shot(hole, n, ball, GREEN, ball, GREEN, { distanceToPinYds: 0, isHoled: holed, carryYards: 0, totalYards: 0 })
+  const toGreen = (hole) => [shot(hole, 1, at(0, 0), TEE, at(0, 250), FAIRWAY), shot(hole, 2, at(0, 250), FAIRWAY, ball, GREEN)]
+  const stroked = (hole, n) => [shot(hole, n, ball, GREEN, at(0, 399), GREEN), shot(hole, n + 1, at(0, 399), GREEN, cup, GREEN, { isHoled: true })]
+  const pars = { pars: { 1: 4, 2: 4, 3: 4 } }
+
+  // Every hole on auto putt: one given putt, two, and three.
+  const auto = buildRound(901, [
+    ...toGreen(1), given(1, 3, true),
+    ...toGreen(2), given(2, 3, false), given(2, 4, true),
+    ...toGreen(3), given(3, 3, false), given(3, 4, false), given(3, 5, true),
+  ], pars)
+  assert.deepEqual(auto.holes.map((h) => [h.complete, h.broken, h.strokes]), [[true, false, 3], [true, false, 4], [true, false, 5]], 'two- and three-putt holes are kept')
+  assert.equal(auto.autoPutt, true, 'the round is marked auto putt without being told')
+  assert.equal(auto.holes[1].putts, 2)
+  assert.ok(auto.holes.flatMap((h) => h.shots).filter((s) => s.isPutt).every((s) => s.conceded), 'given putts are not made or missed putts')
+  assert.equal(buildRound(901, [...toGreen(2), given(2, 3, false), given(2, 4, true)], pars, { autoPutt: false }).autoPutt, false, "the player's own choice wins")
+
+  // Mostly stroked putts with one hole given: still a putting round.
+  const mixed = buildRound(901, [
+    ...toGreen(1), ...stroked(1, 3),
+    ...toGreen(2), ...stroked(2, 3),
+    ...toGreen(3), given(3, 3, false), given(3, 4, true),
+  ], pars)
+  assert.equal(mixed.autoPutt, false)
+  assert.deepEqual(mixed.holes.map((h) => h.complete), [true, true, true])
+  assert.deepEqual(mixed.holes[0].shots.filter((s) => s.isPutt).map((s) => s.conceded), [false, false])
+
+  // A real shot written twice is still a doubled shot: thrown out, as before.
+  const doubled = buildRound(901, [
+    shot(1, 1, at(0, 0), TEE, at(0, 250), FAIRWAY),
+    shot(1, 2, at(0, 0), TEE, at(0, 250), FAIRWAY),
+    shot(1, 3, at(0, 250), FAIRWAY, ball, GREEN), given(1, 4, true),
+  ], pars)
+  assert.equal(doubled.holes[0].broken, true)
+  console.log('round auto putt ok')
+} finally {
+  await server.close()
+}

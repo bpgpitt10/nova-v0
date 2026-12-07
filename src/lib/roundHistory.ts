@@ -300,6 +300,10 @@ const horizontalMeters = (a: WorldPoint, b: WorldPoint) => Math.hypot(a.x - b.x,
 const samePoint = (a: WorldPoint | null, b: WorldPoint | null) =>
   a != null && b != null && Math.abs(a.x - b.x) < 0.01 && Math.abs(a.z - b.z) < 0.01
 
+/** An auto putt: a record on the green whose start and end are the same point. */
+const isAutoPuttRecord = (record: RoundShotRecord) =>
+  lieFromSurface(record.startSurface) === 'green' && samePoint(record.start, record.end)
+
 const isJunkRecord = (record: RoundShotRecord) =>
   record.start == null ||
   (record.start.x === 0 && record.start.z === 0) ||
@@ -403,7 +407,10 @@ const buildHole = (
     if (previous) {
       const chained = previous.end != null && record.start != null
         && horizontalMeters(previous.end, record.start) <= CHAIN_TOLERANCE_M
-      const copied = samePoint(previous.start, record.start) && samePoint(previous.end, record.end)
+      // GSPro's auto putt writes each putt as a record that goes nowhere, at the ball: a two-putt
+      // is two identical records. That is not a doubled shot (Neil, 7 Dec: every auto two-putt hole
+      // was thrown out, leaving "6 random holes" of 18).
+      const copied = samePoint(previous.start, record.start) && samePoint(previous.end, record.end) && !isAutoPuttRecord(record)
       const skippedOne = record.holeShot === previous.holeShot + 2
       // A re-hit after a ball that finished in play (fairway, fringe, green) is the player choosing
       // to hit again, usually testing (Shinnecock, 21 Nov: chips re-hit from one spot). GSPro charges
@@ -471,7 +478,8 @@ const buildHole = (
       pickExpectedStrokes: record.pickExpectedStrokes ?? null,
       modelBasis: record.modelBasis ?? null,
       isPutt,
-      conceded: record.isGimme,
+      // An auto putt is given, like a gimme: a stroke, not a putt the player made or missed.
+      conceded: record.isGimme || isAutoPuttRecord(record),
       holed: record.isHoled,
       startLie,
       endLie,
@@ -546,8 +554,14 @@ export const buildRound = (
     .map((record) => record.observedAt)
     .filter((value): value is string => Boolean(value))
     .sort()[0] ?? null
-  const autoPutt = flags.autoPutt === true
   const usable = records.filter((record) => !isJunkRecord(record))
+  // Auto putt shows in the records themselves, so the round is marked without the player having
+  // to say so; their own choice on the round's page still wins.
+  // Some rounds mix the two (auto putt switched on part-way): the round is an auto putt round when
+  // more of its putts were given than stroked.
+  const givenPutts = usable.filter(isAutoPuttRecord).length
+  const strokedPutts = usable.filter((record) => lieFromSurface(record.startSurface) === 'green' && !record.isGimme && !isAutoPuttRecord(record)).length
+  const autoPutt = flags.autoPutt ?? givenPutts > strokedPutts
   const byHole = new Map<number, RoundShotRecord[]>()
   usable.forEach((record) => {
     const list = byHole.get(record.holeNumber) ?? []
