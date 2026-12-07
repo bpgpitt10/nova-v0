@@ -756,6 +756,14 @@ const loadContext = async (courseId: CourseId, courseKey: string | null): Promis
       grade: registration.grade, courseName: entry.name } }
   }
   const active = named ?? layouts.find((l) => l.kind === 'main') ?? layouts[0]
+  // A fit worked out on this PC goes on the player's account too, so their rounds can draw the
+  // real hole on any device. Under GSPro's own key when it has one: that is how rounds name the course.
+  if (!usingPublished && !named) {
+    const accountKey = courseKey && sameName(courseKey, key) ? courseKey : key
+    void import('../lib/courseAlignmentStore')
+      .then(({ rememberAlignmentOnAccount }) => rememberAlignmentOnAccount(accountKey, courseId, registration))
+      .catch(() => undefined)
+  }
   return {
     context: {
       courseId,

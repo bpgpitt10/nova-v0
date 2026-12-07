@@ -32,7 +32,7 @@ import {
   type RangeClubNumbers,
   type StoredCourseInfo,
 } from '../lib/roundHistoryData'
-import { loadHoleMap } from '../lib/roundHoleMap'
+import { loadHoleMap, type HoleMapGap } from '../lib/roundHoleMap'
 import { BACKDROP_LABEL, BACKDROPS, isBackdrop, pickBackdrop, type Backdrop } from '../lib/roundBackdrop'
 import type { RoundCountChoice, RoundFlags, RoundShotRecord } from '../lib/roundHistory'
 import './RoundsPage.css'
@@ -1201,7 +1201,7 @@ function RoundDetail({
 
 type MapState =
   | { status: 'loading' }
-  | { status: 'plain'; reason: string }
+  | { status: 'plain'; reason: string; gap: HoleMapGap }
   | { status: 'real'; geometry: CourseHoleGeometry; toLocal: (world: { x: number; z: number }) => CoursePointYds | null; source: string }
 
 function ShotMap({ hole, courseKey, courseName }: { hole: RoundHole; courseKey: string | null; courseName: string }) {
@@ -1218,10 +1218,10 @@ function ShotMap({ hole, courseKey, courseName }: { hole: RoundHole; courseKey: 
         if (cancelled) return
         setState(result.status === 'ready'
           ? { status: 'real', geometry: result.geometry, toLocal: result.toLocal, source: result.source }
-          : { status: 'plain', reason: result.reason })
+          : { status: 'plain', reason: result.reason, gap: result.gap })
       })
       .catch(() => {
-        if (!cancelled) setState({ status: 'plain', reason: 'could not load the course' })
+        if (!cancelled) setState({ status: 'plain', reason: 'could not load the course', gap: 'other' })
       })
     return () => {
       cancelled = true
@@ -1242,10 +1242,19 @@ function ShotMap({ hole, courseKey, courseName }: { hole: RoundHole; courseKey: 
           ? 'Dashed lines are putts.'
           : state.status === 'loading'
             ? 'Loading the hole…'
-            : 'Dashed lines are putts. Load this course to see the real hole.'}
+            : `Dashed lines are putts. ${MAP_GAP_NOTE[state.gap]}`}
       </p>
     </>
   )
+}
+
+/** Why this is the plain map and not the real hole. */
+const MAP_GAP_NOTE: Record<HoleMapGap, string> = {
+  'not-loaded': 'Load this course to see the real hole.',
+  'needs-sim-pc': 'Open this round once on your GSPro PC and the real hole will show here too.',
+  'area-needs-live-caddie': 'Play this course beside Live Caddie once more and the real hole will show on your GSPro PC.',
+  'sim-pc-only': "This course's holes are drawn from GSPro's own course file, so the real hole shows on your GSPro PC only.",
+  other: "The real hole couldn't be drawn for these shots.",
 }
 
 const SURFACE_ORDER: readonly CourseSurfaceKind[] = ['rough', 'deep-rough', 'fairway', 'tee', 'penalty', 'water', 'bunker', 'green']
