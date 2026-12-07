@@ -19,6 +19,7 @@ import {
 } from '../courseGeometry/nativeRegistration'
 import type { CourseHoleGeometry, CoursePointYds } from '../courseGeometry/types'
 import { courseNameMatchScore } from '../courseLoading/courseNameMatch'
+import { saveAccountRegistration } from './courseAlignmentStore'
 
 /**
  * Rounds: draw a round's shots on the real hole when the GSPro course is one
@@ -40,9 +41,12 @@ export type HoleMapContext = {
   source: 'account' | 'package' | 'fitted'
 }
 
+/** Why the real hole can't be drawn, in words the player can act on. */
+export type HoleMapGap = 'not-loaded' | 'needs-sim-pc' | 'area-needs-live-caddie' | 'sim-pc-only' | 'other'
+
 export type HoleMapResult =
   | { status: 'ready'; geometry: CourseHoleGeometry; toLocal: (world: { x: number; z: number }) => CoursePointYds | null; source: HoleMapContext['source'] }
-  | { status: 'unavailable'; reason: string }
+  | { status: 'unavailable'; reason: string; gap: HoleMapGap }
 
 const keyAsName = (key: string) =>
   key.replace(/_gsp$/i, '').replace(/_v\d+$/i, '').replace(/[_-]+/g, ' ')
@@ -99,25 +103,6 @@ const accountRegistration = async (courseKey: string, courseId: string) => {
   const registration = parseNativeRegistration(result.data.registration)
   if (!registration || !sameKey(registration.gsproCourseKey, courseKey) || registration.courseId !== courseId) return null
   return registration
-}
-
-const saveAccountRegistration = async (courseKey: string, courseId: string, registration: NativeRegistration) => {
-  if (!isSupabaseConfigured()) return
-  const user = await getCurrentLooperUser()
-  if (!user) return
-  const client = await getSupabaseClient()
-  // One row, only these columns: the course's name and pars are left as stored.
-  const result = await client.from<unknown>('live_course_info').upsert(
-    {
-      user_id: user.id,
-      course_key: courseKey,
-      course_id: courseId,
-      registration,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: 'user_id,course_key' },
-  )
-  if (result.error) throw new Error(result.error.message)
 }
 
 const packageRegistration = async (courseKey: string, courseId: RegisteredCourseId) => {
@@ -198,15 +183,24 @@ export const loadHoleMap = async (
   holeNumber: number,
   worldPoints: readonly { x: number; z: number }[],
 ): Promise<HoleMapResult> => {
-  if (!courseKey) return { status: 'unavailable', reason: 'no course' }
+  if (!courseKey) return { status: 'unavailable', reason: 'no course', gap: 'other' }
   const context = await holeMapContext(courseKey, courseName)
-  if (!context) return { status: 'unavailable', reason: 'not a loaded course, or not aligned yet' }
-  if (!context.registration.holes[String(holeNumber)]) return { status: 'unavailable', reason: 'hole not aligned' }
+  if (!context) {
+    // A loaded course with no fit yet: the fit needs GSPro's course file, which only the sim PC has.
+    const loadedId = loadedCourseIdFor(courseKey, courseName)
+    if (!loadedId) return { status: 'unavailable', reason: 'not a loaded course', gap: 'not-loaded' }
+    // A map-area course is only ever fitted by Live Caddie, on the sim PC.
+    const area = courseRegistry.find((entry) => entry.id === loadedId)?.packageKind === 'area'
+    return { status: 'unavailable', reason: 'loaded, not aligned yet', gap: area ? 'area-needs-live-caddie' : 'needs-sim-pc' }
+  }
+  if (!context.registration.holes[String(holeNumber)]) return { status: 'unavailable', reason: 'hole not aligned', gap: 'other' }
   let geometry: CourseHoleGeometry
   try {
     geometry = await loadCourseHoleGeometry(context.courseId, holeNumber)
   } catch {
-    return { status: 'unavailable', reason: 'hole geometry not available' }
+    // A map-area course's holes are built from GSPro's course file on the sim PC.
+    const area = courseRegistry.find((entry) => entry.id === context.courseId)?.packageKind === 'area'
+    return { status: 'unavailable', reason: 'hole geometry not available', gap: area ? 'sim-pc-only' : 'other' }
   }
   const toLocal = (world: { x: number; z: number }) =>
     nativeWorldToHoleLocalYds(context.registration, holeNumber, world)
@@ -217,6 +211,6 @@ export const loadHoleMap = async (
       && local[0] >= bounds.minX - ON_MAP_MARGIN_YDS && local[0] <= bounds.maxX + ON_MAP_MARGIN_YDS
       && local[1] >= bounds.minY - ON_MAP_MARGIN_YDS && local[1] <= bounds.maxY + ON_MAP_MARGIN_YDS
   })
-  if (!onMap) return { status: 'unavailable', reason: 'shots fall outside the mapped hole' }
+  if (!onMap) return { status: 'unavailable', reason: 'shots fall outside the mapped hole', gap: 'other' }
   return { status: 'ready', geometry, toLocal, source: context.source }
 }

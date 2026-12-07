@@ -32,22 +32,26 @@ import {
   type RangeClubNumbers,
   type StoredCourseInfo,
 } from '../lib/roundHistoryData'
-import { loadHoleMap } from '../lib/roundHoleMap'
+import { loadHoleMap, type HoleMapGap } from '../lib/roundHoleMap'
 import { BACKDROP_LABEL, BACKDROPS, isBackdrop, pickBackdrop, type Backdrop } from '../lib/roundBackdrop'
 import type { RoundCountChoice, RoundFlags, RoundShotRecord } from '../lib/roundHistory'
 import './RoundsPage.css'
 import { LooperTagline } from '../components/LooperTagline'
 import { YourGame } from './YourGame'
 import { PuttingPage } from './PuttingPage'
-import { defaultRoundWindow, ROUND_WINDOWS, type RoundWindow } from '../lib/roundWindow'
+import { defaultRoundWindow, ROUND_WINDOWS, roundsInWindow, type RoundWindow } from '../lib/roundWindow'
+import { buildYourGame } from '../lib/yourGame'
 import { RoundWindowPills } from '../components/RoundWindowPills'
 import { isMuniCourseKey } from '../muni/muniRounds'
 
 const FULL_ROUNDS_FOR_TRENDS = 5
 /** A shot that lost at least half a stroke is carnage; anything milder just got away. */
 const CARNAGE_SG = -0.5
-/** A hero shot gains at least half a stroke on the tour; short of that, the round's best is a keeper. */
-const HERO_SG = 0.5
+/** The round's verdict on the player's club choices: this far up worked, this far down cost, between is mixed. */
+const CADDIE_VERDICT_SG = 0.3
+/** Hero shots: the round's best from each of these, in this order. */
+const HERO_AREAS: readonly ShotCategory[] = ['off-the-tee', 'approach', 'around-green', 'putting']
+const AREA_TAG: Record<ShotCategory, string> = { 'off-the-tee': 'Tee', approach: 'Approach', 'around-green': 'Around green', putting: 'Putting' }
 
 const navigate = (path: string) => {
   window.history.pushState({}, '', path)
@@ -101,6 +105,29 @@ const paperCostText = (shot: { club: string | null; recommendedClub: string | nu
   return (cost > 0 ? `${cost.toFixed(2)} worse on paper` : `${Math.abs(cost).toFixed(2)} better on paper`) + tag
 }
 
+/**
+ * Caddie vs you, in one scale (Brian, 7 Dec): Looper expected its pick to leave so many strokes
+ * still to play; the player went on to take so many. Positive is fewer than the pick was expected
+ * to need. It includes everything after the shot, the putts too, so one shot is noisy.
+ */
+const caddieOutcome = (shot: RoundShot) =>
+  shot.pickExpectedStrokes != null && shot.strokesAfter != null ? shot.pickExpectedStrokes - shot.strokesAfter : null
+/** A shot this many strokes ahead of the pick's expectation worked; this many behind didn't. */
+const CADDIE_WORKED = 0.25
+const changedClub = (shot: RoundShot) => Boolean(shot.club && shot.recommendedClub && shot.club !== shot.recommendedClub)
+
+function CaddieResult({ shot }: { shot: RoundShot }) {
+  const outcome = caddieOutcome(shot)
+  if (outcome == null) return null
+  return (
+    <span className="rounds-caddie-result">
+      {' → '}pick expected {(shot.pickExpectedStrokes as number).toFixed(1)} more, you took {shot.strokesAfter}
+      {' · '}<span className={tone(outcome)}>{signed(outcome)}</span>
+      {changedClub(shot) ? <>{' · '}{outcome >= CADDIE_WORKED ? 'it worked' : outcome <= -CADDIE_WORKED ? "it didn't" : 'about even'}</> : null}
+    </span>
+  )
+}
+
 /** Long-term caddie-vs-you only counts decisions made on measured numbers. */
 const pricedOnMeasuredModel = (shot: { paperCostStrokes: number | null; modelBasis: string | null }) =>
   shot.paperCostStrokes != null && (shot.modelBasis == null || shot.modelBasis === 'measured')
@@ -120,16 +147,23 @@ const shotFrom = (shot: RoundShot) =>
 
 const shotTo = (shot: RoundShot) => {
   if (shot.endLie === 'holed') return shot.conceded ? 'Holed (gimme)' : 'Holed'
+  // After a penalty the ball is in play from where the next shot was hit.
+  const penalty = shot.penalty === 're-hit' ? 'Penalty: hit again from here' : shot.penalty === 'drop' ? 'Penalty: dropped' : null
+  if (penalty) return `${penalty} · ${distance(shot.endYds, shot.endLie)}`
   return `${distance(shot.endYds, shot.endLie)} · ${LIE_LABEL[shot.endLie]}`
 }
 
 const keyShotHeadline = (shot: RoundShot) => {
-  if (shot.isPutt && shot.holed && !shot.conceded && shot.startYds != null) {
-    return `Hole ${shot.holeNumber} · ${Math.round(shot.startYds * 3)}-ft putt, holed`
+  // The club is named only when it was locked in beside Live Caddie; GSPro's own label is a guess
+  // from the bag mapping, which most players never set (Brian, 7 Dec).
+  const who = shot.clubSource === 'armed' && shot.club ? clubName(shot.club) : `Shot ${shot.number}`
+  if (shot.isPutt && shot.startYds != null) {
+    const feet = (yards: number) => `${Math.max(1, Math.round(yards * 3))} ft`
+    return `Hole ${shot.holeNumber} · ${Math.round(shot.startYds * 3)}-ft putt, ${shot.holed ? 'holed' : `left ${feet(shot.endYds)}`}`
   }
-  if (shot.startYds == null) return `Hole ${shot.holeNumber} · ${clubName(shot.club)}`
+  if (shot.startYds == null) return `Hole ${shot.holeNumber} · ${who}`
   const lie = shot.startLie === 'tee' || shot.startLie === 'fairway' ? '' : ` in ${LIE_LABEL[shot.startLie].toLowerCase()}`
-  return `Hole ${shot.holeNumber} · ${clubName(shot.club)} from ${distance(shot.startYds, shot.startLie)}${lie}`
+  return `Hole ${shot.holeNumber} · ${who} from ${distance(shot.startYds, shot.startLie)}${lie}`
 }
 
 /** Scorecard shape for a finished hole with a known par: circle under par, square over. */
@@ -248,6 +282,17 @@ export default function RoundsPage({ pathname }: { pathname: string }) {
   }, [data, flags, countChoices, deletedIds])
   // Your game and Putting share one choice of rounds; it opens on the last six months (or All, with nothing that recent).
   const roundWindow = useMemo(() => pickedWindow ?? defaultRoundWindow(rounds), [pickedWindow, rounds])
+  // The shots on Your game's Hero shots and Carnage lists, so a round's own shot list can tag them.
+  const momentTags = useMemo(() => {
+    const tags = new Map<string, 'Hero' | 'Carnage'>()
+    if (!rounds.length) return tags
+    const game = buildYourGame(roundsInWindow(rounds, roundWindow, new Date()))
+    const note = (label: 'Hero' | 'Carnage', buckets: typeof game.heroes) => buckets.forEach((bucket) => bucket.moments
+      .forEach((moment) => tags.set(`${moment.roundId}-${moment.shot.holeNumber}-${moment.shot.number}`, label)))
+    note('Hero', game.heroes)
+    note('Carnage', game.carnage)
+    return tags
+  }, [rounds, roundWindow])
   const chooseRoundWindow = useCallback((next: RoundWindow) => {
     setPickedWindow(next)
     try { window.sessionStorage.setItem(ROUND_WINDOW_KEY, next) } catch { /* private window: the choice lasts for this page */ }
@@ -322,6 +367,7 @@ export default function RoundsPage({ pathname }: { pathname: string }) {
         ) : null}
         {data.status === 'ready' && selected ? (
           <RoundDetail
+            momentTags={momentTags}
             course={selected.courseKey ? data.courses[selected.courseKey] ?? null : null}
             onBackdrop={(backdrop) => selected.courseKey && chooseBackdrop(selected.courseKey, backdrop)}
             scene={scene}
@@ -682,8 +728,10 @@ function RoundDetail({
   manageError,
   scene,
   onBackdrop,
+  momentTags,
 }: {
   round: RoundSummary
+  momentTags: ReadonlyMap<string, 'Hero' | 'Carnage'>
   course: StoredCourseInfo | null
   onAutoPutt: (value: boolean) => void
   onCountState: (state: RoundCountChoice | null) => void
@@ -695,16 +743,31 @@ function RoundDetail({
   const scoredHoles = round.holes.filter((hole) => hole.complete)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const [selectedHole, setSelectedHole] = useState<number | null>(null)
+  // A link to one shot (Your game's hero shots and carnage, Putting's list) names its hole: open on it.
+  const linkedHole = useMemo(() => {
+    const value = Number(new URLSearchParams(window.location.search).get('hole'))
+    return Number.isInteger(value) && round.holes.some((hole) => hole.holeNumber === value) ? value : null
+  }, [round])
+  const [selectedHole, setSelectedHole] = useState<number | null>(linkedHole)
+  // In-app links keep the scroll position of the page they came from, which left the round open at
+  // its foot. Land on the linked hole, or at the top of the round.
+  useEffect(() => {
+    if (linkedHole != null) document.getElementById('rounds-hole-panel')?.scrollIntoView({ block: 'start' })
+    else window.scrollTo(0, 0)
+  }, [round.roundId, linkedHole])
   const [focus, setFocus] = useState<ShotCategory | null>(null)
   const worstHole = [...scoredHoles].sort((a, b) => (a.sg ?? 0) - (b.sg ?? 0))[0]
   const holeNumber = selectedHole ?? worstHole?.holeNumber ?? round.holes[0]?.holeNumber ?? null
   const hole = round.holes.find((entry) => entry.holeNumber === holeNumber) ?? null
-  const { best: bestTwo, worst: worstTwo } = keyShots(round, 2, 2)
-  // Hero shots are truly great ones (+0.5 or better against the tour). With
-  // none, the round's single best shot shows as a keeper; no filler beyond that.
-  const heroes = bestTwo.filter((shot) => (shot.sg ?? 0) >= HERO_SG)
-  const best = heroes.length ? heroes : bestTwo.slice(0, 1)
+  const { worst: worstTwo } = keyShots(round, 2, 2)
+  // Hero shots (Brian, 7 Dec): the round's best shot from each area, the same idea as Your game's
+  // lists. One flat bar can't be fair to every shot: a putt can gain a stroke, no drive gains half.
+  const heroes = HERO_AREAS
+    .map((category) => scoredShots(round)
+      .filter((shot) => shot.category === category && !shot.conceded && (shot.sg ?? 0) > 0)
+      .sort((a, b) => (b.sg ?? 0) - (a.sg ?? 0))[0])
+    .filter((shot): shot is RoundShot => shot != null)
+  const best = heroes
   // A second bad shot only earns a place if it really hurt.
   const worst = worstTwo.filter((shot, index) => index === 0 || (shot.sg ?? 0) <= CARNAGE_SG)
   const shots = scoredShots(round)
@@ -739,7 +802,7 @@ function RoundDetail({
     'off-the-tee': `${cats['off-the-tee'].shots} tee shots${round.fir.of > 0 ? `, ${round.fir.hit}/${round.fir.of} fairways` : ''}.`,
     approach: `${cats.approach.shots} shots${round.gir.of > 0 ? `, ${round.gir.hit}/${round.gir.of} greens in regulation` : ''}.`,
     'around-green': aroundGreen.length > 0
-      ? `${aroundGreen.length} shots inside 30 yd; up and down ${upAndDowns} of ${aroundGreen.length}.`
+      ? `${aroundGreen.length} shots inside 50 yd; up and down ${upAndDowns} of ${aroundGreen.length}.`
       : 'No shots from just off the green.',
     putting: round.autoPutt
       ? 'Auto putt was on, so putting is left out.'
@@ -894,12 +957,12 @@ function RoundDetail({
       {best.length + worst.length > 0 ? (
         <section className="rounds-keyshots" aria-label="Key shots">
           {[
-            { label: heroes.length ? 'Hero shots' : 'Keepers', shots: best },
+            { label: 'Hero shots', shots: best },
             // Voice guide: light ragging is fine, hype isn't. "Carnage" only for a real blow-up.
             { label: (worst[0]?.sg ?? 0) <= CARNAGE_SG ? 'Carnage' : 'Got away', shots: worst },
           ].filter((line) => line.shots.length > 0).map((line) => (
             <div className="rounds-keyline" key={line.label}>
-              <span className={`rounds-keyline-label ${line.label === 'Hero shots' || line.label === 'Keepers' ? 'is-hero' : 'is-carnage'}`}>{line.label}</span>
+              <span className={`rounds-keyline-label ${line.label === 'Hero shots' ? 'is-hero' : 'is-carnage'}`}>{line.label}</span>
               <div className="rounds-keyline-shots">
                 {line.shots.map((shot) => (
                   <button
@@ -911,6 +974,7 @@ function RoundDetail({
                     }}
                     type="button"
                   >
+                    {shot.category ? <span className="rounds-keyshot-area">{AREA_TAG[shot.category]}</span> : null}
                     <strong className={tone(shot.sg)}>{shot.sg != null ? signed(shot.sg) : '–'}</strong>
                     <span>{keyShotHeadline(shot)}</span>
                   </button>
@@ -1016,6 +1080,13 @@ function RoundDetail({
                               <span className={`rounds-sgnum ${tone(shot.sg)}`}>{shot.sg != null ? signed(shot.sg) : '–'}</span>
                             </span>
                           </td>
+                          <td className="rounds-shot-moment">{(() => {
+                            // Tagged when it is one of this round's, or on Your game's lists.
+                            const tag = heroes.includes(shot) ? 'Hero'
+                              : !shot.conceded && (shot.sg ?? 0) <= CARNAGE_SG ? 'Carnage'
+                                : momentTags.get(`${round.roundId}-${shot.holeNumber}-${shot.number}`)
+                            return tag ? <span className={`putting-moment-tag ${tag === 'Hero' ? 'is-hero' : 'is-carnage'}`}>{tag}</span> : null
+                          })()}</td>
                         </tr>
                       )
                     })}
@@ -1023,39 +1094,84 @@ function RoundDetail({
                 </table>
               </div>
             </div>
-            <div className="rounds-card is-dashed">
-              <strong>Caddie vs you</strong>
-              {liveCaddieShots.length > 0 ? (
-                <>
+            {/* This hole only; the whole round's list is its own section further down. */}
+            {liveCaddieShots.length > 0 ? (
+              <div className="rounds-card is-dashed">
+                <strong>Caddie vs you · hole {hole.holeNumber}</strong>
+                {liveCaddieShots.some((shot) => shot.holeNumber === hole.holeNumber) ? (
                   <ul className="rounds-caddie-list">
-                    {liveCaddieShots.slice(0, 6).map((shot) => (
-                      <li key={`${shot.holeNumber}-${shot.number}`}>
-                        Hole {shot.holeNumber}, shot {shot.number}: Looper said {clubName(shot.recommendedClub)}, you hit {clubName(shot.club)}
+                    {liveCaddieShots.filter((shot) => shot.holeNumber === hole.holeNumber).map((shot) => (
+                      <li key={shot.number}>
+                        Shot {shot.number}: Looper said {clubName(shot.recommendedClub)}, you hit {clubName(shot.club)}
                         {paperCostText(shot) ? <span className="rounds-muted"> · {paperCostText(shot)}</span> : null}
+                        <CaddieResult shot={shot} />
                       </li>
                     ))}
                   </ul>
-                  {liveCaddieShots.some((shot) => shot.paperCostStrokes != null) ? (
-                    <p className="rounds-muted">
-                      On paper: what Looper's model expected the club change to cost or save before the swing, in strokes.
-                      {(() => {
-                        const priced = liveCaddieShots.filter(pricedOnMeasuredModel)
-                        const total = priced.reduce((sum, shot) => sum + (shot.paperCostStrokes ?? 0), 0)
-                        const unpriced = liveCaddieShots.filter((shot) => shot.paperCostStrokes != null && !pricedOnMeasuredModel(shot)).length
-                        return (priced.length > 1 ? ` Over ${priced.length} shots: ${total > 0 ? '+' : ''}${total.toFixed(2)}.` : '')
-                          + (unpriced > 0 ? ` ${unpriced} starting-bag ${unpriced === 1 ? 'decision is' : 'decisions are'} shown but not counted.` : '')
-                      })()}
-                    </p>
-                  ) : (
-                    <p className="rounds-muted">What each choice cost or saved on paper shows for rounds armed from 6 Nov on.</p>
-                  )}
-                </>
-              ) : (
-                <p className="rounds-muted">On Live Caddie rounds each shot shows Looper’s pick, whether you took it, and what the difference cost or saved. This round was played without Live Caddie.</p>
-              )}
-            </div>
+                ) : <p className="rounds-muted">No Looper pick was saved on this hole.</p>}
+              </div>
+            ) : null}
           </div>
         </section>
+      ) : null}
+
+      {liveCaddieShots.length > 0 ? (
+      <section className="rounds-section rounds-caddie" aria-label="Caddie vs you">
+        <div className="rounds-section-head">
+          <h2>Caddie vs you</h2>
+          <span className="rounds-muted">The whole round. Tap a shot to open its hole.</span>
+        </div>
+        {liveCaddieShots.length > 0 ? (
+          <>
+            <ul className="rounds-caddie-list">
+              {liveCaddieShots.slice(0, 6).map((shot) => (
+                <li key={`${shot.holeNumber}-${shot.number}`}>
+                  <button
+                    className="rounds-caddie-jump"
+                    onClick={() => {
+                      setSelectedHole(shot.holeNumber)
+                      document.getElementById('rounds-hole-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                    }}
+                    type="button"
+                  >Hole {shot.holeNumber}, shot {shot.number}</button>: Looper said {clubName(shot.recommendedClub)}, you hit {clubName(shot.club)}
+                  {paperCostText(shot) ? <span className="rounds-muted"> · {paperCostText(shot)}</span> : null}
+                  <CaddieResult shot={shot} />
+                </li>
+              ))}
+            </ul>
+            {liveCaddieShots.some((shot) => shot.paperCostStrokes != null) ? (() => {
+              // One short line (Brian, 7 Dec): what the choices looked like on paper, how they turned
+              // out against what the picks were expected to do, and a verdict.
+              const priced = liveCaddieShots.filter(pricedOnMeasuredModel)
+              const total = priced.reduce((sum, shot) => sum + (shot.paperCostStrokes ?? 0), 0)
+              // The result counts the shots where the player went against the pick, and only when every
+              // one of them has both halves, so the two numbers cover the same shots.
+              const changed = priced.filter(changedClub)
+              const played = changed.filter((shot) => caddieOutcome(shot) != null)
+              const actual = played.reduce((sum, shot) => sum + (caddieOutcome(shot) ?? 0), 0)
+              const unpriced = liveCaddieShots.filter((shot) => shot.paperCostStrokes != null && !pricedOnMeasuredModel(shot)).length
+              const paper = Math.abs(total) < 0.005 ? 'even' : `${Math.abs(total).toFixed(2)} ${total > 0 ? 'worse' : 'better'}`
+              const verdict = actual >= CADDIE_VERDICT_SG ? 'Your choices worked.' : actual <= -CADDIE_VERDICT_SG ? 'They cost you.' : 'A mixed bag.'
+              return (
+                <>
+                  {changed.length > 0 && played.length === changed.length ? (
+                    <p className="rounds-caddie-verdict" title="On paper: what Looper expected your club changes to cost or save before the swing. Result: the strokes Looper expected its picks to leave, less the strokes you went on to take, on the shots where you went your own way.">
+                      <span>Club choices <strong>{paper}</strong> on paper</span>
+                      <span>Result <strong className={tone(actual)}>{signed(actual)}</strong></span>
+                      <span>{verdict}</span>
+                    </p>
+                  ) : null}
+                  {unpriced > 0 ? (
+                    <p className="rounds-muted rounds-small">{unpriced} starting-bag {unpriced === 1 ? 'decision is' : 'decisions are'} shown but not counted.</p>
+                  ) : null}
+                </>
+              )
+            })() : (
+              <p className="rounds-muted">What each choice cost or saved on paper shows for rounds armed from 6 Nov on.</p>
+            )}
+          </>
+        ) : null}
+      </section>
       ) : null}
 
       <ClubsVsRange round={round} />
@@ -1087,7 +1203,7 @@ function RoundDetail({
 
 type MapState =
   | { status: 'loading' }
-  | { status: 'plain'; reason: string }
+  | { status: 'plain'; reason: string; gap: HoleMapGap }
   | { status: 'real'; geometry: CourseHoleGeometry; toLocal: (world: { x: number; z: number }) => CoursePointYds | null; source: string }
 
 function ShotMap({ hole, courseKey, courseName }: { hole: RoundHole; courseKey: string | null; courseName: string }) {
@@ -1106,10 +1222,10 @@ function ShotMap({ hole, courseKey, courseName }: { hole: RoundHole; courseKey: 
         if (cancelled) return
         setState(result.status === 'ready'
           ? { status: 'real', geometry: result.geometry, toLocal: result.toLocal, source: result.source }
-          : { status: 'plain', reason: result.reason })
+          : { status: 'plain', reason: result.reason, gap: result.gap })
       })
       .catch(() => {
-        if (!cancelled) setState({ status: 'plain', reason: 'could not load the course' })
+        if (!cancelled) setState({ status: 'plain', reason: 'could not load the course', gap: 'other' })
       })
     return () => {
       cancelled = true
@@ -1130,10 +1246,19 @@ function ShotMap({ hole, courseKey, courseName }: { hole: RoundHole; courseKey: 
           ? 'Dashed lines are putts.'
           : shown.status === 'loading'
             ? 'Loading the hole…'
-            : 'Dashed lines are putts. Load this course to see the real hole.'}
+            : `Dashed lines are putts. ${MAP_GAP_NOTE[state.gap]}`}
       </p>
     </>
   )
+}
+
+/** Why this is the plain map and not the real hole. */
+const MAP_GAP_NOTE: Record<HoleMapGap, string> = {
+  'not-loaded': 'Load this course to see the real hole.',
+  'needs-sim-pc': 'Open this round once on your GSPro PC and the real hole will show here too.',
+  'area-needs-live-caddie': 'Play this course beside Live Caddie once more and the real hole will show on your GSPro PC.',
+  'sim-pc-only': "This course's holes are drawn from GSPro's own course file, so the real hole shows on your GSPro PC only.",
+  other: "The real hole couldn't be drawn for these shots.",
 }
 
 const SURFACE_ORDER: readonly CourseSurfaceKind[] = ['rough', 'deep-rough', 'fairway', 'tee', 'penalty', 'water', 'bunker', 'green']

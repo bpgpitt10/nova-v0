@@ -730,8 +730,14 @@ export const evaluateAimLab = (
     }
 
     // GSPro's own word for the lie: when it says the ball is on a playable lie, mapped trees at that spot are the map's mistake.
-    const ballOnPlayableLie = PLAYABLE_LIES.has((environment.surfaceOverride ?? '').trim().toLowerCase())
-    const ballOnFairway = (environment.surfaceOverride ?? '').trim().toLowerCase() === 'fairway'
+    // When GSPro gives no lie at all (about 1 shot in 13 off the tee and green, Dec 2026), the map's own
+    // read of the spot stands in. With nothing, trees beside the hole counted in full even from the
+    // middle of a fairway, and the clubs that reach lost about 0.4 strokes to a layup.
+    // Ground the map can't name either is treated as rough here, as it already is when a shot lands on it.
+    const mapLie = ballSurface.trim().toLowerCase()
+    const lieForTrees = !environment.surfaceOverride?.trim() && mapLie === 'unknown' ? 'rough' : mapLie
+    const ballOnPlayableLie = PLAYABLE_LIES.has(lieForTrees)
+    const ballOnFairway = lieForTrees === 'fairway'
     const evaluateLine = (aimOffsetYds: number, keepOneIn?: number): AimCandidateEvaluation => {
       const aimPoint = aimPointAtOffset(ball, planningTarget, aimOffsetYds)
       const empiricalAllShots = evaluateEmpiricalAimDistribution(

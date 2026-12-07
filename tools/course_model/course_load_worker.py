@@ -152,6 +152,107 @@ def crosswalk_keys_for_outline(request: dict, course_name: str, key: str) -> lis
     return keys
 
 
+# GSPro's own course names (players' installed-course lists, public.gspro_library), compared the
+# way the site does (src/courseGeometry/gsproCourseNames.ts): exact names only, in the same place.
+PLACE_ABBREVIATIONS = {
+    'al': 'alabama', 'ak': 'alaska', 'az': 'arizona', 'ar': 'arkansas', 'ca': 'california', 'co': 'colorado',
+    'ct': 'connecticut', 'de': 'delaware', 'fl': 'florida', 'ga': 'georgia', 'hi': 'hawaii', 'id': 'idaho',
+    'il': 'illinois', 'in': 'indiana', 'ia': 'iowa', 'ks': 'kansas', 'ky': 'kentucky', 'la': 'louisiana',
+    'me': 'maine', 'md': 'maryland', 'ma': 'massachusetts', 'mi': 'michigan', 'mn': 'minnesota',
+    'ms': 'mississippi', 'mo': 'missouri', 'mt': 'montana', 'ne': 'nebraska', 'nv': 'nevada',
+    'nh': 'new hampshire', 'nj': 'new jersey', 'nm': 'new mexico', 'ny': 'new york', 'nc': 'north carolina',
+    'nd': 'north dakota', 'oh': 'ohio', 'ok': 'oklahoma', 'or': 'oregon', 'pa': 'pennsylvania',
+    'ri': 'rhode island', 'sc': 'south carolina', 'sd': 'south dakota', 'tn': 'tennessee', 'tx': 'texas',
+    'ut': 'utah', 'vt': 'vermont', 'va': 'virginia', 'wa': 'washington', 'wv': 'west virginia',
+    'wi': 'wisconsin', 'wy': 'wyoming', 'dc': 'district of columbia',
+    'on': 'ontario', 'bc': 'british columbia', 'ab': 'alberta', 'qc': 'quebec', 'ns': 'nova scotia',
+    'nb': 'new brunswick', 'mb': 'manitoba', 'sk': 'saskatchewan', 'pe': 'prince edward island',
+    'nl': 'newfoundland and labrador',
+}
+PLACE_FILLER = {'usa', 'us', 'united', 'states', 'america', 'of', 'the', 'and', 'canada', 'uk', 'kingdom',
+                'county', 'island'}
+
+
+def gspro_name(value: str) -> str:
+    """Normalized the way the site's course catalog normalizes names."""
+    return re.sub(r'[^a-z0-9]+', ' ', (value or '').strip().lower().replace('&', 'and')).strip()
+
+
+def place_words(location: str | None) -> set[str]:
+    words: set[str] = set()
+    for part in (location or '').split(','):
+        normalized = gspro_name(part)
+        if not normalized:
+            continue
+        for word in PLACE_ABBREVIATIONS.get(normalized, normalized).split(' '):
+            if len(word) > 1 and word not in PLACE_FILLER:
+                words.add(word)
+    return words
+
+
+def same_place(a: str | None, b: str | None) -> bool:
+    """False only when both places are known and share no word."""
+    left, right = place_words(a), place_words(b)
+    return not left or not right or bool(left & right)
+
+
+def library_keys_for_name(rows: list[dict], names: list[str], location: str | None) -> list[str]:
+    """GSPro keys whose GSPro name is exactly one of the loaded course's names, in the same place.
+    Exact only: looser name matches linked the wrong course 6 times in 9 on the players' libraries
+    (Pinehurst 8 -> Pinehurst No. 2, Sand Valley -> Mammoth Dunes)."""
+    wanted = {gspro_name(name) for name in names if gspro_name(name)}
+    keys: list[str] = []
+    for row in rows:
+        course_key = str(row.get('course_key') or '').strip()
+        if not course_key or gspro_name(row.get('course_name') or '') not in wanted:
+            continue
+        if not same_place(row.get('location'), location):
+            continue
+        keys.append(course_key)
+    return list(dict.fromkeys(keys))
+
+
+def library_keys_for_course(slug: str, names: list[str], location: str | None, key: str) -> list[str]:
+    """GSPro keys for a loaded course from the players' own GSPro course lists, by GSPro's name
+    (6 Dec: Bond Head North was loaded by name search while the player had `BondHeadNorth`, named
+    "The Club at Bond Head - North", installed; the crosswalk didn't know it, so the round ran
+    without the map). A key another loaded course already has is left there. Best effort."""
+    names = [name for name in names if gspro_name(name)]
+    if not names:
+        return []
+    try:
+        rows: list[dict] = []
+        for name in names:
+            words = sorted(gspro_name(name).split(' '), key=len, reverse=True)
+            pattern = urllib.parse.quote(f'*{words[0]}*')
+            rows += rest('GET', f'gspro_library?select=course_key,course_name,location&course_name=ilike.{pattern}'
+                         '&limit=500', key=key) or []
+        keys = library_keys_for_name(rows, names, location)
+        kept: list[str] = []
+        for course_key in keys:
+            quoted = urllib.parse.quote('{"' + course_key.replace('\\', '\\\\').replace('"', '\\"') + '"}')
+            other = [
+                row for table in ('loaded_courses', 'loaded_course_areas')
+                for row in (rest('GET', f'{table}?select=slug&gspro_aliases=cs.{quoted}', key=key) or [])
+                if row.get('slug') != slug
+            ]
+            if other:
+                print(f"gspro library: {course_key} is already {other[0]['slug']}; not added", flush=True)
+                continue
+            kept.append(course_key)
+    except Exception as error:  # noqa: BLE001
+        print(f'gspro library lookup skipped: {error}', flush=True)
+        return []
+    if kept:
+        print(f'gspro library: linked {kept} by GSPro course name', flush=True)
+    return kept
+
+
+def alias_names(aliases: list[str]) -> list[str]:
+    """The aliases that are course names, not GSPro folder keys (keys have no spaces)."""
+    return [alias for alias in aliases if ' ' in alias.strip()]
+
+
 def name_regex(name: str) -> str:
     tokens = [t for t in re.findall(r"[A-Za-z0-9']+", name) if t.lower() not in STOP_WORDS]
     tokens = tokens[:2] or re.findall(r"[A-Za-z0-9']+", name)[:1]
@@ -234,12 +335,14 @@ def publish_to_storage(request: dict, slug: str, key: str) -> None:
             storage_upload(f'{slug}/{name}', (folder / name).read_bytes(), key)
     aliases = [str(a).strip() for a in receipt.get('gsproAliases') or [] if str(a).strip()]
     name = receipt.get('courseName') or request['course_name']
+    location = receipt.get('location') or request.get('location') or ''
     aliases += crosswalk_keys_for_outline(request, name, key)
+    aliases += library_keys_for_course(slug, [name, *alias_names(aliases)], location, key)
     row = {
         'slug': slug,
         'course_id': receipt['courseId'],
         'name': name,
-        'location': receipt.get('location') or request.get('location') or '',
+        'location': location,
         'gspro_aliases': list(dict.fromkeys(aliases)),
         'package_url': public_url(f'{slug}/course-v1.json'),
         'lidar': lidar_trees(folder / 'course-v1-lidar.json'),
@@ -281,12 +384,14 @@ def publish_area_to_storage(request: dict, slug: str, key: str) -> None:
     if request.get('gspro_course_key'):
         aliases.append(request['gspro_course_key'])
     name = pkg.get('courseName') or request['course_name']
+    location = pkg.get('location') or request.get('location') or ''
     aliases += crosswalk_keys_for_outline(request, name, key)
+    aliases += library_keys_for_course(slug, [name, *alias_names(aliases)], location, key)
     row = {
         'slug': slug,
         'course_id': pkg['courseId'],
         'name': name,
-        'location': pkg.get('location') or request.get('location') or '',
+        'location': location,
         'gspro_aliases': list(dict.fromkeys(aliases)),
         'package_url': public_url(f'{slug}/course-area-v1.json'),
         'lidar': bool(pkg.get('enrichment')),

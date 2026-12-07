@@ -4,6 +4,7 @@ import { parseGkdLayout } from '../courseGeometry/nativeGkd'
 import { fetchCoursesAndGreens, gkdGreenPoints, matchCourseByGreens, MapServerBusyError, type GeometryMatchResult } from '../courseLoading/courseGeometryMatch'
 import { COURSES_UPDATED_EVENT, courseRegistry, resolveCourseIdFromGsproName, type CourseId } from '../courseGeometry/courseCatalog'
 import { GSPRO_LINKS_UPDATED_EVENT, gsproLinks } from '../courseGeometry/gsproLinks'
+import { addGsproCourseNames } from '../courseGeometry/gsproCourseNames'
 import { isNativePositionsEnabled, loadNativeCourseContext, type NativeCourseStatus } from '../courseGeometry/nativeCourseRuntime'
 import {
   CourseSearchBusyError,
@@ -351,12 +352,14 @@ export default function LoadCoursePage() {
     void readLooperCompanionCourseLibrary()
       .then((data) => {
         setLibrary(data.courses)
+        addGsproCourseNames(data.courses)
         if (!data.courses.length) setLibraryNote('The Looper Companion found no GSPro courses on this PC.')
         void saveGsproLibrary(data.courses).catch(() => undefined)
       })
       .catch(async () => {
         const saved = await loadSavedGsproLibrary().catch(() => null)
         if (saved?.courses.length) {
+          addGsproCourseNames(saved.courses)
           setLibrary(saved.courses.map((course) => ({ ...course, alternateLayouts: [] })))
           setSavedLibraryAt(saved.seenAt)
           return
