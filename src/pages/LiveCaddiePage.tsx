@@ -211,6 +211,14 @@ const previewHole = () => {
   return (previewFromTee() || previewDropYds() != null) && Number.isInteger(value) && value >= 1 && value <= 18 ? value : null
 }
 
+/** &wind=12 (mph, &windfrom=90 for from the right) and &slope=4 (degrees, ball above or below feet) on a preview link. */
+const previewNumber = (name: string) => {
+  if (previewDropYds() == null && !previewFromTee()) return null
+  const raw = previewParam(name)
+  const value = raw == null || raw === '' ? Number.NaN : Number(raw)
+  return Number.isFinite(value) ? value : null
+}
+
 /** ?drop=65 on the Live Caddie address: yards short of the pin to drop the ball, for looking at a card without GSPro. */
 const previewDropYds = () => {
   try {
@@ -1289,10 +1297,11 @@ export default function LiveCaddiePage() {
     localAimBearingDeg,
     currentShotCompassBearingDeg,
   )
-  const hasLiveWind = projectedWind.projection !== null
-  const windMph = hasLiveWind && windForPick?.speedMph != null ? windForPick.speedMph : 0
+  const previewWindMph = liveMatchesHole ? null : previewNumber('wind')
+  const hasLiveWind = projectedWind.projection !== null || previewWindMph != null
+  const windMph = previewWindMph ?? (hasLiveWind && windForPick?.speedMph != null ? windForPick.speedMph : 0)
   // At 0 mph the direction means nothing: keep it 0 so a calm read arriving after a calm pick changes nothing.
-  const windRelativeDeg = windMph > 0 ? projectedWind.projection?.relativeFromDegrees ?? 0 : 0
+  const windRelativeDeg = windMph > 0 ? (previewWindMph != null ? previewNumber('windfrom') ?? 90 : projectedWind.projection?.relativeFromDegrees ?? 0) : 0
   const authoritativeGsproSurface = liveMatchesHole ? liveSnapshot?.surface ?? null : null
   const normalizedCurrentSurface = (authoritativeGsproSurface ?? surface).trim().toLowerCase()
   const isGreenSurface = normalizedCurrentSurface === 'green'
@@ -1460,21 +1469,22 @@ export default function LiveCaddiePage() {
       ? 'tee'
       : liveMatchesHole && nextShotNumber != null
         ? 'non-tee' : 'unknown'
-  const hasLiveLie = isTeeSurface || hasOcrLie
+  const previewSlopeDeg = liveMatchesHole ? null : previewNumber('slope')
+  const hasLiveLie = isTeeSurface || hasOcrLie || previewSlopeDeg != null
   const lieUpDownDeg = isTeeSurface
     ? 0
     : hasOcrLie
       && typeof lieObservation?.upDownDegrees === 'number'
       && Number.isFinite(lieObservation.upDownDegrees)
       ? lieObservation.upDownDegrees
-      : null
+      : previewSlopeDeg != null ? 0 : null
   const lieLeftRightDeg = isTeeSurface
     ? 0
     : hasOcrLie
       && typeof lieObservation?.leftRightDegrees === 'number'
       && Number.isFinite(lieObservation.leftRightDegrees)
       ? -lieObservation.leftRightDegrees
-      : null
+      : previewSlopeDeg
   const lieSource = isTeeSurface
     ? 'GSPro tee invariant (0.0° / 0.0°)'
     : hasOcrLie
