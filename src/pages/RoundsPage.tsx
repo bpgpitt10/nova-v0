@@ -696,7 +696,18 @@ function RoundDetail({
   const scoredHoles = round.holes.filter((hole) => hole.complete)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const [selectedHole, setSelectedHole] = useState<number | null>(null)
+  // A link to one shot (Your game's hero shots and carnage, Putting's list) names its hole: open on it.
+  const linkedHole = useMemo(() => {
+    const value = Number(new URLSearchParams(window.location.search).get('hole'))
+    return Number.isInteger(value) && round.holes.some((hole) => hole.holeNumber === value) ? value : null
+  }, [round])
+  const [selectedHole, setSelectedHole] = useState<number | null>(linkedHole)
+  // In-app links keep the scroll position of the page they came from, which left the round open at
+  // its foot. Land on the linked hole, or at the top of the round.
+  useEffect(() => {
+    if (linkedHole != null) document.getElementById('rounds-hole-panel')?.scrollIntoView({ block: 'start' })
+    else window.scrollTo(0, 0)
+  }, [round.roundId, linkedHole])
   const [focus, setFocus] = useState<ShotCategory | null>(null)
   const worstHole = [...scoredHoles].sort((a, b) => (a.sg ?? 0) - (b.sg ?? 0))[0]
   const holeNumber = selectedHole ?? worstHole?.holeNumber ?? round.holes[0]?.holeNumber ?? null

@@ -201,7 +201,7 @@ function Moments({ title, kind, buckets, all }: { title: string; kind: 'is-hero'
           <ol>
             {(all ? bucket.moments : bucket.moments.slice(0, MOMENTS_SHOWN)).map((moment) => (
               <li key={`${moment.roundId}-${moment.shot.holeNumber}-${moment.shot.number}`}>
-                <a href={`/rounds/${moment.roundId}`}>
+                <a href={`/rounds/${moment.roundId}?hole=${moment.shot.holeNumber}`}>
                   <strong className={tone(moment.shot.sg)}>{signed(moment.shot.sg as number)}</strong>
                   <span>
                     <span>{momentLine(moment)}</span>
