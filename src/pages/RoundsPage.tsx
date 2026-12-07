@@ -46,8 +46,9 @@ import { RoundWindowPills } from '../components/RoundWindowPills'
 const FULL_ROUNDS_FOR_TRENDS = 5
 /** A shot that lost at least half a stroke is carnage; anything milder just got away. */
 const CARNAGE_SG = -0.5
-/** A hero shot gains at least half a stroke on the tour; short of that, the round's best is a keeper. */
-const HERO_SG = 0.5
+/** Hero shots: the round's best from each of these, in this order. */
+const HERO_AREAS: readonly ShotCategory[] = ['off-the-tee', 'approach', 'around-green', 'putting']
+const AREA_TAG: Record<ShotCategory, string> = { 'off-the-tee': 'Tee', approach: 'Approach', 'around-green': 'Around green', putting: 'Putting' }
 
 const navigate = (path: string) => {
   window.history.pushState({}, '', path)
@@ -727,11 +728,15 @@ function RoundDetail({
   const worstHole = [...scoredHoles].sort((a, b) => (a.sg ?? 0) - (b.sg ?? 0))[0]
   const holeNumber = selectedHole ?? worstHole?.holeNumber ?? round.holes[0]?.holeNumber ?? null
   const hole = round.holes.find((entry) => entry.holeNumber === holeNumber) ?? null
-  const { best: bestTwo, worst: worstTwo } = keyShots(round, 2, 2)
-  // Hero shots are truly great ones (+0.5 or better against the tour). With
-  // none, the round's single best shot shows as a keeper; no filler beyond that.
-  const heroes = bestTwo.filter((shot) => (shot.sg ?? 0) >= HERO_SG)
-  const best = heroes.length ? heroes : bestTwo.slice(0, 1)
+  const { worst: worstTwo } = keyShots(round, 2, 2)
+  // Hero shots (Brian, 7 Dec): the round's best shot from each area, the same idea as Your game's
+  // lists. One flat bar can't be fair to every shot: a putt can gain a stroke, no drive gains half.
+  const heroes = HERO_AREAS
+    .map((category) => scoredShots(round)
+      .filter((shot) => shot.category === category && !shot.conceded && (shot.sg ?? 0) > 0)
+      .sort((a, b) => (b.sg ?? 0) - (a.sg ?? 0))[0])
+    .filter((shot): shot is RoundShot => shot != null)
+  const best = heroes
   // A second bad shot only earns a place if it really hurt.
   const worst = worstTwo.filter((shot, index) => index === 0 || (shot.sg ?? 0) <= CARNAGE_SG)
   const shots = scoredShots(round)
@@ -921,12 +926,12 @@ function RoundDetail({
       {best.length + worst.length > 0 ? (
         <section className="rounds-keyshots" aria-label="Key shots">
           {[
-            { label: heroes.length ? 'Hero shots' : 'Keepers', shots: best },
+            { label: 'Hero shots', shots: best },
             // Voice guide: light ragging is fine, hype isn't. "Carnage" only for a real blow-up.
             { label: (worst[0]?.sg ?? 0) <= CARNAGE_SG ? 'Carnage' : 'Got away', shots: worst },
           ].filter((line) => line.shots.length > 0).map((line) => (
             <div className="rounds-keyline" key={line.label}>
-              <span className={`rounds-keyline-label ${line.label === 'Hero shots' || line.label === 'Keepers' ? 'is-hero' : 'is-carnage'}`}>{line.label}</span>
+              <span className={`rounds-keyline-label ${line.label === 'Hero shots' ? 'is-hero' : 'is-carnage'}`}>{line.label}</span>
               <div className="rounds-keyline-shots">
                 {line.shots.map((shot) => (
                   <button
@@ -938,6 +943,7 @@ function RoundDetail({
                     }}
                     type="button"
                   >
+                    {shot.category ? <span className="rounds-keyshot-area">{AREA_TAG[shot.category]}</span> : null}
                     <strong className={tone(shot.sg)}>{shot.sg != null ? signed(shot.sg) : '–'}</strong>
                     <span>{keyShotHeadline(shot)}</span>
                   </button>
@@ -1044,7 +1050,10 @@ function RoundDetail({
                             </span>
                           </td>
                           <td className="rounds-shot-moment">{(() => {
-                            const tag = momentTags.get(`${round.roundId}-${shot.holeNumber}-${shot.number}`)
+                            // Tagged when it is one of this round's, or on Your game's lists.
+                            const tag = heroes.includes(shot) ? 'Hero'
+                              : !shot.conceded && (shot.sg ?? 0) <= CARNAGE_SG ? 'Carnage'
+                                : momentTags.get(`${round.roundId}-${shot.holeNumber}-${shot.number}`)
                             return tag ? <span className={`putting-moment-tag ${tag === 'Hero' ? 'is-hero' : 'is-carnage'}`}>{tag}</span> : null
                           })()}</td>
                         </tr>
