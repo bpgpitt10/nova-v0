@@ -6,6 +6,7 @@
 export const BASIC_CADDIE_WORKS = [
   'Yardages to the pin',
   'Club picks from your bag',
+  'Wind and uphill or downhill adjustments',
   "GSPro's penalty areas and out of bounds",
   'Tees and pin positions',
   'Shot tracking and club tagging',
