@@ -137,7 +137,6 @@ import { serializeDecisionOptions } from '../liveCaddie/decisionOptions'
 import { useQuickBagPrior } from '../lib/useQuickBag'
 import { startingBagClubs } from '../liveCaddie/quickBagProfiles'
 import { ballInTrees, punchOutClub, PUNCH_OUT_AIM_NOTE, PUNCH_OUT_MAX_YDS } from '../liveCaddie/punchOut'
-import { BLEND_RULES } from '../lib/quickBag'
 import NativePositionsBetaPanel from '../components/NativePositionsBetaPanel'
 import { ERROR_TEXT, courseStatusView, ocrLetter, supportLine } from '../lib/supportCodes'
 import { getNativeCourseStatus } from '../courseGeometry/nativeCourseRuntime'
@@ -3271,14 +3270,6 @@ export default function LiveCaddiePage() {
                     ) : null}
                     {flushedRead ? (
                       <span className="live-green-read"><strong>Flushed:</strong> {flushedRead}</span>
-                    ) : null}
-                    {viewedEvaluation?.startingBag ? (
-                      <span className="live-starting-bag">
-                        {viewedEvaluation.startingBag.shots === 0
-                          ? `Starting-bag numbers for ${viewedEvaluation.club} (no range swings yet).`
-                          : `${viewedEvaluation.club} still learning: ${viewedEvaluation.startingBag.shots} of ${BLEND_RULES.carry.fullAt} range swings.`}
-                        {' '}
-                      </span>
                     ) : null}
                     {aimContext
                       ?? inspectedCandidate?.decisionReason
