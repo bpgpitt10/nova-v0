@@ -2111,24 +2111,29 @@ button.rounds-count-chip:focus-visible {
 .yourgame-leak-link { color: inherit; text-decoration: none; }
 .yourgame-leak-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 
-/* Your game: every area as a stacked column (7 Dec). */
-.yourgame-stack { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px; padding: 6px 0 4px; }
-.yourgame-stack-col { display: flex; flex-direction: column; min-width: 0; }
-.yourgame-stack-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-bottom: 12px; color: inherit; text-decoration: none; font-weight: 600; }
-.yourgame-stack-head strong { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
-.yourgame-stack-up { display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 3px; }
-.yourgame-stack-down { display: flex; flex-direction: column; padding-top: 3px; }
-.yourgame-stack-axis { height: 2px; background: rgba(255, 255, 255, 0.55); border-radius: 1px; }
-/* One solid shape per area: the block carries the comparison, the parts are lines inside it. */
-.yourgame-stack-block { border-radius: 4px; overflow: hidden; }
-.yourgame-stack-block.is-loss-block { background: var(--rounds-loss); color: rgba(27, 20, 7, 0.82); }
-.yourgame-stack-block.is-gain-block { background: var(--rounds-gain); color: rgba(12, 36, 20, 0.82); }
-.yourgame-stack-slab { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 10px; box-sizing: border-box; overflow: hidden; font-size: 0.74rem; line-height: 1; white-space: nowrap; }
-.yourgame-stack-slab.has-divider { border-top: 1px solid rgba(0, 0, 0, 0.3); }
-.yourgame-stack-slab strong { font-weight: 600; font-variant-numeric: tabular-nums; }
-.yourgame-stack-small { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 3px; font-size: 0.78rem; color: var(--rounds-muted, rgba(255, 255, 255, 0.6)); }
-.yourgame-stack-small li { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
+/* Your game: every area as a slim stacked column, parts named beside it (7 Dec). */
+.yourgame-stack { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 36px; padding: 6px 0 10px; }
+.yourgame-stack-col { min-width: 0; }
+.yourgame-stack-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-bottom: 14px; color: inherit; text-decoration: none; font-weight: 500; }
+.yourgame-stack-head strong { font-size: 1.3rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.yourgame-stack-body { display: flex; gap: 16px; align-items: flex-start; }
+.yourgame-stack-bar { flex: 0 0 26px; position: relative; }
+/* The zero line runs the width of the column, hair-thin. */
+.yourgame-stack-body { position: relative; }
+.yourgame-stack-up { display: flex; flex-direction: column; justify-content: flex-end; gap: 1px; padding-bottom: 2px; box-sizing: border-box; }
+.yourgame-stack-zero { position: absolute; left: 0; right: 0; height: 1px; background: rgba(255, 255, 255, 0.22); }
+.yourgame-stack-down { display: flex; flex-direction: column; gap: 1px; padding-top: 2px; }
+.yourgame-stack-part { display: block; border-radius: 2px; }
+.yourgame-stack-up .yourgame-stack-part:first-child { border-radius: 6px 6px 2px 2px; }
+.yourgame-stack-down .yourgame-stack-part:last-child { border-radius: 2px 2px 6px 6px; }
+.is-loss-part { background: var(--rounds-loss); }
+.is-gain-part { background: var(--rounds-gain); }
+.is-given { background: #b9b3a6; }
+.yourgame-stack-key { list-style: none; margin: 0; padding: 0; flex: 1; min-width: 0; display: grid; gap: 9px; font-size: 0.82rem; color: rgba(255, 255, 255, 0.72); }
+.yourgame-stack-key li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 9px; }
+.yourgame-stack-key i { width: 8px; height: 8px; border-radius: 50%; }
+.yourgame-stack-key li > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.yourgame-stack-num { font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.72); }
+.yourgame-stack-num.is-loss { color: var(--rounds-loss); }
+.yourgame-stack-num.is-gain { color: var(--rounds-gain); }
 @media (max-width: 760px) { .yourgame-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-/* Length off the tee is what it is: kept in the column so the total is honest, drawn quietly. */
-.yourgame-stack-block.is-loss-block .yourgame-stack-slab.is-given { background: #6f6a60; color: rgba(255, 255, 255, 0.85); }
-.yourgame-stack-block.is-gain-block .yourgame-stack-slab.is-given { background: #5f7a68; color: rgba(255, 255, 255, 0.9); }
