@@ -46,10 +46,8 @@ import { RoundWindowPills } from '../components/RoundWindowPills'
 const FULL_ROUNDS_FOR_TRENDS = 5
 /** A shot that lost at least half a stroke is carnage; anything milder just got away. */
 const CARNAGE_SG = -0.5
-/** Caddie vs you: a shot this far up on the tour worked, this far down didn't; in between is about even. */
-const CADDIE_WORKED_SG = 0.1
 /** The round's verdict on the player's club choices: this far up worked, this far down cost, between is mixed. */
-const CADDIE_VERDICT_SG = 0.2
+const CADDIE_VERDICT_SG = 0.3
 /** Hero shots: the round's best from each of these, in this order. */
 const HERO_AREAS: readonly ShotCategory[] = ['off-the-tee', 'approach', 'around-green', 'putting']
 const AREA_TAG: Record<ShotCategory, string> = { 'off-the-tee': 'Tee', approach: 'Approach', 'around-green': 'Around green', putting: 'Putting' }
@@ -104,6 +102,29 @@ const paperCostText = (shot: { club: string | null; recommendedClub: string | nu
   const cost = shot.paperCostStrokes
   if (Math.abs(cost) < 0.005) return `a wash on paper${tag}`
   return (cost > 0 ? `${cost.toFixed(2)} worse on paper` : `${Math.abs(cost).toFixed(2)} better on paper`) + tag
+}
+
+/**
+ * Caddie vs you, in one scale (Brian, 7 Dec): Looper expected its pick to leave so many strokes
+ * still to play; the player went on to take so many. Positive is fewer than the pick was expected
+ * to need. It includes everything after the shot, the putts too, so one shot is noisy.
+ */
+const caddieOutcome = (shot: RoundShot) =>
+  shot.pickExpectedStrokes != null && shot.strokesAfter != null ? shot.pickExpectedStrokes - shot.strokesAfter : null
+/** A shot this many strokes ahead of the pick's expectation worked; this many behind didn't. */
+const CADDIE_WORKED = 0.25
+const changedClub = (shot: RoundShot) => Boolean(shot.club && shot.recommendedClub && shot.club !== shot.recommendedClub)
+
+function CaddieResult({ shot }: { shot: RoundShot }) {
+  const outcome = caddieOutcome(shot)
+  if (outcome == null) return null
+  return (
+    <span className="rounds-caddie-result">
+      {' → '}pick expected {(shot.pickExpectedStrokes as number).toFixed(1)} more, you took {shot.strokesAfter}
+      {' · '}<span className={tone(outcome)}>{signed(outcome)}</span>
+      {changedClub(shot) ? <>{' · '}{outcome >= CADDIE_WORKED ? 'it worked' : outcome <= -CADDIE_WORKED ? "it didn't" : 'about even'}</> : null}
+    </span>
+  )
 }
 
 /** Long-term caddie-vs-you only counts decisions made on measured numbers. */
@@ -1081,12 +1102,7 @@ function RoundDetail({
                       <li key={shot.number}>
                         Shot {shot.number}: Looper said {clubName(shot.recommendedClub)}, you hit {clubName(shot.club)}
                         {paperCostText(shot) ? <span className="rounds-muted"> · {paperCostText(shot)}</span> : null}
-                        {shot.sg != null ? (
-                          <span className="rounds-caddie-result">
-                            {' → '}{shotTo(shot)}, <span className={tone(shot.sg)}>{signed(shot.sg)}</span>
-                            {' · '}{shot.sg >= CADDIE_WORKED_SG ? 'it worked' : shot.sg <= -CADDIE_WORKED_SG ? "it didn't" : 'about even'}
-                          </span>
-                        ) : null}
+                        <CaddieResult shot={shot} />
                       </li>
                     ))}
                   </ul>
@@ -1117,30 +1133,27 @@ function RoundDetail({
                     type="button"
                   >Hole {shot.holeNumber}, shot {shot.number}</button>: Looper said {clubName(shot.recommendedClub)}, you hit {clubName(shot.club)}
                   {paperCostText(shot) ? <span className="rounds-muted"> · {paperCostText(shot)}</span> : null}
-                  {/* What actually happened (Brian, 7 Dec): it said X, you did Y, and it worked or it didn't. */}
-                  {shot.sg != null ? (
-                    <span className="rounds-caddie-result">
-                      {' → '}{shotTo(shot)}, <span className={tone(shot.sg)}>{signed(shot.sg)}</span>
-                      {' · '}{shot.sg >= CADDIE_WORKED_SG ? 'it worked' : shot.sg <= -CADDIE_WORKED_SG ? "it didn't" : 'about even'}
-                    </span>
-                  ) : null}
+                  <CaddieResult shot={shot} />
                 </li>
               ))}
             </ul>
             {liveCaddieShots.some((shot) => shot.paperCostStrokes != null) ? (() => {
-              // One short line (Brian, 7 Dec): what the choices looked like on paper, how the shots
-              // turned out against the tour, and a verdict.
+              // One short line (Brian, 7 Dec): what the choices looked like on paper, how they turned
+              // out against what the picks were expected to do, and a verdict.
               const priced = liveCaddieShots.filter(pricedOnMeasuredModel)
               const total = priced.reduce((sum, shot) => sum + (shot.paperCostStrokes ?? 0), 0)
-              const played = priced.filter((shot) => shot.sg != null)
-              const actual = played.reduce((sum, shot) => sum + (shot.sg ?? 0), 0)
+              // The result counts the shots where the player went against the pick, and only when every
+              // one of them has both halves, so the two numbers cover the same shots.
+              const changed = priced.filter(changedClub)
+              const played = changed.filter((shot) => caddieOutcome(shot) != null)
+              const actual = played.reduce((sum, shot) => sum + (caddieOutcome(shot) ?? 0), 0)
               const unpriced = liveCaddieShots.filter((shot) => shot.paperCostStrokes != null && !pricedOnMeasuredModel(shot)).length
               const paper = Math.abs(total) < 0.005 ? 'even' : `${Math.abs(total).toFixed(2)} ${total > 0 ? 'worse' : 'better'}`
               const verdict = actual >= CADDIE_VERDICT_SG ? 'Your choices worked.' : actual <= -CADDIE_VERDICT_SG ? 'They cost you.' : 'A mixed bag.'
               return (
                 <>
-                  {priced.length > 0 && played.length === priced.length ? (
-                    <p className="rounds-caddie-verdict" title="On paper: what Looper expected your club changes to cost or save before the swing. Result: what those shots gained or lost against the tour.">
+                  {changed.length > 0 && played.length === changed.length ? (
+                    <p className="rounds-caddie-verdict" title="On paper: what Looper expected your club changes to cost or save before the swing. Result: the strokes Looper expected its picks to leave, less the strokes you went on to take, on the shots where you went your own way.">
                       <span>Club choices <strong>{paper}</strong> on paper</span>
                       <span>Result <strong className={tone(actual)}>{signed(actual)}</strong></span>
                       <span>{verdict}</span>
