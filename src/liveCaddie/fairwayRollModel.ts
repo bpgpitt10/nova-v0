@@ -96,8 +96,37 @@ const fitFor = (settingIndex: number): Fit => {
 
 const clamp = (value: number, [low, high]: readonly [number, number]) => Math.min(high, Math.max(low, value))
 
+/**
+ * GSPro 4.2 checks high-spin shots harder than 4.1.9 did. Two independent measurements agree:
+ * a community lab report on 4.2.1 (72 values, eight clubs in all nine settings: a sand wedge at
+ * 9,500 rpm rolls 0.9 yd on Bermuda/medium where the 4.1.9 fit says 3.9) and 40 saved range shots
+ * from 4 to 8 Dec 2026 (a 96 mph, 9,400 rpm wedge rolled 1.6 yd against 4.6). Under about
+ * 4,500 rpm nothing changed (driver to 5-iron still match within a yard).
+ *
+ * The share of the 4.1.9 roll that is left: it falls with every 1,000 rpm over 4,500, faster for a
+ * slower ball, and less on Bentgrass and Links than on Bermuda. Fitted to both sets together
+ * (13% typical miss). Notes: project doc gspro-421-lab-cards-review-2026-12-07.
+ */
+const HIGH_SPIN = { fromK: 4.5, perK: 0.17, perKPer10Mph: 0.044, pivotMph: 105, floor: 0.1 } as const
+const HIGH_SPIN_SHARE: Readonly<Record<Firmness, number>> = { soft: 0.45, medium: 1, firm: 0.75 }
+
+export const highSpinRollFactor = (ballSpeedMph: number, spinRpm: number, courseType: Firmness): number => {
+  const over = Math.max(0, spinRpm / 1000 - HIGH_SPIN.fromK)
+  if (over <= 0) return 1
+  const slower = Math.max(-2, Math.min(3, (HIGH_SPIN.pivotMph - ballSpeedMph) / 10))
+  return Math.max(HIGH_SPIN.floor, Math.exp(-(HIGH_SPIN.perK + HIGH_SPIN.perKPer10Mph * slower) * over * HIGH_SPIN_SHARE[courseType]))
+}
+
 /** Roll in yards on a level fairway for this arrival and these conditions; null when an input is missing. */
 export const predictFairwayRoll = (arrival: Partial<FairwayArrival> | null | undefined, conditions: FairwayConditions | null | undefined): number | null => {
+  const measured = predictFairwayRollMeasured(arrival, conditions)
+  if (measured == null || !arrival || !conditions) return measured
+  return measured * highSpinRollFactor(
+    clamp(arrival.ballSpeedMph as number, LIMITS.ballSpeedMph), clamp(arrival.spinRpm as number, LIMITS.spinRpm), conditions.courseType)
+}
+
+/** The fit to the 18 Nov measurements alone (GSPro 4.1.9), before the 4.2 high-spin share. */
+export const predictFairwayRollMeasured = (arrival: Partial<FairwayArrival> | null | undefined, conditions: FairwayConditions | null | undefined): number | null => {
   if (!arrival || !conditions) return null
   const type = LEVELS.indexOf(conditions.courseType)
   const fairway = LEVELS.indexOf(conditions.fairwayFirmness)

@@ -122,10 +122,23 @@ const CHIP_LIMITS = { speedMph: [8, 46], descentDeg: [6, 50], spinRpm: [0, 6000]
  */
 const CHIP_LEAST_RELEASE_YDS = 0.5
 
+/**
+ * Under this landing speed a chip hardly bounces: it rolls, and a roll's length goes as its speed
+ * squared. The chip fit is close to a straight line in speed and was held at 8 mph, so the shortest
+ * chips ran 2 to 3 yd long (known since 24 Nov on 2 to 5 yd carries). A community lab report on
+ * GSPro 4.2.1 (1,272 chips, 7 Dec 2026) has the missing short ones: a 12 deg bump rolls 1.5, 3.7 and
+ * 7.3 yd at 6, 9 and 12 mph, which is speed squared. From 12 mph up his numbers sit inside the fit.
+ */
+export const CHIP_ROLL_ONLY_BELOW_MPH = 12
+
 type Landing = { speedMph: number; descentDeg: number; spinRpm: number }
 
 /** A chip's release on a level stimp-11 green, and how much of it is roll. */
 export const chipReleaseLevel11 = (landing: Landing, conditions: GreenConditions): { releaseYds: number; rollShare: number } => {
+  if (landing.speedMph > 0 && landing.speedMph < CHIP_ROLL_ONLY_BELOW_MPH) {
+    const atEdge = chipReleaseLevel11({ ...landing, speedMph: CHIP_ROLL_ONLY_BELOW_MPH }, conditions)
+    return { releaseYds: atEdge.releaseYds * (landing.speedMph / CHIP_ROLL_ONLY_BELOW_MPH) ** 2, rollShare: atEdge.rollShare }
+  }
   const type = TYPE_INDEX[conditions.courseType]
   const firmness = FIRM_INDEX[conditions.greenFirmness]
   const speed = clamp(landing.speedMph, CHIP_LIMITS.speedMph)
