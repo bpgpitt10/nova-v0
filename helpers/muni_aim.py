@@ -283,7 +283,9 @@ def plan(frame: np.ndarray, *, ball_yds, pin_yds, target_yds, ocr, words, spot: 
     """Where to click on this frame, or why not. Read-only."""
     footer, yards = spot.footer(frame, ocr, words)
     if footer is None:
-        return {"status": "minimap-not-read", "detail": "FRONT, PIN and BACK not found under a map"}
+        seen = muni_screen.LAST_SEARCH
+        return {"status": "minimap-not-read",
+                "detail": f"FRONT, PIN and BACK not found ({seen.get('words', 0)} words read in a {seen.get('frame')} window)"}
     x1, y1, x2, y2 = map_box(frame, footer)
     looper_pin = math.dist(ball_yds, pin_yds)
     if "pin" in yards and abs(yards["pin"] - looper_pin) > max(PIN_YARDS_AGREE[0], PIN_YARDS_AGREE[1] * looper_pin):

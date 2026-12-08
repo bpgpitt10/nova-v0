@@ -345,6 +345,21 @@ class MuniScreenTest(unittest.TestCase):
                             spot=Spot({"front": 290, "pin": 300, "back": 312}))
         self.assertEqual(far["status"], "target-off-map")
 
+    def test_word_reader_finds_labels(self):
+        """The real bundled reader (CI puts it on PATH): words with their places, no config files."""
+        import cv2
+        import numpy as np
+        import muni_screen
+        import gspro_native_wind_ocr as wind
+        if wind._tesseract_bundle() is None:
+            self.skipTest("no Tesseract here")
+        picture = np.full((140, 1100), 255, np.uint8)
+        cv2.putText(picture, "SIDEHILL", (40, 90), cv2.FONT_HERSHEY_SIMPLEX, 1.6, 0, 3)
+        cv2.putText(picture, "SLOPE", (420, 90), cv2.FONT_HERSHEY_SIMPLEX, 1.6, 0, 3)
+        found = muni_screen.find_lie_labels(muni_screen._words(picture))
+        self.assertIsNotNone(found)
+        self.assertLess(abs(found[0][0] - 40), 12)
+
     def test_not_running_off_windows(self):
         import muni_screen
         self.assertIn(muni_screen.read_muni_screen()["status"], ("not-running", "unavailable"))

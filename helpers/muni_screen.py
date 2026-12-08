@@ -288,16 +288,23 @@ PICTURES: tuple[Callable[[np.ndarray], np.ndarray], ...] = (
 )
 
 
+#: What the last search saw (window size, words read), for the reason a box wasn't found.
+LAST_SEARCH: dict[str, Any] = {}
+
+
 def search_window(frame: np.ndarray, words: Words, find: Callable[[list], Any],
                   sharpen: Callable[[np.ndarray, Any, Callable[[np.ndarray], np.ndarray]], Any] | None = None) -> Any:
     """Read every word in the window until find() recognizes something. A 4K window is read at half
     size first (labels are still about 12 px tall there), then sharpened at full size."""
     scales = (0.5, 1.0) if frame.shape[1] >= 3000 else (1.0,)
+    LAST_SEARCH.update(frame=[int(frame.shape[1]), int(frame.shape[0])], words=0)
     for scale in scales:
         small = frame if scale == 1.0 else cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         for picture in PICTURES:
+            seen = words(picture(small))
+            LAST_SEARCH["words"] += len(seen)
             found = find([(t, round(x / scale), round(y / scale), round(w / scale), round(h / scale))
-                          for t, x, y, w, h in words(picture(small))])
+                          for t, x, y, w, h in seen])
             if found is not None:
                 return found if scale == 1.0 or sharpen is None else sharpen(frame, found, picture) or found
     return None
@@ -344,7 +351,7 @@ class LieBoxSpot:
         self.searched_at = now
         found = search_lie_labels(frame, words)
         if found is None:
-            return {**read, "box": "not-found"}
+            return {**read, "box": "not-found", "search": dict(LAST_SEARCH)}
         read = read_lie_at(frame, found, ocr)
         if read["status"] == "READY":
             self.labels[size] = found
@@ -416,7 +423,10 @@ def _words(picture: np.ndarray) -> list[tuple[str, int, int, int, int]]:
         with tempfile.NamedTemporaryFile(prefix="looper-muni-lie-", suffix=".png", delete=False) as output:
             path = output.name
             output.write(png.tobytes())
-        args = [str(engine), path, "stdout", "-l", "eng", "--psm", "11", "tsv"]
+        # The TSV switch, not the "tsv" config file: the bundled reader ships without configs/
+        # (8 Dec on the sim: every search came back empty).
+        args = [str(engine), path, "stdout", "-l", "eng", "--psm", "11",
+                "-c", "tessedit_create_txt=0", "-c", "tessedit_create_tsv=1"]
         if tessdata is not None:
             args.extend(["--tessdata-dir", str(tessdata)])
         done = subprocess.run(args, capture_output=True, text=True, check=False, timeout=8,
