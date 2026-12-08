@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'vite'
 const server = await createServer({ appType: 'custom', logLevel: 'silent', server: { middlewareMode: true } })
 try {
-  const { courseClubNumbers, isFullCourseSwing, courseNumberLines, splitsByTee, COURSE_SHOTS_TO_ASK } = await server.ssrLoadModule('/src/lib/courseClubNumbers.ts')
+  const { courseClubNumbers, isFullCourseSwing, courseNumberLines, courseShotCount, splitsByTee, COURSE_SHOTS_TO_ASK } = await server.ssrLoadModule('/src/lib/courseClubNumbers.ts')
   let at = 0
   const shot = (over) => ({
     roundId: 7, courseKey: 'x', holeNumber: 1, holeShot: 1, observedAt: `2026-12-08T00:00:${String(at++).padStart(2, '0')}Z`,
@@ -80,6 +80,9 @@ try {
     `Course, ground: ${threeWood.carryYds} · 2 of ${COURSE_SHOTS_TO_ASK}`,
   ])
   assert.deepEqual(courseNumberLines(teeOnly), [`Course, tee: ${teeOnly.tee.carryYds} · 3 of ${COURSE_SHOTS_TO_ASK}`])
+  assert.equal(courseShotCount(threeWood.tee), `3 of ${COURSE_SHOTS_TO_ASK}`)
+  assert.equal(courseShotCount({ carryYds: 221, shots: 18, mishits: 0 }), '18 shots')
+  assert.equal(courseShotCount(teeOnly), null, 'no ground shots: nothing to show on the main row')
   console.log('course club numbers ok')
 } finally {
   await server.close()

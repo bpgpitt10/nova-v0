@@ -3,7 +3,7 @@ import type { Club } from '../lib/bagConfig'
 import { formatMiss, type YardageBook, type YardageBookRow } from '../lib/bagYardageBook'
 import { BLEND_RULES, type QuickBagClubPrior, type QuickBagPrior } from '../lib/quickBag'
 import TheReadLadderExportCard, { type ReadLadderExportRow } from '../components/TheReadLadderExportCard'
-import { courseClubNumbers, courseNumberParts, type CourseClubNumber } from '../lib/courseClubNumbers'
+import { courseClubNumbers, courseShotCount, splitsByTee, type CourseCarry, type CourseClubNumber } from '../lib/courseClubNumbers'
 import type { RoundShotRecord } from '../lib/roundHistory'
 import './BagYardageBook.css'
 
@@ -17,6 +17,9 @@ type BagYardageBookProps = {
 }
 
 type CarryScale = { min: number; max: number; ticks: number[] }
+
+/** A player's own variant for a wood off a tee ("Tee", "Off the tee", "3W tee"). */
+const isTeeVariant = (name: string) => /\btee\b/i.test(name)
 
 const TICK_STEP = 50
 const MISHIT_FLAG_RATE = 0.12
@@ -61,21 +64,40 @@ function CarryCell({
 }
 
 /** What the player's own locked-in full swings on the course say (course-shots plan, step 1). */
-function CourseCell({ course }: { course?: CourseClubNumber | null }) {
-  const parts = courseNumberParts(course)
-  if (parts.length === 0) {
+function CourseCell({ course }: { course?: CourseCarry | null }) {
+  const count = courseShotCount(course)
+  if (!course || count == null) {
     return <span className="bagbook-empty" title="No full swings on the course with this club locked in yet">–</span>
   }
   return (
-    <span className={`bagbook-course${parts.some((part) => part.label) ? ' is-split' : ''}`}>
-      {parts.map((part) => (
-        <span className="bagbook-course-line" key={part.label ?? 'all'}>
-          {part.label ? <em>{part.label}</em> : null}
-          <strong>{part.carryYds}</strong>
-          <span>{part.count}</span>
-        </span>
-      ))}
+    <span className="bagbook-course">
+      <strong>{course.carryYds}</strong>
+      <span>{count}</span>
     </span>
+  )
+}
+
+/**
+ * A wood or hybrid off the tee, when the player has no range swings for it yet: the row is still
+ * there (Brian, 8 Dec: tee and ground are two shots, each with its own Stock, Course and Pure),
+ * so course tee shots have a home.
+ */
+function EmptyTeeRow({ course }: { course?: CourseCarry | null }) {
+  return (
+    <div className="bagbook-row is-variant" role="row">
+      <div className="bagbook-cell bagbook-club" role="cell">
+        <span className="bagbook-club-open">
+          <span className="bagbook-club-name">↳ Off the tee</span>
+          <span className="bagbook-club-sub">no range swings yet</span>
+        </span>
+      </div>
+      <div className="bagbook-cell" role="cell"><span className="bagbook-empty">–</span></div>
+      <div className="bagbook-cell" role="cell"><CourseCell course={course} /></div>
+      <div className="bagbook-cell" role="cell"><span className="bagbook-empty">–</span></div>
+      <div className="bagbook-cell bagbook-tee-hint" role="cell">
+        Tee shots on the course land here on their own.
+      </div>
+    </div>
   )
 }
 
@@ -118,6 +140,7 @@ function DataRow({
   onOpen,
   starting,
   course,
+  note,
 }: {
   row: YardageBookRow
   label: string
@@ -126,8 +149,10 @@ function DataRow({
   variantToggle?: { open: boolean; count: number; onToggle: () => void }
   /** Quick Bag prior for this club, when the row has no measured numbers yet. */
   starting?: QuickBagClubPrior | null
-  /** What the player's own locked-in course shots say this club carries. */
-  course?: CourseClubNumber | null
+  /** What the player's own locked-in full swings on the course say this row's shot carries. */
+  course?: CourseCarry | null
+  /** Added to the line under the name ("off the ground" on a wood's main row). */
+  note?: string
   onOpen: () => void
 }) {
   const call = row.trust?.call ?? 'Insufficient Data'
@@ -153,6 +178,7 @@ function DataRow({
           <span className="bagbook-club-sub">
             {row.swings} {row.swings === 1 ? 'swing' : 'swings'}
             {row.needsData ? ' · needs data' : ''}
+            {note ? ` · ${note}` : ''}
           </span>
 
         </button>
@@ -184,7 +210,7 @@ function DataRow({
             ) : <span className="bagbook-empty">–</span>}
           </div>
           <div className="bagbook-cell" role="cell">
-            {isVariant ? null : <CourseCell course={course} />}
+            <CourseCell course={course} />
           </div>
           <div className="bagbook-cell bagbook-needs-data" role="cell">
             {starting ? (
@@ -205,7 +231,7 @@ function DataRow({
             <CarryCell tone="stock" value={row.stock} />
           </div>
           <div className="bagbook-cell" role="cell">
-            {isVariant ? null : <CourseCell course={course} />}
+            <CourseCell course={course} />
           </div>
           <div className="bagbook-cell" role="cell">
             <CarryCell tone="pure" value={row.pure} />
@@ -373,7 +399,12 @@ export default function BagYardageBook({ book, onOpenClub, startingBag = null, c
 
           {book.clubs.map((entry) => {
             const open = showAllVariants || expanded.has(entry.club)
-            const usableVariants = entry.variants.filter((row) => !row.needsData).length
+            // A wood or hybrid is two shots: off the ground (the main row) and off the tee (always shown).
+            const split = splitsByTee(entry.club)
+            const teeRow = split ? entry.variants.find((row) => isTeeVariant(row.variantName)) ?? null : null
+            const variants = entry.variants.filter((row) => row !== teeRow)
+            const usableVariants = variants.filter((row) => !row.needsData).length
+            const course: CourseClubNumber | null = courseNumbers.get(entry.club) ?? null
             return (
               <div className="bagbook-group" key={entry.club} role="rowgroup">
                 <DataRow
@@ -383,19 +414,30 @@ export default function BagYardageBook({ book, onOpenClub, startingBag = null, c
                   row={entry.row}
                   scale={scale}
                   starting={startingBag?.clubs.find((club) => club.club === entry.club) ?? null}
-                  course={courseNumbers.get(entry.club) ?? null}
+                  course={course}
+                  note={split ? 'off the ground' : undefined}
                   variantToggle={
-                    entry.variants.length > 0
+                    variants.length > 0
                       ? {
                           open,
-                          count: usableVariants || entry.variants.length,
+                          count: usableVariants || variants.length,
                           onToggle: () => toggleClub(entry.club),
                         }
                       : undefined
                   }
                 />
+                {teeRow ? (
+                  <DataRow
+                    isVariant
+                    label="Off the tee"
+                    onOpen={() => onOpenClub(entry.club, teeRow.variantId)}
+                    row={teeRow}
+                    scale={scale}
+                    course={course?.tee ?? null}
+                  />
+                ) : split ? <EmptyTeeRow course={course?.tee ?? null} /> : null}
                 {open
-                  ? entry.variants.map((row) => (
+                  ? variants.map((row) => (
                       <DataRow
                         isVariant
                         key={row.variantId}
@@ -434,7 +476,7 @@ export default function BagYardageBook({ book, onOpenClub, startingBag = null, c
           Pure
         </span>
         <span>Mishits are left out of Stock and Pure. Trust is the Caddie Score.</span>
-        <span>Course = carry from your full swings on the course with the club locked in beside Live Caddie. Woods and hybrids are kept apart, off the tee and off the ground. "3 of 5" = shots so far toward a course number.</span>
+        <span>Course = carry from your full swings on the course with the club locked in beside Live Caddie. A wood or hybrid is two shots, off the ground and off the tee, each with its own numbers. "3 of 5" = shots so far toward a course number.</span>
         {exportRows.length > 0 ? (
           <button
             className="bagbook-ladder-pdf"

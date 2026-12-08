@@ -9,7 +9,7 @@
   --bagbook-border: #314233;
   --bagbook-pure: #86efac;
   --bagbook-warn: #fdba74;
-  --bagbook-columns: 170px 112px 150px 112px minmax(210px, 1fr) 76px 128px 96px;
+  --bagbook-columns: 180px 112px 128px 112px minmax(210px, 1fr) 76px 128px 96px;
 
   display: flex;
   flex-direction: column;
@@ -820,42 +820,30 @@ html:has(.rounds-page) {
 /* Course column: what the player's own locked-in full swings on the course say (course-shots plan, step 1). */
 .bagbook-course {
   display: inline-flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.bagbook-course-line {
-  display: inline-flex;
   align-items: baseline;
   gap: 5px;
   white-space: nowrap;
 }
 
-.bagbook-course-line strong {
+.bagbook-course strong {
   font-size: 24px;
   font-weight: 800;
   letter-spacing: -0.01em;
   color: #f2c94c;
 }
 
-.bagbook-course-line > span {
+.is-variant .bagbook-course strong {
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.bagbook-course > span {
   font-size: 12px;
   color: var(--bagbook-muted);
 }
 
-.bagbook-course-line em {
-  width: 50px;
-  flex: none;
-  font-style: normal;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+.bagbook-tee-hint {
+  grid-column: 5 / -1;
+  font-size: 13px;
   color: var(--bagbook-muted);
-}
-
-/* A wood or hybrid shows two numbers, so each is a little smaller. */
-.bagbook-course.is-split .bagbook-course-line strong {
-  font-size: 17px;
-  font-weight: 700;
 }
