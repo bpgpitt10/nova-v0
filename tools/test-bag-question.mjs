@@ -26,6 +26,8 @@ try {
   const driverMove = ask.moves.find((move) => move.club === 'Driver')
   assert.deepEqual([driverMove.fromYds, driverMove.toYds, driverMove.source], [240, 220, 'course'])
   assert.ok(ask.moves.some((move) => move.club === '3W' && move.toYds < typed('3W')), 'the untested 3W follows it down')
+  // Only clubs near it follow (Brian, 8 Dec): the wedges and short irons stay where they are.
+  for (const club of ['7i', '9i', 'PW', 'SW', 'LW']) assert.ok(!ask.moves.some((move) => move.club === club), `${club} doesn't move`)
 
   // 2. "Use these numbers" writes them as typed numbers; "Put it back" restores what was there.
   const adjusted = q.answerBagQuestion({ ...input, carryOverrides: { '4H': 190 } }, ask, 'adjust', 'now')
