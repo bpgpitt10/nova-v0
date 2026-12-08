@@ -1999,7 +1999,8 @@ export default function LiveCaddiePage() {
   // Simple view: full shots only (not Shot Strategy, the chip lab or the wedge lab).
   const simpleShot = simpleView && !isShotStrategy && !chipLab && !!displayedClub
   const simpleRow = (() => {
-    if (!simpleShot || !viewedEvaluation || viewedEvaluation.club !== displayedClub) return null
+    // Worked out for both views: Details shows the plays-like number beside the club too (Brian, 7 Dec).
+    if (isShotStrategy || chipLab || !displayedClub || !viewedEvaluation || viewedEvaluation.club !== displayedClub) return null
     const toPinYds = hudShotOneYds ?? (pinEstimate ? pointDistance(ball, pinEstimate) : null)
     if (toPinYds == null) return null
     const ev = viewedEvaluation
@@ -3247,6 +3248,9 @@ export default function LiveCaddiePage() {
                   <div className="live-club-hero" hidden={pickPending}>{isShotStrategy && shotStrategy
                     ? `PLAY ${Math.round(shotStrategy.effectiveDistanceYds)} YDS`
                     : displayedClub ?? '—'}
+                    {!simpleView && simpleRow?.playsLike != null ? (
+                      <span className="live-club-plays-like"><small>Plays like</small>{simpleRow.playsLike}</span>
+                    ) : null}
                     {closeCall && !isShotStrategy && (displayedClub === closeCall.club || displayedClub === closeCall.pick.club) ? (
                       <span className="live-close-call-tag" title={`${closeCall.pick.club} and ${closeCall.club} are within ${closeCall.gapStrokes < 0.005 ? 'a hundredth' : `${closeCall.gapStrokes.toFixed(2)}`} of a stroke. A couple of yards either way would flip it.`}>
                         Close call · {closeCall.pick.club} or {closeCall.club}
