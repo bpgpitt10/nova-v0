@@ -39,9 +39,10 @@ export const courseMeasuredClubs = (
   rangeMeasured: readonly MeasuredClub[],
 ): MeasuredClub[] => {
   const onRange = new Set(rangeMeasured.filter((club) => club.shots >= RESCALE_MIN_SHOTS).map((club) => club.club))
+  const kept = new Set(prior.input.rescale?.kept ?? [])
   return prior.clubs.flatMap((clubPrior) => {
     const course = courseNumbers.get(clubPrior.club)
-    if (onRange.has(clubPrior.club) || !course || course.carryYds == null || course.shots < Math.max(COURSE_SHOTS_TO_ASK, RESCALE_MIN_SHOTS)) return []
+    if (onRange.has(clubPrior.club) || kept.has(clubPrior.club) || !course || course.carryYds == null || course.shots < Math.max(COURSE_SHOTS_TO_ASK, RESCALE_MIN_SHOTS)) return []
     return [{ club: clubPrior.club as string, carryYds: course.carryYds, shots: course.shots }]
   })
 }
@@ -80,17 +81,22 @@ export const bagQuestion = (
 /** The bag after "Use these numbers": typed numbers for a course answer, the 1 Dec choice for a range one. */
 export const answerBagQuestion = (input: QuickBagInput, question: BagQuestion, choice: 'adjust' | 'leave', at: string): QuickBagInput => {
   const clubs = question.off.map((club) => club.club)
-  if (choice === 'leave' || !question.writesNumbers) return { ...input, rescale: { choice, clubs, at } }
+  const carried = { ...(input.rescale?.kept ? { kept: input.rescale.kept } : {}), ...(input.rescale?.switched ? { switched: input.rescale.switched } : {}) }
+  if (choice === 'leave' || !question.writesNumbers) return { ...input, rescale: { choice, clubs, at, ...carried } }
   const before: Record<string, number | null> = {}
   const overrides: Record<string, number> = { ...(input.carryOverrides ?? {}) }
   question.moves.forEach((move) => {
     before[move.club] = typeof overrides[move.club] === 'number' ? overrides[move.club] : null
     overrides[move.club] = move.toYds
   })
-  return { ...input, carryOverrides: overrides, rescale: { choice, clubs, at, before } }
+  return { ...input, carryOverrides: overrides, rescale: { choice, clubs, at, before, ...carried } }
 }
 
-/** "Put it back": the typed numbers as they were before the last "Use these numbers". */
+/**
+ * "Put it back": the typed numbers as they were before the last "Use these numbers" or switch.
+ * After a switch Looper made on its own, the clubs it switched are also locked ("Keep my number"),
+ * or the next visit would switch them straight back.
+ */
 export const undoBagAnswer = (input: QuickBagInput): QuickBagInput | null => {
   const before = input.rescale?.before
   if (!before || input.rescale?.choice !== 'adjust') return null
@@ -99,7 +105,61 @@ export const undoBagAnswer = (input: QuickBagInput): QuickBagInput | null => {
     if (carry == null) delete overrides[club]
     else overrides[club] = carry
   })
-  return { ...input, carryOverrides: overrides, rescale: { ...input.rescale, choice: 'leave', before: undefined } }
+  const switched = input.rescale.switched ?? []
+  const kept = [...new Set([...(input.rescale.kept ?? []), ...switched.map((row) => row.club)])]
+  return {
+    ...input,
+    carryOverrides: overrides,
+    rescale: { ...input.rescale, choice: 'leave', before: undefined, switched: undefined, ...(kept.length ? { kept } : {}) },
+  }
+}
+
+/** Course shots and yards off before Looper switches a typed number on its own (Brian, 8 Dec). */
+export const SWITCH_SHOTS = 15
+export const SWITCH_YDS = 10
+
+/**
+ * Step 3: a typed-in club with 15+ full course swings still 10+ yd off switches to its course
+ * number whatever was answered before, unless the player locked it ("Keep my number"). Null when
+ * there is nothing to switch.
+ */
+export const bagAutoSwitch = (
+  prior: QuickBagPrior | null | undefined,
+  rangeMeasured: readonly MeasuredClub[],
+  courseNumbers: ReadonlyMap<string, CourseClubNumber>,
+): BagQuestion | null => {
+  if (!prior) return null
+  const course = courseMeasuredClubs(prior, courseNumbers, rangeMeasured)
+  const evidence = bagEvidence(prior, [...rangeMeasured, ...course])
+  const due = new Set(evidence.clubs
+    .filter((club) => course.some((c) => c.club === club.club) && club.shots >= SWITCH_SHOTS && Math.abs(club.diffYds) >= SWITCH_YDS)
+    .map((club) => club.club))
+  if (due.size === 0) return null
+  const off = evidence.clubs.filter((club) => due.has(club.club)).map((club) => ({ ...club, source: 'course' as const }))
+  const own: BagMove[] = off.map((club) => ({ club: club.club, fromYds: Math.round(club.expectedYds), toYds: Math.round(club.measuredYds), source: 'course' as const }))
+  const follows: BagMove[] = rescalePreview(prior, evidence).map((row) => ({ ...row, source: 'follows' as const }))
+  const moves = [...own, ...follows].filter((move) => move.fromYds !== move.toYds).sort((a, b) => b.fromYds - a.fromYds)
+  return { off: off.sort((a, b) => Math.abs(b.diffYds) - Math.abs(a.diffYds)), moves, writesNumbers: true, evidence }
+}
+
+/** The bag after Looper's own switch: the numbers written, what changed kept for the notice and "Put it back". */
+export const applyAutoSwitch = (input: QuickBagInput, change: BagQuestion, at: string): QuickBagInput => {
+  const written = answerBagQuestion(input, change, 'adjust', at)
+  const switched = change.off.map((club) => ({ club: club.club, fromYds: Math.round(club.expectedYds), toYds: Math.round(club.measuredYds), shots: club.shots }))
+  return { ...written, rescale: { ...written.rescale!, clubs: [...new Set([...(input.rescale?.clubs ?? []), ...written.rescale!.clubs])], switched } }
+}
+
+/** The player has seen the switch notice. */
+export const switchSeen = (input: QuickBagInput): QuickBagInput =>
+  input.rescale?.switched ? { ...input, rescale: { ...input.rescale, switched: undefined } } : input
+
+/** "Keep my number" on or off for one club. */
+export const setKeepNumber = (input: QuickBagInput, club: string, on: boolean): QuickBagInput => {
+  const kept = new Set(input.rescale?.kept ?? [])
+  if (on) kept.add(club)
+  else kept.delete(club)
+  const rescale = input.rescale ?? { choice: 'leave' as const, clubs: [], at: new Date().toISOString() }
+  return { ...input, rescale: { ...rescale, kept: [...kept] } }
 }
 
 export const answeredClubs = (answer: Answer, here: readonly string[]): string[] => [...new Set([...(answer?.clubs ?? []), ...here])]
