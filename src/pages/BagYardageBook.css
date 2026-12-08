@@ -847,3 +847,24 @@ html:has(.rounds-page) {
   font-size: 13px;
   color: var(--bagbook-muted);
 }
+
+.bagbook-course-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bagbook-keep {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--bagbook-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.bagbook-keep input {
+  accent-color: #f2c94c;
+  margin: 0;
+}

@@ -245,6 +245,13 @@ try {
   assert.equal(store2.loadQuickBagInput().handicap, 2)
   store2.saveQuickBag({ ...answers, rescale: null })
   assert.equal(store2.loadQuickBagInput().rescale, null, 'clearing it on purpose still works')
+  // The lock and the switch notice survive the browser copy (parsed back from storage).
+  const { setKeepNumber } = await load('/src/lib/bagQuestion.ts')
+  store2.saveQuickBagInput(setKeepNumber({ ...store2.loadQuickBagInput(), rescale: { choice: 'adjust', clubs: ['Driver'], at: 'x', switched: [{ club: 'Driver', fromYds: 240, toYds: 222, shots: 18 }] } }, 'Driver', true))
+  assert.deepEqual(store2.loadQuickBagInput().rescale.kept, ['Driver'])
+  assert.deepEqual(store2.loadQuickBagInput().rescale.switched, [{ club: 'Driver', fromYds: 240, toYds: 222, shots: 18 }])
+  store2.saveQuickBagRescale('leave', ['3W'])
+  assert.deepEqual(store2.loadQuickBagInput().rescale.kept, ['Driver'], 'a later answer keeps the lock')
 
   console.log('quick bag: ok')
 } finally {

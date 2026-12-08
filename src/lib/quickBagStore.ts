@@ -41,6 +41,15 @@ const parseRescale = (value: unknown): QuickBagInput['rescale'] => {
       ? { before: Object.fromEntries(Object.entries(v.before as Record<string, unknown>)
           .filter(([, carry]) => carry === null || (typeof carry === 'number' && Number.isFinite(carry)))) as Record<string, number | null> }
       : {}),
+    ...(Array.isArray(v.kept) ? { kept: v.kept.filter((c): c is string => typeof c === 'string') } : {}),
+    ...(Array.isArray(v.switched)
+      ? { switched: v.switched.flatMap((row) => {
+          const r = row as Record<string, unknown>
+          return typeof r?.club === 'string' && [r.fromYds, r.toYds, r.shots].every((n) => typeof n === 'number' && Number.isFinite(n))
+            ? [{ club: r.club, fromYds: r.fromYds as number, toYds: r.toYds as number, shots: r.shots as number }]
+            : []
+        }) }
+      : {}),
   }
 }
 
@@ -236,7 +245,8 @@ export const saveQuickBag = (input: Omit<QuickBagInput, 'version' | 'savedAt'>):
 export const saveQuickBagRescale = (choice: 'adjust' | 'leave', clubs: readonly string[]): QuickBagInput | null => {
   const input = loadQuickBagInput()
   if (!input) return null
-  const full: QuickBagInput = { ...input, rescale: { choice, clubs: [...clubs], at: new Date().toISOString() }, savedAt: new Date().toISOString() }
+  const kept = input.rescale?.kept
+  const full: QuickBagInput = { ...input, rescale: { choice, clubs: [...clubs], at: new Date().toISOString(), ...(kept ? { kept } : {}) }, savedAt: new Date().toISOString() }
   writeLocal(full)
   void syncQuickBagToCloud(full).then((result) => {
     if (result.status === 'failed') console.warn('[Quick Bag] cloud save failed; local copy kept', result.error)

@@ -63,6 +63,37 @@ try {
   // Three range clubs off the same way: Live Caddie already follows them, no question.
   const three = [{ club: 'Driver', carryYds: 222, shots: 8 }, { club: '7i', carryYds: 143, shots: 9 }, { club: 'PW', carryYds: 110, shots: 8 }]
   assert.equal(q.bagQuestion(prior, three, none, []), null)
+  // 5. Step 3: 15+ course shots still 10+ yd off switch on their own, whatever was answered.
+  const many = new Map([['Driver', { club: 'Driver', carryYds: 222, shots: 18, mishits: 1 }]])
+  const sw = q.bagAutoSwitch(prior, [], many)
+  assert.ok(sw, 'switched')
+  assert.equal(sw.off[0].club, 'Driver')
+  assert.equal(q.bagAutoSwitch(prior, [], new Map([['Driver', { club: 'Driver', carryYds: 222, shots: 14, mishits: 0 }]])), null, 'under 15 shots: asked, not switched')
+  assert.equal(q.bagAutoSwitch(prior, [], new Map([['Driver', { club: 'Driver', carryYds: 232, shots: 30, mishits: 0 }]])), null, 'under 10 yd off: not switched')
+  // "Keep mine" earlier doesn't stop it.
+  const keptMine = q.answerBagQuestion(input, ask, 'leave', 'then')
+  const switched = q.applyAutoSwitch(keptMine, q.bagAutoSwitch(qb.buildQuickBagPrior(keptMine), [], many), 'now')
+  assert.equal(switched.carryOverrides.Driver, 222)
+  assert.deepEqual(switched.rescale.switched, [{ club: 'Driver', fromYds: 240, toYds: 222, shots: 18 }], 'said once')
+  // Once switched, nothing more to switch or ask.
+  const after = qb.buildQuickBagPrior(switched)
+  assert.equal(q.bagAutoSwitch(after, [], many), null)
+  assert.equal(q.bagQuestion(after, [], many, ['Driver']), null)
+  assert.equal(q.switchSeen(switched).rescale.switched, undefined)
+  // "Put it back" restores the number and locks it, so it isn't switched straight back.
+  const back3 = q.undoBagAnswer(switched)
+  assert.equal(back3.carryOverrides.Driver, undefined)
+  assert.deepEqual(back3.rescale.kept, ['Driver'])
+  const locked = qb.buildQuickBagPrior(back3)
+  assert.equal(q.bagAutoSwitch(locked, [], many), null, 'locked: never switched')
+  assert.equal(q.bagQuestion(locked, [], many, []), null, 'locked: never asked')
+  // "Keep my number" on and off from the Bag page; answers keep the lock.
+  const on = q.setKeepNumber(input, 'Driver', true)
+  assert.deepEqual(on.rescale.kept, ['Driver'])
+  assert.equal(q.bagAutoSwitch(qb.buildQuickBagPrior(on), [], many), null)
+  assert.deepEqual(q.setKeepNumber(on, 'Driver', false).rescale.kept, [])
+  assert.deepEqual(q.answerBagQuestion(on, range, 'leave', 'x').rescale.kept, ['Driver'], 'an answer keeps the lock')
+
   console.log('bag question ok')
 } finally {
   await server.close()

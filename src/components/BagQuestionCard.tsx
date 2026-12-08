@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { buildLiveCaddieProfileSet } from '../liveCaddie/profileProvider'
 import { measuredClubsOf } from '../liveCaddie/quickBagProfiles'
-import { answerBagQuestion, answeredClubs, answeredHere, bagQuestion, bagQuestionTitle, rememberAnswered, undoBagAnswer } from '../lib/bagQuestion'
+import { answerBagQuestion, answeredClubs, answeredHere, applyAutoSwitch, bagAutoSwitch, bagQuestion, bagQuestionTitle, rememberAnswered, switchSeen, undoBagAnswer } from '../lib/bagQuestion'
 import { courseClubNumbers } from '../lib/courseClubNumbers'
 import type { RoundShotRecord } from '../lib/roundHistory'
 import { loadQuickBagInput, saveQuickBagInput } from '../lib/quickBagStore'
@@ -34,14 +34,30 @@ export default function BagQuestionCard({ where }: Readonly<{ where: 'bag' | 'ro
     }
   }, [])
 
-  const question = useMemo(() => {
-    if (!prior) return null
+  const { question, autoSwitch } = useMemo(() => {
+    if (!prior) return { question: null, autoSwitch: null }
     const range = measuredClubsOf(buildLiveCaddieProfileSet(sessions, Date.now()))
     const stock = new Map<string, number>(prior.clubs.map((club) => [club.club as string, club.carryYds]))
     range.forEach((club) => stock.set(club.club, club.carryYds))
     const course = courseClubNumbers(records, (club) => stock.get(club) ?? null)
-    return bagQuestion(prior, range, course, answeredClubs(prior.input.rescale, answeredHere()))
+    return {
+      // Step 3 first: 15+ course shots still 10+ yd off switch on their own; the question is for the rest.
+      autoSwitch: records.length ? bagAutoSwitch(prior, range, course) : null,
+      question: bagQuestion(prior, range, course, answeredClubs(prior.input.rescale, answeredHere())),
+    }
   }, [prior, sessions, records])
+
+  // Looper's own switch (course-shots plan, step 3): written once, then said once.
+  const switchedFor = useRef<string | null>(null)
+  useEffect(() => {
+    if (!autoSwitch) return
+    const key = autoSwitch.moves.map((move) => `${move.club}:${move.toYds}`).join(',')
+    if (switchedFor.current === key) return
+    switchedFor.current = key
+    const input = loadQuickBagInput()
+    if (input) saveQuickBagInput(applyAutoSwitch(input, autoSwitch, new Date().toISOString()))
+  }, [autoSwitch])
+  const switched = prior?.input.rescale?.switched ?? []
 
   if (done) {
     return (
@@ -63,7 +79,32 @@ export default function BagQuestionCard({ where }: Readonly<{ where: 'bag' | 'ro
       </section>
     )
   }
-  if (hidden || !question) return null
+  if (!hidden && switched.length > 0) {
+    const lead = switched[0]
+    return (
+      <section className={`bag-question is-done is-${where}`} aria-live="polite">
+        <p>
+          <strong>Looper changed your {lead.club} from {lead.fromYds} to {lead.toYds}</strong>, from {lead.shots} full swings on the course
+          {switched.length > 1 ? ` (and ${switched.length - 1} more club${switched.length > 2 ? 's' : ''})` : ''}. Your picks use it from now on.
+        </p>
+        <div className="bag-question__choices">
+          <button type="button" className="bag-question__go" onClick={() => {
+            const input = loadQuickBagInput()
+            if (input) saveQuickBagInput(switchSeen(input))
+            setHidden(true)
+          }}>Got it</button>
+          <button type="button" className="bag-question__quiet" onClick={() => {
+            const input = loadQuickBagInput()
+            const undone = input ? undoBagAnswer(input) : null
+            if (undone) saveQuickBagInput(undone)
+            setHidden(true)
+          }}>Put it back</button>
+        </div>
+        <p className="bag-question__small">Putting it back keeps your number for good (&ldquo;Keep my number&rdquo; on the Bag page).</p>
+      </section>
+    )
+  }
+  if (hidden || !question || autoSwitch) return null
 
   const answer = (choice: 'adjust' | 'leave') => {
     rememberAnswered(question.off.map((club) => club.club))

@@ -3,9 +3,11 @@ import type { Club } from '../lib/bagConfig'
 import { formatMiss, type YardageBook, type YardageBookRow } from '../lib/bagYardageBook'
 import { BLEND_RULES, type QuickBagClubPrior, type QuickBagPrior } from '../lib/quickBag'
 import TheReadLadderExportCard, { type ReadLadderExportRow } from '../components/TheReadLadderExportCard'
-import { courseClubNumbers, courseShotCount, splitsByTee, type CourseCarry, type CourseClubNumber } from '../lib/courseClubNumbers'
+import { COURSE_SHOTS_TO_ASK, courseClubNumbers, courseShotCount, splitsByTee, type CourseCarry, type CourseClubNumber } from '../lib/courseClubNumbers'
 import type { RoundShotRecord } from '../lib/roundHistory'
 import BagQuestionCard from '../components/BagQuestionCard'
+import { setKeepNumber } from '../lib/bagQuestion'
+import { loadQuickBagInput, saveQuickBagInput } from '../lib/quickBagStore'
 import './BagYardageBook.css'
 
 type BagYardageBookProps = {
@@ -65,15 +67,28 @@ function CarryCell({
 }
 
 /** What the player's own locked-in full swings on the course say (course-shots plan, step 1). */
-function CourseCell({ course }: { course?: CourseCarry | null }) {
+function CourseCell({ course, keep }: { course?: CourseCarry | null; keep?: { on: boolean; onChange: (on: boolean) => void } | null }) {
   const count = courseShotCount(course)
   if (!course || count == null) {
     return <span className="bagbook-empty" title="No full swings on the course with this club locked in yet">–</span>
   }
   return (
-    <span className="bagbook-course">
-      <strong>{course.carryYds}</strong>
-      <span>{count}</span>
+    <span className="bagbook-course-wrap">
+      <span className="bagbook-course">
+        <strong>{course.carryYds}</strong>
+        <span>{count}</span>
+      </span>
+      {keep ? (
+        // "Keep my number" (course-shots plan, step 3): the typed number stands, whatever the course says.
+        <label
+          className="bagbook-keep"
+          title="Looper keeps the number in your starting bag and won't change it from your course shots"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <input type="checkbox" checked={keep.on} onChange={(event) => keep.onChange(event.target.checked)} />
+          Keep my number
+        </label>
+      ) : null}
     </span>
   )
 }
@@ -142,6 +157,7 @@ function DataRow({
   starting,
   course,
   note,
+  keep,
 }: {
   row: YardageBookRow
   label: string
@@ -154,6 +170,8 @@ function DataRow({
   course?: CourseCarry | null
   /** Added to the line under the name ("off the ground" on a wood's main row). */
   note?: string
+  /** "Keep my number" for a starting-bag club with course shots. */
+  keep?: { on: boolean; onChange: (on: boolean) => void } | null
   onOpen: () => void
 }) {
   const call = row.trust?.call ?? 'Insufficient Data'
@@ -211,7 +229,7 @@ function DataRow({
             ) : <span className="bagbook-empty">–</span>}
           </div>
           <div className="bagbook-cell" role="cell">
-            <CourseCell course={course} />
+            <CourseCell course={course} keep={keep} />
           </div>
           <div className="bagbook-cell bagbook-needs-data" role="cell">
             {starting ? (
@@ -353,6 +371,11 @@ export default function BagYardageBook({ book, onOpenClub, startingBag = null, c
     })
     return courseOverride ?? courseClubNumbers(courseRecords, (club) => stock.get(club) ?? null)
   }, [book, courseRecords, startingBag, courseOverride])
+  const keptClubs = new Set(startingBag?.input.rescale?.kept ?? [])
+  const keepNumber = (club: string, on: boolean) => {
+    const input = loadQuickBagInput()
+    if (input) saveQuickBagInput(setKeepNumber(input, club, on))
+  }
   const scale = useMemo(() => buildScale(book), [book])
   const anyVariants = book.clubs.some((entry) => entry.variants.length > 0)
   const span = scale.max - scale.min || 1
@@ -418,6 +441,9 @@ export default function BagYardageBook({ book, onOpenClub, startingBag = null, c
                   starting={startingBag?.clubs.find((club) => club.club === entry.club) ?? null}
                   course={course}
                   note={split ? 'off the ground' : undefined}
+                  keep={startingBag && (course?.shots ?? 0) >= COURSE_SHOTS_TO_ASK
+                    ? { on: keptClubs.has(entry.club), onChange: (on) => keepNumber(entry.club, on) }
+                    : null}
                   variantToggle={
                     variants.length > 0
                       ? {
