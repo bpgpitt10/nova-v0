@@ -1328,12 +1328,13 @@ export default function LiveCaddiePage() {
     // A putt doesn't climb or drop more than a few feet: anything else is a mismatched pin or ball.
     return Number.isFinite(rise) && Math.abs(rise) <= 96 ? rise : null
   })()
-  // The green map first where there is one (checked against GSPro on FarmLinks 3, 21 Nov); GSPro's
-  // files on courses without one. Test mode (Brian, 5 Dec; Pasatiempo 1: the map read 2 in uphill
-  // on a 6-ft putt GSPro had 1 in downhill): the order stays, and both are saved with every putt
-  // so they can be compared before it changes.
-  const puttRiseIn = puttMapRiseIn ?? puttGsproRiseIn
-  const puttElevationSource = puttMapRiseIn != null ? 'green map' as const : puttGsproRiseIn != null ? 'GSPro' as const : null
+  // GSPro's own heights first: they are the green the ball actually rolls on. The green map is a
+  // survey of the real course, and GSPro's green isn't always shaped the same (Pasatiempo 1, 5 Dec:
+  // the map read 2 in uphill on a putt GSPro had 1 in downhill; Greywolf 1, 7 Dec: the map read 5 in
+  // downhill and warned the putt wouldn't stop where GSPro had 1 in). The map fills in when GSPro's
+  // heights aren't there. Both are still saved with every putt.
+  const puttRiseIn = puttGsproRiseIn ?? puttMapRiseIn
+  const puttElevationSource = puttGsproRiseIn != null ? 'GSPro' as const : puttMapRiseIn != null ? 'green map' as const : null
   useEffect(() => {
     if (!isGreenSurface || (puttMapRiseIn == null && puttGsproRiseIn == null)) return
     noteLivePuttRise({ mapIn: puttMapRiseIn, gsproIn: puttGsproRiseIn, shown: puttElevationSource, lengthFt: puttDistanceFt })
