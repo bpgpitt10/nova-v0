@@ -5,6 +5,7 @@ import { BLEND_RULES, type QuickBagClubPrior, type QuickBagPrior } from '../lib/
 import TheReadLadderExportCard, { type ReadLadderExportRow } from '../components/TheReadLadderExportCard'
 import { courseClubNumbers, courseShotCount, splitsByTee, type CourseCarry, type CourseClubNumber } from '../lib/courseClubNumbers'
 import type { RoundShotRecord } from '../lib/roundHistory'
+import BagQuestionCard from '../components/BagQuestionCard'
 import './BagYardageBook.css'
 
 type BagYardageBookProps = {
@@ -366,6 +367,7 @@ export default function BagYardageBook({ book, onOpenClub, startingBag = null, c
 
   return (
     <section aria-label="Your bag" className="bagbook">
+      {courseOverride ? null : <BagQuestionCard where="bag" />}
       <div className="bagbook-table-wrap">
         <div aria-label="Club yardages" className="bagbook-table" role="table">
           <div className="bagbook-row bagbook-head" role="row">
