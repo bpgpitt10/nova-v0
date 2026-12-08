@@ -735,6 +735,9 @@
 .live-simple-shot b { color: #fff; font-weight: 600; }
 .live-simple-row .is-how.is-leaves span, .live-simple-row .is-how.is-leaves strong { color: #f3b27a; }
 
-/* Details view: the plays-like number beside the club, lighter and a touch smaller, its label above it. */
-.live-club-plays-like { position: relative; display: inline-block; margin-left: 0.5em; color: #b9c7b8; font-size: 0.6em; font-weight: 700; line-height: 1; white-space: nowrap; }
+/* Details view: pin distance, then what it plays like, beside the club: lighter and smaller, labels above. */
+.live-club-plays-like { position: relative; display: inline-block; color: #e3ebe1; font-size: 0.6em; font-weight: 700; line-height: 1; white-space: nowrap; }
+.live-club-plays-like.is-pin { margin-left: 0.85em; color: #8fa391; }
 .live-club-plays-like small { position: absolute; left: 2px; bottom: calc(100% - 0.1em); color: #d7b52d; font-size: 14px; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; }
+.live-club-plays-like.is-pin small { color: #8fa391; }
+.live-club-plays-arrow { margin: 0 0.4em; color: #6f8472; font-size: 0.36em; font-weight: 400; vertical-align: 0.2em; }

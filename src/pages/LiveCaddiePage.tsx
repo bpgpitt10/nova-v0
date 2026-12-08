@@ -3249,7 +3249,11 @@ export default function LiveCaddiePage() {
                     ? `PLAY ${Math.round(shotStrategy.effectiveDistanceYds)} YDS`
                     : displayedClub ?? '—'}
                     {!simpleView && simpleRow?.playsLike != null ? (
-                      <span className="live-club-plays-like"><small>Plays like</small>{simpleRow.playsLike}</span>
+                      <>
+                        <span className="live-club-plays-like is-pin"><small>Pin</small>{simpleRow.toPin}</span>
+                        <span className="live-club-plays-arrow" aria-hidden="true">→</span>
+                        <span className="live-club-plays-like"><small>Plays like</small>{simpleRow.playsLike}</span>
+                      </>
                     ) : null}
                     {closeCall && !isShotStrategy && (displayedClub === closeCall.club || displayedClub === closeCall.pick.club) ? (
                       <span className="live-close-call-tag" title={`${closeCall.pick.club} and ${closeCall.club} are within ${closeCall.gapStrokes < 0.005 ? 'a hundredth' : `${closeCall.gapStrokes.toFixed(2)}`} of a stroke. A couple of yards either way would flip it.`}>
