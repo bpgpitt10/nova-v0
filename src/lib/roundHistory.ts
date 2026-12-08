@@ -399,6 +399,25 @@ export const resolveMulligans = (records: readonly RoundShotRecord[]): { shots: 
   return { shots, mulligans }
 }
 
+/**
+ * A drop, as GSPro writes it (Danny, Calusa Pines, 8 Dec: holes 9 and 17 stopped counting after a
+ * drop). GSPro numbers the penalty as the next shot and writes the shot that went in again: from the
+ * same spot, with the same carry, finishing where the ball was dropped. The shot after it is played
+ * from there. So: one shot number on, the same start and carry, finishing no nearer the hole, and
+ * the next shot starts at its end.
+ */
+const isGsproDropRecord = (
+  previous: RoundShotRecord, record: RoundShotRecord, next: RoundShotRecord | undefined, cup: WorldPoint | null,
+) => {
+  if (record.holeShot !== previous.holeShot + 1 || record.isHoled) return false
+  if (!previous.start || !record.start || !previous.end || !record.end) return false
+  if (horizontalMeters(previous.start, record.start) > REHIT_TOLERANCE_M) return false
+  if (previous.carryYards == null || record.carryYards == null || Math.abs(previous.carryYards - record.carryYards) > 0.5) return false
+  if (samePoint(previous.end, record.end)) return false
+  if (cup && horizontalMeters(record.end, cup) < horizontalMeters(previous.end, cup) - DROP_NEARER_TOLERANCE_M) return false
+  return next?.start != null && horizontalMeters(record.end, next.start) <= CHAIN_TOLERANCE_M
+}
+
 const buildHole = (
   holeNumber: number,
   records: RoundShotRecord[],
@@ -416,8 +435,13 @@ const buildHole = (
   const givenFinishes = new Set<RoundShotRecord>()
   const cup = ordered.find((record) => record.isHoled)?.end ?? null
   let broken = false
-  for (const record of ordered) {
+  for (const [index, record] of ordered.entries()) {
     const previous = kept[kept.length - 1]
+    if (previous && isGsproDropRecord(previous, record, ordered[index + 1], cup)) {
+      // GSPro's own record of a drop: left out, so the next shot is seen as played from the drop
+      // after a skipped number, which is how a penalty is counted below.
+      continue
+    }
     if (previous) {
       const chained = previous.end != null && record.start != null
         && horizontalMeters(previous.end, record.start) <= CHAIN_TOLERANCE_M

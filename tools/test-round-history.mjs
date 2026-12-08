@@ -276,5 +276,38 @@ assert.ok(history.tourExpectedStrokes('tee', 400) < history.tourExpectedStrokes(
   assert.equal(odd.shots.length, 3)
 }
 
+// --- Drops: GSPro writes the drop as the next shot (Danny, Calusa Pines, 8 Dec) -----------
+{
+  const P = (x, z) => ({ x, y: 0, z })
+  const rec = (holeShot, start, end, extra = {}) => ({
+    roundId: 901, courseKey: 'test_gsp', holeNumber: 1, holeShot, observedAt: null,
+    startSurface: holeShot === 1 ? 18 : 2, endSurface: 2, distanceToPinYds: 100, carryYards: 100, totalYards: 100,
+    spinAxisDegrees: 0, gsproClubIndex: 1, isHoled: false, isGimme: false, start, end, ...extra,
+  })
+  const tee = P(3, 2)
+  // Tee shot into a hazard at z 200; GSPro writes "shot 2": the same flight from the tee, finishing at
+  // the drop (a little farther back). Shot 3 is played from the drop, then two putts.
+  const hole = [
+    rec(1, tee, P(10, 200), { carryYards: 179, endSurface: 16 }),
+    rec(2, tee, P(14, 194), { carryYards: 179 }),
+    rec(3, P(14, 194), P(0, 395), { endSurface: 5 }),
+    rec(4, P(0, 395), P(0, 399), { startSurface: 5, endSurface: 5 }),
+    rec(5, P(0, 399), P(0, 400), { startSurface: 5, endSurface: 5, isHoled: true }),
+  ]
+  const round = history.buildRound(901, hole, {}, {})
+  const dropped = round.holes[0]
+  assert.equal(dropped.complete, true, 'a drop no longer stops the hole')
+  assert.equal(dropped.strokes, 5, "GSPro's score: four shots and the penalty")
+  assert.equal(dropped.penaltyStrokes, 1)
+  assert.equal(dropped.shots[0].penalty, 'drop')
+  assert.equal(dropped.shots.length, 4, "GSPro's drop record isn't a shot")
+  // A real second swing from the same spot carries a different distance: still a broken hole, as before.
+  const reSwing = history.buildRound(901, [hole[0], { ...hole[1], carryYards: 210 }, ...hole.slice(2)], {}, {})
+  assert.equal(reSwing.holes[0].complete, false)
+  // A "drop" nearer the hole is not a drop.
+  const nearer = history.buildRound(901, [hole[0], { ...hole[1], end: P(14, 260) }, { ...hole[2], start: P(14, 260) }, ...hole.slice(3)], {}, {})
+  assert.equal(nearer.holes[0].complete, false)
+}
+
 console.log(`round history ok: Old Game ${oldGame.strokes} (${oldGame.putts} putts, SG ${oldGame.sg.total.toFixed(2)}), FarmLinks test session excluded`)
 await server?.close()
