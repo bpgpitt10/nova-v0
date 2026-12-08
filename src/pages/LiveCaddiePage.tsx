@@ -3008,7 +3008,8 @@ export default function LiveCaddiePage() {
           {sim === 'gspro' && liveStatus === 'error' ? <button type="button" onClick={() => void connectGspro()}>Reconnect</button> : null}
           {sim === 'muni' && muniCourse && muniCourse.status !== 'matched' ? (
             <span className="live-muni-course-note" role="status">
-              {muniCourse.detail}{muniCourse.status === 'not-loaded' ? <> <a href="/load-course">Load a course</a></> : null}
+              {muniCourse.detail}{muniCourse.status === 'not-loaded'
+                ? <> <a href={`/load-course${muniCourse.muniCourseName ? `?q=${encodeURIComponent(muniCourse.muniCourseName)}` : ''}`}>Load {muniCourse.muniCourseName ?? 'a course'}</a></> : null}
             </span>
           ) : null}
           {companionStatus?.capabilities?.liveObservations ? (

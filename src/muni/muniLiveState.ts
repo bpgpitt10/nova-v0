@@ -236,7 +236,7 @@ export const connectToMuniCourseState = ({
       if (!entry?.staticPackageUrl) {
         onStatusChange?.('waiting')
         setCourse({ status: 'not-loaded', muniCourseName, looperCourseId: null, match: null,
-          detail: `${muniCourseName ?? 'This course'} isn't loaded in The Looper yet. Search for it on the Load a course page.` })
+          detail: `${muniCourseName ?? 'This course'} isn't loaded in The Looper yet. Loading it takes about 10 minutes, once, for everyone.` })
         return
       }
       if (entry.packageKind === 'area') {
