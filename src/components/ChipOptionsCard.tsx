@@ -183,7 +183,7 @@ export default function ChipOptionsCard({
           ) : null}
           {greenEdgeUncertain ? (
             <p className="chip-options__edge">
-              Check where GSPro&rsquo;s green starts. Confirm your aim.
+              Check where the green starts on your screen. Confirm your aim.
             </p>
           ) : null}
         </div>

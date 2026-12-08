@@ -161,6 +161,7 @@ import './LiveCaddiePage.css'
 import { connectToMuniCourseState, muniRawLieForNextShot, type MuniCourseState } from '../muni/muniLiveState'
 import { muniConditions, muniLieFactors, type MuniConditions } from '../muni/muniConditions'
 import { muniLieObservation, muniScreenShowsLie, muniWindNow, type MuniScreenRead } from '../muni/muniScreen'
+import { mapLieSlope } from '../liveCaddie/mapLieSlope'
 import { SIM_LABEL, loadSimChoice, resolveSim, saveSimChoice, type SimChoice } from '../muni/simChoice'
 import { outcomeTiles } from '../liveCaddie/outcomeShares'
 import { aimClickPoint } from '../liveCaddie/aimClickPoint'
@@ -1406,6 +1407,10 @@ export default function LiveCaddiePage() {
           : `${selectedCourse?.name ?? 'Course'} terrain proxy`
     : 'No absolute terrain elevation'
   const surfaceOverride = confirmedCurrentLie ?? liveLieSurface
+    ?? (liveMatchesHole ? liveSnapshot?.surface ?? null : null)
+    // A ball dropped for a look at the card (?drop=) sits on the fairway. With no lie at all the
+    // trees beside the hole count in full and the card shows a layup no real shot would get.
+    ?? (!liveMatchesHole && previewDropYds() != null ? 'fairway' : null)
   // Muni's own penalty for the lie the ball is in (what it keeps of speed and spin this round), unless
   // the player corrected the lie on the card.
   const muniLie = confirmedCurrentLie ? null : muniLieFactors(muniNow?.conditions ?? null, muniNow?.rawLie)
@@ -1414,10 +1419,6 @@ export default function LiveCaddiePage() {
   const surfaceLaunchFactors = useMemo(() => (muniLieSpeed != null && muniLieSpin != null
     ? { speed: muniLieSpeed, spin: muniLieSpin, source: "Muni Golf's lie penalty for this round" } : null),
   [muniLieSpeed, muniLieSpin])
-    ?? (liveMatchesHole ? liveSnapshot?.surface ?? null : null)
-    // A ball dropped for a look at the card (?drop=) sits on the fairway. With no lie at all the
-    // trees beside the hole count in full and the card shows a layup no real shot would get.
-    ?? (!liveMatchesHole && previewDropYds() != null ? 'fairway' : null)
   const localAimBearingDeg = localShotBearingDegrees(ball, target)
   const currentShotCompassBearingDeg = shotCompassBearingDegrees(
     holeHeadingDegreesTrue,
@@ -1634,26 +1635,35 @@ export default function LiveCaddiePage() {
       : liveMatchesHole && nextShotNumber != null
         ? 'non-tee' : 'unknown'
   const previewSlopeDeg = liveMatchesHole ? null : previewNumber('slope')
-  const hasLiveLie = isTeeSurface || hasOcrLie || previewSlopeDeg != null
+  // Beside Muni the slope is on its screen only, and that read can miss (the panel can be moved or
+  // restyled). Looper's own height map fills in on fine LiDAR maps, scaled by Muni's lie strength.
+  const muniLieStrength = muniNow?.conditions?.lieAngleStrength ?? 1
+  const ballX = ball[0], ballY = ball[1], targetX = target[0], targetY = target[1]
+  const muniMapLie = useMemo(() => (sim === 'muni' && liveMatchesHole && !isTeeSurface && !isGreenSurface && !hasOcrLie
+    ? mapLieSlope(hole, [ballX, ballY], [targetX, targetY]) : null),
+  [sim, liveMatchesHole, isTeeSurface, isGreenSurface, hasOcrLie, hole, ballX, ballY, targetX, targetY])
+  const hasLiveLie = isTeeSurface || hasOcrLie || muniMapLie != null || previewSlopeDeg != null
   const lieUpDownDeg = isTeeSurface
     ? 0
     : hasOcrLie
       && typeof lieObservation?.upDownDegrees === 'number'
       && Number.isFinite(lieObservation.upDownDegrees)
       ? lieObservation.upDownDegrees
-      : previewSlopeDeg != null ? 0 : null
+      : muniMapLie ? Math.round(muniMapLie.upDownDeg * muniLieStrength * 10) / 10
+        : previewSlopeDeg != null ? 0 : null
   const lieLeftRightDeg = isTeeSurface
     ? 0
     : hasOcrLie
       && typeof lieObservation?.leftRightDegrees === 'number'
       && Number.isFinite(lieObservation.leftRightDegrees)
       ? -lieObservation.leftRightDegrees
-      : previewSlopeDeg
+      : muniMapLie ? Math.round(muniMapLie.leftRightDeg * muniLieStrength * 10) / 10
+        : previewSlopeDeg
   const lieSource = isTeeSurface
-    ? 'GSPro tee invariant (0.0° / 0.0°)'
+    ? (sim === 'muni' ? 'Tee: flat (0.0° / 0.0°)' : 'GSPro tee invariant (0.0° / 0.0°)')
     : hasOcrLie
       ? lieObservation?.source ?? 'GSPro lie OCR'
-      : undefined
+      : muniMapLie ? "Looper's map (Muni's lie panel wasn't read)" : undefined
 
   useEffect(() => {
     if (isGreenSurface) {
@@ -3530,6 +3540,7 @@ export default function LiveCaddiePage() {
                     elevationDeltaFt={elevationDeltaFt}
                     lieUpDownDeg={hasLiveLie ? lieUpDownDeg : null}
                     lieLeftRightDeg={hasLiveLie ? lieLeftRightDeg : null}
+                    lieDetail={sim === 'muni' ? lieSource ?? "Muni's lie panel wasn't read, and this map is too coarse to tell" : null}
                     strategyMode={isShotStrategy}
                     strategyEffectiveDistanceYds={shotStrategy?.effectiveDistanceYds ?? null}
                     strategyEffectiveLateralYds={shotStrategy?.effectiveLateralChangeYds ?? null}
@@ -3541,7 +3552,7 @@ export default function LiveCaddiePage() {
                     onRefreshWind={companionStatus?.gspro.status === 'connected' || (sim === 'muni' && muniNow?.conditions?.wind) ? refreshWind : undefined}
                     windRefreshing={windRefreshing}
                     decisionOptions={decisionOptionsJson}
-                    altitudeSource={gsproAltitudeFt != null ? 'gspro' : airAltitudeFt != null ? 'map' : null}
+                    altitudeSource={gsproAltitudeFt != null ? (sim === 'muni' ? 'muni' : 'gspro') : airAltitudeFt != null ? 'map' : null}
                   />
                   </>)}
 
@@ -3743,7 +3754,7 @@ export default function LiveCaddiePage() {
 
                 <div className="live-map-legend">
                   <span><i className="ball" />Ball</span>
-                  <span><i className="aim" />{isShotStrategy ? 'Strategy target' : 'Aim (GSPro click)'}</span>
+                  <span><i className="aim" />{isShotStrategy ? 'Strategy target' : sim === 'muni' ? 'Aim' : 'Aim (GSPro click)'}</span>
                   {!isShotStrategy ? <span><i className="carry" />Landing</span> : null}
                   {!isShotStrategy ? <span><i className="mean" />Expected finish</span> : null}
                   <span><i className="pin" />Pin</span>
