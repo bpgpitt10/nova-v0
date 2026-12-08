@@ -1,8 +1,10 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Club } from '../lib/bagConfig'
 import { formatMiss, type YardageBook, type YardageBookRow } from '../lib/bagYardageBook'
 import { BLEND_RULES, type QuickBagClubPrior, type QuickBagPrior } from '../lib/quickBag'
 import TheReadLadderExportCard, { type ReadLadderExportRow } from '../components/TheReadLadderExportCard'
+import { courseClubNumbers, courseNumberLine, type CourseClubNumber } from '../lib/courseClubNumbers'
+import type { RoundShotRecord } from '../lib/roundHistory'
 import './BagYardageBook.css'
 
 type BagYardageBookProps = {
@@ -94,6 +96,7 @@ function DataRow({
   variantToggle,
   onOpen,
   starting,
+  course,
 }: {
   row: YardageBookRow
   label: string
@@ -102,8 +105,11 @@ function DataRow({
   variantToggle?: { open: boolean; count: number; onToggle: () => void }
   /** Quick Bag prior for this club, when the row has no measured numbers yet. */
   starting?: QuickBagClubPrior | null
+  /** What the player's own locked-in course shots say this club carries. */
+  course?: CourseClubNumber | null
   onOpen: () => void
 }) {
+  const courseLine = courseNumberLine(course)
   const call = row.trust?.call ?? 'Insufficient Data'
   const callSlug = call.toLowerCase().replace(/\s+/g, '-')
   return (
@@ -128,6 +134,11 @@ function DataRow({
             {row.swings} {row.swings === 1 ? 'swing' : 'swings'}
             {row.needsData ? ' · needs data' : ''}
           </span>
+          {courseLine ? (
+            <span className="bagbook-club-course" title="Full swings on the course with this club locked in, worked out flat and calm">
+              {courseLine}
+            </span>
+          ) : null}
         </button>
         {variantToggle ? (
           <button
@@ -268,6 +279,26 @@ export default function BagYardageBook({ book, onOpenClub, startingBag = null }:
     }
   }
   const [expanded, setExpanded] = useState<Set<Club>>(() => new Set())
+  // The player's saved course shots, for the "Course:" line on each club (course-shots plan, step 1).
+  const [courseRecords, setCourseRecords] = useState<readonly RoundShotRecord[]>([])
+  useEffect(() => {
+    let active = true
+    void import('../lib/roundHistoryData')
+      .then((data) => data.loadRoundRecords())
+      .then((result) => { if (active) setCourseRecords(result.records) })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [])
+  const courseNumbers = useMemo(() => {
+    const stock = new Map<string, number>()
+    book.clubs.forEach((entry) => {
+      const carry = entry.row.needsData || !entry.row.stock
+        ? startingBag?.clubs.find((club) => club.club === entry.club)?.carryYds
+        : entry.row.stock.carry
+      if (carry != null) stock.set(entry.club, carry)
+    })
+    return courseClubNumbers(courseRecords, (club) => stock.get(club) ?? null)
+  }, [book, courseRecords, startingBag])
   const scale = useMemo(() => buildScale(book), [book])
   const anyVariants = book.clubs.some((entry) => entry.variants.length > 0)
   const span = scale.max - scale.min || 1
@@ -324,6 +355,7 @@ export default function BagYardageBook({ book, onOpenClub, startingBag = null }:
                   row={entry.row}
                   scale={scale}
                   starting={startingBag?.clubs.find((club) => club.club === entry.club) ?? null}
+                  course={courseNumbers.get(entry.club) ?? null}
                   variantToggle={
                     entry.variants.length > 0
                       ? {
@@ -374,6 +406,7 @@ export default function BagYardageBook({ book, onOpenClub, startingBag = null }:
           Pure
         </span>
         <span>Mishits are left out of Stock and Pure. Trust is the Caddie Score.</span>
+        <span>Course = your full swings on the course with the club locked in beside Live Caddie.</span>
         {exportRows.length > 0 ? (
           <button
             className="bagbook-ladder-pdf"

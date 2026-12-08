@@ -61,6 +61,8 @@ import { estimatedPinAim, type EstimatedPinAim } from '../liveCaddie/pinUncertai
 import { rerankClubs } from '../liveCaddie/clubRerank'
 import { BasicCaddieChip } from '../components/BasicCaddieChip'
 import { markWhatsNewSeen, shouldShowWhatsNew } from '../lib/whatsNew'
+import { COURSE_SHOTS_TO_ASK, courseClubNumbers } from '../lib/courseClubNumbers'
+import type { RoundShotRecord } from '../lib/roundHistory'
 import { loadLiveGsproRoundArchive } from '../lib/liveGsproRoundArchive'
 import { LooperNoticeModal } from '../components/LooperNoticeModal'
 import { markSeen, seenOnce } from '../lib/seenOnce'
@@ -480,6 +482,16 @@ export default function LiveCaddiePage() {
   const fidelity = selectedCourse?.source === 'gspro-only' ? 'basic' : selectedCourse?.packageKind === 'area' ? 'area' : null
   const [fidelityOpen, setFidelityOpen] = useState<string | null>(null)
   // What's new, once, for a browser that has played a round before (lib/whatsNew.ts).
+  // The player's saved course shots, for the count beside a locked-in club.
+  const [courseRecords, setCourseRecords] = useState<readonly RoundShotRecord[]>([])
+  useEffect(() => {
+    let active = true
+    void import('../lib/roundHistoryData')
+      .then((data) => data.loadRoundRecords())
+      .then((result) => { if (active) setCourseRecords(result.records) })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [])
   const [whatsNewOpen, setWhatsNewOpen] = useState(() => previewParam('whatsnew') === '1' || shouldShowWhatsNew(loadLiveGsproRoundArchive().rounds.length > 0))
   const closeWhatsNew = useCallback(() => {
     markWhatsNewSeen()
@@ -2086,6 +2098,16 @@ export default function LiveCaddiePage() {
   }
   latestAimOffsetRef.current = (inspectedCandidate ?? viewedBestCandidate)?.aimOffsetYds ?? null
   const armedHere = armPhase === 'armed' && eligibleArmedClub != null && eligibleArmedClub === displayedClub
+  // "Use real course shots", step 1: with a club locked in, how many of the player's full swings
+  // on the course already count toward its number. Shown, never used for the pick.
+  const courseShotsLine = useMemo(() => {
+    if (!armedHere || !displayedClub || isShotStrategy) return null
+    const stock = new Map(evaluations.map((evaluation) => [evaluation.club as string, evaluation.stockCarryYds]))
+    const number = courseClubNumbers(courseRecords, (club) => stock.get(club) ?? null).get(displayedClub)
+    const shots = number?.shots ?? 0
+    if (shots >= COURSE_SHOTS_TO_ASK && number?.carryYds != null) return `Your ${displayedClub} on the course: ${number.carryYds}, from ${shots} full swings.`
+    return `Full swings with a club locked in teach Looper your real ${displayedClub}: ${shots} of ${COURSE_SHOTS_TO_ASK} so far.`
+  }, [armedHere, displayedClub, isShotStrategy, evaluations, courseRecords])
   /** The armed line, when the club on screen is the armed one. */
   const armedOffsetHere = armedHere ? armedAimOffsetYds : null
   const shownAimOffset = (inspectedCandidate ?? viewedBestCandidate)?.aimOffsetYds ?? null
@@ -2680,6 +2702,11 @@ export default function LiveCaddiePage() {
       {/* One pop-up at a time: a course heads-up goes first. */}
       {whatsNewOpen && !fidelityOpen ? (
         <LooperNoticeModal title="New in Live Caddie" onClose={closeWhatsNew}>
+          <p>
+            <strong>Your course shots now count.</strong> Looper learns your real distances from full swings on the
+            course, but only when you lock in the club you're hitting. Tap the button under the club before you
+            swing. Your <a href="/bag" target="_blank" rel="noreferrer">Bag</a> shows what each club carries out there.
+          </p>
           <p>
             <strong>Simple view.</strong> Just the club, the number to play and the odds. Switch any time with
             {' '}<strong>Simple | Details</strong> at the top of the shot card.
@@ -3429,6 +3456,7 @@ export default function LiveCaddiePage() {
                   {!chipLab && armedHere && aimResult && aimResult.outcome !== 'aimed' ? (
                     <p className={`live-arm-note${aimResult.outcome === 'not-sent' || aimResult.outcome === 'clicked-mismatch' ? ' is-failed' : ''}`}>{aimResult.message}</p>
                   ) : null}
+                  {!chipLab && courseShotsLine ? <p className="live-arm-note live-arm-course">{courseShotsLine}</p> : null}
                   {safePick && !armedHere && !chipLab ? (
                     // One line, two states. Before the tap it offers the safe play; after
                     // the tap the card shows the safe play, so the line offers the way back.

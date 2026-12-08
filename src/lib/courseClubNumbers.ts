@@ -1,0 +1,113 @@
+// "Use real course shots" (Brian, 8 Dec 2026; project doc course-shots-plan-2026-12-08).
+// What a player's own course shots say each club carries. Step 1: shown on the Bag page and counted
+// beside Live Caddie. Nothing here changes a pick.
+//
+// A shot counts only when:
+//   - the player locked in the club beside Live Caddie (never a guessed club);
+//   - it was a full swing: a Driver or 3W off the tee, or Looper's own pick from a spot at least the
+//     club's stock carry from the pin (nearer than that and a player naturally takes a little off);
+//   - it was hit from the tee or the fairway with no lie penalty;
+//   - it wasn't a mishit: ball speed within 8% of the club's usual on the course.
+// The carry is worked out flat and calm from ball speed, launch and spin, so a downhill or downwind
+// hole doesn't inflate it.
+import { simulateFlight } from '../liveCaddie/flightPhysics'
+import { GSPRO_PUTTER_CLUB_INDEX, median, type RoundShotRecord } from './roundHistory'
+
+/** Course shots with a club before Looper asks about its number (step 2 of the plan). */
+export const COURSE_SHOTS_TO_ASK = 5
+/** A ball this much slower than the club's usual course speed is a mishit. */
+export const MISHIT_SPEED_SHARE = 0.92
+const FAIRWAY_CODE = 2
+const TEE_WOODS = new Set(['Driver', '3W'])
+const METRES_TO_YARDS = 1.0936133
+
+export type CourseClubNumber = Readonly<{
+  club: string
+  /** Median flat, calm carry of the shots that counted; null with none. */
+  carryYds: number | null
+  /** Shots that counted. */
+  shots: number
+  /** Full swings left out as mishits. */
+  mishits: number
+}>
+
+const flatCarryYds = (record: RoundShotRecord): number | null => {
+  const speed = record.rawBallSpeedMph ?? record.ballSpeedMph
+  if (speed == null || record.launchDeg == null || record.spinRpm == null) return null
+  if (!(speed > 30) || !(record.launchDeg > 0) || !(record.spinRpm > 0)) return null
+  const flight = simulateFlight({
+    ballSpeedMph: speed, vlaDeg: record.launchDeg, hlaDeg: 0, totalSpinRpm: record.spinRpm, spinAxisDeg: 0,
+  })
+  return flight.carryYds != null && Number.isFinite(flight.carryYds) && flight.carryYds > 0 ? flight.carryYds : null
+}
+
+const cleanLie = (record: RoundShotRecord) => {
+  if (record.holeShot !== 1 && record.startSurface !== FAIRWAY_CODE) return false
+  // GSPro takes speed off for a lie; a clean lie leaves the launch monitor's speed alone.
+  return record.rawBallSpeedMph == null || record.ballSpeedMph == null || Math.abs(record.rawBallSpeedMph - record.ballSpeedMph) < 0.5
+}
+
+/** Yards to the pin before the shot: the shot before it on the hole, else where this one started and finished. */
+const yardsBefore = (record: RoundShotRecord, previous: RoundShotRecord | undefined): number | null => {
+  if (previous?.distanceToPinYds != null) return previous.distanceToPinYds
+  if (!record.start || !record.end || record.distanceToPinYds == null) return null
+  const travelled = Math.hypot(record.end.x - record.start.x, record.end.z - record.start.z) * METRES_TO_YARDS
+  // Never less than the true distance: right for a shot hit at the pin, generous for one hit away from it.
+  return travelled + record.distanceToPinYds
+}
+
+/** Was this a full swing with a locked-in club from a clean lie? `stockCarryYds`: the bag's number for the club. */
+export const isFullCourseSwing = (
+  record: RoundShotRecord, previous: RoundShotRecord | undefined, stockCarryYds: number | null,
+): boolean => {
+  if (record.clubSource !== 'armed' || !record.club || record.club === 'Putter') return false
+  if (record.gsproClubIndex === GSPRO_PUTTER_CLUB_INDEX || record.roundId < 0) return false
+  if (!cleanLie(record)) return false
+  if (record.holeShot === 1 && TEE_WOODS.has(record.club)) return true
+  if (record.recommendedClub !== record.club || stockCarryYds == null) return false
+  const before = yardsBefore(record, previous)
+  return before != null && before >= stockCarryYds
+}
+
+export const courseClubNumbers = (
+  records: readonly RoundShotRecord[], stockCarryOf: (club: string) => number | null,
+): Map<string, CourseClubNumber> => {
+  const byHole = new Map<string, RoundShotRecord[]>()
+  records.forEach((record) => {
+    const key = `${record.roundId}|${record.holeNumber}`
+    const list = byHole.get(key) ?? []
+    list.push(record)
+    byHole.set(key, list)
+  })
+  const full = new Map<string, { carry: number; speed: number }[]>()
+  byHole.forEach((list) => {
+    const ordered = [...list].sort((a, b) => a.holeShot - b.holeShot || (a.observedAt ?? '').localeCompare(b.observedAt ?? ''))
+    ordered.forEach((record, index) => {
+      const previous = ordered[index - 1]?.holeShot === record.holeShot - 1 ? ordered[index - 1] : undefined
+      if (!record.club || !isFullCourseSwing(record, previous, stockCarryOf(record.club))) return
+      const carry = flatCarryYds(record)
+      const speed = record.rawBallSpeedMph ?? record.ballSpeedMph
+      if (carry == null || speed == null) return
+      const shots = full.get(record.club) ?? []
+      shots.push({ carry, speed })
+      full.set(record.club, shots)
+    })
+  })
+  const out = new Map<string, CourseClubNumber>()
+  full.forEach((shots, club) => {
+    const usual = shots.length >= 3 ? median(shots.map((shot) => shot.speed)) : null
+    const kept = usual == null ? shots : shots.filter((shot) => shot.speed >= usual * MISHIT_SPEED_SHARE)
+    const carry = median(kept.map((shot) => shot.carry))
+    out.set(club, { club, carryYds: carry == null ? null : Math.round(carry), shots: kept.length, mishits: shots.length - kept.length })
+  })
+  return out
+}
+
+/** The line a club's Bag row and the lock-in button show; null with no course shots. */
+export const courseNumberLine = (number: CourseClubNumber | null | undefined): string | null => {
+  if (!number || number.shots === 0 || number.carryYds == null) return null
+  const count = `${number.shots} ${number.shots === 1 ? 'shot' : 'shots'}`
+  return number.shots < COURSE_SHOTS_TO_ASK
+    ? `Course so far: ${number.carryYds} · ${number.shots} of ${COURSE_SHOTS_TO_ASK} shots`
+    : `Course: ${number.carryYds} · ${count}`
+}

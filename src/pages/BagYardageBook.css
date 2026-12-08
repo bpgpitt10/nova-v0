@@ -810,3 +810,11 @@ html:has(.bagbook-layout),
 html:has(.rounds-page) {
   scrollbar-gutter: stable;
 }
+
+/* What the player's own locked-in course shots say (course-shots plan, step 1). */
+.bagbook-club-course {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: #f2c94c;
+}

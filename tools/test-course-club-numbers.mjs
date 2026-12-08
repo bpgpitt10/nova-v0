@@ -1,0 +1,64 @@
+// "Use real course shots", step 1 (8 Dec 2026): what a player's locked-in full swings on the course
+// say each club carries. Shown on the Bag page; changes no pick.
+import assert from 'node:assert/strict'
+import { createServer } from 'vite'
+const server = await createServer({ appType: 'custom', logLevel: 'silent', server: { middlewareMode: true } })
+try {
+  const { courseClubNumbers, isFullCourseSwing, courseNumberLine, COURSE_SHOTS_TO_ASK } = await server.ssrLoadModule('/src/lib/courseClubNumbers.ts')
+  let at = 0
+  const shot = (over) => ({
+    roundId: 7, courseKey: 'x', holeNumber: 1, holeShot: 1, observedAt: `2026-12-08T00:00:${String(at++).padStart(2, '0')}Z`,
+    startSurface: 2, endSurface: 2, distanceToPinYds: 150, carryYards: 230, totalYards: 245, spinAxisDegrees: 0, gsproClubIndex: 1,
+    isHoled: false, isGimme: false, start: null, end: null, club: 'Driver', clubSource: 'armed', clubConfidence: 1, recommendedClub: 'Driver',
+    ballSpeedMph: 147.2, rawBallSpeedMph: 147.2, launchDeg: 9.1, spinRpm: 2661, ...over,
+  })
+
+  // 1. Real Driver swings (near-level landings, near sea level): the flat, calm carry sits close to GSPro's own.
+  const real = [[147.2, 9.1, 2661, 230.3], [131.7, 13.7, 2301, 216.3], [142.7, 13.7, 2566, 229.8], [143.0, 13.1, 3196, 229.7], [133.6, 11.1, 3496, 206.0]]
+  real.forEach(([speed, launch, spin, gspro], hole) => {
+    const one = courseClubNumbers([shot({ holeNumber: hole + 1, ballSpeedMph: speed, rawBallSpeedMph: speed, launchDeg: launch, spinRpm: spin })], () => 240)
+    const carry = one.get('Driver').carryYds
+    assert.ok(Math.abs(carry - gspro) < 9, `${speed} mph: flat carry ${carry} vs GSPro ${gspro}`)
+  })
+
+  // 2. Who counts. A Driver off the tee always; a guessed club never; the range never.
+  assert.equal(isFullCourseSwing(shot({}), undefined, 240), true)
+  assert.equal(isFullCourseSwing(shot({ clubSource: 'inferred' }), undefined, 240), false, 'only a locked-in club')
+  assert.equal(isFullCourseSwing(shot({ roundId: -1 }), undefined, 240), false, 'not the range')
+  assert.equal(isFullCourseSwing(shot({ club: 'Putter', recommendedClub: 'Putter' }), undefined, 10), false)
+  // From rough, or with speed taken off by the lie: no.
+  assert.equal(isFullCourseSwing(shot({ holeShot: 2, startSurface: 1 }), shot({ distanceToPinYds: 260 }), 240), false, 'rough')
+  assert.equal(isFullCourseSwing(shot({ holeShot: 2, ballSpeedMph: 135 }), shot({ distanceToPinYds: 260 }), 240), false, 'a lie penalty')
+  // An iron counts when it was Looper's pick and the pin was at least its stock carry away (Brian, 5 Dec).
+  const seven = { club: '7i', recommendedClub: '7i', holeShot: 2, ballSpeedMph: 110, rawBallSpeedMph: 110, launchDeg: 18, spinRpm: 6500 }
+  assert.equal(isFullCourseSwing(shot(seven), shot({ distanceToPinYds: 158 }), 155), true, 'needed the whole club')
+  assert.equal(isFullCourseSwing(shot(seven), shot({ distanceToPinYds: 148 }), 155), false, 'pin inside the stock carry: a little taken off')
+  assert.equal(isFullCourseSwing(shot({ ...seven, recommendedClub: '8i' }), shot({ distanceToPinYds: 158 }), 155), false, "not Looper's pick")
+  assert.equal(isFullCourseSwing(shot(seven), shot({ distanceToPinYds: 158 }), null), false, 'no bag number to compare with')
+  // No shot before it on record: where it started and finished stands in.
+  const far = { start: { x: 0, y: 0, z: 0 }, end: { x: 0, y: 0, z: 137 }, distanceToPinYds: 10 }
+  assert.equal(isFullCourseSwing(shot({ ...seven, ...far }), undefined, 155), true)
+  assert.equal(isFullCourseSwing(shot({ ...seven, ...far, end: { x: 0, y: 0, z: 110 } }), undefined, 155), false)
+
+  // 3. Mishits are dropped, and the number is the median of the rest.
+  const drives = [147, 146, 148, 145, 149].map((speed, hole) => shot({ holeNumber: hole + 1, ballSpeedMph: speed, rawBallSpeedMph: speed }))
+  const topped = shot({ holeNumber: 9, ballSpeedMph: 91.7, rawBallSpeedMph: 91.7, launchDeg: 40.6, spinRpm: 4990 })
+  const numbers = courseClubNumbers([...drives, topped], () => 240)
+  const driver = numbers.get('Driver')
+  assert.equal(driver.shots, 5)
+  assert.equal(driver.mishits, 1)
+  const clean = courseClubNumbers(drives, () => 240).get('Driver')
+  assert.equal(driver.carryYds, clean.carryYds, 'the topped one moved nothing')
+  assert.ok(driver.carryYds > 215 && driver.carryYds < 245, `${driver.carryYds}`)
+  // A shot with no launch numbers can't be worked out flat, so it isn't counted.
+  assert.equal(courseClubNumbers([shot({ launchDeg: null })], () => 240).size, 0)
+
+  // 4. The line on the Bag row.
+  assert.equal(courseNumberLine(null), null)
+  assert.equal(courseNumberLine({ club: 'Driver', carryYds: 221, shots: 3, mishits: 0 }), `Course so far: 221 · 3 of ${COURSE_SHOTS_TO_ASK} shots`)
+  assert.equal(courseNumberLine({ club: 'Driver', carryYds: 221, shots: 18, mishits: 2 }), 'Course: 221 · 18 shots')
+  assert.equal(courseNumberLine({ club: 'Driver', carryYds: null, shots: 0, mishits: 0 }), null)
+  console.log('course club numbers ok')
+} finally {
+  await server.close()
+}
