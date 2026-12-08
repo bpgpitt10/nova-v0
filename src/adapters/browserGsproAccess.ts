@@ -358,7 +358,10 @@ const INTERESTING = /conced|gimme|pick.?up|max|score|stroke|putt|setting|option|
  * key name looks relevant, the value itself, cut short. Read on this PC and shown on screen;
  * nothing is sent anywhere.
  */
-export const describeGsproDatabase = async (directoryHandle: BrowserDirectoryHandle): Promise<string> => {
+export const describeGsproDatabase = async (
+  directoryHandle: BrowserDirectoryHandle,
+  options: Readonly<{ only?: readonly string[]; fullColumns?: readonly string[] }> = {},
+): Promise<string> => {
   const databaseHandle = await directoryHandle.getFileHandle(GSPRO_DATABASE_NAME)
   const databaseFile = await databaseHandle.getFile()
   const SQL = await loadSqlJs()
@@ -368,9 +371,11 @@ export const describeGsproDatabase = async (directoryHandle: BrowserDirectoryHan
     const text = value == null ? 'null' : value instanceof Uint8Array ? `[${value.length} bytes]` : String(value)
     return text.length > 160 ? `${text.slice(0, 160)}… (${text.length} chars)` : text
   }
+  const full = new Set(options.fullColumns ?? [])
   try {
     const tables = (database.exec("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")[0]?.values ?? []).map((row) => String(row[0]))
     for (const table of tables) {
+      if (options.only && !options.only.includes(table)) continue
       const quoted = `"${table.replace(/"/g, '""')}"`
       const columns = (database.exec(`PRAGMA table_info(${quoted})`)[0]?.values ?? []).map((row) => `${String(row[1])} ${String(row[2] ?? '')}`.trim())
       const count = Number(database.exec(`SELECT COUNT(*) FROM ${quoted}`)[0]?.values[0]?.[0] ?? 0)
@@ -381,7 +386,7 @@ export const describeGsproDatabase = async (directoryHandle: BrowserDirectoryHan
       // The newest few rows: enough to see what a row looks like without listing a history.
       const sample = database.exec(`SELECT * FROM ${quoted} ORDER BY rowid DESC LIMIT ${count <= 40 ? 40 : 3}`)[0]
       for (const row of sample?.values ?? []) {
-        lines.push(`  · ${row.map((value, index) => `${sample.columns[index]}=${short(value)}`).join(' | ')}`)
+        lines.push(`  · ${row.map((value, index) => `${sample.columns[index]}=${full.has(sample.columns[index]) ? String(value) : short(value)}`).join(' | ')}`)
       }
     }
   } finally {

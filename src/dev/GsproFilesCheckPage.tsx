@@ -3,7 +3,6 @@ import { describeGsproDatabase } from '../adapters/browserGsproAccess'
 import { loadCompanionGsproDirectoryHandle } from '../adapters/companionGsproFiles'
 
 /** Lines in GSPro's logs that might say how a hole was scored. */
-const LOG_HINT = /conced|gimme|pick.?up|max.?(score|stroke)|hole.?score|scorecard|strokes?\s*[:=]|holed.?out|net.?double|double.?bogey/i
 
 /**
  * /dev/gspro-files: run on the sim PC to see what GSPro's own files hold (7 Dec: where GSPro
@@ -26,7 +25,8 @@ export default function GsproFilesCheckPage() {
         return
       }
       try {
-        out.push(await describeGsproDatabase(folder))
+        // Second pass (7 Dec): only the tables that could hold a score or a setting, with the settings in full.
+        out.push(await describeGsproDatabase(folder, { only: ['Settings', 'StateSettings', 'GhostRoundDBWrapper', 'PlayerGSPHCv1', 'Round'], fullColumns: ['Game', 'Graphics', 'Players'] }))
       } catch (error) {
         out.push(`GSPro.db could not be read: ${error instanceof Error ? error.message : String(error)}`)
       }
@@ -34,15 +34,21 @@ export default function GsproFilesCheckPage() {
         try {
           const file = await (await folder.getFileHandle(name)).getFile()
           const lines = (await file.text()).split(/\r?\n/)
-          const hits = lines.filter((line) => LOG_HINT.test(line))
-          // One of each shape: numbers swapped out so a repeated line shows once.
-          const shapes = new Map<string, string>()
-          for (const line of hits) {
-            const shape = line.replace(/-?\d+(\.\d+)?/g, '#').slice(0, 200)
-            if (!shapes.has(shape)) shapes.set(shape, line.slice(0, 300))
+          // The newest scoring lines with the two lines either side, so a concede shows what came with it.
+          const keep = new Set<number>()
+          lines.forEach((line, index) => {
+            if (/concede|previous score|holedout|hole ?out|strokes:|max ?score|gimme (?!white|blue|red)/i.test(line) && !/missing!/.test(line)) {
+              for (let at = Math.max(0, index - 2); at <= Math.min(lines.length - 1, index + 2); at += 1) keep.add(at)
+            }
+          })
+          const shown = [...keep].sort((a, b) => a - b).slice(-160)
+          out.push('', `${name}: ${file.size} bytes, ${lines.length} lines, ${shown.length} shown`)
+          let last = -1
+          for (const at of shown) {
+            if (last >= 0 && at !== last + 1) out.push('  …')
+            out.push(`  ${at + 1}: ${lines[at].slice(0, 260)}`)
+            last = at
           }
-          out.push('', `${name}: ${file.size} bytes, ${lines.length} lines, ${hits.length} lines mention scoring, ${shapes.size} different shapes`)
-          for (const line of [...shapes.values()].slice(-60)) out.push(`  ${line}`)
         } catch (error) {
           out.push('', `${name} could not be read: ${error instanceof Error ? error.message : String(error)}`)
         }
