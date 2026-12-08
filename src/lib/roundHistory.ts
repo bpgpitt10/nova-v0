@@ -55,6 +55,11 @@ export type RoundShotRecord = {
   modelBasis?: string | null
   /** Launch monitor ball speed, mph. */
   ballSpeedMph?: number | null
+  /** Ball speed off the club, before any lie penalty, mph. Equal to ballSpeedMph from a clean lie. */
+  rawBallSpeedMph?: number | null
+  /** Launch angle and backspin as GSPro flew the shot. */
+  launchDeg?: number | null
+  spinRpm?: number | null
   /** Start direction against the aim line, degrees; negative is left. */
   startDirectionDeg?: number | null
   /** Putts: where GSPro was aimed (compass degrees), when captured. */
@@ -808,6 +813,9 @@ const launchFromRaw = (raw: Record<string, unknown> | null | undefined) => {
   const putt = raw?.putt && typeof raw.putt === 'object' ? raw.putt as Record<string, unknown> : null
   return {
     ballSpeedMph: num(raw?.lmfSP) ?? num(raw?.ballSpeedRaw),
+    rawBallSpeedMph: num(raw?.ballSpeedRaw),
+    launchDeg: num(raw?.lmfEL),
+    spinRpm: num(raw?.lmfBS) ?? num(raw?.lmfTS),
     startDirectionDeg: num(putt?.startOffsetDeg) ?? num(raw?.lmfAZ),
     aimDirectionDeg: num(putt?.targetDirectionDeg),
     cup: point(raw?.touchdownPositionMeters),

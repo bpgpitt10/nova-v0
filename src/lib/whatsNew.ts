@@ -9,7 +9,8 @@
  * 7 Dec 2026: Simple view, voice, faster picks, Your game. The speed line is from Looper's own saved
  * timings (shot landing to pick on screen, all players): about 20 s on 1 to 4 Dec, about 10 s since.
  */
-export const WHATS_NEW_ID = '2026-12-07-simple-view'
+/** 8 Dec 2026: course shots count toward club numbers when the club is locked in (course-shots plan, step 1). */
+export const WHATS_NEW_ID = '2026-12-08-course-shots'
 const SEEN_KEY = 'looper.whats-new.seen.v1'
 
 const storage = (): Storage | null => {
