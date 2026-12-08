@@ -214,7 +214,10 @@ export const syncQuickBagToCloud = async (input: QuickBagInput): Promise<QuickBa
 
 /** Save the player's answers locally and to the account. */
 export const saveQuickBag = (input: Omit<QuickBagInput, 'version' | 'savedAt'>): QuickBagInput => {
-  const full: QuickBagInput = { ...input, version: 1, savedAt: new Date().toISOString() }
+  // The Quick Bag page doesn't know about the "adjust the rest of your bag?" answer: keep it, or saving
+  // the bag (the pop-up's own "edit the numbers yourself" link) wipes it and the question comes back.
+  const rescale = input.rescale !== undefined ? input.rescale : loadQuickBagInput()?.rescale ?? null
+  const full: QuickBagInput = { ...input, rescale, version: 1, savedAt: new Date().toISOString() }
   writeLocal(full)
   void syncQuickBagToCloud(full).then((result) => {
     if (result.status === 'failed') console.warn('[Quick Bag] cloud save failed; local copy kept', result.error)
