@@ -3220,12 +3220,19 @@ export default function LiveCaddiePage() {
                       {/* The club, what the shot plays like, then how Looper got there (Brian, 6 Dec). */}
                       <div className="live-simple-row">
                         <div className="is-club"><span>Club</span><strong>{displayedClub}</strong></div>
-                        {simpleRow.playsLike != null ? (
-                          <div className="is-plays"><span>Plays like</span><strong>{simpleRow.playsLike}</strong></div>
-                        ) : null}
+                        {/* To pin, then what it comes to: plays like on a shot at the green, leaves on one that
+                            isn't meant to reach (Brian, 7 Dec). */}
                         <div className="is-how"><span>To pin</span><strong>{simpleRow.toPin}</strong></div>
-                        {simpleRow.finishShort != null ? (
-                          <div className="is-how is-leaves"><span>Leaves</span><strong>{simpleRow.finishShort}</strong></div>
+                        {simpleRow.playsLike != null ? (
+                          <>
+                            <span className="live-simple-arrow" aria-hidden="true">→</span>
+                            <div className="is-plays"><span>Plays like</span><strong>{simpleRow.playsLike}</strong></div>
+                          </>
+                        ) : simpleRow.finishShort != null ? (
+                          <>
+                            <span className="live-simple-arrow" aria-hidden="true">→</span>
+                            <div className="is-how is-leaves"><span>Leaves</span><strong>{simpleRow.finishShort}</strong></div>
+                          </>
                         ) : null}
                         <div className="is-how">
                           <span>Adjustments</span>

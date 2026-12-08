@@ -741,3 +741,5 @@
 .live-club-plays-like small { position: absolute; left: 2px; bottom: calc(100% - 0.1em); color: #d7b52d; font-size: 14px; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; }
 .live-club-plays-like.is-pin small { color: #8fa391; }
 .live-club-plays-arrow { margin: 0 0.4em; color: #6f8472; font-size: 0.36em; font-weight: 400; vertical-align: 0.2em; }
+
+.live-simple-row > .live-simple-arrow { align-self: flex-end; margin: 0 -4px 20px; color: #6f8472; font-size: 40px; font-weight: 400; letter-spacing: 0; line-height: 1; text-transform: none; }
