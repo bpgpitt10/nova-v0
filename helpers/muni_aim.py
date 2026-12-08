@@ -84,25 +84,17 @@ def find_footer(words: list[tuple[str, int, int, int, int]]) -> Footer | None:
 
 
 def search_footer(frame: np.ndarray, words: muni_screen.Words) -> Footer | None:
-    grey = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    for scale in ((0.5, 1.0) if grey.shape[1] >= 3000 else (1.0,)):
-        small = grey if scale == 1.0 else cv2.resize(grey, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-        for picture in (255 - small, small):
-            found = find_footer([(t, round(x / scale), round(y / scale), round(w / scale), round(h / scale))
-                                 for t, x, y, w, h in words(picture)])
-            if found is not None:
-                return found if scale == 1.0 else _sharpen(grey, found, words) or found
-    return None
+    return muni_screen.search_window(frame, words, find_footer, lambda f, found, picture: _sharpen(f, found, words, picture))
 
 
-def _sharpen(grey: np.ndarray, footer: Footer, words: muni_screen.Words) -> Footer | None:
+def _sharpen(frame: np.ndarray, footer: Footer, words: muni_screen.Words, picture) -> Footer | None:
     """The labels again at full size, from the strip they sit on."""
     h = footer.pin[2]
     x1, y1 = max(0, round(footer.front[0] - 5 * h)), max(0, round(footer.pin[1] - h))
-    strip = grey[y1:round(footer.pin[1] + 2 * h), x1:round(footer.back[0] + 5 * h)]
+    strip = frame[y1:round(footer.pin[1] + 2 * h), x1:round(footer.back[0] + 5 * h)]
     if strip.size == 0:
         return None
-    found = find_footer([(t, x + x1, y + y1, w, hh) for t, x, y, w, hh in words(255 - strip)])
+    found = find_footer([(t, x + x1, y + y1, w, hh) for t, x, y, w, hh in words(picture(strip))])
     return found if found is not None and abs(found.pin[2] - h) < 0.3 * h else None
 
 
@@ -135,10 +127,25 @@ def read_footer_yards(frame: np.ndarray, footer: Footer, ocr: muni_screen.Ocr) -
         if box.size == 0:
             continue
         ink = muni_screen._ink(cv2.cvtColor(box, cv2.COLOR_BGR2GRAY), values_only=False)
-        text = muni_screen._read_whole_number(ink, ocr)
+        text = _read_yards(ink, ocr)
         if text and text.isdigit() and 1 <= int(text) <= 700:
             out[name] = int(text)
     return out
+
+
+def _read_yards(ink: np.ndarray, ocr: muni_screen.Ocr) -> str | None:
+    """A big whole number, shown twice side by side and read at five sizes; two must agree
+    (three sizes left "171" unread on 8 Dec: "171171", "11171", "71171")."""
+    twice = muni_screen._twice(ink)
+    if twice is None:
+        return None
+    reads = []
+    for height in (36, 48, 64, 80, 96):
+        png = muni_screen._page(twice, height)
+        text = re.sub(r"[^0-9]", "", ocr(png, "0123456789")) if png else ""
+        half = len(text) // 2
+        reads.append(text[:half] if half and len(text) % 2 == 0 and text[:half] == text[half:] else "")
+    return muni_screen._agreed(reads)
 
 
 def find_dots(map_bgr: np.ndarray) -> list[Dot]:

@@ -273,31 +273,50 @@ def default_lie_labels(width: int, height: int) -> Labels:
     return (x * width, y * height, h * height), None
 
 
-def search_lie_labels(frame: np.ndarray, words: Words) -> Labels | None:
-    """Read every word in the window (light text on dark first, as Muni draws it) to find the box.
-    A 4K window is read at half size first: Muni's labels are still about 12 px tall there."""
-    grey = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    scales = (0.5, 1.0) if grey.shape[1] >= 3000 else (1.0,)
+def light_text(bgr: np.ndarray) -> np.ndarray:
+    """Muni's labels and numbers are light and colorless: keep only those, black on white. Sky,
+    grass and trees drop out, so a box over a busy background still reads (8 Dec, box top left)."""
+    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+    return np.where((hsv[..., 2] > 150) & (hsv[..., 1] < 60), 0, 255).astype(np.uint8)
+
+
+#: Ways to show the window to the word reader, best first; the last two keep colored text.
+PICTURES: tuple[Callable[[np.ndarray], np.ndarray], ...] = (
+    light_text,
+    lambda bgr: 255 - cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY),
+    lambda bgr: cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY),
+)
+
+
+def search_window(frame: np.ndarray, words: Words, find: Callable[[list], Any],
+                  sharpen: Callable[[np.ndarray, Any, Callable[[np.ndarray], np.ndarray]], Any] | None = None) -> Any:
+    """Read every word in the window until find() recognizes something. A 4K window is read at half
+    size first (labels are still about 12 px tall there), then sharpened at full size."""
+    scales = (0.5, 1.0) if frame.shape[1] >= 3000 else (1.0,)
     for scale in scales:
-        small = grey if scale == 1.0 else cv2.resize(grey, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-        for light_text in (True, False):
-            picture = 255 - small if light_text else small
-            found = find_lie_labels([(t, round(x / scale), round(y / scale), round(w / scale), round(h / scale))
-                                     for t, x, y, w, h in words(picture)])
+        small = frame if scale == 1.0 else cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        for picture in PICTURES:
+            found = find([(t, round(x / scale), round(y / scale), round(w / scale), round(h / scale))
+                          for t, x, y, w, h in words(picture(small))])
             if found is not None:
-                return found if scale == 1.0 else _sharpen(grey, found, words, light_text) or found
+                return found if scale == 1.0 or sharpen is None else sharpen(frame, found, picture) or found
     return None
 
 
-def _sharpen(grey: np.ndarray, labels: Labels, words: Words, light_text: bool) -> Labels | None:
+def search_lie_labels(frame: np.ndarray, words: Words) -> Labels | None:
+    """Every word in the window, to find the lie box's labels."""
+    return search_window(frame, words, find_lie_labels, lambda f, found, picture: _sharpen(f, found, words, picture))
+
+
+def _sharpen(frame: np.ndarray, labels: Labels, words: Words, picture) -> Labels | None:
     """The labels' place again at full size, from just the strip they sit on: at half size a small
     box's labels can be a few pixels off, enough to cut the first digit off a value."""
     x, y, h = labels[0]
     x1, y1 = max(0, round(x - 2 * h)), max(0, round(y - h))
-    strip = grey[y1:round(y + 2 * h), x1:round(x + 22 * h)]
+    strip = frame[y1:round(y + 2 * h), x1:round(x + 22 * h)]
     if strip.size == 0:
         return None
-    found = find_lie_labels([(t, wx + x1, wy + y1, ww, wh) for t, wx, wy, ww, wh in words(255 - strip if light_text else strip)])
+    found = find_lie_labels([(t, wx + x1, wy + y1, ww, wh) for t, wx, wy, ww, wh in words(picture(strip))])
     return found if found is not None and abs(found[0][2] - h) < 0.3 * h else None
 
 
