@@ -60,6 +60,8 @@ import { priceAimError } from '../liveCaddie/aimErrorCost'
 import { estimatedPinAim, type EstimatedPinAim } from '../liveCaddie/pinUncertainty'
 import { rerankClubs } from '../liveCaddie/clubRerank'
 import { BasicCaddieChip } from '../components/BasicCaddieChip'
+import { markWhatsNewSeen, shouldShowWhatsNew } from '../lib/whatsNew'
+import { loadLiveGsproRoundArchive } from '../lib/liveGsproRoundArchive'
 import { LooperNoticeModal } from '../components/LooperNoticeModal'
 import { markSeen, seenOnce } from '../lib/seenOnce'
 import { BASIC_CADDIE_MISSING, BASIC_CADDIE_WORKS } from '../lib/basicCaddie'
@@ -477,6 +479,12 @@ export default function LiveCaddiePage() {
   // What to expect on a course with less than a full map, once per course (Brian, 28 Nov). Full maps say nothing.
   const fidelity = selectedCourse?.source === 'gspro-only' ? 'basic' : selectedCourse?.packageKind === 'area' ? 'area' : null
   const [fidelityOpen, setFidelityOpen] = useState<string | null>(null)
+  // What's new, once, for a browser that has played a round before (lib/whatsNew.ts).
+  const [whatsNewOpen, setWhatsNewOpen] = useState(() => previewParam('whatsnew') === '1' || shouldShowWhatsNew(loadLiveGsproRoundArchive().rounds.length > 0))
+  const closeWhatsNew = useCallback(() => {
+    markWhatsNewSeen()
+    setWhatsNewOpen(false)
+  }, [])
   useEffect(() => {
     if (fidelity && selectedCourse && !seenOnce(`${COURSE_FIDELITY_SEEN_KEY}${selectedCourse.id}`)) setFidelityOpen(selectedCourse.id)
   }, [fidelity, selectedCourse])
@@ -2669,6 +2677,27 @@ export default function LiveCaddiePage() {
           <p>Your shots are saved. You'll go to Rounds, where this round is ready to review.</p>
         </LooperNoticeModal>
       ) : null}
+      {/* One pop-up at a time: a course heads-up goes first. */}
+      {whatsNewOpen && !fidelityOpen ? (
+        <LooperNoticeModal title="New in Live Caddie" onClose={closeWhatsNew}>
+          <p>
+            <strong>Simple view.</strong> Just the club, the number to play and the odds. Switch any time with
+            {' '}<strong>Simple | Details</strong> at the top of the shot card.
+          </p>
+          {voiceSupported || previewParam('whatsnew') === '1' ? (
+            <p>
+              <strong>Voice.</strong> Want to control Looper and GSPro by voice? Click <strong>Voice</strong> at the top right.
+              {' '}<a href="/faq#voice" target="_blank" rel="noreferrer">See everything you can say →</a>
+            </p>
+          ) : null}
+          <p>
+            <strong>Faster picks.</strong> Your club now comes up in about 10 seconds, around half what it took a week ago.
+          </p>
+          <p className="looper-notice__aside">
+            Also new: <a href="/game" target="_blank" rel="noreferrer">Your game</a> shows where you lose strokes and your best and worst shots.
+          </p>
+        </LooperNoticeModal>
+      ) : null}
       {fidelityOpen && fidelity === 'basic' ? (
         <LooperNoticeModal tone="basic" title="Basic caddie on this course" onClose={closeFidelity}>
           <p className="looper-notice__why">
@@ -2734,6 +2763,11 @@ export default function LiveCaddiePage() {
                   : 'Say "Looper" or "Caddie", then: "three wood", "arm it", "clear", "aim left five", "reset aim", "club up", "refresh wind", "pitch" or "flop" around the green, "standard" or "flighted" on a part wedge, "flyover", "scorecard", "green grid"'}>
                 {voiceNote ?? voiceLabel}
               </button>
+            ) : null}
+            {/* The list is needed while talking to it, not only in a pop-up seen once. */}
+            {voiceSupported && voiceEnabled ? (
+              <a className="live-diagnostics-toggle live-voice-help" href="/faq#voice" target="_blank" rel="noreferrer"
+                title="Everything you can say (opens the FAQ)">What can I say?</a>
             ) : null}
             {captureRoundId ? (
               <button type="button" className="live-diagnostics-toggle" onClick={() => setConfirmEndRound(true)}
