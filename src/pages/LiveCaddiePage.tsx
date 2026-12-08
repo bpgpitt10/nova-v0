@@ -137,7 +137,6 @@ import { serializeDecisionOptions } from '../liveCaddie/decisionOptions'
 import { useQuickBagPrior } from '../lib/useQuickBag'
 import { startingBagClubs } from '../liveCaddie/quickBagProfiles'
 import { ballInTrees, punchOutClub, PUNCH_OUT_AIM_NOTE, PUNCH_OUT_MAX_YDS } from '../liveCaddie/punchOut'
-import { BLEND_RULES } from '../lib/quickBag'
 import NativePositionsBetaPanel from '../components/NativePositionsBetaPanel'
 import { ERROR_TEXT, courseStatusView, ocrLetter, supportLine } from '../lib/supportCodes'
 import { getNativeCourseStatus } from '../courseGeometry/nativeCourseRuntime'
@@ -200,6 +199,24 @@ const unitFromTo = (from: CoursePointYds, to: CoursePointYds): CoursePointYds =>
   const dy = to[1] - from[1]
   const length = Math.hypot(dx, dy)
   return length > 1e-9 ? [dx / length, dy / length] : [0, 1]
+}
+
+/** ?drop=tee looks at the tee shot; &hole=6 picks the hole. Preview links only, like ?drop=65. */
+const previewParam = (name: string) => {
+  try { return new URLSearchParams(window.location.search).get(name) } catch { return null }
+}
+const previewFromTee = () => previewParam('drop') === 'tee'
+const previewHole = () => {
+  const value = Number(previewParam('hole'))
+  return (previewFromTee() || previewDropYds() != null) && Number.isInteger(value) && value >= 1 && value <= 18 ? value : null
+}
+
+/** &wind=12 (mph, &windfrom=90 for from the right) and &slope=4 (degrees, ball above or below feet) on a preview link. */
+const previewNumber = (name: string) => {
+  if (previewDropYds() == null && !previewFromTee()) return null
+  const raw = previewParam(name)
+  const value = raw == null || raw === '' ? Number.NaN : Number(raw)
+  return Number.isFinite(value) ? value : null
 }
 
 /** ?drop=65 on the Live Caddie address: yards short of the pin to drop the ball, for looking at a card without GSPro. */
@@ -277,7 +294,7 @@ export default function LiveCaddiePage() {
   // The course is chosen in Round Setup (display only here); this page stays
   // mounted, so it follows Round Setup's selection event.
   const [courseId, setCourseId] = useState<CourseId>(() => loadLastSelectedCourseId())
-  const [holeNumber, setHoleNumber] = useState(1)
+  const [holeNumber, setHoleNumber] = useState(() => previewHole() ?? 1)
   const [packagedGreenDetail, setGreenDetail] = useState<CourseGreenDetail | null>(null)
   const [rawHole, setHole] = useState<CourseHoleGeometry | null>(null)
   // GSPro's own penalty areas and OB, and the green anchored to GSPro's green
@@ -496,7 +513,7 @@ export default function LiveCaddiePage() {
   // ?drop=65 with no course picked on this site yet (a preview has its own memory): take one, so the
   // link works on its own. &course=briarwood asks for one by name; otherwise the first with a map.
   useEffect(() => {
-    if (previewDropYds() == null || courseId !== UNSELECTED_COURSE_ID) return
+    if ((previewDropYds() == null && !previewFromTee()) || courseId !== UNSELECTED_COURSE_ID) return
     const pick = () => {
       let wanted = ''
       try { wanted = (new URLSearchParams(window.location.search).get('course') ?? '').trim().toLowerCase() } catch { /* no address */ }
@@ -1236,6 +1253,9 @@ export default function LiveCaddiePage() {
     : 'No absolute terrain elevation'
   const surfaceOverride = confirmedCurrentLie ?? liveLieSurface
     ?? (liveMatchesHole ? liveSnapshot?.surface ?? null : null)
+    // A ball dropped for a look at the card (?drop=) sits on the fairway. With no lie at all the
+    // trees beside the hole count in full and the card shows a layup no real shot would get.
+    ?? (!liveMatchesHole && previewDropYds() != null ? 'fairway' : null)
   const localAimBearingDeg = localShotBearingDegrees(ball, target)
   const currentShotCompassBearingDeg = shotCompassBearingDegrees(
     holeHeadingDegreesTrue,
@@ -1277,10 +1297,11 @@ export default function LiveCaddiePage() {
     localAimBearingDeg,
     currentShotCompassBearingDeg,
   )
-  const hasLiveWind = projectedWind.projection !== null
-  const windMph = hasLiveWind && windForPick?.speedMph != null ? windForPick.speedMph : 0
+  const previewWindMph = liveMatchesHole ? null : previewNumber('wind')
+  const hasLiveWind = projectedWind.projection !== null || previewWindMph != null
+  const windMph = previewWindMph ?? (hasLiveWind && windForPick?.speedMph != null ? windForPick.speedMph : 0)
   // At 0 mph the direction means nothing: keep it 0 so a calm read arriving after a calm pick changes nothing.
-  const windRelativeDeg = windMph > 0 ? projectedWind.projection?.relativeFromDegrees ?? 0 : 0
+  const windRelativeDeg = windMph > 0 ? (previewWindMph != null ? previewNumber('windfrom') ?? 90 : projectedWind.projection?.relativeFromDegrees ?? 0) : 0
   const authoritativeGsproSurface = liveMatchesHole ? liveSnapshot?.surface ?? null : null
   const normalizedCurrentSurface = (authoritativeGsproSurface ?? surface).trim().toLowerCase()
   const isGreenSurface = normalizedCurrentSurface === 'green'
@@ -1307,12 +1328,13 @@ export default function LiveCaddiePage() {
     // A putt doesn't climb or drop more than a few feet: anything else is a mismatched pin or ball.
     return Number.isFinite(rise) && Math.abs(rise) <= 96 ? rise : null
   })()
-  // The green map first where there is one (checked against GSPro on FarmLinks 3, 21 Nov); GSPro's
-  // files on courses without one. Test mode (Brian, 5 Dec; Pasatiempo 1: the map read 2 in uphill
-  // on a 6-ft putt GSPro had 1 in downhill): the order stays, and both are saved with every putt
-  // so they can be compared before it changes.
-  const puttRiseIn = puttMapRiseIn ?? puttGsproRiseIn
-  const puttElevationSource = puttMapRiseIn != null ? 'green map' as const : puttGsproRiseIn != null ? 'GSPro' as const : null
+  // GSPro's own heights first: they are the green the ball actually rolls on. The green map is a
+  // survey of the real course, and GSPro's green isn't always shaped the same (Pasatiempo 1, 5 Dec:
+  // the map read 2 in uphill on a putt GSPro had 1 in downhill; Greywolf 1, 7 Dec: the map read 5 in
+  // downhill and warned the putt wouldn't stop where GSPro had 1 in). The map fills in when GSPro's
+  // heights aren't there. Both are still saved with every putt.
+  const puttRiseIn = puttGsproRiseIn ?? puttMapRiseIn
+  const puttElevationSource = puttGsproRiseIn != null ? 'GSPro' as const : puttMapRiseIn != null ? 'green map' as const : null
   useEffect(() => {
     if (!isGreenSurface || (puttMapRiseIn == null && puttGsproRiseIn == null)) return
     noteLivePuttRise({ mapIn: puttMapRiseIn, gsproIn: puttGsproRiseIn, shown: puttElevationSource, lengthFt: puttDistanceFt })
@@ -1448,21 +1470,22 @@ export default function LiveCaddiePage() {
       ? 'tee'
       : liveMatchesHole && nextShotNumber != null
         ? 'non-tee' : 'unknown'
-  const hasLiveLie = isTeeSurface || hasOcrLie
+  const previewSlopeDeg = liveMatchesHole ? null : previewNumber('slope')
+  const hasLiveLie = isTeeSurface || hasOcrLie || previewSlopeDeg != null
   const lieUpDownDeg = isTeeSurface
     ? 0
     : hasOcrLie
       && typeof lieObservation?.upDownDegrees === 'number'
       && Number.isFinite(lieObservation.upDownDegrees)
       ? lieObservation.upDownDegrees
-      : null
+      : previewSlopeDeg != null ? 0 : null
   const lieLeftRightDeg = isTeeSurface
     ? 0
     : hasOcrLie
       && typeof lieObservation?.leftRightDegrees === 'number'
       && Number.isFinite(lieObservation.leftRightDegrees)
       ? -lieObservation.leftRightDegrees
-      : null
+      : previewSlopeDeg
   const lieSource = isTeeSurface
     ? 'GSPro tee invariant (0.0° / 0.0°)'
     : hasOcrLie
@@ -1498,6 +1521,18 @@ export default function LiveCaddiePage() {
   // Two ways to stop waiting for the wind (see windWait.ts): the round has none, or the
   // companion has twice said it can't read it for this shot. Reads carry on in the background.
   const [windWait, setWindWait] = useState<ShotWindWait>({ key: null, failed: 0, calmRound: false })
+  // Simple view (Brian, 6 Dec): to the pin, the adjustment, plays like, the club, the odds. The
+  // full page is one tap away ("Why?"). ?view=simple|full sets it for a preview.
+  const [simpleView, setSimpleView] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false
+    const asked = new URLSearchParams(window.location.search).get('view')
+    if (asked === 'simple' || asked === 'full') return asked === 'simple'
+    try { return window.localStorage.getItem('looper-live-caddie-view') === 'simple' } catch { return false }
+  })
+  const chooseSimpleView = (simple: boolean) => {
+    setSimpleView(simple)
+    try { window.localStorage.setItem('looper-live-caddie-view', simple ? 'simple' : 'full') } catch { /* this page only */ }
+  }
   const [windMinWaitKey, setWindMinWaitKey] = useState<string | null>(null)
   const [windReadReadyKey, setWindReadReadyKey] = useState<string | null>(null)
   const windWaitStartRef = useRef<{ key: string | null; atMs: number }>({ key: null, atMs: 0 })
@@ -1961,6 +1996,43 @@ export default function LiveCaddiePage() {
   // ---- Arm: a half-second fill (let go of the mouse), then aim in GSPro ----
   const ARM_FILL_MS = 600
   const aimPin = trustedLivePin ?? (liveMatchesHole ? pinEstimate : null)
+  // Simple view: full shots only (not Shot Strategy, the chip lab or the wedge lab).
+  const simpleShot = simpleView && !isShotStrategy && !chipLab && !!displayedClub
+  const simpleRow = (() => {
+    // Worked out for both views: Details shows the plays-like number beside the club too (Brian, 7 Dec).
+    if (isShotStrategy || chipLab || !displayedClub || !viewedEvaluation || viewedEvaluation.club !== displayedClub) return null
+    const toPinYds = hudShotOneYds ?? (pinEstimate ? pointDistance(ball, pinEstimate) : null)
+    if (toPinYds == null) return null
+    const ev = viewedEvaluation
+    // What today takes off or adds to this club's carry. A shot that plays longer loses carry.
+    const carryChange = ev.modeledCarryYds - ev.stockCarryYds
+    const playsLonger = Math.round(-carryChange)
+    const totalYds = ev.expectedTotalYds ?? ev.modeledTotalYds
+    // A club that isn't meant to reach (tee shots, layups): what it leaves, not what the pin plays like.
+    const leavesYds = inspectedCandidate && aimPin
+      ? Math.hypot(inspectedCandidate.meanLanding[0] - aimPin[0], inspectedCandidate.meanLanding[1] - aimPin[1])
+      : null
+    const reaching = leavesYds != null ? leavesYds <= 40 : totalYds >= toPinYds - 40
+    // A missing wind read is the one thing this view still says in words.
+    const reason = !hasLiveWind && !calmRound ? 'No wind read' : null
+    const signed = (yds: number) => (yds === 0 ? '0' : `${yds > 0 ? '+' : '−'}${Math.abs(yds)}`)
+    // Left or right: what wind, slope and lie move the ball, already allowed for in the aim.
+    const sideYds = Math.round(ev.modeledLateralBiasYds - ev.lateralBiasYds)
+    return {
+      side: sideYds === 0 ? null : `${Math.abs(sideYds)} ${sideYds > 0 ? 'R' : 'L'}`,
+      toPin: `${Math.round(toPinYds)}`,
+      adjust: signed(playsLonger),
+      playsLike: reaching ? `${Math.round(toPinYds) + playsLonger}` : null,
+      // What this club is expected to do today, so "plays like 155" is never read as "this club goes 155".
+      carry: Math.round(ev.modeledCarryYds),
+      roll: Math.round(totalYds) - Math.round(ev.modeledCarryYds),
+      total: Math.round(totalYds),
+      // "Leaves" is only ever a small cell beside To pin, and "Plays like" only the big number, so each word means one thing
+      // on every shot (Brian, 7 Dec).
+      finishShort: (leavesYds ?? toPinYds - totalYds) >= 15 ? Math.round(leavesYds ?? toPinYds - totalYds) : null,
+      reason,
+    }
+  })()
   // Punch-out mode: in the trees, Looper says so and leaves the aim to the player.
   const inTrees = useMemo(
     () => (shotOrigin === 'non-tee' && !isShotStrategy ? ballInTrees(hole, ball, aimPin) : false),
@@ -2915,7 +2987,7 @@ export default function LiveCaddiePage() {
         {evaluationError ? (
           <div className="live-caddie-alert bad" data-error-code="E5">
             {ERROR_TEXT.E5} <span className="live-error-code">E5</span>
-            {devDiagnostics ? <small> {evaluationError}</small> : null}
+            {devDiagnostics || /\.vercel\.app$/.test(window.location.hostname) ? <small> {evaluationError}</small> : null}
           </div>
         ) : null}
         {devDiagnostics && nativeObservations?.ocr?.wind?.status ? (
@@ -3063,8 +3135,18 @@ export default function LiveCaddiePage() {
           <>
             <section className="live-caddie-main-grid">
               <aside className="live-decision-column">
-                <article className={`live-decision-card${isShotStrategy && !chipLab ? ' strategy-mode' : ''}`}>
-                  <div className="live-decision-label-row">
+                <article className={`live-decision-card${isShotStrategy && !chipLab ? ' strategy-mode' : ''}${simpleShot ? ' is-simple' : ''}`}>
+                  <div className={`live-decision-label-row${!inTrees && !chipLab && !evaluationPending && !isShotStrategy && !spatialPositionProvisional && !isAlternateClub ? ' is-plain' : ''}`}>
+                    {/* The view switch sits on the card, above the club, where the eye already is, and is a
+                        two-part toggle so it reads as something to press (Brian, 7 Dec). */}
+                    {!isShotStrategy ? (
+                      <div className="live-view-switch" role="group" aria-label="Card view">
+                        <button type="button" aria-pressed={simpleView} onClick={() => chooseSimpleView(true)}
+                          title="Only the club, the number to play and the odds.">Simple</button>
+                        <button type="button" aria-pressed={!simpleView} onClick={() => chooseSimpleView(false)}
+                          title="The full card, with the reasons behind the pick.">Details</button>
+                      </div>
+                    ) : null}
                     <span className="live-recommended-pill">
                       {inTrees
                         ? 'IN THE TREES'
@@ -3133,9 +3215,53 @@ export default function LiveCaddiePage() {
                       </span>
                     </div>
                   ) : null}
+                  {simpleShot && simpleRow ? (
+                    <div className="live-simple" hidden={pickPending}>
+                      {/* The club, what the shot plays like, then how Looper got there (Brian, 6 Dec). */}
+                      <div className="live-simple-row">
+                        <div className="is-club"><span>Club</span><strong>{displayedClub}</strong></div>
+                        {/* To pin, then what it comes to: plays like on a shot at the green, leaves on one that
+                            isn't meant to reach (Brian, 7 Dec). */}
+                        <div className="is-how"><span>To pin</span><strong>{simpleRow.toPin}</strong></div>
+                        {simpleRow.playsLike != null ? (
+                          <>
+                            <span className="live-simple-arrow" aria-hidden="true">→</span>
+                            <div className="is-plays"><span>Plays like</span><strong>{simpleRow.playsLike}</strong></div>
+                          </>
+                        ) : simpleRow.finishShort != null ? (
+                          <>
+                            <span className="live-simple-arrow" aria-hidden="true">→</span>
+                            <div className="is-how is-leaves"><span>Leaves</span><strong>{simpleRow.finishShort}</strong></div>
+                          </>
+                        ) : null}
+                        <div className="is-how">
+                          <span>Adjustments</span>
+                          {/* Distance, then left or right when there is any (Brian, 7 Dec): "+5  2L". */}
+                          <strong>
+                            {simpleRow.adjust}
+                            {simpleRow.side ? <i className="live-simple-side">{simpleRow.side}</i> : null}
+                          </strong>
+                        </div>
+                        {simpleRow.reason ? <span className="live-simple-flag">{simpleRow.reason}</span> : null}
+                      </div>
+                      <p className="live-simple-shot">
+                        <span>Your {displayedClub} today</span>
+                        <b>Carry {simpleRow.carry}</b>
+                        <b>Roll {simpleRow.roll}</b>
+                        <b>Total {simpleRow.total}</b>
+                      </p>
+                    </div>
+                  ) : null}
                   <div className="live-club-hero" hidden={pickPending}>{isShotStrategy && shotStrategy
                     ? `PLAY ${Math.round(shotStrategy.effectiveDistanceYds)} YDS`
                     : displayedClub ?? '—'}
+                    {!simpleView && simpleRow?.playsLike != null ? (
+                      <>
+                        <span className="live-club-plays-like is-pin"><small>Pin</small>{simpleRow.toPin}</span>
+                        <span className="live-club-plays-arrow" aria-hidden="true">→</span>
+                        <span className="live-club-plays-like"><small>Plays like</small>{simpleRow.playsLike}</span>
+                      </>
+                    ) : null}
                     {closeCall && !isShotStrategy && (displayedClub === closeCall.club || displayedClub === closeCall.pick.club) ? (
                       <span className="live-close-call-tag" title={`${closeCall.pick.club} and ${closeCall.club} are within ${closeCall.gapStrokes < 0.005 ? 'a hundredth' : `${closeCall.gapStrokes.toFixed(2)}`} of a stroke. A couple of yards either way would flip it.`}>
                         Close call · {closeCall.pick.club} or {closeCall.club}
@@ -3158,7 +3284,10 @@ export default function LiveCaddiePage() {
                         {armedOffsetHere === shownAimOffset ? 'ARMED' : `ARMED ON ${aimLabel(armedOffsetHere).toUpperCase()}`}
                       </span>
                     ) : null}
-                    {playerFacingAim}
+                    {/* Simple view: the label already says "Aim", so the call drops its own (Brian, 7 Dec). */}
+                    {simpleShot
+                      ? playerFacingAim.replace(/^aim\s+(?:at\s+|for\s+)?(?:the\s+)?/i, '').replace(/^./, (c) => c.toUpperCase())
+                      : playerFacingAim}
                     {aimWidthFact && !isShotStrategy ? <span className="live-aim-width">{aimWidthFact}</span> : null}
                   </div>
                   {isShotStrategy && shotStrategy ? (
@@ -3195,14 +3324,6 @@ export default function LiveCaddiePage() {
                     ) : null}
                     {flushedRead ? (
                       <span className="live-green-read"><strong>Flushed:</strong> {flushedRead}</span>
-                    ) : null}
-                    {viewedEvaluation?.startingBag ? (
-                      <span className="live-starting-bag">
-                        {viewedEvaluation.startingBag.shots === 0
-                          ? `Starting-bag numbers for ${viewedEvaluation.club} (no range swings yet).`
-                          : `${viewedEvaluation.club} still learning: ${viewedEvaluation.startingBag.shots} of ${BLEND_RULES.carry.fullAt} range swings.`}
-                        {' '}
-                      </span>
                     ) : null}
                     {aimContext
                       ?? inspectedCandidate?.decisionReason
@@ -3344,7 +3465,7 @@ export default function LiveCaddiePage() {
                         <>
                           <span className="live-safe-pick-label">Close call</span>
                           <span className="live-safe-pick-what"><strong>{closeCall.club}</strong></span>
-                          <span className="live-safe-pick-why">{describeCloseCall(closeCall)}</span>
+                          <span className="live-safe-pick-why">{simpleShot ? describeCloseCall(closeCall).split(' · ').slice(0, 2).join(' · ') : describeCloseCall(closeCall)}</span>
                         </>
                       )}
                     </button>
