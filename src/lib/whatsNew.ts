@@ -1,0 +1,38 @@
+/**
+ * A short "what's new" note, shown once to returning players when something they'd otherwise miss
+ * ships (Brian, 7 Dec: the Simple | Details toggle and voice). To show a new one, change `id` and
+ * the page's wording; everyone who has played before sees it once more.
+ *
+ * "Once" is per browser: the sim PC and a laptop each show it once.
+ */
+export const WHATS_NEW_ID = '2026-12-07-simple-view'
+const SEEN_KEY = 'looper.whats-new.seen.v1'
+
+const storage = (): Storage | null => {
+  try {
+    return typeof window !== 'undefined' && window.localStorage ? window.localStorage : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Whether to show the note: not seen yet, and this browser has played a round before. A new
+ * player has enough to take in on their first visit, and nothing here is "new" to them.
+ */
+export const shouldShowWhatsNew = (hasPlayedBefore: boolean, store: Pick<Storage, 'getItem'> | null = storage()): boolean => {
+  if (!store || !hasPlayedBefore) return false
+  try {
+    return store.getItem(SEEN_KEY) !== WHATS_NEW_ID
+  } catch {
+    return false
+  }
+}
+
+export const markWhatsNewSeen = (store: Pick<Storage, 'setItem'> | null = storage()) => {
+  try {
+    store?.setItem(SEEN_KEY, WHATS_NEW_ID)
+  } catch {
+    // shown again next time; nothing else to do
+  }
+}
