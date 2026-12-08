@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'vite'
 const server = await createServer({ appType: 'custom', logLevel: 'silent', server: { middlewareMode: true } })
 try {
-  const { courseClubNumbers, isFullCourseSwing, courseNumberLine, COURSE_SHOTS_TO_ASK } = await server.ssrLoadModule('/src/lib/courseClubNumbers.ts')
+  const { courseClubNumbers, isFullCourseSwing, courseNumberLines, splitsByTee, COURSE_SHOTS_TO_ASK } = await server.ssrLoadModule('/src/lib/courseClubNumbers.ts')
   let at = 0
   const shot = (over) => ({
     roundId: 7, courseKey: 'x', holeNumber: 1, holeShot: 1, observedAt: `2026-12-08T00:00:${String(at++).padStart(2, '0')}Z`,
@@ -53,11 +53,33 @@ try {
   // A shot with no launch numbers can't be worked out flat, so it isn't counted.
   assert.equal(courseClubNumbers([shot({ launchDeg: null })], () => 240).size, 0)
 
-  // 4. The line on the Bag row.
-  assert.equal(courseNumberLine(null), null)
-  assert.equal(courseNumberLine({ club: 'Driver', carryYds: 221, shots: 3, mishits: 0 }), `Course: 221 · 3 of ${COURSE_SHOTS_TO_ASK} shots`)
-  assert.equal(courseNumberLine({ club: 'Driver', carryYds: 221, shots: 18, mishits: 2 }), 'Course: 221 · 18 shots')
-  assert.equal(courseNumberLine({ club: 'Driver', carryYds: null, shots: 0, mishits: 0 }), null)
+  // 4. Woods and hybrids are two numbers: players swing them harder off a tee (Brian, 8 Dec).
+  for (const club of ['3W', '5W', '7W', '3H', '4H']) assert.equal(splitsByTee(club), true, club)
+  for (const club of ['Driver', '5i', 'PW', '2i', 'Putter']) assert.equal(splitsByTee(club), false, club)
+  const wood = { club: '3W', recommendedClub: '3W', launchDeg: 11, spinRpm: 3400 }
+  const offTee = [150, 151, 149].map((speed, hole) => shot({ ...wood, holeNumber: hole + 1, ballSpeedMph: speed, rawBallSpeedMph: speed }))
+  const offDeck = [138, 139].map((speed, hole) => shot({ ...wood, holeNumber: hole + 11, holeShot: 2, ballSpeedMph: speed, rawBallSpeedMph: speed, start: { x: 0, y: 0, z: 0 }, end: { x: 0, y: 0, z: 200 }, distanceToPinYds: 30 }))
+  const threeWood = courseClubNumbers([...offTee, ...offDeck], () => 215).get('3W')
+  assert.equal(threeWood.tee.shots, 3)
+  assert.equal(threeWood.shots, 2, 'the main number is off the ground only')
+  assert.ok(threeWood.tee.carryYds > threeWood.carryYds + 10, `tee ${threeWood.tee.carryYds} vs ground ${threeWood.carryYds}`)
+  // Off the tee only: no ground number yet, and none invented.
+  const teeOnly = courseClubNumbers(offTee, () => 215).get('3W')
+  assert.equal(teeOnly.shots, 0)
+  assert.equal(teeOnly.carryYds, null)
+  // A Driver is all tee shots and stays one number.
+  assert.equal(driver.tee, undefined)
+
+  // 5. The lines on the Bag row.
+  assert.deepEqual(courseNumberLines(null), [])
+  assert.deepEqual(courseNumberLines({ club: 'Driver', carryYds: 221, shots: 3, mishits: 0 }), [`Course: 221 · 3 of ${COURSE_SHOTS_TO_ASK}`])
+  assert.deepEqual(courseNumberLines({ club: 'Driver', carryYds: 221, shots: 18, mishits: 2 }), ['Course: 221 · 18 shots'])
+  assert.deepEqual(courseNumberLines({ club: 'Driver', carryYds: null, shots: 0, mishits: 0 }), [])
+  assert.deepEqual(courseNumberLines(threeWood), [
+    `Course, tee: ${threeWood.tee.carryYds} · 3 of ${COURSE_SHOTS_TO_ASK}`,
+    `Course, ground: ${threeWood.carryYds} · 2 of ${COURSE_SHOTS_TO_ASK}`,
+  ])
+  assert.deepEqual(courseNumberLines(teeOnly), [`Course, tee: ${teeOnly.tee.carryYds} · 3 of ${COURSE_SHOTS_TO_ASK}`])
   console.log('course club numbers ok')
 } finally {
   await server.close()

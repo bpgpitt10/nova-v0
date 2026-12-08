@@ -61,7 +61,7 @@ import { estimatedPinAim, type EstimatedPinAim } from '../liveCaddie/pinUncertai
 import { rerankClubs } from '../liveCaddie/clubRerank'
 import { BasicCaddieChip } from '../components/BasicCaddieChip'
 import { markWhatsNewSeen, shouldShowWhatsNew } from '../lib/whatsNew'
-import { COURSE_SHOTS_TO_ASK, courseClubNumbers } from '../lib/courseClubNumbers'
+import { COURSE_SHOTS_TO_ASK, courseClubNumbers, splitsByTee } from '../lib/courseClubNumbers'
 import type { RoundShotRecord } from '../lib/roundHistory'
 import { loadLiveGsproRoundArchive } from '../lib/liveGsproRoundArchive'
 import { LooperNoticeModal } from '../components/LooperNoticeModal'
@@ -2103,11 +2103,15 @@ export default function LiveCaddiePage() {
   const courseShotsLine = useMemo(() => {
     if (!armedHere || !displayedClub || isShotStrategy) return null
     const stock = new Map(evaluations.map((evaluation) => [evaluation.club as string, evaluation.stockCarryYds]))
-    const number = courseClubNumbers(courseRecords, (club) => stock.get(club) ?? null).get(displayedClub)
+    const club = courseClubNumbers(courseRecords, (name) => stock.get(name) ?? null).get(displayedClub)
+    // A wood or hybrid keeps two numbers; this shot counts toward the one for where the ball is.
+    const split = splitsByTee(displayedClub)
+    const number = split && isTeeSurface ? club?.tee : club
+    const where = split ? (isTeeSurface ? ' off the tee' : ' off the ground') : ''
     const shots = number?.shots ?? 0
-    if (shots >= COURSE_SHOTS_TO_ASK && number?.carryYds != null) return `Your ${displayedClub} on the course: ${number.carryYds}, from ${shots} full swings.`
-    return `Full swings with a club locked in teach Looper your real ${displayedClub}: ${shots} of ${COURSE_SHOTS_TO_ASK} so far.`
-  }, [armedHere, displayedClub, isShotStrategy, evaluations, courseRecords])
+    if (shots >= COURSE_SHOTS_TO_ASK && number?.carryYds != null) return `Your ${displayedClub}${where} on the course: ${number.carryYds}, from ${shots} full swings.`
+    return `Full swings with a club locked in teach Looper your real ${displayedClub}${where}: ${shots} of ${COURSE_SHOTS_TO_ASK} so far.`
+  }, [armedHere, displayedClub, isShotStrategy, isTeeSurface, evaluations, courseRecords])
   /** The armed line, when the club on screen is the armed one. */
   const armedOffsetHere = armedHere ? armedAimOffsetYds : null
   const shownAimOffset = (inspectedCandidate ?? viewedBestCandidate)?.aimOffsetYds ?? null

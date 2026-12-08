@@ -21,8 +21,7 @@ const FAIRWAY_CODE = 2
 const TEE_WOODS = new Set(['Driver', '3W'])
 const METRES_TO_YARDS = 1.0936133
 
-export type CourseClubNumber = Readonly<{
-  club: string
+export type CourseCarry = Readonly<{
   /** Median flat, calm carry of the shots that counted; null with none. */
   carryYds: number | null
   /** Shots that counted. */
@@ -30,6 +29,17 @@ export type CourseClubNumber = Readonly<{
   /** Full swings left out as mishits. */
   mishits: number
 }>
+
+/**
+ * A club's course number. For a fairway wood or a hybrid the top-level number is off the ground
+ * (the fairway) and `tee` is the same club off a tee: players swing a wood harder off a tee
+ * (Brian, 8 Dec), so the two are never blended. A Driver is all tee shots and an iron is one number,
+ * so neither has `tee`.
+ */
+export type CourseClubNumber = CourseCarry & Readonly<{ club: string; tee?: CourseCarry }>
+
+/** Fairway woods and hybrids: kept as two numbers, off the tee and off the ground. */
+export const splitsByTee = (club: string) => /^\d+(W|H)$/.test(club)
 
 const flatCarryYds = (record: RoundShotRecord): number | null => {
   const speed = record.rawBallSpeedMph ?? record.ballSpeedMph
@@ -79,6 +89,7 @@ export const courseClubNumbers = (
     list.push(record)
     byHole.set(key, list)
   })
+  // Key: the club, or `club|tee` for a wood or hybrid off a tee.
   const full = new Map<string, { carry: number; speed: number }[]>()
   byHole.forEach((list) => {
     const ordered = [...list].sort((a, b) => a.holeShot - b.holeShot || (a.observedAt ?? '').localeCompare(b.observedAt ?? ''))
@@ -88,26 +99,39 @@ export const courseClubNumbers = (
       const carry = flatCarryYds(record)
       const speed = record.rawBallSpeedMph ?? record.ballSpeedMph
       if (carry == null || speed == null) return
-      const shots = full.get(record.club) ?? []
+      const key = record.holeShot === 1 && splitsByTee(record.club) ? `${record.club}|tee` : record.club
+      const shots = full.get(key) ?? []
       shots.push({ carry, speed })
-      full.set(record.club, shots)
+      full.set(key, shots)
     })
   })
-  const out = new Map<string, CourseClubNumber>()
-  full.forEach((shots, club) => {
+  const summed = (shots: { carry: number; speed: number }[] | undefined): CourseCarry => {
+    if (!shots || shots.length === 0) return { carryYds: null, shots: 0, mishits: 0 }
     const usual = shots.length >= 3 ? median(shots.map((shot) => shot.speed)) : null
     const kept = usual == null ? shots : shots.filter((shot) => shot.speed >= usual * MISHIT_SPEED_SHARE)
     const carry = median(kept.map((shot) => shot.carry))
-    out.set(club, { club, carryYds: carry == null ? null : Math.round(carry), shots: kept.length, mishits: shots.length - kept.length })
+    return { carryYds: carry == null ? null : Math.round(carry), shots: kept.length, mishits: shots.length - kept.length }
+  }
+  const out = new Map<string, CourseClubNumber>()
+  new Set([...full.keys()].map((key) => key.split('|')[0])).forEach((club) => {
+    const tee = full.get(`${club}|tee`)
+    out.set(club, { club, ...summed(full.get(club)), ...(tee ? { tee: summed(tee) } : {}) })
   })
   return out
 }
 
-/** The line a club's Bag row and the lock-in button show; null with no course shots. */
-export const courseNumberLine = (number: CourseClubNumber | null | undefined): string | null => {
-  if (!number || number.shots === 0 || number.carryYds == null) return null
-  const count = `${number.shots} ${number.shots === 1 ? 'shot' : 'shots'}`
-  return number.shots < COURSE_SHOTS_TO_ASK
-    ? `Course: ${number.carryYds} · ${number.shots} of ${COURSE_SHOTS_TO_ASK} shots`
-    : `Course: ${number.carryYds} · ${count}`
+const carryLine = (label: string, carry: CourseCarry | null | undefined): string | null => {
+  if (!carry || carry.shots === 0 || carry.carryYds == null) return null
+  return carry.shots < COURSE_SHOTS_TO_ASK
+    ? `${label}: ${carry.carryYds} · ${carry.shots} of ${COURSE_SHOTS_TO_ASK}`
+    : `${label}: ${carry.carryYds} · ${carry.shots} ${carry.shots === 1 ? 'shot' : 'shots'}`
+}
+
+/** The lines a club's Bag row shows; none with no course shots. A wood or hybrid gets one per lie. */
+export const courseNumberLines = (number: CourseClubNumber | null | undefined): string[] => {
+  if (!number) return []
+  const lines = splitsByTee(number.club)
+    ? [carryLine('Course, tee', number.tee), carryLine('Course, ground', number)]
+    : [carryLine('Course', number)]
+  return lines.filter((line): line is string => line != null)
 }

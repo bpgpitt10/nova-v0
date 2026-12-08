@@ -3,7 +3,7 @@ import type { Club } from '../lib/bagConfig'
 import { formatMiss, type YardageBook, type YardageBookRow } from '../lib/bagYardageBook'
 import { BLEND_RULES, type QuickBagClubPrior, type QuickBagPrior } from '../lib/quickBag'
 import TheReadLadderExportCard, { type ReadLadderExportRow } from '../components/TheReadLadderExportCard'
-import { courseClubNumbers, courseNumberLine, type CourseClubNumber } from '../lib/courseClubNumbers'
+import { courseClubNumbers, courseNumberLines, type CourseClubNumber } from '../lib/courseClubNumbers'
 import type { RoundShotRecord } from '../lib/roundHistory'
 import './BagYardageBook.css'
 
@@ -109,7 +109,7 @@ function DataRow({
   course?: CourseClubNumber | null
   onOpen: () => void
 }) {
-  const courseLine = courseNumberLine(course)
+  const courseLines = courseNumberLines(course)
   const call = row.trust?.call ?? 'Insufficient Data'
   const callSlug = call.toLowerCase().replace(/\s+/g, '-')
   return (
@@ -134,11 +134,11 @@ function DataRow({
             {row.swings} {row.swings === 1 ? 'swing' : 'swings'}
             {row.needsData ? ' · needs data' : ''}
           </span>
-          {courseLine ? (
-            <span className="bagbook-club-course" title="Full swings on the course with this club locked in, worked out flat and calm">
-              {courseLine}
+          {courseLines.map((line) => (
+            <span className="bagbook-club-course" key={line} title="Full swings on the course with this club locked in, worked out flat and calm">
+              {line}
             </span>
-          ) : null}
+          ))}
         </button>
         {variantToggle ? (
           <button
@@ -406,7 +406,7 @@ export default function BagYardageBook({ book, onOpenClub, startingBag = null }:
           Pure
         </span>
         <span>Mishits are left out of Stock and Pure. Trust is the Caddie Score.</span>
-        <span>Course = your full swings on the course with the club locked in beside Live Caddie.</span>
+        <span>Course = your full swings on the course with the club locked in beside Live Caddie. Woods and hybrids are kept apart: off the tee and off the ground. "3 of 5" = shots so far toward a course number.</span>
         {exportRows.length > 0 ? (
           <button
             className="bagbook-ladder-pdf"
