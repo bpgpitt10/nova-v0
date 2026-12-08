@@ -80,10 +80,20 @@ try {
   surface.setLearnedSurfaceFactors(null)
 
   // 5b. Sand: the speed penalty follows how hard the ball is hit (players' rounds, 18 Nov).
-  // A greenside blast keeps 76%, a full shot from a fairway bunker 93%.
+  // A greenside blast keeps 71 to 83%, a full shot from a fairway bunker 93%.
   assert.equal(surface.getSurfaceResponse('sand').factors.speed, 0.77, 'no shot speed: the greenside figure')
-  assert.equal(surface.getSurfaceResponse('bunker', 30).factors.speed, 0.757)
-  assert.ok(Math.abs(surface.getSurfaceResponse('bunker', 55).factors.speed - 0.8435) < 1e-9)
+  // Refit 7 Dec on a 4.2.1 robot test and 227 saved sand shots: a steady rise from the shortest splash.
+  assert.equal(surface.getSurfaceResponse('bunker', 30).factors.speed, 0.78)
+  assert.ok(Math.abs(surface.getSurfaceResponse('bunker', 55).factors.speed - 0.89) < 1e-9)
+  assert.equal(surface.getSurfaceResponse('bunker', 5).factors.speed, 0.71, 'held at the slowest shot measured')
+  assert.ok(Math.abs(surface.getSurfaceResponse('bunker', 40).factors.speed - 0.83) < 1e-9, 'the old line said 76% here; saved shots say 82%')
+  // A high launch keeps less: 45° and over is 3 to 5 points under 30° and under.
+  assert.equal(surface.getSurfaceResponse('bunker', { ballSpeedMph: 30, vlaDeg: 22 }).factors.speed, 0.78)
+  assert.ok(Math.abs(surface.getSurfaceResponse('bunker', { ballSpeedMph: 30, vlaDeg: 45 }).factors.speed - 0.74) < 1e-9)
+  assert.ok(Math.abs(surface.getSurfaceResponse('bunker', { ballSpeedMph: 30, vlaDeg: 37.5 }).factors.speed - 0.76) < 1e-9)
+  assert.ok(Math.abs(surface.getSurfaceResponse('bunker', { ballSpeedMph: 30, vlaDeg: 60 }).factors.speed - 0.74) < 1e-9)
+  assert.ok(Math.abs(surface.getSurfaceResponse('bunker', { ballSpeedMph: 100, vlaDeg: 45 }).factors.speed - 0.88) < 1e-9)
+  for (let mph = 6; mph < 140; mph += 1) assert.ok(surface.sandSpeedFactor(mph + 1, 35) >= surface.sandSpeedFactor(mph, 35), 'never falls as the swing gets harder')
   assert.equal(surface.getSurfaceResponse('bunker', 113).factors.speed, 0.93)
   assert.equal(surface.getSurfaceResponse('bunker', 113).label, 'Sand / fairway bunker')
   assert.equal(surface.getSurfaceResponse('bunker', 113).factors.spin, 1, 'a full shot keeps its spin')
