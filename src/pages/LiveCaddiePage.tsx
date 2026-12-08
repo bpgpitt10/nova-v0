@@ -2986,7 +2986,7 @@ export default function LiveCaddiePage() {
         {evaluationError ? (
           <div className="live-caddie-alert bad" data-error-code="E5">
             {ERROR_TEXT.E5} <span className="live-error-code">E5</span>
-            {devDiagnostics ? <small> {evaluationError}</small> : null}
+            {devDiagnostics || /\.vercel\.app$/.test(window.location.hostname) ? <small> {evaluationError}</small> : null}
           </div>
         ) : null}
         {devDiagnostics && nativeObservations?.ocr?.wind?.status ? (
