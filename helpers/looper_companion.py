@@ -296,6 +296,7 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
             pin = (float(body["pinX"]), float(body["pinZ"]))
             target = (float(body["targetX"]), float(body["targetZ"]))
             shot_key = str(body["shotKey"])
+            sim = str(body.get("sim") or "gspro")
         except (ValueError, KeyError, TypeError, UnicodeDecodeError):
             reply({"status": "blocked", "reason": "invalid-request"})
             return
@@ -305,12 +306,22 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
                 reply({"status": "blocked", "reason": "too-soon"})
                 return
             try:
-                result = aim_click.aim_click(
-                    ball_world=ball, pin_world=pin, target_world=target, shot_key=shot_key,
-                    find_window=native.find_gspro_window,
-                    capture=minimap_pipeline.capture_native_bgr,
-                    click=native_click.execute_prepared_click,
-                )
+                if sim == "muni":
+                    # EXPERIMENTAL Muni Golf: Looper's hole yards (right, forward), Muni's minimap.
+                    import muni_aim
+                    result = muni_aim.aim_click(
+                        ball_yds=ball, pin_yds=pin, target_yds=target, shot_key=shot_key,
+                        find_window=lambda: native.find_gspro_window("munigolf"),
+                        capture=minimap_pipeline.capture_native_bgr,
+                        click=native_click.execute_prepared_click,
+                    )
+                else:
+                    result = aim_click.aim_click(
+                        ball_world=ball, pin_world=pin, target_world=target, shot_key=shot_key,
+                        find_window=native.find_gspro_window,
+                        capture=minimap_pipeline.capture_native_bgr,
+                        click=native_click.execute_prepared_click,
+                    )
             except Exception as error:  # never let an input request crash the server
                 result = {"status": "blocked", "reason": "unavailable", "detail": type(error).__name__}
             if result.get("status") == "clicked":
@@ -380,6 +391,7 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
                     "voice": voice.available(),
                     "gsproKeys": sorted(hotkeys.HOTKEYS),
                     "muniRounds": True,
+                    "muniAimClick": True,
                     "muniLive": True,
                     "muniScreen": True,
                 },

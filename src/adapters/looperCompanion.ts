@@ -49,6 +49,8 @@ export type LooperCompanionStatus = {
     autoAim: boolean
     /** One minimap click per explicit Arm (companion aim-click.1+). */
     aimClick?: boolean
+    /** EXPERIMENTAL: the same click on Muni Golf's minimap. */
+    muniAimClick?: boolean
     /** EXPERIMENTAL: this build can listen for voice commands. */
     voice?: boolean
   }
@@ -242,6 +244,7 @@ export const sendLooperCompanionAimClick = async (
   }>,
   shotKey: string,
   timeoutMs = 15000,
+  sim: 'gspro' | 'muni' = 'gspro',
 ): Promise<LooperCompanionAimClick> => {
   const controller = new AbortController()
   const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs)
@@ -257,6 +260,7 @@ export const sendLooperCompanionAimClick = async (
         pinX: points.pin.x, pinZ: points.pin.z,
         targetX: points.target.x, targetZ: points.target.z,
         shotKey,
+        ...(sim === 'muni' ? { sim } : {}),
       }),
       targetAddressSpace: 'loopback',
     } as RequestInit & { targetAddressSpace: 'loopback' }))

@@ -1,0 +1,364 @@
+"""EXPERIMENTAL Muni Golf Auto Aim: put Looper's aim into Muni with ONE minimap click.
+
+Same rules as GSPro's (gspro_aim_click): only when the golfer presses Arm, only on a fresh
+capture of Muni's own window, only inside the minimap with a margin, and checked afterwards.
+
+How Muni's minimap is read (Brian's screenshots, 8 Dec, Pebble Beach 1, tee and fairway):
+
+- The map is turned so the ball sits at the bottom and the pin straight above it.
+- Ball: a pale filled dot near the bottom. Pin: a white filled dot the same size. The front and
+  back of the green: smaller white dots with a dark ring. Aim: a red filled dot.
+- Under the map, FRONT, PIN and BACK give the yards to each of those three dots.
+
+So the scale is the dots' distance from the ball over the yards under the map (two of the three
+are enough: the aim dot often covers the pin). Muni's PIN yards must agree with Looper's own
+ball-to-pin distance, or nothing is clicked. The map is found by its FRONT, PIN, BACK labels,
+so it can sit anywhere and be any size (Round Layout).
+"""
+from __future__ import annotations
+
+import math
+import re
+import time
+from dataclasses import dataclass
+from typing import Any, Callable
+
+import cv2
+import numpy as np
+
+import muni_screen
+
+SCHEMA_VERSION = "looper-companion-aim-click-v1"   # the page reads Muni's answers the same way
+
+# From the labels under the map, in label heights (a62c7b1a, 8 Dec: labels 23 px, map 620x948).
+MAP_HALF_WIDTH = 13.5          # the map spans PIN's centre +- this
+MAP_BOTTOM_ABOVE_LABELS = 1.2  # the map ends this far above the labels' top
+MAP_HEIGHT = 41.2              # used when the map's top edge can't be seen
+NUMBER_UNDER_LABEL = (-2.8, 1.3, 2.8, 3.4)   # x from the label's centre, y from its top
+# Dots, as a share of the map's width (16 px and 10 px on a 620 px map).
+BIG_DOT = 0.026
+SMALL_DOT = 0.016
+CLICK_MARGIN = 0.05            # never click this close to the map's edge (buttons sit around it)
+SCALE_AGREE = 0.03             # the dots' scales must agree within 3%
+PIN_YARDS_AGREE = (3.0, 0.02)  # Muni's PIN and Looper's ball-to-pin: within 3 yd or 2%
+MAX_TILT = 0.04                # the pin is straight above the ball (dx / distance)
+VERIFY_SHARE = 0.02            # the red dot within 2% of the map's width of the target
+VERIFY_DELAY_S = 0.3
+CAPTURE_ATTEMPTS = 4
+SEARCH_EVERY_S = 10.0
+
+
+@dataclass(frozen=True)
+class Footer:
+    front: tuple[float, float, float]   # label x, y, height (FRONT)
+    pin: tuple[float, float, float]
+    back: tuple[float, float, float]
+
+
+@dataclass(frozen=True)
+class Dot:
+    x: float
+    y: float
+    size: float      # mean of the box's width and height
+    filled: bool
+
+
+def _is(text: str, word: str) -> bool:
+    return re.sub(r"[^A-Z]", "", (text or "").upper().replace("0", "O").replace("1", "I")) == word
+
+
+def find_footer(words: list[tuple[str, int, int, int, int]]) -> Footer | None:
+    """FRONT, PIN and BACK on one row, in that order, a few label heights apart."""
+    def boxes(word):
+        return [(x, y, w, h) for text, x, y, w, h in words if h > 4 and _is(text, word)]
+    for px, py, pw, ph in boxes("PIN"):
+        centre = px + pw / 2
+        # Same baseline as PIN (Tesseract sometimes stretches a box up into what's above it).
+        row = lambda b: abs(b[1] + b[3] - (py + ph)) < 0.6 * ph and 0.7 * ph < b[3] < 3 * ph
+        fronts = [b for b in boxes("FRONT") if row(b) and 5 * ph < centre - (b[0] + b[2] / 2) < 16 * ph]
+        backs = [b for b in boxes("BACK") if row(b) and 5 * ph < (b[0] + b[2] / 2) - centre < 16 * ph]
+        if fronts and backs:
+            f, b = fronts[0], backs[0]
+            return Footer((f[0] + f[2] / 2, py, ph), (centre, py, ph), (b[0] + b[2] / 2, py, ph))
+    return None
+
+
+def search_footer(frame: np.ndarray, words: muni_screen.Words) -> Footer | None:
+    grey = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    for scale in ((0.5, 1.0) if grey.shape[1] >= 3000 else (1.0,)):
+        small = grey if scale == 1.0 else cv2.resize(grey, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        for picture in (255 - small, small):
+            found = find_footer([(t, round(x / scale), round(y / scale), round(w / scale), round(h / scale))
+                                 for t, x, y, w, h in words(picture)])
+            if found is not None:
+                return found if scale == 1.0 else _sharpen(grey, found, words) or found
+    return None
+
+
+def _sharpen(grey: np.ndarray, footer: Footer, words: muni_screen.Words) -> Footer | None:
+    """The labels again at full size, from the strip they sit on."""
+    h = footer.pin[2]
+    x1, y1 = max(0, round(footer.front[0] - 5 * h)), max(0, round(footer.pin[1] - h))
+    strip = grey[y1:round(footer.pin[1] + 2 * h), x1:round(footer.back[0] + 5 * h)]
+    if strip.size == 0:
+        return None
+    found = find_footer([(t, x + x1, y + y1, w, hh) for t, x, y, w, hh in words(255 - strip)])
+    return found if found is not None and abs(found.pin[2] - h) < 0.3 * h else None
+
+
+def map_box(frame: np.ndarray, footer: Footer) -> tuple[int, int, int, int]:
+    """x1, y1, x2, y2 of the map: sides and bottom from the labels; the top is where Muni's dark
+    panel starts again above the map (the course and hole lines), else the usual height."""
+    height, width = frame.shape[:2]
+    cx, top_of_labels, h = footer.pin
+    x1, x2 = max(0, round(cx - MAP_HALF_WIDTH * h)), min(width, round(cx + MAP_HALF_WIDTH * h))
+    y2 = round(top_of_labels - MAP_BOTTOM_ABOVE_LABELS * h)
+    fallback = max(0, round(y2 - MAP_HEIGHT * h))
+    hsv = cv2.cvtColor(frame[max(0, y2 - round(80 * h)):y2, x1:x2], cv2.COLOR_BGR2HSV)
+    panel = ((hsv[..., 2] < 80) & (hsv[..., 1] < 60)).mean(axis=1)
+    y1 = fallback
+    run = 0
+    for row in range(len(panel) - round(4 * h), -1, -1):
+        run = run + 1 if panel[row] > 0.85 else 0
+        if run >= max(3, round(0.3 * h)):
+            y1 = max(0, y2 - len(panel)) + row + run
+            break
+    return x1, y1, x2, max(y1 + 1, y2)
+
+
+def read_footer_yards(frame: np.ndarray, footer: Footer, ocr: muni_screen.Ocr) -> dict[str, int]:
+    """The yards under FRONT, PIN and BACK (big white numbers)."""
+    out = {}
+    for name, (cx, y, h) in (("front", footer.front), ("pin", footer.pin), ("back", footer.back)):
+        x1, y1, x2, y2 = NUMBER_UNDER_LABEL
+        box = frame[max(0, round(y + y1 * h)):round(y + y2 * h), max(0, round(cx + x1 * h)):round(cx + x2 * h)]
+        if box.size == 0:
+            continue
+        ink = muni_screen._ink(cv2.cvtColor(box, cv2.COLOR_BGR2GRAY), values_only=False)
+        text = muni_screen._read_whole_number(ink, ocr)
+        if text and text.isdigit() and 1 <= int(text) <= 700:
+            out[name] = int(text)
+    return out
+
+
+def find_dots(map_bgr: np.ndarray) -> list[Dot]:
+    """Round, bright, near-white dots the size Muni draws its ball, pin and green marks."""
+    width = map_bgr.shape[1]
+    hsv = cv2.cvtColor(map_bgr, cv2.COLOR_BGR2HSV)
+    bright = ((hsv[..., 2] > 205) & (hsv[..., 1] < 150)).astype(np.uint8) * 255
+    count, _, stats, centroids = cv2.connectedComponentsWithStats(bright, connectivity=8)
+    dots = []
+    for i in range(1, count):
+        x, y, w, h, area = (int(v) for v in stats[i])
+        size = (w + h) / 2
+        if not (0.6 * SMALL_DOT * width <= size <= 1.4 * BIG_DOT * width) or not 0.75 < w / h < 1.33:
+            continue
+        if area / (w * h) < 0.62:   # text and outlines are thin; a filled dot is about 0.78
+            continue
+        dots.append(Dot(float(centroids[i][0]), float(centroids[i][1]), size, size >= (SMALL_DOT + BIG_DOT) / 2 * width))
+    return dots
+
+
+def find_red_dot(map_bgr: np.ndarray, near: tuple[float, float] | None = None) -> tuple[float, float] | None:
+    """Muni's aim marker: a saturated red round dot (roofs are orange and duller)."""
+    width = map_bgr.shape[1]
+    hsv = cv2.cvtColor(map_bgr, cv2.COLOR_BGR2HSV)
+    red = ((((hsv[..., 0] <= 8) | (hsv[..., 0] >= 172)) & (hsv[..., 1] > 170) & (hsv[..., 2] > 190))).astype(np.uint8) * 255
+    count, _, stats, centroids = cv2.connectedComponentsWithStats(red, connectivity=8)
+    best = None
+    for i in range(1, count):
+        w, h, area = int(stats[i][2]), int(stats[i][3]), int(stats[i][4])
+        size = (w + h) / 2
+        if not (0.6 * BIG_DOT * width <= size <= 1.5 * BIG_DOT * width) or area / (w * h) < 0.5:
+            continue
+        point = (float(centroids[i][0]), float(centroids[i][1]))
+        rank = math.dist(point, near) if near else -area
+        if best is None or rank < best[0]:
+            best = (rank, point)
+    return best[1] if best else None
+
+
+@dataclass(frozen=True)
+class MapRead:
+    ball: tuple[float, float]
+    yards_to_px: float
+    pin: tuple[float, float] | None
+    used: tuple[str, ...]
+
+
+def read_map(map_bgr: np.ndarray, yards: dict[str, int], looper_pin_yards: float) -> MapRead:
+    """Ball, and pixels per yard from the green's dots and the yards under the map. Raises with a
+    short reason when the map can't be trusted."""
+    height, width = map_bgr.shape[:2]
+    dots = find_dots(map_bgr)
+    balls = [d for d in dots if d.filled and d.y > 0.6 * height and abs(d.x - width / 2) < 0.2 * width]
+    if not balls:
+        raise ValueError("ball dot not found")
+    ball = max(balls, key=lambda d: d.y)
+    marks = [d for d in dots if d is not ball and d.y < ball.y - 0.05 * height]
+    # Each dot could be the pin (big) or the front or back (small): try each scale, keep the one
+    # most dots agree with.
+    roles = [("pin", d) for d in marks if d.filled] + [(r, d) for d in marks if not d.filled for r in ("front", "back")]
+    known = dict(yards)
+    if "pin" not in known:
+        known["pin"] = round(looper_pin_yards)
+    best: tuple[int, float, list] | None = None
+    for role, dot in roles:
+        if role not in known:
+            continue
+        scale = math.dist((dot.x, dot.y), (ball.x, ball.y)) / known[role]
+        agree = [(r, d) for r, d in roles if r in known
+                 and abs(math.dist((d.x, d.y), (ball.x, ball.y)) / known[r] - scale) <= SCALE_AGREE * scale]
+        agree = list({r: (r, d) for r, d in agree}.values())   # one dot per role
+        if best is None or len(agree) > len(best[2]):
+            best = (len(agree), scale, agree)
+    if best is None or (best[0] < 2 and not any(r == "pin" for r, _ in best[2])):
+        raise ValueError("green dots not found")
+    used = best[2]
+    scale = float(np.mean([math.dist((d.x, d.y), (ball.x, ball.y)) / known[r] for r, d in used]))
+    pin = next(((d.x, d.y) for r, d in used if r == "pin"), None)
+    if pin is not None and abs(pin[0] - ball.x) > MAX_TILT * (ball.y - pin[1]):
+        raise ValueError("pin not straight above the ball")
+    return MapRead((ball.x, ball.y), scale, pin, tuple(sorted(r for r, _ in used)))
+
+
+def target_pixel(read: MapRead, ball_yds, pin_yds, target_yds) -> tuple[float, float]:
+    """Looper's hole yards (right, forward) to the map: ball to pin is straight up."""
+    ux, uy = pin_yds[0] - ball_yds[0], pin_yds[1] - ball_yds[1]
+    length = math.hypot(ux, uy)
+    ux, uy = ux / length, uy / length
+    dx, dy = target_yds[0] - ball_yds[0], target_yds[1] - ball_yds[1]
+    along, side = dx * ux + dy * uy, dx * uy - dy * ux
+    return read.ball[0] + side * read.yards_to_px, read.ball[1] - along * read.yards_to_px
+
+
+class MapSpot:
+    """Where the minimap's labels were last found, per window size, while the companion runs."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic):
+        self.clock = clock
+        self.footers: dict[tuple[int, int], Footer] = {}
+        self.searched_at: float | None = None
+
+    def footer(self, frame: np.ndarray, ocr: muni_screen.Ocr, words: muni_screen.Words) -> tuple[Footer | None, dict]:
+        size = (frame.shape[1], frame.shape[0])
+        known = self.footers.get(size)
+        if known is not None:
+            yards = read_footer_yards(frame, known, ocr)
+            if len(yards) >= 2:
+                return known, yards
+        now = self.clock()
+        if self.searched_at is not None and now - self.searched_at < SEARCH_EVERY_S:
+            return None, {}
+        self.searched_at = now
+        found = search_footer(frame, words)
+        if found is None:
+            return None, {}
+        self.footers[size] = found
+        return found, read_footer_yards(frame, found, ocr)
+
+
+MAP_SPOT = MapSpot()
+
+
+def _capture(capture, window, sleep):
+    last = None
+    for _ in range(CAPTURE_ATTEMPTS):
+        try:
+            return capture(window)
+        except Exception as error:   # the capture lock is busy with another read
+            last = error
+            sleep(0.12)
+    raise RuntimeError(f"Muni capture unavailable: {last}")
+
+
+def plan(frame: np.ndarray, *, ball_yds, pin_yds, target_yds, ocr, words, spot: MapSpot) -> dict[str, Any]:
+    """Where to click on this frame, or why not. Read-only."""
+    footer, yards = spot.footer(frame, ocr, words)
+    if footer is None:
+        return {"status": "minimap-not-read", "detail": "FRONT, PIN and BACK not found under a map"}
+    x1, y1, x2, y2 = map_box(frame, footer)
+    looper_pin = math.dist(ball_yds, pin_yds)
+    if "pin" in yards and abs(yards["pin"] - looper_pin) > max(PIN_YARDS_AGREE[0], PIN_YARDS_AGREE[1] * looper_pin):
+        return {"status": "minimap-not-aligned",
+                "detail": f"Muni says {yards['pin']} yd to the pin, Looper {looper_pin:.0f}"}
+    try:
+        read = read_map(frame[y1:y2, x1:x2], yards, looper_pin)
+    except ValueError as error:
+        return {"status": "minimap-not-read", "detail": str(error), "yards": yards}
+    tx, ty = target_pixel(read, ball_yds, pin_yds, target_yds)
+    w, h = x2 - x1, y2 - y1
+    margin = CLICK_MARGIN * w
+    if not (margin <= tx <= w - margin and margin <= ty <= h - margin):
+        return {"status": "target-off-map", "yards": yards}
+    return {
+        "status": "ready",
+        "box": [x1, y1, w, h],
+        "target": [round(tx, 1), round(ty, 1)],
+        "ball": [round(read.ball[0], 1), round(read.ball[1], 1)],
+        "pin": None if read.pin is None else [round(read.pin[0], 1), round(read.pin[1], 1)],
+        "yardsPerPixel": round(1 / read.yards_to_px, 3),
+        "used": list(read.used),
+        "yards": yards,
+    }
+
+
+def aim_click(*, ball_yds, pin_yds, target_yds, shot_key: str, find_window, capture, click,
+              ocr=None, words=None, spot: MapSpot | None = None,
+              now: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> dict:
+    """Plan, click and verify on Muni's minimap. Never raises; the same answers as GSPro's."""
+    import gspro_direct_click as direct_click
+
+    def blocked(reason: str, **extra) -> dict:
+        return {"schemaVersion": SCHEMA_VERSION, "status": "blocked", "reason": reason, **extra}
+
+    for value in (*ball_yds, *pin_yds, *target_yds):
+        if not isinstance(value, (int, float)) or not math.isfinite(value) or abs(value) > 5000:
+            return blocked("invalid-request")
+    if math.dist(ball_yds, pin_yds) < 2:
+        return blocked("invalid-request")
+    if not isinstance(shot_key, str) or not shot_key.strip() or len(shot_key) > 160:
+        return blocked("missing-shot")
+    ocr = ocr or muni_screen._ocr
+    words = words or muni_screen._words
+    spot = spot or MAP_SPOT
+
+    window = find_window()
+    if not isinstance(window, dict) or window.get("status") != "connected":
+        return blocked("muni-not-connected")
+    if window.get("minimized"):
+        return blocked("muni-minimized")
+    started = now()
+    try:
+        frame = _capture(capture, window, sleep)
+        planned = plan(frame, ball_yds=ball_yds, pin_yds=pin_yds, target_yds=target_yds, ocr=ocr, words=words, spot=spot)
+    except Exception as error:
+        return blocked("minimap-not-read", detail=str(error)[:200])
+    if planned["status"] != "ready":
+        return blocked(planned["status"], detail=planned.get("detail"))
+    x0, y0, w, h = planned["box"]
+    try:
+        prepared = direct_click.prepare_verified_minimap_click(
+            window=window, minimap_roi=(x0, y0, w, h), target_roi_px=tuple(planned["target"]),
+            snapshot_age_ms=(now() - started) * 1000, pin_registration_error_px=0.0,
+            shot_key=shot_key, ui_confirmed=True)
+    except ValueError as error:
+        return blocked("preflight-failed", detail=str(error)[:160])
+    try:
+        click(prepared, latest_window=find_window, allow_native_input=True)
+    except Exception as error:
+        return blocked("click-failed", detail=str(error)[:160])
+    result = {"schemaVersion": SCHEMA_VERSION, "status": "clicked", "minimap": planned, "verified": "not-checked"}
+    sleep(VERIFY_DELAY_S)
+    try:
+        after = _capture(capture, find_window(), sleep)
+        red = find_red_dot(after[y0:y0 + h, x0:x0 + w], near=tuple(planned["target"]))
+    except Exception:
+        return result
+    if red is None:
+        result["verified"] = "marker-not-seen"
+        return result
+    offset = math.dist(red, planned["target"])
+    result["markerOffsetPx"] = round(offset, 1)
+    result["verified"] = "match" if offset <= max(6.0, VERIFY_SHARE * w) else "mismatch"
+    return result

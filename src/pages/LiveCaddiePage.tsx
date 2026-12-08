@@ -54,7 +54,7 @@ import { chipPinNotes } from '../liveCaddie/shotStrategyTerrain'
 import { pureFinishRead } from '../liveCaddie/pureFinishRead'
 import { estimateProvisionalTee, readTeeBallPinDistanceYds } from '../courseGeometry/provisionalTeeEstimate'
 import { refineTeeDistanceWithLayout } from '../adapters/gsproRoundLayoutDistance'
-import { aimInGspro, type AimInGsproResult } from '../liveCaddie/gsproAimClick'
+import { aimInGspro, aimInMuni, type AimInGsproResult } from '../liveCaddie/gsproAimClick'
 import { registrationForHole } from '../courseGeometry/nativeRegistration'
 import { pinFromHudDistance } from '../liveCaddie/hudPin'
 import { priceAimError } from '../liveCaddie/aimErrorCost'
@@ -2270,8 +2270,10 @@ export default function LiveCaddiePage() {
   const currentAimKey = displayedClub && aimTarget
     ? `${shotConditionsKey ?? 'shot'}|${displayedClub}|${aimTarget[0].toFixed(0)},${aimTarget[1].toFixed(0)}`
     : null
-  const companionCanAim = Boolean(companionStatus?.capabilities?.aimClick)
-    && companionStatus?.gspro.status === 'connected'
+  // Muni (EXPERIMENTAL): a companion that can click Muni's minimap, with Muni's window open.
+  const companionCanAim = sim === 'muni'
+    ? Boolean(companionStatus?.capabilities?.muniAimClick) && companionStatus?.muniRunning === true
+    : Boolean(companionStatus?.capabilities?.aimClick) && companionStatus?.gspro.status === 'connected'
   const latestAimRef = useRef({
     club: displayedClub, aimKey: currentAimKey, ball, pin: aimPin, pinExact: trustedLivePin != null, target: aimTarget,
     estimatedPin: estimatedPinCheck,
@@ -2340,7 +2342,19 @@ export default function LiveCaddiePage() {
         : null
       const aimErrorAffordable = estimated != null && (estimated.allowed || priced?.affordable === true)
       if (snap.sim === 'muni') {
-        finish({ outcome: 'not-sent', message: "Aim by hand: Auto Aim isn't on Muni Golf yet." })
+        // Muni saves the pin with the round, so there's no estimated pin to price.
+        if (!snap.companionCanAim) {
+          finish({
+            outcome: 'not-sent',
+            message: 'Aim by hand: update the Looper Companion so Looper can aim in Muni Golf.',
+            reason: 'companion-needs-update',
+          })
+          return
+        }
+        void aimInMuni({
+          ball: snap.ball, pin: snap.pin, target: snap.target,
+          shotKey: snap.shotKey ?? `${snap.courseId}|${snap.holeNumber}`,
+        }).then(finish)
         return
       }
       if (!snap.pinExact && !aimErrorAffordable) {
@@ -2390,7 +2404,6 @@ export default function LiveCaddiePage() {
     const lieOnly = chipLieRead(option, chipDistanceYds, hasLiveLie ? lieLeftRightDeg : null, hasLiveLie ? lieUpDownDeg : null)
     const lieRead = { ...lieOnly, aimLeftFt: lieOnly.aimLeftFt + (chipBreak?.[type] ?? 0) + wedgeWindAimLeftFt }
     // Always click, even for a straight line: GSPro's aim may not be on the pin.
-    if (sim === 'muni') return fail("Aim by hand: Auto Aim isn't on Muni Golf yet.", 'muni-no-auto-aim')
     if (!trustedLivePin) return fail("Aim by hand: GSPro hasn't reported this pin yet (it does after your first shot).", 'pin-not-reported')
     if (!companionCanAim) {
       return fail(companionStatus?.gspro.status === 'connected'
@@ -2402,12 +2415,12 @@ export default function LiveCaddiePage() {
     const fy = (trustedLivePin[1] - ball[1]) / chipDistanceYds
     const rightYds = -read.aimLeftFt / 3
     const target: CoursePointYds = [trustedLivePin[0] + fy * rightYds, trustedLivePin[1] - fx * rightYds]
-    setChipAim({ shot: chipShotKey, type, state: 'aiming', message: 'Aiming in GSPro…' })
-    void aimInGspro({
-      courseId, courseKey: liveSnapshot?.courseKey ?? null, holeNumber,
-      ball, pin: trustedLivePin, target,
-      shotKey: shotConditionsKey ?? `${courseId}|${holeNumber}`,
-    }).then((result) => {
+    setChipAim({ shot: chipShotKey, type, state: 'aiming', message: sim === 'muni' ? 'Aiming in Muni…' : 'Aiming in GSPro…' })
+    const shotKey = shotConditionsKey ?? `${courseId}|${holeNumber}`
+    void (sim === 'muni'
+      ? aimInMuni({ ball, pin: trustedLivePin, target, shotKey })
+      : aimInGspro({ courseId, courseKey: liveSnapshot?.courseKey ?? null, holeNumber, ball, pin: trustedLivePin, target, shotKey })
+    ).then((result) => {
       noteLiveAutoAim({ outcome: result.outcome, kind: 'chip', reason: result.outcome === 'aimed' ? null : result.reason ?? null })
       setChipAim({
       shot: chipShotKey, type,

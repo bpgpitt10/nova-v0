@@ -276,6 +276,75 @@ class MuniScreenTest(unittest.TestCase):
                "5\t1\t1\t1\t1\t3\t1\t1\t1\t1\t10\t \n")
         self.assertEqual(muni_screen._tsv_words(tsv), [("SIDEHILL", 19, 842, 60, 12), ("SLOPE", 139, 842, 38, 12)])
 
+    def _muni_map(self, pin_covered=False):
+        """Muni's minimap as drawn on Pebble 1 (8 Dec): 620 px wide, ball at the bottom, pin straight up."""
+        import cv2
+        import numpy as np
+        m = np.zeros((948, 620, 3), np.uint8)
+        m[:] = (40, 140, 60)
+        cv2.circle(m, (310, 900), 8, (152, 251, 251), -1)            # ball, pale
+        cv2.circle(m, (310, 900 - 300 * 2), 8, (255, 255, 255), -1)  # pin, 300 yd at 2 px/yd
+        for yards, x in ((290, 304), (312, 316)):                    # front and back of the green
+            cv2.circle(m, (x, round(900 - yards * 2)), 7, (20, 20, 20), -1)
+            cv2.circle(m, (x, round(900 - yards * 2)), 5, (255, 255, 255), -1)
+        if pin_covered:
+            cv2.circle(m, (312, 300), 9, (25, 58, 253), -1)
+        cv2.line(m, (40, 900), (200, 200), (255, 255, 255), 3)      # the hole's outline: not a dot
+        return m
+
+    def test_muni_minimap_scale_from_the_green(self):
+        import muni_aim
+        read = muni_aim.read_map(self._muni_map(), {"front": 290, "pin": 300, "back": 312}, 300.0)
+        self.assertAlmostEqual(read.yards_to_px, 2.0, delta=0.03)
+        self.assertEqual(read.ball, (310.0, 900.0))
+        self.assertIn("pin", read.used)
+        # The aim dot over the pin: the front and back of the green still give the scale.
+        covered = muni_aim.read_map(self._muni_map(pin_covered=True), {"front": 290, "pin": 300, "back": 312}, 300.0)
+        self.assertAlmostEqual(covered.yards_to_px, 2.0, delta=0.05)
+        self.assertEqual(set(covered.used), {"front", "back"})
+
+    def test_muni_target_pixel(self):
+        import muni_aim
+        read = muni_aim.MapRead(ball=(310.0, 900.0), yards_to_px=2.0, pin=(310.0, 300.0), used=("pin",))
+        # Ball to pin straight up the map whatever way the hole runs in Looper's yards.
+        self.assertEqual(muni_aim.target_pixel(read, (0, 0), (0, 300), (10, 200)), (330.0, 500.0))
+        tx, ty = muni_aim.target_pixel(read, (100, 0), (100 + 300, 0), (100 + 200, -10))   # hole runs right
+        self.assertAlmostEqual(tx, 330.0)
+        self.assertAlmostEqual(ty, 500.0)
+
+    def test_muni_footer_labels(self):
+        import muni_aim
+        footer = muni_aim.find_footer([("FRONT", 3254, 2012, 85, 56), ("PIN", 740, 100, 41, 23),
+                                       ("PIN", 3485, 2045, 41, 23), ("BACK", 3680, 2045, 72, 23)])
+        self.assertEqual(footer.pin, (3505.5, 2045, 23))
+        self.assertAlmostEqual(footer.front[0], 3296.5)
+        self.assertIsNone(muni_aim.find_footer([("PIN", 3485, 2045, 41, 23), ("BACK", 3680, 2045, 72, 23)]))
+
+    def test_muni_plan_refuses_a_pin_that_disagrees(self):
+        import numpy as np
+        import muni_aim
+        frame = np.zeros((1100, 700, 3), np.uint8)
+        frame[100:1048, 40:660] = self._muni_map()
+        footer = muni_aim.Footer((150.0, 1076.0, 23.0), (350.0, 1076.0, 23.0), (550.0, 1076.0, 23.0))
+
+        class Spot:
+            def __init__(self, yards):
+                self.yards = yards
+
+            def footer(self, *_):
+                return footer, self.yards
+        ready = muni_aim.plan(frame, ball_yds=(0, 0), pin_yds=(0, 300), target_yds=(-20, 230), ocr=None, words=None,
+                              spot=Spot({"front": 290, "pin": 300, "back": 312}))
+        self.assertEqual(ready["status"], "ready")
+        self.assertAlmostEqual(ready["target"][0], 310 - 40, delta=3)
+        self.assertAlmostEqual(ready["target"][1], ready["ball"][1] - 460, delta=3)
+        off = muni_aim.plan(frame, ball_yds=(0, 0), pin_yds=(0, 290), target_yds=(0, 230), ocr=None, words=None,
+                            spot=Spot({"front": 290, "pin": 300, "back": 312}))
+        self.assertEqual(off["status"], "minimap-not-aligned")
+        far = muni_aim.plan(frame, ball_yds=(0, 0), pin_yds=(0, 300), target_yds=(200, 230), ocr=None, words=None,
+                            spot=Spot({"front": 290, "pin": 300, "back": 312}))
+        self.assertEqual(far["status"], "target-off-map")
+
     def test_not_running_off_windows(self):
         import muni_screen
         self.assertIn(muni_screen.read_muni_screen()["status"], ("not-running", "unavailable"))
