@@ -80,7 +80,8 @@ try {
     `Course, ground: ${threeWood.carryYds} · 2 of ${COURSE_SHOTS_TO_ASK}`,
   ])
   assert.deepEqual(courseNumberLines(teeOnly), [`Course, tee: ${teeOnly.tee.carryYds} · 3 of ${COURSE_SHOTS_TO_ASK}`])
-  assert.equal(courseShotCount(threeWood.tee), `3 of ${COURSE_SHOTS_TO_ASK}`)
+  assert.equal(courseShotCount(threeWood.tee), '3 shots')
+  assert.equal(courseShotCount({ carryYds: 202, shots: 1, mishits: 0 }), '1 shot')
   assert.equal(courseShotCount({ carryYds: 221, shots: 18, mishits: 0 }), '18 shots')
   assert.equal(courseShotCount(teeOnly), null, 'no ground shots: nothing to show on the main row')
   console.log('course club numbers ok')

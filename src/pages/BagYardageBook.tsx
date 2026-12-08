@@ -476,7 +476,7 @@ export default function BagYardageBook({ book, onOpenClub, startingBag = null, c
           Pure
         </span>
         <span>Mishits are left out of Stock and Pure. Trust is the Caddie Score.</span>
-        <span>Course = carry from your full swings on the course with the club locked in beside Live Caddie. A wood or hybrid is two shots, off the ground and off the tee, each with its own numbers. "3 of 5" = shots so far toward a course number.</span>
+        <span>Course = carry from your full swings on the course with the club locked in beside Live Caddie. A wood or hybrid is two shots, off the ground and off the tee, each with its own numbers.</span>
         {exportRows.length > 0 ? (
           <button
             className="bagbook-ladder-pdf"

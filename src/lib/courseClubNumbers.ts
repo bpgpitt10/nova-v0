@@ -136,7 +136,7 @@ export const courseNumberLines = (number: CourseClubNumber | null | undefined): 
   return lines.filter((line): line is string => line != null)
 }
 
-/** "12 shots", or "3 of 5" while a number is still building; null with no shots. */
+/** "12 shots"; null with no shots. (Brian, 8 Dec: no "3 of 5" on the Bag page, just the count.) */
 export const courseShotCount = (carry: CourseCarry | null | undefined): string | null =>
   !carry || carry.shots === 0 || carry.carryYds == null ? null
-    : carry.shots < COURSE_SHOTS_TO_ASK ? `${carry.shots} of ${COURSE_SHOTS_TO_ASK}` : `${carry.shots} shots`
+    : `${carry.shots} ${carry.shots === 1 ? 'shot' : 'shots'}`
