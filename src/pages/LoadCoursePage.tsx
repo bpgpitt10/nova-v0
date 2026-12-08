@@ -124,7 +124,7 @@ function PlaysWithoutMap({ fictional }: Readonly<{ fictional: boolean }>) {
           <span>
             {fictional
               ? "This course was designed for GSPro and doesn't exist in the real world, so there's no map or terrain to load."
-              : "Nobody has mapped this course on OpenStreetMap yet, so there's no map to load."}
+              : "Nobody has mapped this course yet, so there's no map to load."}
             {' '}The Looper caddies here from what GSPro itself knows about the course. Just start a round in GSPro.
           </span>
           <span><strong>Works:</strong> {BASIC_CADDIE_WORKS.join(' · ').toLowerCase()}</span>

@@ -97,28 +97,52 @@ const withLearned = (base: SurfaceResponse & { kind: LearnedKind }): SurfaceResp
 }
 
 /**
- * GSPro's sand penalty depends on how hard the ball is hit. Across players'
- * rounds (55 sand shots, 5 players, GSPro's speed after the lie against the
- * launch monitor's raw speed, 18 Nov 2026): shots under 45 mph keep 76% of
- * their speed, 45-70 mph keep 86%, and anything over 70 mph keeps 93%, tightly.
- * A fixed 77% (greenside blasts) made a 7-iron from a fairway bunker look
- * 60 yd short; a player trusted it and flew the green by 25.
+ * GSPro's sand penalty depends on how hard the ball is hit, and on how high it is launched.
+ *
+ * First fit (18 Nov 2026, 55 sand shots from players' rounds): under 45 mph keep 76% of the
+ * speed, over 70 mph 93%, a straight line between. A fixed 77% (greenside blasts) had made a
+ * 7-iron from a fairway bunker look 60 yd short; a player trusted it and flew the green by 25.
+ *
+ * Refit 7 Dec 2026. A GSPro 4.2.1 robot test posted in the community (4,581 shots; sand at ten
+ * ball speeds and four launch angles) showed the speed kept rising steadily from the slowest
+ * splash, and a 45° launch keeping 3 to 5 points less than 10° to 30°. Looper's own saved rounds
+ * agree (227 sand shots, GSPro's speed after the lie against the launch monitor's): at about 31°
+ * launch 74% at 20 mph, 77% at 30, 82% at 40, 86% at 50, 92% at 65; at about 43° launch 71% at
+ * 20 mph, 75% at 30, 78% at 40. The old straight line was 6 points low at 40 mph and up to 5
+ * high on the shortest splashes.
  */
-const SAND_SLOW_MPH = 40
 const SAND_FULL_MPH = 70
-const SAND_SLOW_SPEED = 0.757
-const SAND_FULL_SPEED = 0.93
+const SAND_SPEED_MPH = [6, 12, 20, 30, 40, 50, 65, 80] as const
+/** Speed kept at launches of 30° and under, and at 45° and over; in between, a straight line. */
+const SAND_SPEED_LOW = [0.71, 0.73, 0.75, 0.78, 0.83, 0.88, 0.91, 0.93] as const
+const SAND_SPEED_STEEP = [0.68, 0.69, 0.71, 0.74, 0.79, 0.84, 0.86, 0.88] as const
+const SAND_LOW_LAUNCH_DEG = 30
+const SAND_STEEP_LAUNCH_DEG = 45
 
-export const sandSpeedFactor = (ballSpeedMph: number) => {
-  const t = Math.min(1, Math.max(0, (ballSpeedMph - SAND_SLOW_MPH) / (SAND_FULL_MPH - SAND_SLOW_MPH)))
-  return SAND_SLOW_SPEED + (SAND_FULL_SPEED - SAND_SLOW_SPEED) * t
+const alongSpeed = (row: readonly number[], mph: number) => {
+  if (mph <= SAND_SPEED_MPH[0]) return row[0]
+  for (let i = 1; i < SAND_SPEED_MPH.length; i += 1) {
+    if (mph <= SAND_SPEED_MPH[i]) {
+      const t = (mph - SAND_SPEED_MPH[i - 1]) / (SAND_SPEED_MPH[i] - SAND_SPEED_MPH[i - 1])
+      return row[i - 1] + (row[i] - row[i - 1]) * t
+    }
+  }
+  return row[row.length - 1]
 }
 
-const sandResponse = (ballSpeedMph: number | null | undefined): SurfaceResponse => {
+/** `ballSpeedMph` is the swing's speed before the sand. Without a launch angle, the 30°-and-under figure. */
+export const sandSpeedFactor = (ballSpeedMph: number, vlaDeg?: number | null) => {
+  const low = alongSpeed(SAND_SPEED_LOW, ballSpeedMph)
+  if (!(typeof vlaDeg === 'number' && Number.isFinite(vlaDeg)) || vlaDeg <= SAND_LOW_LAUNCH_DEG) return low
+  const t = Math.min(1, (vlaDeg - SAND_LOW_LAUNCH_DEG) / (SAND_STEEP_LAUNCH_DEG - SAND_LOW_LAUNCH_DEG))
+  return low + (alongSpeed(SAND_SPEED_STEEP, ballSpeedMph) - low) * t
+}
+
+const sandResponse = (ballSpeedMph: number | null | undefined, vlaDeg?: number | null): SurfaceResponse => {
   const base = withLearned(GSProSurfaceResponses.sand)
   if (!(typeof ballSpeedMph === 'number' && Number.isFinite(ballSpeedMph) && ballSpeedMph > 0)) return base
   // The speed penalty follows the shot, not a per-player median (which is mostly greenside blasts).
-  const speed = sandSpeedFactor(ballSpeedMph)
+  const speed = sandSpeedFactor(ballSpeedMph, vlaDeg)
   const pctText = (x: number) => `${Math.round(x * 100)}%`
   const spin = sandSpinFactor(ballSpeedMph)
   return {
@@ -126,14 +150,17 @@ const sandResponse = (ballSpeedMph: number | null | undefined): SurfaceResponse 
     label: ballSpeedMph >= SAND_FULL_MPH ? 'Sand / fairway bunker' : base.label,
     factors: { ...base.factors, speed, spin },
     evidence: `GSPro's sand penalty by shot speed: Speed ${pctText(speed)} at ${Math.round(ballSpeedMph)} mph `
-      + `(76% for short blasts, 93% for full shots), Spin ${pctText(spin)}, VLA ${pctText(base.factors.vla)}.`,
+      + `(about 71% for the shortest splash, 93% for a full shot; a high launch keeps a little less), Spin ${pctText(spin)}, VLA ${pctText(base.factors.vla)}.`,
   }
 }
 
 /**
  * Spin from sand (GSPro's own penalty line, 18 Nov 2026): full shots keep all
- * of it, a 50 mph shot keeps 90%. Short blasts keep the older 76%.
+ * of it, a 50 mph shot keeps 90%. Short blasts keep the older 76%. The 4.2.1 robot test (above)
+ * has short blasts keeping less (70% at 30 mph, 60% at 20); Looper's saved shots can't check spin,
+ * so that waits for GSPro's own penalty lines from a sim.
  */
+const SAND_SLOW_MPH = 40
 export const sandSpinFactor = (ballSpeedMph: number) => {
   if (ballSpeedMph >= SAND_FULL_MPH) return 1
   if (ballSpeedMph >= 50) return 0.9 + 0.1 * (ballSpeedMph - 50) / (SAND_FULL_MPH - 50)
@@ -206,7 +233,7 @@ export const getSurfaceResponse = (surface: string | null | undefined, shot?: Su
   if (value === 'semirough' || value === 'semi-rough' || value === 'tvgsemirough') return SEMI_ROUGH_RESPONSE
   if (value === 'rough' || value === 'tvgrough') return byLaunch(GSProSurfaceResponses.rough, launch)
   if (value === 'deep-rough' || value === 'deeprough' || value === 'tvgdeeprough') return byLaunch(GSProSurfaceResponses['deep-rough'], launch)
-  if (value === 'sand' || value === 'bunker' || value === 'tvgsand') return sandResponse(launch?.ballSpeedMph)
+  if (value === 'sand' || value === 'bunker' || value === 'tvgsand') return sandResponse(launch?.ballSpeedMph, launch?.vlaDeg)
 
   return {
     kind: 'unknown',

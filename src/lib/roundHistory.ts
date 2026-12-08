@@ -120,6 +120,11 @@ export type RoundHole = {
   complete: boolean
   /** Shots that don't chain (test re-hits, copied rows). */
   broken: boolean
+  /**
+   * The player conceded the hole and GSPro gave it this score (its concede setting). The hole counts
+   * toward the round's score; only the shots really played carry strokes gained.
+   */
+  conceded?: boolean
   /** Re-hits from the same spot (GSPro mulligans): kept out of the score, as GSPro does. */
   mulligans: number
   strokes: number
@@ -176,7 +181,10 @@ export type CourseInfo = Readonly<{
 /** The player's choice for a round. 'deleted' rounds never reach these functions. */
 export type RoundCountChoice = 'counts' | 'excluded'
 
-export type RoundFlags = Readonly<{ autoPutt?: boolean; countState?: RoundCountChoice | null }>
+/** Scores GSPro itself gave holes, by hole number: today only conceded holes (lib/concededHoles.ts). */
+export type RoundHoleScores = Readonly<Record<number, Readonly<{ score: number; conceded: boolean }>>>
+
+export type RoundFlags = Readonly<{ autoPutt?: boolean; countState?: RoundCountChoice | null; holeScores?: RoundHoleScores }>
 
 /**
  * A round that looks like testing rather than golf: shots that don't follow on
@@ -553,6 +561,16 @@ const buildHole = (
   }
 }
 
+/**
+ * A hole the player conceded: GSPro's score for it stands in for the strokes not played, and the
+ * hole counts as finished. A hole already played out, or one whose shots don't follow on, is left alone,
+ * and so is a score lower than the strokes already taken (not this hole's concede).
+ */
+const concededHole = (hole: RoundHole, given: { score: number; conceded: boolean } | undefined): RoundHole => {
+  if (!given?.conceded || hole.complete || hole.broken || given.score < hole.strokes) return hole
+  return { ...hole, complete: true, conceded: true, strokes: given.score, gir: null, fir: null, sg: null }
+}
+
 export const buildRound = (
   roundId: number,
   records: RoundShotRecord[],
@@ -581,6 +599,19 @@ export const buildRound = (
   const holes = [...byHole.entries()]
     .sort(([a], [b]) => a - b)
     .map(([holeNumber, list]) => buildHole(holeNumber, list, course.pars?.[holeNumber] ?? null, autoPutt))
+    .map((hole) => concededHole(hole, flags.holeScores?.[hole.holeNumber]))
+  // A hole conceded from the tee has no shots at all, so it isn't in the records.
+  Object.entries(flags.holeScores ?? {}).forEach(([key, given]) => {
+    const holeNumber = Number(key)
+    if (!given.conceded || holes.some((hole) => hole.holeNumber === holeNumber)) return
+    // Only beside holes that were played: a stray score never adds a hole to someone's range session.
+    if (!holes.some((hole) => Math.abs(hole.holeNumber - holeNumber) === 1)) return
+    holes.push({
+      holeNumber, par: course.pars?.[holeNumber] ?? null, complete: true, broken: false, conceded: true, mulligans: 0,
+      strokes: given.score, penaltyStrokes: 0, putts: 0, gir: null, fir: null, sg: null, pin: null, shots: [],
+    })
+  })
+  holes.sort((a, b) => a.holeNumber - b.holeNumber)
 
   const complete = holes.filter((hole) => hole.complete)
   const brokenHoles = holes.filter((hole) => hole.broken).length
