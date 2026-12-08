@@ -325,9 +325,9 @@ export const levelCarryFor = (carryYds: number, descentDeg: number, riseFt: numb
 }
 
 /** The raw (before the sand) ball speed that leaves the sand at `afterMph`. */
-const rawSpeedFromSand = (afterMph: number) => {
+const rawSpeedFromSand = (afterMph: number, launchDeg?: number) => {
   let raw = afterMph / 0.8
-  for (let i = 0; i < 8; i += 1) raw = afterMph / sandSpeedFactor(raw)
+  for (let i = 0; i < 12; i += 1) raw = afterMph / sandSpeedFactor(raw, launchDeg)
   return raw
 }
 
@@ -405,7 +405,7 @@ const releaseFor = (type: ChipType, carry: number, probe: LandingProbe, setting:
   const flight = flightFor(type, carry, setting)
   // From sand the flight is the ball as it leaves the sand; its spin is GSPro's sand share of the bigger swing's.
   const sandSpin = setting.fromSand
-    ? (() => { const raw = rawSpeedFromSand(flight.ballSpeedMph); return sandSpinFactor(raw) / sandSpeedFactor(raw) })()
+    ? (() => { const launch = launchFor(type, setting); const raw = rawSpeedFromSand(flight.ballSpeedMph, launch); return sandSpinFactor(raw) / sandSpeedFactor(raw, launch) })()
     : 1
   const landing = setting.fromSand
     ? { ...flight.landing, spinRpm: flight.landing.spinRpm * sandSpin }
@@ -618,7 +618,7 @@ export const chipOptions = (
       verdict,
       reason: carryNote && verdict !== 'avoid' ? (reason ? `${reason} ${carryNote}` : carryNote) : reason,
       swingLikeYds: setting.fromSand && verdict !== 'avoid'
-        ? carryForSpeed(s.type, rawSpeedFromSand(swingFlight.ballSpeedMph)) : null,
+        ? carryForSpeed(s.type, rawSpeedFromSand(swingFlight.ballSpeedMph, launchFor(s.type, setting))) : null,
       landingRiseFt,
       treesClose,
       runGrade: s.grade ?? null,
