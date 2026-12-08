@@ -148,6 +148,8 @@ jobs:
         run: node tools/test-round-penalties.mjs
       - name: Round auto putt
         run: node tools/test-round-autoputt.mjs
+      - name: Conceded holes take GSPro's score
+        run: node tools/test-conceded-holes.mjs
       - name: Putting profile (real putts, pace and line)
         run: node tools/test-putting-profile.mjs
       - name: Round window (last 6 months, last 5, last 15, all)
