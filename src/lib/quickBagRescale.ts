@@ -79,16 +79,32 @@ export const rescaleQuestion = (evidence: BagEvidence, choice: BagRescaleChoice 
   evidence.verdict === 'ask' && evidence.off.some((c) => !(choice?.clubs ?? []).includes(c.club))
 
 /**
+ * Beyond the longest or shortest measured club, clubs follow it only nearby: in full within this many
+ * starting-bag yards, fading to not at all by FOLLOW_NONE_YDS (Brian, 8 Dec: a Driver 20 yd short is
+ * often swing speed or strike, and shouldn't pull the wedges down; it moves the 3W and the hybrids).
+ */
+export const FOLLOW_FULL_YDS = 30
+export const FOLLOW_NONE_YDS = 60
+
+const fadedBeyond = (ratio: number, yardsBeyond: number) => {
+  const weight = yardsBeyond <= FOLLOW_FULL_YDS ? 1
+    : yardsBeyond >= FOLLOW_NONE_YDS ? 0
+      : (FOLLOW_NONE_YDS - yardsBeyond) / (FOLLOW_NONE_YDS - FOLLOW_FULL_YDS)
+  return 1 + (ratio - 1) * weight
+}
+
+/**
  * How far off the starting bag is at a carry: the measured clubs either side, blended by how
- * close each is (in starting-bag yards); beyond the longest or shortest measured club, that club's.
+ * close each is (in starting-bag yards); beyond the longest or shortest measured club, that club's,
+ * fading out with distance from it.
  */
 export const rescaleRatioAt = (evidence: BagEvidence, expectedYds: number): number => {
   const known = evidence.clubs
   if (known.length === 0) return 1
   const clamp = (ratio: number) => Math.max(MIN_RATIO, Math.min(MAX_RATIO, ratio))
-  if (expectedYds >= known[0].expectedYds) return clamp(known[0].ratio)
+  if (expectedYds >= known[0].expectedYds) return fadedBeyond(clamp(known[0].ratio), expectedYds - known[0].expectedYds)
   const last = known[known.length - 1]
-  if (expectedYds <= last.expectedYds) return clamp(last.ratio)
+  if (expectedYds <= last.expectedYds) return fadedBeyond(clamp(last.ratio), last.expectedYds - expectedYds)
   for (let i = 0; i < known.length - 1; i += 1) {
     const longer = known[i], shorter = known[i + 1]
     if (expectedYds <= longer.expectedYds && expectedYds >= shorter.expectedYds) {

@@ -42,13 +42,17 @@ try {
   const moved = r.rescaleQuickBagPrior(prior, ask)
   assert.ok(Math.abs(carry(moved.prior, '5i') - carry(prior, '5i') * ratio) < 0.01, 'the 5i comes down with it')
   assert.ok(carry(moved.prior, '5i') < 178, `no 25 yd jump over the measured 6i: ${carry(moved.prior, '5i')}`)
-  assert.ok(Math.abs(carry(moved.prior, 'Driver') - 255 * ratio) < 0.01)
+  // Far from the measured club, a club doesn't follow it (Brian, 8 Dec): the Driver is 80 yd past the 6i.
+  assert.equal(carry(moved.prior, 'Driver'), carry(prior, 'Driver'), 'a short 6i leaves the Driver alone')
+  assert.equal(carry(moved.prior, 'LW'), carry(prior, 'LW'), 'and the lob wedge')
   assert.equal(carry(moved.prior, '6i'), expected6, 'the measured club keeps its own entry (its range numbers are used anyway)')
   assert.ok(moved.prior.clubs.find((c) => c.club === '5i').launch.ballSpeedMph < prior.clubs.find((c) => c.club === '5i').launch.ballSpeedMph)
   const typed = qb.buildQuickBagPrior({ ...input, carryOverrides: { '5i': 180 } })
   assert.equal(carry(r.rescaleQuickBagPrior(typed, r.bagEvidence(typed, one)).prior, '5i'), 180, 'a carry typed for that club is his')
   const preview = r.rescalePreview(prior, ask)
-  assert.ok(preview.length >= 10 && preview[0].club === 'Driver' && preview[0].toYds < preview[0].fromYds)
+  assert.ok(preview.length >= 3 && preview.length <= 8, `only the clubs near the 6i move: ${preview.map((row) => row.club).join(' ')}`)
+  assert.ok(!preview.some((row) => row.club === 'Driver' || row.club === 'LW'))
+  assert.ok(preview.every((row) => row.toYds < row.fromYds))
   assert.ok(!preview.some((row) => row.club === '6i'))
 
   // Three clubs off the same way: seen enough, no question. Between two measured clubs the share is blended.
@@ -63,7 +67,10 @@ try {
   assert.equal(r.rescaleApplies(auto, { choice: 'leave', clubs: ['6i'], at: '' }), true, '"Leave it" holds until three clubs agree')
   const r8 = r.rescaleRatioAt(auto, carry(prior, '8i'))
   assert.ok(r8 > Math.min(ratio, 0.944) - 1e-9 && r8 < Math.max(ratio, 0.944) + 1e-9, `8i sits between the 6i's and the PW's share: ${r8}`)
-  assert.ok(Math.abs(r.rescaleRatioAt(auto, 300) - 230 / 255) < 1e-9, "longer than every measured club: the longest one's share")
+  assert.ok(Math.abs(r.rescaleRatioAt(auto, 270) - 230 / 255) < 1e-9, "a little longer than every measured club: the longest one's share")
+  assert.equal(r.rescaleRatioAt(auto, 330), 1, 'far longer: not moved')
+  const halfway = r.rescaleRatioAt(auto, 255 + 45)
+  assert.ok(Math.abs(halfway - (1 + (230 / 255 - 1) / 2)) < 1e-9, 'in between it fades')
   // Three clubs that disagree (two short, one long): not "seen enough"; ask instead.
   assert.equal(r.bagEvidence(prior, [three[0], three[1], { club: 'PW', carryYds: 134, shots: 10 }]).verdict, 'ask')
   // A wild number can't drag the bag more than a quarter.

@@ -35,7 +35,7 @@ import PuttReadPreviewPage from './dev/PuttReadPreviewPage.tsx'
 import ChipLabPreviewPage from './dev/ChipLabPreviewPage.tsx'
 import BrowserGsproSetupGate from './components/BrowserGsproSetupGate.tsx'
 import LooperAuthGate from './components/LooperAuthGate.tsx'
-import BagRescalePrompt, { BagRescalePreview } from './components/BagRescalePrompt.tsx'
+import { BagRescalePreview } from './components/BagRescalePrompt.tsx'
 import GsproPlayerQuestion from './components/GsproPlayerQuestion.tsx'
 import { signOutLooper } from './cloud/supabaseClient.ts'
 import {
@@ -446,8 +446,7 @@ function RootRouter() {
     <LooperAuthGate>
       <LiveGsproRoundArchiveBridge />
       <GsproPlayerQuestion />
-      {/* Never mid-round: the question waits until the player is off Live Caddie. */}
-      <BagRescalePrompt paused={showLiveCaddie || showDevPage || pathname === '/quick-bag'} />
+      {/* The starting-bag question lives on the Bag and Rounds pages now (BagQuestionCard), not here. */}
       {(showDevPage || showFaq) && !showLiveCaddie
         ? view
         : <BrowserGsproSetupGate>{normalContent}</BrowserGsproSetupGate>}

@@ -1,3 +1,4 @@
+import BagQuestionCard from '../components/BagQuestionCard'
 import { GSPRO_PLAYER_EVENT } from '../lib/gsproPlayers'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { BagTopBar } from '../components/BagNav'
@@ -357,6 +358,8 @@ export default function RoundsPage({ pathname }: { pathname: string }) {
           editBagHref={`/bag-setup?returnTo=${encodeURIComponent('/rounds')}`}
           onBag={() => navigate('/bag')}
         />
+        {/* The one question about the starting bag: after a round, on the round list or the round itself. */}
+        {data.status === 'ready' && !isGame && !isPutting ? <BagQuestionCard where="rounds" /> : null}
         {data.status === 'loading' ? <p className="rounds-empty">Loading your rounds…</p> : null}
         {data.status === 'error' ? <p className="rounds-empty">{data.message}</p> : null}
         {data.status === 'ready' && roundIdParam != null && !selected ? (
