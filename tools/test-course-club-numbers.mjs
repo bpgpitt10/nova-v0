@@ -55,7 +55,7 @@ try {
 
   // 4. The line on the Bag row.
   assert.equal(courseNumberLine(null), null)
-  assert.equal(courseNumberLine({ club: 'Driver', carryYds: 221, shots: 3, mishits: 0 }), `Course so far: 221 · 3 of ${COURSE_SHOTS_TO_ASK} shots`)
+  assert.equal(courseNumberLine({ club: 'Driver', carryYds: 221, shots: 3, mishits: 0 }), `Course: 221 · 3 of ${COURSE_SHOTS_TO_ASK} shots`)
   assert.equal(courseNumberLine({ club: 'Driver', carryYds: 221, shots: 18, mishits: 2 }), 'Course: 221 · 18 shots')
   assert.equal(courseNumberLine({ club: 'Driver', carryYds: null, shots: 0, mishits: 0 }), null)
   console.log('course club numbers ok')

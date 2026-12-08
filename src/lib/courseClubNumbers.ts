@@ -108,6 +108,6 @@ export const courseNumberLine = (number: CourseClubNumber | null | undefined): s
   if (!number || number.shots === 0 || number.carryYds == null) return null
   const count = `${number.shots} ${number.shots === 1 ? 'shot' : 'shots'}`
   return number.shots < COURSE_SHOTS_TO_ASK
-    ? `Course so far: ${number.carryYds} · ${number.shots} of ${COURSE_SHOTS_TO_ASK} shots`
+    ? `Course: ${number.carryYds} · ${number.shots} of ${COURSE_SHOTS_TO_ASK} shots`
     : `Course: ${number.carryYds} · ${count}`
 }

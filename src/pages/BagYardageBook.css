@@ -818,3 +818,4 @@ html:has(.rounds-page) {
   font-size: 12px;
   color: #f2c94c;
 }
+.bagbook-club-course { white-space: nowrap; }
