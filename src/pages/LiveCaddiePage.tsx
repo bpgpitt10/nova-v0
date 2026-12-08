@@ -160,7 +160,8 @@ import LiveFollowDetails from './LiveFollowDetails'
 import './LiveCaddiePage.css'
 import { connectToMuniCourseState, muniRawLieForNextShot, type MuniCourseState } from '../muni/muniLiveState'
 import { muniConditions, muniLieFactors, type MuniConditions } from '../muni/muniConditions'
-import { muniLieObservation, muniScreenShowsLie, muniWindNow, type MuniScreenRead } from '../muni/muniScreen'
+import { muniLieObservation, muniScreenMissWords, muniScreenShowsLie, muniWindNow, type MuniScreenRead } from '../muni/muniScreen'
+import { noteMuniPick } from '../muni/muniPickLog'
 import { mapLieSlope } from '../liveCaddie/mapLieSlope'
 import { SIM_LABEL, loadSimChoice, resolveSim, saveSimChoice, type SimChoice } from '../muni/simChoice'
 import { outcomeTiles } from '../liveCaddie/outcomeShares'
@@ -398,6 +399,9 @@ export default function LiveCaddiePage() {
   muniConditionsRef.current = muniNow?.conditions ?? null
   // The slope under the ball, read off Muni's lie panel for the shot it belongs to (`shot`).
   const [muniScreenLie, setMuniScreenLie] = useState<{ shot: string; lie: GsproLieObservation } | null>(null)
+  // Why Muni's lie box gave no slope for this shot, in plain words (shown on the Lie row and saved with the pick).
+  const [muniScreenMiss, setMuniScreenMiss] = useState<{ shot: string; why: string } | null>(null)
+  const muniPickRef = useRef<{ key: string; detail: Record<string, unknown> } | null>(null)
   // Beside Muni the round's settings are Muni's own (green speed, firmness, altitude). Muni has no grass
   // type; Bermuda stands in. Beside GSPro: its log, or what was picked at Start a Round.
   const muniStimp = muniNow?.conditions?.stimp ?? null
@@ -1263,6 +1267,7 @@ export default function LiveCaddiePage() {
           if (!active) return
           const screen = data as MuniScreenRead | null
           const lie = muniScreenShowsLie(screen, muniSavedLie) ? muniLieObservation(screen, muniConditionsRef.current) : null
+          if (!lie) setMuniScreenMiss({ shot: muniShot, why: muniScreenMissWords(screen, muniSavedLie) })
           if (lie) {
             good += 1
             setMuniScreenLie((held) => (held && held.shot === muniShot && held.lie.upDownDegrees === lie.upDownDegrees
@@ -1413,7 +1418,8 @@ export default function LiveCaddiePage() {
     ?? (!liveMatchesHole && previewDropYds() != null ? 'fairway' : null)
   // Muni's own penalty for the lie the ball is in (what it keeps of speed and spin this round), unless
   // the player corrected the lie on the card.
-  const muniLie = confirmedCurrentLie ? null : muniLieFactors(muniNow?.conditions ?? null, muniNow?.rawLie)
+  const muniToPinYds = liveMatchesHole ? liveSnapshot?.distanceToPinYds ?? (pinEstimate ? pointDistance(ball, pinEstimate) : null) : null
+  const muniLie = confirmedCurrentLie ? null : muniLieFactors(muniNow?.conditions ?? null, muniNow?.rawLie, muniToPinYds)
   const muniLieSpeed = muniLie?.speed ?? null
   const muniLieSpin = muniLie?.spin ?? null
   const surfaceLaunchFactors = useMemo(() => (muniLieSpeed != null && muniLieSpin != null
@@ -1642,6 +1648,7 @@ export default function LiveCaddiePage() {
   const muniMapLie = useMemo(() => (sim === 'muni' && liveMatchesHole && !isTeeSurface && !isGreenSurface && !hasOcrLie
     ? mapLieSlope(hole, [ballX, ballY], [targetX, targetY]) : null),
   [sim, liveMatchesHole, isTeeSurface, isGreenSurface, hasOcrLie, hole, ballX, ballY, targetX, targetY])
+  const muniLieMiss = muniShot && muniScreenMiss && muniScreenMiss.shot === muniShot ? muniScreenMiss.why : null
   const hasLiveLie = isTeeSurface || hasOcrLie || muniMapLie != null || previewSlopeDeg != null
   const lieUpDownDeg = isTeeSurface
     ? 0
@@ -1663,8 +1670,22 @@ export default function LiveCaddiePage() {
     ? (sim === 'muni' ? 'Tee: flat (0.0° / 0.0°)' : 'GSPro tee invariant (0.0° / 0.0°)')
     : hasOcrLie
       ? lieObservation?.source ?? 'GSPro lie OCR'
-      : muniMapLie ? "Looper's map (Muni's lie panel wasn't read)" : undefined
+      : muniMapLie ? `Looper's map (${muniLieMiss ?? "Muni's lie box wasn't read"})` : undefined
 
+  // What only a Muni round knows, for the pick saved while the round is on (muniPickLog).
+  muniPickRef.current = sim === 'muni' && liveMatchesHole && liveSnapshot?.nextShotNumber != null
+    ? {
+        key: `${holeNumber}|${liveSnapshot.nextShotNumber}|${Math.round(ball[0])}|${Math.round(ball[1])}`,
+        detail: {
+          shot: liveSnapshot.nextShotNumber, toPinYds: muniToPinYds, savedLie: muniNow?.rawLie ?? null,
+          lieKeeps: muniLie, lieBoxMiss: muniLieMiss, slopeFromMap: muniMapLie != null,
+          settings: muniNow?.conditions ? {
+            stimp: muniNow.conditions.stimp, altitudeFt: muniNow.conditions.altitudeFt, lieStrength: muniNow.conditions.lieAngleStrength,
+            penaltiesOn: muniNow.conditions.liePenaltiesOn, sandYds: [muniNow.conditions.bunkerGreensideYds, muniNow.conditions.bunkerFairwayYds],
+          } : null,
+        },
+      }
+    : null
   useEffect(() => {
     if (isGreenSurface) {
       setArmedClub(null)
@@ -1895,7 +1916,7 @@ export default function LiveCaddiePage() {
       const best = evaluations.find((evaluation) => evaluation.decisionRank === 1) ?? null
       const surfaceCounts: Record<string, number> = {}
       for (const surface of hole.surfaces) surfaceCounts[surface.kind] = (surfaceCounts[surface.kind] ?? 0) + 1
-      noteLivePickInputs({
+      const pickInputs = {
         courseId, hole: hole.holeNumber,
         ball, target,
         pinUsed: request.environment.exactPinLocalYds,
@@ -1914,7 +1935,21 @@ export default function LiveCaddiePage() {
         surfaces: surfaceCounts,
         clubs: clubIds.length, workers: groups.length,
         topClub: best?.club ?? null,
-      })
+      }
+      noteLivePickInputs(pickInputs)
+      const muni = muniPickRef.current
+      if (muni) {
+        const options = evaluations.filter((evaluation) => evaluation.decisionRank != null)
+          .sort((a, b) => (a.decisionRank ?? 99) - (b.decisionRank ?? 99)).slice(0, 4)
+          .map((evaluation) => ({
+            club: evaluation.club, rank: evaluation.decisionRank, carry: Math.round(evaluation.modeledCarryYds), total: Math.round(evaluation.modeledTotalYds),
+            aim: evaluation.bestCandidate?.aimOffsetYds ?? null, surface: evaluation.surfaceLabel,
+          }))
+        noteMuniPick(muni.key, {
+          courseKey: courseId, holeNumber: hole.holeNumber, topClub: best?.club ?? null,
+          metadata: { ...pickInputs, options, muni: muni.detail },
+        }, JSON.stringify([best?.club ?? null, lieUpDownDeg, lieLeftRightDeg, lieSource ?? null, surfaceOverride ?? null]))
+      }
       setEvaluationPending(false)
     }
     const request = {
@@ -3540,7 +3575,7 @@ export default function LiveCaddiePage() {
                     elevationDeltaFt={elevationDeltaFt}
                     lieUpDownDeg={hasLiveLie ? lieUpDownDeg : null}
                     lieLeftRightDeg={hasLiveLie ? lieLeftRightDeg : null}
-                    lieDetail={sim === 'muni' ? lieSource ?? "Muni's lie panel wasn't read, and this map is too coarse to tell" : null}
+                    lieDetail={sim === 'muni' ? lieSource ?? `No slope: ${muniLieMiss ?? "Muni's lie box wasn't read"}, and this map is too coarse to tell` : null}
                     strategyMode={isShotStrategy}
                     strategyEffectiveDistanceYds={shotStrategy?.effectiveDistanceYds ?? null}
                     strategyEffectiveLateralYds={shotStrategy?.effectiveLateralChangeYds ?? null}

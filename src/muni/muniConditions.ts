@@ -21,6 +21,12 @@ export type MuniConditions = Readonly<{
   wind: Readonly<{ speedMph: number; fromDeg: number; speedRangeMph: readonly [number, number] | null; directionRangeDeg: number | null }> | null
   /** What each lie keeps, by Muni's own name for it in lower-case letters only ("semirough"). */
   lies: Readonly<Record<string, MuniLieFactors>>
+  /**
+   * Muni has two kinds of sand: a ball in sand this close to the pin (yd) takes the greenside penalty,
+   * one this far or farther takes the fairway bunker's. Muni's defaults are 30 and 60.
+   */
+  bunkerGreensideYds: number
+  bunkerFairwayYds: number
   /** False when the round has lie penalties switched off. */
   liePenaltiesOn: boolean
   /** How much of the slope under the ball Muni applies: its "lie angle strength", 0 (off) to 1 and over. */
@@ -69,6 +75,8 @@ export const muniConditions = (payload: MuniLivePayload | null | undefined): Mun
     wind,
     lies,
     liePenaltiesOn: !(penalties === 0 || penalties === false),
+    bunkerGreensideYds: num(round.bunker_greenside_yd) ?? 30,
+    bunkerFairwayYds: num(round.bunker_fairway_yd) ?? 60,
     lieAngleStrength: round.enable_lie_angles === 0 || round.enable_lie_angles === false ? 0
       : Math.min(2, Math.max(0, (num(round.lie_angle_strength_pct) ?? 100) / 100)),
   }
@@ -87,9 +95,27 @@ export const muniLieLabel = (surface: string | null | undefined): string | null 
  * What the lie the ball is in keeps of speed and spin, in Muni's own numbers for this round. Null for
  * a clean lie, with penalties off, or when Muni didn't say (Live Caddie then has nothing to apply).
  */
-export const muniLieFactors = (conditions: MuniConditions | null, surface: string | null | undefined): MuniLieFactors | null => {
+const SAND_NAMES = new Set(['sand', 'bunker', 'greensidesand', 'fairwaysand'])
+
+/**
+ * Sand by how far the ball is from the pin, as Muni does it (first sim test, 7 Dec: x0.70 / x0.80
+ * beside the green on Pebble 1, x0.95 / x0.95 from 276 yd on Pebble 2, and Muni saves both as sand).
+ * Between the two distances the penalty is blended in a straight line: that part is a guess, Muni's
+ * own rule there hasn't been seen.
+ */
+const sandFactors = (conditions: MuniConditions, distanceToPinYds: number | null | undefined, saved: MuniLieFactors | undefined): MuniLieFactors | undefined => {
+  const greenside = conditions.lies.greensidesand, fairway = conditions.lies.sand ?? conditions.lies.fairwaysand
+  if (!greenside || !fairway || distanceToPinYds == null || !Number.isFinite(distanceToPinYds)) return saved ?? fairway ?? greenside
+  const near = conditions.bunkerGreensideYds, far = Math.max(near, conditions.bunkerFairwayYds)
+  if (distanceToPinYds <= near) return greenside
+  if (distanceToPinYds >= far) return fairway
+  const share = (distanceToPinYds - near) / (far - near)
+  return { speed: greenside.speed + (fairway.speed - greenside.speed) * share, spin: greenside.spin + (fairway.spin - greenside.spin) * share }
+}
+
+export const muniLieFactors = (conditions: MuniConditions | null, surface: string | null | undefined, distanceToPinYds?: number | null): MuniLieFactors | null => {
   if (!conditions || !surface || !conditions.liePenaltiesOn) return null
   const name = key(surface)
-  const found = conditions.lies[name] ?? (name === 'bunker' ? conditions.lies.sand : undefined)
+  const found = SAND_NAMES.has(name) ? sandFactors(conditions, distanceToPinYds, conditions.lies[name]) : conditions.lies[name]
   return found && (found.speed < 0.999 || found.spin < 0.999) ? found : null
 }

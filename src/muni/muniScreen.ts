@@ -6,6 +6,7 @@ import type { MuniConditions } from './muniConditions'
 
 export type MuniScreenRead = Readonly<{
   status?: string
+  reason?: string
   lie?: Readonly<{ status?: string; lie?: string | null; sidehillDegrees?: number | null; slopeDegrees?: number | null }>
   wind?: Readonly<{ status?: string; speedMph?: number | null; cardinal?: string | null }>
 }>
@@ -52,4 +53,14 @@ export const muniWindNow = (read: MuniScreenRead | null | undefined, conditions:
   const range = round.speedRangeMph
   const believable = seen != null && (range ? seen >= range[0] - 3 && seen <= range[1] + 3 : seen <= 40)
   return believable ? { speedMph: seen, fromDeg: round.fromDeg, fromScreen: true } : { speedMph: round.speedMph, fromDeg: round.fromDeg, fromScreen: false }
+}
+
+/** Why the lie box gave no slope, in plain words (shown on the Lie row, saved with the pick). */
+export const muniScreenMissWords = (read: MuniScreenRead | null | undefined, savedLie: string | null | undefined): string => {
+  if (!read) return "the companion didn't answer"
+  if (read.status === 'not-running') return "Muni's window wasn't found"
+  if (read.status !== 'ok') return `Muni's window couldn't be captured${read.reason ? ` (${read.reason})` : ''}`
+  if (read.lie?.status !== 'READY') return "the numbers in Muni's lie box couldn't be read"
+  if (!muniScreenShowsLie(read, savedLie)) return `Muni's lie box showed ${read.lie?.lie ?? 'another lie'}, not the lie Muni saved`
+  return "Muni's lie box wasn't read"
 }

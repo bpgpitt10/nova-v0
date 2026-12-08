@@ -249,6 +249,7 @@ ROUND_CONDITION_COLUMNS = (
     "wind_direction", "wind_speed", "wind_speed_mph", "wind_toward_deg", "wind_speed_min_mph", "wind_speed_max_mph",
     "wind_direction_range_deg", "wind_gust_mph", "enable_surface_penalties", "enable_lie_angles",
     "lie_angle_strength_pct", "putt_roll_percent", "turf_wetness_pct",
+    "bunker_greenside_yd", "bunker_fairway_yd", "elevation_mode", "physics_model",
 )
 SURFACE_COLUMNS = ("firmness_in", "speed_ft", "grass_mm", "lie_speed_kept_pct", "lie_spin_kept_pct")
 

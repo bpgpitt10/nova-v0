@@ -40,6 +40,12 @@ try {
   assert.deepEqual(muniLieFactors(c, 'deep_rough'), { speed: 0.84, spin: 0.75 })
   assert.deepEqual(muniLieFactors(c, 'greenside_sand'), { speed: 0.7, spin: 0.8 })
   assert.equal(muniLieFactors(c, 'fairway'), null, 'a clean lie has nothing to apply')
+  // Two kinds of sand, by the distance to the pin (first sim test, 7 Dec: Pebble 1 greenside, Pebble 2 at 276 yd).
+  assert.deepEqual(muniLieFactors(c, 'sand', 12), { speed: 0.7, spin: 0.8 }, 'beside the green')
+  assert.deepEqual(muniLieFactors(c, 'sand', 276), { speed: 0.95, spin: 0.95 }, 'a fairway bunker')
+  assert.deepEqual(muniLieFactors(c, 'sand'), { speed: 0.95, spin: 0.95 }, 'no distance: what Muni saved')
+  const between = muniLieFactors(c, 'sand', 45)
+  assert.ok(Math.abs(between.speed - 0.825) < 1e-9 && Math.abs(between.spin - 0.875) < 1e-9, 'halfway between the two')
   assert.equal(muniLieFactors(c, 'pine_straw'), null, "a lie Muni didn't list")
   assert.equal(muniLieLabel('deep_rough'), 'deep-rough')
   assert.equal(muniLieForNextShot({ ...live, shotNumber: 1 }), 'tee')
