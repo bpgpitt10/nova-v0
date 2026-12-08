@@ -92,7 +92,7 @@ try {
   const sandPitch = pitchOf({ fromSand: true, lieFactors: { speed: 0.7, spin: 0.8 } })
   assert.ok(sandPitch.swingLikeYds > sandPitch.flight.carryYds * 1.5, `greenside sand keeps 70%: a much bigger swing (${sandPitch.swingLikeYds} for ${sandPitch.flight.carryYds})`)
   // The screen (30 Nov): the slope under the ball and the wind right now, off Muni's own window.
-  const { muniLieObservation, muniScreenShowsLie, muniWindNow } = await server.ssrLoadModule('/src/muni/muniScreen.ts')
+  const { muniLieObservation, muniScreenMissWords, muniScreenShowsLie, muniWindNow } = await server.ssrLoadModule('/src/muni/muniScreen.ts')
   const screen = { status: 'ok', lie: { status: 'READY', lie: 'semi-rough', sidehillDegrees: 1.7, slopeDegrees: 1.1 }, wind: { status: 'READY', speedMph: 9, cardinal: 'N' } }
   assert.equal(c.lieAngleStrength, 1)
   const slope = muniLieObservation(screen, c)
@@ -107,6 +107,9 @@ try {
   assert.equal(muniScreenShowsLie(screen, 'semi_rough'), true)
   assert.equal(muniScreenShowsLie(screen, 'deep_rough'), false)
   assert.equal(muniScreenShowsLie({ ...screen, lie: { ...screen.lie, lie: null } }, 'rough'), true, 'a name that could not be read does not block the numbers')
+  // Why the box gave no slope: not on the screen (moved, hidden, popped out) is its own reason.
+  assert.equal(muniScreenMissWords({ status: 'ok', lie: { status: 'UNAVAILABLE', box: 'not-found' } }, 'rough'), "Muni's lie box wasn't found on the screen")
+  assert.equal(muniScreenMissWords({ status: 'ok', lie: { status: 'UNAVAILABLE', box: 'found' } }, 'rough'), "the numbers in Muni's lie box couldn't be read")
   // Wind on refresh: the screen's speed from the round's direction; the middle when it can't be read or is a misread.
   assert.deepEqual(muniWindNow(screen, c), { speedMph: 9, fromDeg: 180, fromScreen: true })
   assert.deepEqual(muniWindNow({ status: 'unavailable' }, c), { speedMph: 10, fromDeg: 180, fromScreen: false })

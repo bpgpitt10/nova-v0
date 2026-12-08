@@ -7,7 +7,8 @@ import type { MuniConditions } from './muniConditions'
 export type MuniScreenRead = Readonly<{
   status?: string
   reason?: string
-  lie?: Readonly<{ status?: string; lie?: string | null; sidehillDegrees?: number | null; slopeDegrees?: number | null }>
+  /** box: where the companion read the lie box (remembered, default, found) or that it wasn't on screen (not-found). */
+  lie?: Readonly<{ status?: string; lie?: string | null; sidehillDegrees?: number | null; slopeDegrees?: number | null; box?: string }>
   wind?: Readonly<{ status?: string; speedMph?: number | null; cardinal?: string | null }>
 }>
 
@@ -60,6 +61,7 @@ export const muniScreenMissWords = (read: MuniScreenRead | null | undefined, sav
   if (!read) return "the companion didn't answer"
   if (read.status === 'not-running') return "Muni's window wasn't found"
   if (read.status !== 'ok') return `Muni's window couldn't be captured${read.reason ? ` (${read.reason})` : ''}`
+  if (read.lie?.status !== 'READY' && read.lie?.box === 'not-found') return "Muni's lie box wasn't found on the screen"
   if (read.lie?.status !== 'READY') return "the numbers in Muni's lie box couldn't be read"
   if (!muniScreenShowsLie(read, savedLie)) return `Muni's lie box showed ${read.lie?.lie ?? 'another lie'}, not the lie Muni saved`
   return "Muni's lie box wasn't read"

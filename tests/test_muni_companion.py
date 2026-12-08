@@ -179,6 +179,103 @@ class MuniScreenTest(unittest.TestCase):
         self.assertFalse(word[:30, :30].any(), "the ring is in neither half")
         self.assertTrue(word.any())
 
+    def test_point_is_split_from_the_digits(self):
+        import cv2
+        import numpy as np
+        import muni_screen
+        ink = np.zeros((60, 200), np.uint8)
+        cv2.putText(ink, "7", (10, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.6, 255, 3)
+        cv2.circle(ink, (52, 47), 3, 255, -1)
+        cv2.putText(ink, "9", (64, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.6, 255, 3)
+        whole, tenth = muni_screen.split_at_point(ink)
+        self.assertLess(whole.shape[1], 52)
+        self.assertFalse(tenth[:, :6].any() and tenth.shape[1] > 140, "the point is in neither side")
+        self.assertTrue(whole.any() and tenth.any())
+        no_point = np.zeros((60, 200), np.uint8)
+        cv2.putText(no_point, "12", (10, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.6, 255, 3)
+        self.assertIsNone(muni_screen.split_at_point(no_point))
+
+    def test_dark_text_on_a_light_box_is_still_ink(self):
+        import numpy as np
+        import muni_screen
+        light = np.full((20, 80), 30, np.uint8)
+        light[6:14, 10:20] = 230
+        dark = 255 - light
+        self.assertTrue((muni_screen._ink(light, values_only=False) == muni_screen._ink(dark, values_only=False)).all())
+
+    def test_lie_box_found_by_its_labels(self):
+        import muni_screen
+        find = muni_screen.find_lie_labels
+        # Default layout (7 Dec, 4K): SIDEHILL at x 38, SLOPE 240 px right, both 24 px tall.
+        side, slope = find([("LIE", 28, 1575, 30, 22), ("SIDEHILL", 38, 1684, 120, 24), ("SLOPE", 278, 1684, 75, 24)])
+        self.assertEqual((side, slope), ((38, 1684, 24), (278, 1684, 24)))
+        # Misread letters still count; a SLOPE elsewhere on the screen is not this box's.
+        side, slope = find([("SIDEHIL1", 900, 800, 100, 20), ("SLOPE", 2500, 300, 70, 20), ("SL0PE", 1100, 801, 70, 20)])
+        self.assertEqual((side, slope), ((900, 800, 20), (1100, 801, 20)))
+        # One label alone still places the box; the other is where it would be.
+        self.assertEqual(find([("SIDEHILL", 50, 60, 120, 24)]), ((50, 60, 24), None))
+        self.assertEqual(find([("SLOPE", 290, 60, 75, 24)]), ((50, 60, 24), (290, 60, 24)))
+        self.assertIsNone(find([("SPEED", 38, 1760, 80, 24), ("Right", 60, 1720, 90, 36)]))
+
+    def test_moved_box_is_searched_once_then_remembered(self):
+        import numpy as np
+        import muni_screen
+
+        class Clock:
+            now = 0.0
+
+            def __call__(self):
+                return self.now
+
+        frame = np.zeros((2160, 3840, 3), np.uint8)
+        moved = ((900.0, 1300.0, 24.0), (1140.0, 1300.0, 24.0))
+        searches, shown = [], {"box": True}
+
+        def words(picture):
+            searches.append(picture.shape)
+            if not shown["box"]:
+                return []
+            scale = picture.shape[1] / 3840
+            return [("SIDEHILL", round(900 * scale), round(1300 * scale), round(120 * scale), round(24 * scale)),
+                    ("SLOPE", round(1140 * scale), round(1300 * scale), round(75 * scale), round(24 * scale))]
+
+        real_read = muni_screen.read_lie_at
+        def read_at(_frame, labels, _ocr):
+            near = abs(labels[0][0] - 900) < 30 and abs(labels[0][1] - 1300) < 30 and shown["box"]
+            return {"status": "READY" if near else "UNAVAILABLE", "lie": "tee",
+                    "sidehillDegrees": 0.0 if near else None, "slopeDegrees": 0.0 if near else None}
+        muni_screen.read_lie_at = read_at
+        try:
+            clock = Clock()
+            spot = muni_screen.LieBoxSpot(clock)
+            first = spot.read(frame, None, words)
+            self.assertEqual((first["status"], first["box"]), ("READY", "found"))
+            self.assertTrue(searches)
+            searched = len(searches)
+            clock.now = 1.0
+            self.assertEqual(spot.read(frame, None, words)["box"], "remembered")
+            self.assertEqual(len(searches), searched, "a remembered box is read without a search")
+            # The box goes away (hidden or popped out): one search, then none for SEARCH_EVERY_S.
+            shown["box"] = False
+            clock.now = 20.0
+            self.assertEqual(spot.read(frame, None, words)["box"], "not-found")
+            searched = len(searches)
+            clock.now = 25.0
+            self.assertEqual(spot.read(frame, None, words)["status"], "UNAVAILABLE")
+            self.assertEqual(len(searches), searched)
+            self.assertEqual(spot.labels[(3840, 2160)][0], moved[0], "the last good spot is kept")
+        finally:
+            muni_screen.read_lie_at = real_read
+
+    def test_tesseract_tsv_words(self):
+        import muni_screen
+        tsv = ("level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+               "4\t1\t1\t1\t1\t0\t10\t20\t300\t24\t-1\t\n"
+               "5\t1\t1\t1\t1\t1\t19\t842\t60\t12\t52.1\tSIDEHILL\n"
+               "5\t1\t1\t1\t1\t2\t139\t842\t38\t12\t92.0\tSLOPE\n"
+               "5\t1\t1\t1\t1\t3\t1\t1\t1\t1\t10\t \n")
+        self.assertEqual(muni_screen._tsv_words(tsv), [("SIDEHILL", 19, 842, 60, 12), ("SLOPE", 139, 842, 38, 12)])
+
     def test_not_running_off_windows(self):
         import muni_screen
         self.assertIn(muni_screen.read_muni_screen()["status"], ("not-running", "unavailable"))

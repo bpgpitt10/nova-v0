@@ -609,7 +609,7 @@ jobs:
       # EXPERIMENTAL Muni Golf rounds (28 Nov): a test installer for Brian's sim only, run by hand
       # (gh workflow run --ref muni-round-capture). Not the players' download; no one is told to update.
       - name: Publish the experimental Muni installer
-        if: github.ref == 'refs/heads/muni-round-capture' || github.ref == 'refs/heads/muni-live-caddie'
+        if: github.ref == 'refs/heads/muni-round-capture' || github.ref == 'refs/heads/muni-live-caddie' || github.ref == 'refs/heads/web-muni-find-lie-box'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

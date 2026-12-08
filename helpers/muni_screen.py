@@ -1,24 +1,26 @@
 """EXPERIMENTAL Muni Golf: what only Muni's screen shows (read-only).
 
 Muni doesn't save the slope under the ball or the wind for each shot, but shows both: the lie
-panel at the bottom left (lie, sidehill, slope, the speed and spin the lie keeps) and the wind
-chip at the top middle. One capture of Muni's own window, two small crops, read locally. Nothing
-is clicked, focused or written; the picture never leaves the PC.
+box (lie, sidehill, slope, the speed and spin the lie keeps; bottom left by default, but players
+can move, resize and recolor it) and the wind chip at the top middle. One capture of Muni's own
+window, small crops, read locally. When the lie box isn't where it was, every word in the window
+is read once to find it again. Nothing is clicked, focused or written; the picture never leaves
+the PC.
 
-Measured on Brian's three screenshots of 29 Nov (3830x2160, Jefferson District). Positions are
-fractions of the window, so other sizes scale. Only one of the three had a slope that wasn't
-zero ("1.7° Right", "1.1° Up"): "Left" and "Down" are what the other side is expected to say.
+Measured on Brian's screenshots of 29 Nov and 7 Dec (about 3840x2160, Jefferson District and
+Pebble Beach), including one with the box moved mid-screen; "Left" and "Down" both read.
 """
 from __future__ import annotations
 
+import difflib
 import re
+import time
 from typing import Any, Callable
 
 import cv2
 import numpy as np
 
 # x1, y1, x2, y2 as fractions of Muni's window.
-LIE_PANEL = (0.0, 0.725, 0.135, 0.855)
 WIND_CHIP = (0.425, 0.0, 0.495, 0.058)   # the speed and the compass letter, right of the arrow disc
 
 _DEGREES = r"(\d{1,2}(?:[.,]\d)?)\s*[°'\"*o]?\s*"
@@ -60,8 +62,15 @@ def parse_wind_chip(text: str) -> dict[str, Any]:
     return {"status": "READY", "speedMph": int(speed.group(1)), "cardinal": cardinal.group(1) if cardinal else None}
 
 
-# Each field is read on its own line: x1, y1, x2, y2 as fractions of its panel.
-LIE_FIELDS = {"name": (0.04, 0.14, 0.96, 0.36), "sidehill": (0.05, 0.55, 0.49, 0.76), "slope": (0.51, 0.55, 0.95, 0.76)}
+# Muni lets players move the lie box (Round Layout), resize it and change its font and colors, so
+# the box is found by its own two labels, "SIDEHILL" and "SLOPE", and each line is read relative to
+# them, in label heights from the label's top left (x1, y1, x2, y2). Measured on the 7 Dec screenshots.
+VALUE_UNDER_LABEL = (-0.4, 1.2, 8.9, 3.4)     # "3.0° Right" under "SIDEHILL"; "2.2° Down" under "SLOPE"
+NAME_ABOVE_SIDEHILL = (-0.6, -3.45, 19.0, -1.35)   # "Sand", under "LIE"
+SLOPE_RIGHT_OF_SIDEHILL = 10.0                # the SLOPE label starts 10 label heights right of SIDEHILL
+# Where the SIDEHILL label sits in Muni's default layout (x, y, label height as fractions of the window).
+DEFAULT_SIDEHILL = (38 / 3840, 1684 / 2160, 24 / 2160)
+SEARCH_EVERY_S = 15.0                         # a full-window search at most this often, when the box isn't read
 WIND_FIELDS = {"speed": (0.27, 0.22, 0.68, 0.68), "cardinal": (0.27, 0.68, 0.68, 1.0)}
 READ_HEIGHTS_PX = (72, 96, 128)   # each number is read at three sizes and two must agree
 VALUE_BRIGHTNESS = 200            # Muni's values are white; its labels ("MPH", "SIDEHILL") are grey
@@ -82,7 +91,9 @@ def _ink(grey: np.ndarray, *, values_only: bool) -> np.ndarray:
     big = cv2.resize(grey, None, fx=4, fy=4, interpolation=cv2.INTER_CUBIC)
     if values_only:
         return cv2.threshold(big, VALUE_BRIGHTNESS, 255, cv2.THRESH_BINARY)[1]
-    return cv2.threshold(big, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]
+    ink = cv2.threshold(big, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]
+    # Text is a small part of a line: more ink than background means dark text on a light box.
+    return 255 - ink if np.count_nonzero(ink) > ink.size / 2 else ink
 
 
 def _page(ink: np.ndarray, height_px: int) -> bytes | None:
@@ -144,8 +155,31 @@ def _twice(ink: np.ndarray) -> np.ndarray | None:
     return np.hstack([text, np.zeros((text.shape[0], max(8, text.shape[0] // 2)), np.uint8), text])
 
 
+def split_at_point(ink: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
+    """"7.9" -> "7" and "9": the point is the one small mark on the line's baseline. Read alone,
+    each side keeps its digits; read together, the point is often lost ("7.9" -> "79")."""
+    count, _, stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
+    marks = sorted((tuple(int(v) for v in stats[i][:4]) for i in range(1, count) if stats[i][4] >= 12), key=lambda m: m[0])
+    if len(marks) < 3:
+        return None
+    top, bottom = min(m[1] for m in marks), max(m[1] + m[3] for m in marks)
+    line = bottom - top
+    points = [m for m in marks[1:-1] if m[3] < line * 0.35 and m[2] < line * 0.4 and m[1] + m[3] >= bottom - line * 0.15]
+    if len(points) != 1:
+        return None
+    x, _, w, _ = points[0]
+    left, right = ink[:, :x], ink[:, x + w:]
+    return (left, right) if left.any() and right.any() else None
+
+
 def _read_number(ink: np.ndarray, ocr: Ocr) -> str | None:
-    """A number with its decimal point ("1.7"), read at three sizes; two must agree."""
+    """A number with its decimal point ("1.7"): each side of the point on its own when the point is
+    found, else the whole number read at three sizes, two agreeing."""
+    sides = split_at_point(ink)
+    if sides is not None:
+        whole, tenth = _read_whole_number(sides[0], ocr), _read_whole_number(sides[1], ocr)
+        if whole and tenth and len(whole) <= 2 and len(tenth) == 1:
+            return f"{whole}.{tenth}"
     reads = []
     for height in READ_HEIGHTS_PX:
         png = _page(ink, height)
@@ -182,11 +216,127 @@ def _read_degrees(grey: np.ndarray | None, ocr: Ocr) -> str:
     return f"{number}° {_read_text(parts[1], ocr)}" if number and re.fullmatch(r"\d{1,2}\.\d", number) else ""
 
 
-def read_muni_lie(frame: np.ndarray, ocr: Ocr) -> dict[str, Any]:
-    grey = {name: field(frame, LIE_PANEL, inner) for name, inner in LIE_FIELDS.items()}
-    name = _read_text(_ink(grey["name"], values_only=False), ocr) if grey["name"] is not None else ""
-    # The speed and spin the lie keeps are on the panel too, but Muni saves those with the round.
-    return parse_lie_panel(f"{name} | {_read_degrees(grey['sidehill'], ocr)} | {_read_degrees(grey['slope'], ocr)}")
+Words = Callable[[np.ndarray], list[tuple[str, int, int, int, int]]]   # grey picture -> (word, x, y, w, h)
+Labels = tuple[tuple[float, float, float], tuple[float, float, float] | None]   # SIDEHILL (x, y, h), SLOPE or None
+
+
+def _is_word(text: str, word: str, least: float) -> bool:
+    letters_only = re.sub(r"[^A-Z]", "", (text or "").upper().replace("0", "O").replace("1", "I"))
+    return len(letters_only) >= 3 and difflib.SequenceMatcher(None, letters_only, word).ratio() >= least
+
+
+def find_lie_labels(words: list[tuple[str, int, int, int, int]]) -> Labels | None:
+    """The lie box's two labels among the words read off the whole window.
+
+    A SIDEHILL with a SLOPE beside it is the box. Either alone still is (the other was misread),
+    since nothing else on Muni's screen says SIDEHILL, and a lone SLOPE is checked by the read."""
+    sides = [(x, y, h) for text, x, y, w, h in words if h > 4 and _is_word(text, "SIDEHILL", 0.75)]
+    slopes = [(x, y, h) for text, x, y, w, h in words if h > 4 and _is_word(text, "SLOPE", 0.8)]
+    for side in sides:
+        x, y, h = side
+        beside = [s for s in slopes if abs(s[1] - y) < 0.6 * h and 6 * h < s[0] - x < 14 * h]
+        if beside:
+            return side, min(beside, key=lambda s: s[0] - x)
+    if sides:
+        return sides[0], None
+    if slopes:
+        x, y, h = slopes[0]
+        return (x - SLOPE_RIGHT_OF_SIDEHILL * h, y, h), slopes[0]
+    return None
+
+
+def _box(frame: np.ndarray, label: tuple[float, float, float], inner: tuple[float, float, float, float]) -> np.ndarray | None:
+    """One line of the lie box, grey: inner is in label heights from the label's top left."""
+    height, width = frame.shape[:2]
+    x, y, h = label
+    x1, y1 = max(0, round(x + inner[0] * h)), max(0, round(y + inner[1] * h))
+    x2, y2 = min(width, round(x + inner[2] * h)), min(height, round(y + inner[3] * h))
+    if x2 - x1 < 6 or y2 - y1 < 6:
+        return None
+    return cv2.cvtColor(frame[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
+
+
+def read_lie_at(frame: np.ndarray, labels: Labels, ocr: Ocr) -> dict[str, Any]:
+    side, slope = labels
+    x, y, h = side
+    slope = slope or (x + SLOPE_RIGHT_OF_SIDEHILL * h, y, h)
+    name_grey = _box(frame, side, NAME_ABOVE_SIDEHILL)
+    name = _read_text(_ink(name_grey, values_only=False), ocr) if name_grey is not None else ""
+    sidehill = _read_degrees(_box(frame, side, VALUE_UNDER_LABEL), ocr)
+    up = _read_degrees(_box(frame, slope, VALUE_UNDER_LABEL), ocr)
+    # The speed and spin the lie keeps are on the box too, but Muni saves those with the round.
+    return parse_lie_panel(f"{name} | {sidehill} | {up}")
+
+
+def default_lie_labels(width: int, height: int) -> Labels:
+    x, y, h = DEFAULT_SIDEHILL
+    return (x * width, y * height, h * height), None
+
+
+def search_lie_labels(frame: np.ndarray, words: Words) -> Labels | None:
+    """Read every word in the window (light text on dark first, as Muni draws it) to find the box.
+    A 4K window is read at half size first: Muni's labels are still about 12 px tall there."""
+    grey = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    scales = (0.5, 1.0) if grey.shape[1] >= 3000 else (1.0,)
+    for scale in scales:
+        small = grey if scale == 1.0 else cv2.resize(grey, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        for light_text in (True, False):
+            picture = 255 - small if light_text else small
+            found = find_lie_labels([(t, round(x / scale), round(y / scale), round(w / scale), round(h / scale))
+                                     for t, x, y, w, h in words(picture)])
+            if found is not None:
+                return found if scale == 1.0 else _sharpen(grey, found, words, light_text) or found
+    return None
+
+
+def _sharpen(grey: np.ndarray, labels: Labels, words: Words, light_text: bool) -> Labels | None:
+    """The labels' place again at full size, from just the strip they sit on: at half size a small
+    box's labels can be a few pixels off, enough to cut the first digit off a value."""
+    x, y, h = labels[0]
+    x1, y1 = max(0, round(x - 2 * h)), max(0, round(y - h))
+    strip = grey[y1:round(y + 2 * h), x1:round(x + 22 * h)]
+    if strip.size == 0:
+        return None
+    found = find_lie_labels([(t, wx + x1, wy + y1, ww, wh) for t, wx, wy, ww, wh in words(255 - strip if light_text else strip)])
+    return found if found is not None and abs(found[0][2] - h) < 0.3 * h else None
+
+
+class LieBoxSpot:
+    """Where the lie box was last read, for this window size. Lives as long as the companion."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic):
+        self.clock = clock
+        self.labels: dict[tuple[int, int], Labels] = {}
+        self.searched_at: float | None = None
+
+    def read(self, frame: np.ndarray, ocr: Ocr, words: Words | None) -> dict[str, Any]:
+        """Where it was last read (or Muni's default spot) first; if that reads nothing, search the
+        window, at most every SEARCH_EVERY_S. `box` says which: remembered, default, found, not-found."""
+        height, width = frame.shape[:2]
+        size = (width, height)
+        known = self.labels.get(size)
+        read = read_lie_at(frame, known or default_lie_labels(width, height), ocr)
+        if read["status"] == "READY":
+            self.labels[size] = known or default_lie_labels(width, height)
+            return {**read, "box": "remembered" if known else "default"}
+        now = self.clock()
+        if words is None or (self.searched_at is not None and now - self.searched_at < SEARCH_EVERY_S):
+            return {**read, "box": "remembered" if known else "default"}
+        self.searched_at = now
+        found = search_lie_labels(frame, words)
+        if found is None:
+            return {**read, "box": "not-found"}
+        read = read_lie_at(frame, found, ocr)
+        if read["status"] == "READY":
+            self.labels[size] = found
+        return {**read, "box": "found"}
+
+
+LIE_BOX = LieBoxSpot()
+
+
+def read_muni_lie(frame: np.ndarray, ocr: Ocr, words: Words | None = None, spot: LieBoxSpot | None = None) -> dict[str, Any]:
+    return (spot or LIE_BOX).read(frame, ocr, words)
 
 
 def read_muni_wind(frame: np.ndarray, ocr: Ocr) -> dict[str, Any]:
@@ -197,9 +347,11 @@ def read_muni_wind(frame: np.ndarray, ocr: Ocr) -> dict[str, Any]:
     return parse_wind_chip(f"{number} mph | {letters}" if number and number.isdigit() else "")
 
 
-def read_muni_frame(frame: np.ndarray, ocr: Ocr, *, wind: bool = True) -> dict[str, Any]:
-    """frame: Muni's window, BGR. ocr: PNG bytes of one line -> text ('' when it can't read)."""
-    out: dict[str, Any] = {"lie": read_muni_lie(frame, ocr)}
+def read_muni_frame(frame: np.ndarray, ocr: Ocr, *, wind: bool = True, words: Words | None = None,
+                    spot: LieBoxSpot | None = None) -> dict[str, Any]:
+    """frame: Muni's window, BGR. ocr: PNG bytes of one line -> text ('' when it can't read).
+    words: a picture -> every word on it with its place, to find a lie box that was moved."""
+    out: dict[str, Any] = {"lie": read_muni_lie(frame, ocr, words, spot)}
     if wind:
         out["wind"] = read_muni_wind(frame, ocr)
     return out
@@ -216,6 +368,48 @@ def _ocr(png: bytes, whitelist: str) -> str:
     return ""
 
 
+def _tsv_words(text: str) -> list[tuple[str, int, int, int, int]]:
+    """Tesseract's TSV: level page block par line word left top width height conf text."""
+    words = []
+    for row in text.splitlines()[1:]:
+        cells = row.split("\t")
+        if len(cells) == 12 and cells[0] == "5" and cells[11].strip():
+            try:
+                words.append((cells[11].strip(), int(cells[6]), int(cells[7]), int(cells[8]), int(cells[9])))
+            except ValueError:
+                continue
+    return words
+
+
+def _words(picture: np.ndarray) -> list[tuple[str, int, int, int, int]]:
+    """Every word on a picture with its place, from the bundled reader. Stays on the PC."""
+    import subprocess
+    import tempfile
+    from pathlib import Path
+    import gspro_native_wind_ocr as wind
+    bundle = wind._tesseract_bundle()
+    ok, png = cv2.imencode(".png", picture)
+    if bundle is None or not ok:
+        return []
+    engine, tessdata = bundle
+    path = None
+    try:
+        with tempfile.NamedTemporaryFile(prefix="looper-muni-lie-", suffix=".png", delete=False) as output:
+            path = output.name
+            output.write(png.tobytes())
+        args = [str(engine), path, "stdout", "-l", "eng", "--psm", "11", "tsv"]
+        if tessdata is not None:
+            args.extend(["--tessdata-dir", str(tessdata)])
+        done = subprocess.run(args, capture_output=True, text=True, check=False, timeout=8,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return _tsv_words(done.stdout) if done.returncode == 0 else []
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    finally:
+        if path is not None:
+            Path(path).unlink(missing_ok=True)
+
+
 def read_muni_screen(*, wind: bool = True) -> dict[str, Any]:
     """Status: ok, not-running, or unavailable (minimized, covered by nothing readable, not Windows)."""
     import gspro_native_discovery as native
@@ -229,4 +423,4 @@ def read_muni_screen(*, wind: bool = True) -> dict[str, Any]:
     if report.get("status") != "captured" or not isinstance(raw, bytes) or len(raw) != width * height * 4:
         return {"status": "unavailable", "reason": str(report.get("reason") or report.get("status"))}
     frame = np.frombuffer(raw, dtype=np.uint8).reshape(height, width, 4)[:, :, :3]
-    return {"status": "ok", **read_muni_frame(frame, _ocr, wind=wind)}
+    return {"status": "ok", **read_muni_frame(frame, _ocr, wind=wind, words=_words)}
