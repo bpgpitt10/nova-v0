@@ -16,6 +16,31 @@ import { LooperNoticeModal } from './LooperNoticeModal'
  */
 const QUIET_AFTER_LAST_SHOT_MS = 2 * 60_000
 const TOLD_KEY = 'looper.bagRescale.told.v1'
+/**
+ * Clubs already asked about on this browser, kept apart from the bag itself. The answer is also saved
+ * with the bag, but if that save doesn't stick (another device's copy arrives, the bag is saved again
+ * from the Quick Bag page) the question must still not come back (Jason, 1 Dec: stuck on it, both
+ * buttons and four reloads).
+ */
+const ANSWERED_KEY = 'looper.bagRescale.answered.v1'
+
+const answeredHere = (): string[] => {
+  try {
+    const raw = window.localStorage.getItem(ANSWERED_KEY)
+    const parsed = raw ? JSON.parse(raw) as unknown : []
+    return Array.isArray(parsed) ? parsed.filter((club): club is string => typeof club === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+const rememberAnswered = (clubs: readonly string[]) => {
+  try {
+    window.localStorage.setItem(ANSWERED_KEY, JSON.stringify([...new Set([...answeredHere(), ...clubs])]))
+  } catch {
+    // the bag's own copy of the answer still counts
+  }
+}
 
 const clubName = (club: string) => {
   const iron = /^(\d)i$/.exec(club)
@@ -54,13 +79,21 @@ export default function BagRescalePrompt({ paused = false }: Readonly<{ paused?:
   )
   if (paused || !prior || !evidence || now - lastShotMs(sessions) < QUIET_AFTER_LAST_SHOT_MS) return null
 
-  if (rescaleQuestion(evidence, prior.input.rescale)) {
+  const saved = prior.input.rescale ?? null
+  const answered = { choice: saved?.choice ?? 'leave', clubs: [...(saved?.clubs ?? []), ...answeredHere()], at: saved?.at ?? '' } as const
+  if (rescaleQuestion(evidence, answered)) {
     const key = `ask:${evidence.off.map((c) => c.club).join(',')}`
     if (closed === key) return null
     if (rescalePreview(prior, evidence).length === 0) return null
     const answer = (choice: 'adjust' | 'leave') => {
-      saveQuickBagRescale(choice, evidence.off.map((c) => c.club))
+      // Closed first and remembered here, so nothing below can keep it on screen.
       setClosed(key)
+      rememberAnswered(evidence.off.map((c) => c.club))
+      try {
+        saveQuickBagRescale(choice, evidence.off.map((c) => c.club))
+      } catch (error) {
+        console.warn('[Quick Bag] could not save the adjust answer', error)
+      }
     }
     return <AskNotice prior={prior} evidence={evidence} onAnswer={answer} />
   }
