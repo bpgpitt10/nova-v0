@@ -135,3 +135,17 @@ export const courseNumberLines = (number: CourseClubNumber | null | undefined): 
     : [carryLine('Course', number)]
   return lines.filter((line): line is string => line != null)
 }
+
+export type CourseNumberPart = Readonly<{ label: 'Tee' | 'Ground' | null; carryYds: number; count: string }>
+
+/** The same numbers in pieces, for the Bag page's Course column. */
+export const courseNumberParts = (number: CourseClubNumber | null | undefined): CourseNumberPart[] => {
+  if (!number) return []
+  const part = (label: CourseNumberPart['label'], carry: CourseCarry | null | undefined): CourseNumberPart | null =>
+    !carry || carry.shots === 0 || carry.carryYds == null ? null : {
+      label, carryYds: carry.carryYds,
+      count: carry.shots < COURSE_SHOTS_TO_ASK ? `${carry.shots} of ${COURSE_SHOTS_TO_ASK}` : `${carry.shots} shots`,
+    }
+  const parts = splitsByTee(number.club) ? [part('Tee', number.tee), part('Ground', number)] : [part(null, number)]
+  return parts.filter((entry): entry is CourseNumberPart => entry != null)
+}
