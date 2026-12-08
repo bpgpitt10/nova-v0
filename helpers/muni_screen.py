@@ -296,7 +296,10 @@ def search_window(frame: np.ndarray, words: Words, find: Callable[[list], Any],
                   sharpen: Callable[[np.ndarray, Any, Callable[[np.ndarray], np.ndarray]], Any] | None = None) -> Any:
     """Read every word in the window until find() recognizes something. A 4K window is read at half
     size first (labels are still about 12 px tall there), then sharpened at full size."""
-    scales = (0.5, 1.0) if frame.shape[1] >= 3000 else (1.0,)
+    # Muni's labels are about 23 px tall in a 4K window. Read where they come out 12 to 23 px:
+    # half size first on 4K; a window captured smaller (8 Dec, Brian's PC: 2586 wide at 150%
+    # display scaling, labels 15 px) is also read enlarged.
+    scales = (0.5, 1.0) if frame.shape[1] >= 3000 else (1.0, 1.5)
     LAST_SEARCH.update(frame=[int(frame.shape[1]), int(frame.shape[0])], words=0)
     for scale in scales:
         small = frame if scale == 1.0 else cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
@@ -306,7 +309,7 @@ def search_window(frame: np.ndarray, words: Words, find: Callable[[list], Any],
             found = find([(t, round(x / scale), round(y / scale), round(w / scale), round(h / scale))
                           for t, x, y, w, h in seen])
             if found is not None:
-                return found if scale == 1.0 or sharpen is None else sharpen(frame, found, picture) or found
+                return found if scale >= 1.0 or sharpen is None else sharpen(frame, found, picture) or found
     return None
 
 

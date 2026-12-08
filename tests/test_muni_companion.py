@@ -318,7 +318,12 @@ class MuniScreenTest(unittest.TestCase):
                                        ("PIN", 3485, 2045, 41, 23), ("BACK", 3680, 2045, 72, 23)])
         self.assertEqual(footer.pin, (3505.5, 2045, 23))
         self.assertAlmostEqual(footer.front[0], 3296.5)
-        self.assertIsNone(muni_aim.find_footer([("PIN", 3485, 2045, 41, 23), ("BACK", 3680, 2045, 72, 23)]))
+        # Two of the three are enough: the third is the same gap away.
+        two = muni_aim.find_footer([("PIN", 3485, 2045, 41, 23), ("BACK", 3680, 2045, 72, 23)])
+        self.assertAlmostEqual(two.front[0], 3505.5 - (3716 - 3505.5))
+        ends = muni_aim.find_footer([("FRONT", 3254, 2045, 85, 23), ("BACK", 3680, 2045, 72, 23)])
+        self.assertAlmostEqual(ends.pin[0], (3296.5 + 3716) / 2)
+        self.assertIsNone(muni_aim.find_footer([("PIN", 740, 100, 41, 23), ("TO", 700, 100, 30, 23)]))
 
     def test_muni_plan_refuses_a_pin_that_disagrees(self):
         import numpy as np

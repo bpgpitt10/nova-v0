@@ -68,18 +68,31 @@ def _is(text: str, word: str) -> bool:
 
 
 def find_footer(words: list[tuple[str, int, int, int, int]]) -> Footer | None:
-    """FRONT, PIN and BACK on one row, in that order, a few label heights apart."""
+    """FRONT, PIN and BACK on one row, in that order, about 9 label heights apart. Two of the three
+    are enough (the third is where it always is): small labels sometimes lose one word."""
     def boxes(word):
         return [(x, y, w, h) for text, x, y, w, h in words if h > 4 and _is(text, word)]
-    for px, py, pw, ph in boxes("PIN"):
-        centre = px + pw / 2
-        # Same baseline as PIN (Tesseract sometimes stretches a box up into what's above it).
-        row = lambda b: abs(b[1] + b[3] - (py + ph)) < 0.6 * ph and 0.7 * ph < b[3] < 3 * ph
-        fronts = [b for b in boxes("FRONT") if row(b) and 5 * ph < centre - (b[0] + b[2] / 2) < 16 * ph]
-        backs = [b for b in boxes("BACK") if row(b) and 5 * ph < (b[0] + b[2] / 2) - centre < 16 * ph]
-        if fronts and backs:
-            f, b = fronts[0], backs[0]
-            return Footer((f[0] + f[2] / 2, py, ph), (centre, py, ph), (b[0] + b[2] / 2, py, ph))
+    fronts, pins, backs = boxes("FRONT"), boxes("PIN"), boxes("BACK")
+    # Tesseract sometimes stretches a box up into what's above it: rows go by the boxes' bottoms.
+    centre = lambda b: b[0] + b[2] / 2
+    bottom = lambda b: b[1] + b[3]
+    def row(a, b, ha):
+        return abs(bottom(a) - bottom(b)) < 0.6 * ha
+    for px, py, pw, ph in pins:
+        pin = (px, py, pw, ph)
+        f = [b for b in fronts if row(b, pin, ph) and 5 * ph < centre(pin) - centre(b) < 16 * ph]
+        k = [b for b in backs if row(b, pin, ph) and 5 * ph < centre(b) - centre(pin) < 16 * ph]
+        if f or k:
+            gap = (centre(pin) - centre(f[0])) if f else (centre(k[0]) - centre(pin))
+            top = bottom(pin) - ph
+            return Footer((centre(pin) - gap, top, ph), (centre(pin), top, ph), (centre(pin) + gap, top, ph))
+    for f in fronts:
+        h = min(f[3], *(b[3] for b in backs)) if backs else f[3]
+        for k in backs:
+            h = min(f[3], k[3])
+            if row(f, k, h) and 10 * h < centre(k) - centre(f) < 32 * h:
+                top, mid = bottom(k) - h, (centre(f) + centre(k)) / 2
+                return Footer((centre(f), top, h), (mid, top, h), (centre(k), top, h))
     return None
 
 
@@ -133,9 +146,38 @@ def read_footer_yards(frame: np.ndarray, footer: Footer, ocr: muni_screen.Ocr) -
     return out
 
 
+def _digits(ink: np.ndarray) -> list[np.ndarray]:
+    """The number's digits, left to right (each is one mark in Muni's font)."""
+    count, _, stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
+    marks = sorted((tuple(int(v) for v in stats[i][:4]) for i in range(1, count) if stats[i][4] >= 6), key=lambda m: m[0])
+    if not marks:
+        return []
+    line = max(m[3] for m in marks)
+    return [ink[:, x:x + w] for x, y, w, h in marks if h >= 0.6 * line]
+
+
 def _read_yards(ink: np.ndarray, ocr: muni_screen.Ocr) -> str | None:
-    """A big whole number, shown twice side by side and read at five sizes; two must agree
-    (three sizes left "171" unread on 8 Dec: "171171", "11171", "71171")."""
+    """A big whole number. Read whole (shown twice, five sizes, two agreeing); when that drops a
+    digit, digit by digit. Muni's thin "1" is the one Tesseract loses at the front of a number
+    (8 Dec: "171" read "71" at most sizes), and a narrow full-height mark is always a 1."""
+    digits = _digits(ink)
+    whole = _read_whole(ink, ocr)
+    if whole is not None and (not digits or len(whole) == len(digits)):
+        return whole
+    out = ""
+    for digit in digits:
+        cols, rows = np.nonzero(digit.any(axis=0))[0], np.nonzero(digit.any(axis=1))[0]
+        if len(cols) and len(rows) and (cols[-1] - cols[0] + 1) < 0.35 * (rows[-1] - rows[0] + 1):
+            out += "1"
+            continue
+        one = muni_screen._read_whole_number(digit, ocr)
+        if not one or len(one) != 1:
+            return None
+        out += one
+    return out or None
+
+
+def _read_whole(ink: np.ndarray, ocr: muni_screen.Ocr) -> str | None:
     twice = muni_screen._twice(ink)
     if twice is None:
         return None
