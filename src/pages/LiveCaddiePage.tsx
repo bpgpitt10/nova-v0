@@ -2690,6 +2690,12 @@ export default function LiveCaddiePage() {
               {' '}<a href="/faq#voice" target="_blank" rel="noreferrer">See everything you can say →</a>
             </p>
           ) : null}
+          <p>
+            <strong>Faster picks.</strong> Your club now comes up in about 10 seconds, around half what it took a week ago.
+          </p>
+          <p className="looper-notice__aside">
+            Also new: <a href="/game" target="_blank" rel="noreferrer">Your game</a> shows where you lose strokes and your best and worst shots.
+          </p>
         </LooperNoticeModal>
       ) : null}
       {fidelityOpen && fidelity === 'basic' ? (

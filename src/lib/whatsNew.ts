@@ -5,6 +5,10 @@
  *
  * "Once" is per browser: the sim PC and a laptop each show it once.
  */
+/**
+ * 7 Dec 2026: Simple view, voice, faster picks, Your game. The speed line is from Looper's own saved
+ * timings (shot landing to pick on screen, all players): about 20 s on 1 to 4 Dec, about 10 s since.
+ */
 export const WHATS_NEW_ID = '2026-12-07-simple-view'
 const SEEN_KEY = 'looper.whats-new.seen.v1'
 
