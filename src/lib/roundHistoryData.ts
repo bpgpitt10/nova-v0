@@ -17,6 +17,7 @@ import { getActiveLocalUserId } from './localUserScope'
 import { isOtherPlayersShot, loadPlayerClaims, notMinePlayerNames } from './gsproPlayers'
 import { loadLiveGsproRoundArchive, removeRoundsFromLiveGsproArchive } from './liveGsproRoundArchive'
 import {
+  buildRounds,
   recordFromArchivedShot,
   recordFromCloudRow,
   type CourseInfo,
@@ -591,4 +592,21 @@ export const loadRangeCarries = (): Map<string, RangeClubNumbers> => {
     })
   })
   return out
+}
+
+/**
+ * Shots from rounds that count, for anything that learns from course play (club numbers from course
+ * shots). Leaves out the range, deleted rounds, rounds the player marked as not counting, and rounds
+ * that look like testing or messing around (a hole or two then quit, shots that don't follow on)
+ * unless the player said they count. The same rule as Your game.
+ */
+export const loadCountedCourseRecords = async (): Promise<RoundShotRecord[]> => {
+  const data = await loadRoundRecords()
+  const local = loadRoundFlags()
+  const flags: Record<number, RoundFlags> = {}
+  new Set(data.records.map((record) => record.roundId)).forEach((id) => {
+    flags[id] = { ...local[id], countState: data.countStates.get(id) ?? local[id]?.countState ?? null, holeScores: data.holeScores.get(id) }
+  })
+  const counted = new Set(buildRounds(data.records, {}, flags).filter((round) => round.counts && round.status !== 'range').map((round) => round.roundId))
+  return data.records.filter((record) => counted.has(record.roundId))
 }

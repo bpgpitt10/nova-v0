@@ -487,8 +487,8 @@ export default function LiveCaddiePage() {
   useEffect(() => {
     let active = true
     void import('../lib/roundHistoryData')
-      .then((data) => data.loadRoundRecords())
-      .then((result) => { if (active) setCourseRecords(result.records) })
+      .then((data) => data.loadCountedCourseRecords())
+      .then((records) => { if (active) setCourseRecords(records) })
       .catch(() => undefined)
     return () => { active = false }
   }, [])
