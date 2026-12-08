@@ -2673,9 +2673,9 @@ export default function LiveCaddiePage() {
         <LooperNoticeModal tone="basic" title="Basic caddie on this course" onClose={closeFidelity}>
           <p className="looper-notice__why">
             {/\bfictional\b/i.test(selectedCourse?.location ?? '')
-              ? "This course was designed for GSPro and doesn't exist in the real world, "
-              : "This course isn't mapped on OpenStreetMap yet, "}
-            so there's no OpenStreetMap or LiDAR map of its fairways, bunkers, trees or green slopes. The caddie works from what GSPro itself knows.
+              ? "This course was designed for GSPro and doesn't exist in the real world, so there's no real place to map. "
+              : "Nobody has mapped this course yet, so Looper has no map of its fairways, bunkers, trees or green slopes. "}
+            The caddie works from what GSPro itself knows.
           </p>
           <div className="looper-notice__cols">
             <div><strong>What you get</strong><ul>{BASIC_CADDIE_WORKS.map((line) => <li key={line}>{line}</li>)}</ul></div>
