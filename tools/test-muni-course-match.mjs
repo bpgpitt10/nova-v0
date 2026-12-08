@@ -61,6 +61,9 @@ try {
   const pin1 = pins[1]
   const direct = Math.hypot(pin1[0] - live.ball[0], pin1[1] - live.ball[1]) / 100 * YD
   assert.ok(Math.abs(snap.distanceToPinYds - direct) < 0.01)
+  // Heights in Muni's own world (cm, z up), for the putt and chip rise.
+  assert.equal(snap.ballWorldYM, live.ball[2] / 100)
+  assert.equal(snap.pinWorldYM, pin1[2] / 100)
   const onMap = Math.hypot(snap.pinLocalYds[0] - snap.ballLocalYds[0], snap.pinLocalYds[1] - snap.ballLocalYds[1])
   assert.ok(Math.abs(onMap - direct) < 1.5, `${onMap} vs ${direct}`)
   // Lies: the tee on shot 1; unknown when the last shot was on another hole.

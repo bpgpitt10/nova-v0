@@ -33,7 +33,7 @@ type Props = {
   breakScaled?: boolean
   /** Height of the hole above (+) or below (-) the ball, feet, and where it was read. */
   riseFt?: number | null
-  riseSource?: 'GSPro' | 'green map' | null
+  riseSource?: 'GSPro' | 'Muni' | 'green map' | null
   /** Aim GSPro for this chip (Auto Aim). */
   onAim?: (type: ChipType) => void
   aim?: { type: ChipType; state: ChipAimState; message: string } | null
@@ -288,7 +288,7 @@ export default function ChipOptionsCard({
               : current?.runGrade != null ? 'level from where it lands: no change'
               : riseFt == null ? '—'
               : Math.abs(riseFt) < 0.25 ? 'no change'
-                : `${(Math.abs(riseFt) / (distanceYds * 3) * 100).toFixed(1)}% ${riseFt > 0 ? 'uphill: runs less' : 'downhill: runs more'}${hasGreenMap || riseSource === 'GSPro' ? ' · included in Run' : ''}`}
+                : `${(Math.abs(riseFt) / (distanceYds * 3) * 100).toFixed(1)}% ${riseFt > 0 ? 'uphill: runs less' : 'downhill: runs more'}${hasGreenMap || riseSource === 'GSPro' || riseSource === 'Muni' ? ' · included in Run' : ''}`}
           </em>
         </div>
         <div className="chip-conditions__row">

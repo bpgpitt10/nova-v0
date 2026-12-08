@@ -178,6 +178,8 @@ export const snapshotFromMuni = (payload: MuniLivePayload, match: MuniCourseMatc
     pinSource: pin ? 'native-gkd' : 'unavailable',
     pinDistanceValidationErrorYds: null,
     pinWorldYM: pinCm ? pinCm[2] / 100 : null,
+    // Muni's world is centimetres with z up: its own heights, the ones its elevation readout uses.
+    ballWorldYM: Number.isFinite(payload.ball[2]) ? payload.ball[2] / 100 : null,
     teePlacement: 'mapped',
     publishedFrom: 'gspro',
   }

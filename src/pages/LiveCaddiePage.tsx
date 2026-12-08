@@ -1490,6 +1490,14 @@ export default function LiveCaddiePage() {
   const puttGsproRiseIn = (() => {
     const last = liveSnapshot?.latestShot
     const pinY = liveSnapshot?.pinWorldYM
+    // Muni: the ball and pin heights in its own world, as its elevation readout shows them
+    // (8 Dec, Pebble: 4.5 in down where Muni showed 0'4" down and the map 1 in).
+    const ballY = liveSnapshot?.ballWorldYM
+    if (sim === 'muni') {
+      if (!isGreenSurface || !liveMatchesHole || typeof pinY !== 'number' || typeof ballY !== 'number') return null
+      const rise = (pinY - ballY) * 39.3701
+      return Number.isFinite(rise) && Math.abs(rise) <= 96 ? rise : null
+    }
     if (!isGreenSurface || !liveMatchesHole || !last?.endWorld || typeof pinY !== 'number') return null
     if (last.holeNumber !== holeNumber || liveSnapshot?.pinSource !== 'native-gkd') return null
     if (last.holeShot == null || liveSnapshot.nextShotNumber !== last.holeShot + 1) return null
@@ -1503,7 +1511,8 @@ export default function LiveCaddiePage() {
   // downhill and warned the putt wouldn't stop where GSPro had 1 in). The map fills in when GSPro's
   // heights aren't there. Both are still saved with every putt.
   const puttRiseIn = puttGsproRiseIn ?? puttMapRiseIn
-  const puttElevationSource = puttGsproRiseIn != null ? 'GSPro' as const : puttMapRiseIn != null ? 'green map' as const : null
+  const puttElevationSource = puttGsproRiseIn != null ? (sim === 'muni' ? 'Muni' as const : 'GSPro' as const)
+    : puttMapRiseIn != null ? 'green map' as const : null
   useEffect(() => {
     if (!isGreenSurface || (puttMapRiseIn == null && puttGsproRiseIn == null)) return
     noteLivePuttRise({ mapIn: puttMapRiseIn, gsproIn: puttGsproRiseIn, shown: puttElevationSource, lengthFt: puttDistanceFt })
@@ -1535,7 +1544,11 @@ export default function LiveCaddiePage() {
         const pinElevation = greenDetail ? sampleCourseGreenElevation(greenDetail, pinEstimate) : null
         // GSPro's own ball-to-pin height (the player box, top left; the pin sign shows the same number).
         // Only this shot's reading, and only when its distance agrees with ours (Brian, 21 Nov).
-        const hudRiseFt = hudReading && liveMatchesHole && hudReading.shotNumber === liveSnapshot?.nextShotNumber
+        // Muni: the ball and pin heights in its own world (its elevation readout).
+        const muniRiseFt = sim === 'muni' && liveMatchesHole && typeof liveSnapshot?.pinWorldYM === 'number'
+          && typeof liveSnapshot.ballWorldYM === 'number'
+          ? (liveSnapshot.pinWorldYM - liveSnapshot.ballWorldYM) * 3.28084 : null
+        const hudRiseFt = sim === 'muni' ? (muniRiseFt != null && Math.abs(muniRiseFt) <= 60 ? muniRiseFt : null) : hudReading && liveMatchesHole && hudReading.shotNumber === liveSnapshot?.nextShotNumber
           && hudReading.distanceToPinYds != null && Math.abs(hudReading.distanceToPinYds - chipDistanceYds) <= 2.5
           && typeof hudReading.elevationFt === 'number' && Number.isFinite(hudReading.elevationFt)
           ? hudReading.elevationFt : null
@@ -1609,7 +1622,7 @@ export default function LiveCaddiePage() {
           hasGreenMap: Boolean(greenDetail),
           riseFt,
           breakScale: heightScale,
-          riseSource: hudRiseFt != null ? 'GSPro' as const : mapRiseFt != null ? 'green map' as const : null,
+          riseSource: hudRiseFt != null ? (sim === 'muni' ? 'Muni' as const : 'GSPro' as const) : mapRiseFt != null ? 'green map' as const : null,
           // Saved beside GSPro's height so the two can be checked against how chips really ran.
           mapRiseFt,
           family,

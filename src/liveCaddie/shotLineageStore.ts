@@ -159,7 +159,7 @@ export const pickInputsBetween = (fromIso: string, toIso: string): LivePickInput
  * the green map (what the card shows first) and GSPro's own files. Saved with the putt so the two
  * can be compared with what GSPro's records show once the ball is holed, before the order changes.
  */
-export type LivePuttRise = { mapIn: number | null; gsproIn: number | null; shown: 'green map' | 'GSPro' | null; lengthFt: number | null }
+export type LivePuttRise = { mapIn: number | null; gsproIn: number | null; shown: 'green map' | 'GSPro' | 'Muni' | null; lengthFt: number | null }
 const puttRises: (LivePuttRise & { notedAt: string })[] = []
 const tenth = (value: number | null) => (value == null || !Number.isFinite(value) ? null : Math.round(value * 10) / 10)
 
