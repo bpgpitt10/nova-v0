@@ -138,10 +138,17 @@
 }
 
 .insights-hero__lead {
-  max-width: 920px;
+  max-width: none;
   margin: 20px 0 0;
   color: #e7efe4;
   font-size: clamp(18px, 2.2vw, 21px);
+}
+
+/* One line wherever it fits; narrower screens still wrap. */
+@media (min-width: 1120px) {
+  .insights-hero__lead {
+    white-space: nowrap;
+  }
 }
 
 .insights-hero__cta {
