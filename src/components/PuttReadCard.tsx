@@ -38,6 +38,14 @@ export default function PuttReadCard({ distanceFt, riseIn, stimp }: Props) {
           <b>This one won&rsquo;t stop.</b> At stimp {read.stimp} a putt can&rsquo;t stop on a downhill steeper than
           {' '}{read.runawayPercent.toFixed(1)}%. Die it at the hole; the green has to flatten to stop it.
         </p>
+      ) : null}
+      {read.runaway ? (
+        // Still give a pace (Brian, 7 Dec): on a slope this steep any roll reaches the hole.
+        <div className="putt-read__plays">
+          <span>Plays like</span>
+          <b>a tap</b>
+          <small>just get it rolling: any pace reaches the hole</small>
+        </div>
       ) : (
         <div className="putt-read__plays">
           <span>Plays like</span>
