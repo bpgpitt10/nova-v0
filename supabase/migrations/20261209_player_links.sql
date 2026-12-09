@@ -1,4 +1,5 @@
 -- Multiplayer phase 2: linked players on one sim (claude/multiplayer-plan-2026-12-02.md).
+-- Applied to production 9 Dec 2026 (Brian approved).
 --
 -- A Looper player lets a host add them to rounds on the host's sim, once. While the link is active the
 -- host's browser may:
@@ -197,8 +198,8 @@ begin
     execute format('create policy "linked host saves" on public.%I for insert to authenticated
                     with check (private.is_allowed_user() and private.is_linked_host(user_id))', t);
   end loop;
-  -- Upserts (lineage records are append-only).
-  foreach t in array array['live_course_shots', 'live_course_rounds', 'live_putt_details'] loop
+  -- Upserts: a retried save meets its own row (lineage records are sent again after a failed batch).
+  foreach t in array array['live_course_shots', 'live_course_rounds', 'live_putt_details', 'live_caddie_lineage_records'] loop
     execute format('drop policy if exists "linked host updates" on public.%I', t);
     execute format('create policy "linked host updates" on public.%I for update to authenticated
                     using (private.is_allowed_user() and private.is_linked_host(user_id))
