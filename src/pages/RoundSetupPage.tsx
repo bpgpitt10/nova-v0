@@ -354,12 +354,9 @@ export default function RoundSetupPage() {
               </button>
             ))}
           </div>
-          {simChoice === 'auto' && simSeen ? (
-            <p className="round-setup-sim-auto">Picked because {sim === 'muni' ? 'Muni Golf' : 'GSPro'} is the one running.</p>
-          ) : null}
           <p className="round-setup-lead">
             {sim === 'muni'
-              ? <>Muni tells Looper your course, tees, pins and conditions. Check your course is ready, then start your round in Muni.</>
+              ? <>Start your round in Muni. Looper picks up the rest.</>
               : <>Pick the course, tees and pins you&apos;re playing in GSPro.</>}
           </p>
 
@@ -545,42 +542,19 @@ function MuniRoundSetup() {
   return (
     <div className="round-setup-muni">
       {live ? (
-        <div className={`round-setup-muni-live ${live.ready ? 'is-ready' : 'is-missing'}`} role="status">
-          <span>Muni has <strong>{live.name}</strong> open.</span>
-          {live.ready
-            ? <span>Looper has its map. You&apos;re set.</span>
-            : <span>Looper doesn&apos;t have its map yet. <a href={loadLink(live.name)}>Load it</a> (about 10 minutes, once, for everyone).</span>}
-        </div>
+        <p className={`round-setup-muni-live ${live.ready ? 'is-ready' : 'is-missing'}`} role="status">
+          {live.ready ? <>{live.name}: ready</> : <>{live.name}: not loaded. <a href={loadLink(live.name)}>Load it</a></>}
+        </p>
       ) : null}
 
       <div className="round-setup-field">
-        <span className="round-setup-label">Check a course</span>
+        <span className="round-setup-label">Course</span>
         <CoursePicker courses={muniCourses} onChange={setCourseId} value={courseId} />
-        {picked ? (
-          <p className="round-setup-muni-ready">Ready: Looper has a full map of {picked.name}.</p>
-        ) : (
-          <p className="round-setup-hint">{muniCourses.length} courses are ready. Muni can build almost any course; if yours isn&apos;t listed, load it once and it&apos;s ready for everyone.</p>
-        )}
-        <a className="round-setup-hint-link" href="/load-course">Don&apos;t see your course? Load a course →</a>
+        {picked ? <p className="round-setup-muni-ready">Ready</p> : null}
+        <a className="round-setup-hint-link" href="/load-course">Don&apos;t see it? Load a course →</a>
       </div>
 
-      <ol className="round-setup-muni-steps">
-        <li>Start your round in Muni Golf. Pick tees, pins and conditions there.</li>
-        <li>Open Live Caddie. Looper follows Muni from your first shot.</li>
-      </ol>
-
       <a className="round-setup-start round-setup-start-link" href="/live-caddie">Open Live Caddie</a>
-
-      <details className="round-setup-muni-notes">
-        <summary>Setting up Muni for Looper</summary>
-        <ul>
-          <li>Install the Looper Companion on the PC that runs Muni.</li>
-          <li>Keep Muni&apos;s lie box and minimap on screen (anywhere, any size), not popped out. Looper reads the slope under the ball from the lie box and aims on the minimap.</li>
-          <li>For putting stats, turn auto-putt off (or use a small gimme). Putts Muni awards have no ball data.</li>
-          <li>Muni&apos;s putts roll shorter than GSPro&apos;s for the same stroke. Looper&apos;s &ldquo;plays like&rdquo; is still right; your stroke for a given length may need to be firmer.</li>
-          <li>Muni shots are saved and tagged Muni. They don&apos;t change your Bag&apos;s course numbers for now.</li>
-        </ul>
-      </details>
     </div>
   )
 }
