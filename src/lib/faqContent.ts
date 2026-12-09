@@ -229,7 +229,7 @@ export const FAQ_SECTIONS: readonly FaqSection[] = [
   {
     id: 'voice',
     title: 'Voice commands',
-    note: 'Experimental. Turn on Voice at the top of Live Caddie, then say a wake word followed by a command. You can also say the wake word, pause, and give the command within five seconds.',
+    note: 'Experimental. Turn on Voice at the top of Live Caddie, then say a wake word followed by a command. You can also say the wake word, pause, and give the command within five seconds. The Voice button turns light green when it hears the wake word.',
     items: [
       {
         q: 'What are the wake words?',

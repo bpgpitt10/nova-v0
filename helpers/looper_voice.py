@@ -511,6 +511,16 @@ class VoiceListener:
         self._last_heard: dict | None = None
         self._clubs: frozenset[str] | None = None  # the player's bag, when the page sent it
         self._wake_until = 0.0
+        # A wake word in the words still being spoken: the page lights up before the
+        # sentence ends, the way a smart speaker does (Brian, 9 Dec).
+        self._partial_wake = False
+
+    def awake(self) -> bool:
+        """Heard a wake word and waiting on the rest: mid-sentence, or the few seconds after "Looper" alone."""
+        return self._partial_wake or time.monotonic() < self._wake_until
+
+    def handle_partial(self, text: str | None) -> None:
+        self._partial_wake = has_wake_word(text)
 
     def poll(self, since: int | None, listen: bool = True, clubs: frozenset[str] | None = None) -> dict:
         if clubs is not None:
@@ -542,6 +552,7 @@ class VoiceListener:
             "device": self._device,
             "level": round(self._mic_level, 3),
             "lastHeard": self._last_heard,
+            "awake": status == "listening" and self.awake(),
             # A first poll (no "since") only learns where the list ends, so a
             # page that opens mid-round never replays old commands.
             "events": events if since is not None else [],
@@ -549,6 +560,7 @@ class VoiceListener:
 
     def handle_text(self, text: str | None, conf: float | None = None) -> dict | None:
         now = time.monotonic()
+        self._partial_wake = False  # the sentence is over
         wake_open = now < self._wake_until
         woke = has_wake_word(text)
         command = parse_command(text, wake_open=wake_open)
@@ -605,6 +617,8 @@ class VoiceListener:
                     if data and recognizer.AcceptWaveform(data):
                         result = json.loads(recognizer.Result())
                         self.handle_text(result.get("text"), confidence(result))
+                    elif data:
+                        self.handle_partial(json.loads(recognizer.PartialResult()).get("partial"))
                     if self._clubs != listening_for:
                         # The bag changed: only its clubs stay listenable.
                         listening_for = self._clubs

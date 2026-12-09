@@ -57,7 +57,8 @@ export type VoiceStatus =
   | { state: 'off' }
   | { state: 'starting' }
   /** `level` is the microphone's loudness right now, 0..1. */
-  | { state: 'listening'; device: string | null; level: number; lastHeard: VoiceHeard | null }
+  /** `awake`: the companion heard a wake word and is taking the command now. */
+  | { state: 'listening'; device: string | null; level: number; lastHeard: VoiceHeard | null; awake: boolean }
   | { state: 'unavailable'; reason: string }
 
 type VoicePayload = {
@@ -69,6 +70,7 @@ type VoicePayload = {
   device?: unknown
   level?: unknown
   lastHeard?: unknown
+  awake?: unknown
 }
 
 export const loadVoiceEnabled = () => {
@@ -165,6 +167,7 @@ export const startVoiceCommands = (
           state: 'listening',
           device: typeof payload.device === 'string' ? payload.device : null,
           level: typeof payload.level === 'number' ? payload.level : 0,
+          awake: payload.awake === true,
           lastHeard: heard && typeof heard.text === 'string' && typeof heard.at === 'number'
             ? {
               text: heard.text,

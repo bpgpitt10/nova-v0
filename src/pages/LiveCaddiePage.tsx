@@ -2483,7 +2483,7 @@ export default function LiveCaddiePage() {
       if (previous.state === 'listening' && next.state === 'listening') {
         const sameLevel = !voiceDetailsOpenRef.current
           || Math.round(previous.level * 20) === Math.round(next.level * 20)
-        return previous.device === next.device && sameLevel
+        return previous.device === next.device && sameLevel && previous.awake === next.awake
           && (previous.lastHeard?.at ?? null) === (next.lastHeard?.at ?? null) ? previous : next
       }
       return previous
@@ -2514,8 +2514,13 @@ export default function LiveCaddiePage() {
       return !current
     })
   }
+  // Light green while it is taking a command: from the wake word to the end of the sentence, or
+  // the few seconds after "Looper" alone (an older companion only knows the second). Brian, 9 Dec.
+  const voiceAwake = voiceEnabled && voiceStatus.state === 'listening'
+    && (voiceStatus.awake || voiceNote === 'Go ahead…') && !voiceMiss
   const voiceLabel = !voiceEnabled ? 'Voice off'
-    : voiceStatus.state === 'listening' ? 'Listening'
+    : voiceAwake ? 'I\u2019m listening'
+    : voiceStatus.state === 'listening' ? 'Voice on'
       : voiceStatus.state === 'unavailable' ? 'Voice unavailable'
         : 'Voice starting'
 
@@ -2812,10 +2817,11 @@ export default function LiveCaddiePage() {
               <button type="button" className="live-diagnostics-toggle" onClick={toggleVoice}
                 aria-pressed={voiceEnabled} data-voice-state={voiceEnabled ? voiceStatus.state : 'off'}
                 data-voice-miss={voiceEnabled && voiceMiss ? 'true' : undefined}
+                data-voice-awake={voiceAwake ? 'true' : undefined}
                 title={voiceEnabled && voiceStatus.state === 'unavailable'
                   ? voiceReasonText(voiceStatus.reason)
                   : 'Say "Looper" or "Caddie", then: "lock seven", "lock it in", "three wood", "clear", "aim left five", "reset aim", "club up", "refresh wind", "pitch" or "flop" around the green, "standard" or "flighted" on a part wedge, "details" or "simple", "flyover", "scorecard", "green grid"'}>
-                {voiceNote ?? voiceLabel}
+                {voiceAwake ? voiceLabel : voiceNote ?? voiceLabel}
               </button>
             ) : null}
             {/* The list is needed while talking to it, not only in a pop-up seen once. */}

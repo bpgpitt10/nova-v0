@@ -272,6 +272,21 @@ class ListenerBookkeepingTest(unittest.TestCase):
         # The window closes once it is used.
         self.assertIsNone(listener.handle_text("three wood"))
 
+    def test_awake_from_the_wake_word_until_the_sentence_ends(self):
+        listener = voice.VoiceListener()
+        self.assertFalse(listener.awake())
+        listener.handle_partial("three wood")
+        self.assertFalse(listener.awake(), "no wake word")
+        listener.handle_partial("looper lock")
+        self.assertTrue(listener.awake(), "mid-sentence")
+        listener.handle_text("looper lock seven iron")
+        self.assertFalse(listener.awake(), "the command finished it")
+        listener.handle_partial("looper")
+        listener.handle_text("looper")
+        self.assertTrue(listener.awake(), "Looper alone: still waiting for the command")
+        listener.handle_text("lock seven iron")
+        self.assertFalse(listener.awake())
+
     def test_wake_word_with_a_bad_command_is_a_miss_not_a_window(self):
         listener = voice.VoiceListener()
         self.assertIsNone(listener.handle_text("looper three wood left"))
