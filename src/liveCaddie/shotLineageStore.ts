@@ -417,26 +417,34 @@ const syncRecordsToCloud = async (records: readonly LiveCaddieLineageRecord[]) =
   const allowed = await getAllowedUserRecord(user)
   if (!allowed) return
   const client = await getSupabaseClient()
-  const result = await client.from<unknown>('live_caddie_lineage_records').upsert(
-    records.map((record) => ({
-      id: record.id,
-      user_id: record.ownerUserId ?? user.id,
-      lineage_round_id: record.lineageRoundId,
-      record_type: record.recordType,
-      created_at: record.createdAt,
-      supersedes_id: record.supersedesId,
-      state_id: record.stateId,
-      decision_id: record.decisionId,
-      shot_spec_id: record.shotSpecId,
-      attempt_id: record.attemptId,
-      outcome_id: record.outcomeId,
-      gspro_round_id: record.gsproRoundId,
-      gspro_shot_id: record.gsproShotId,
-      payload: record.payload,
-    })),
-    { onConflict: 'id' },
-  )
-  if (result.error) throw new Error(result.error.message)
+  const row = (record: LiveCaddieLineageRecord) => ({
+    id: record.id,
+    user_id: record.ownerUserId ?? user.id,
+    lineage_round_id: record.lineageRoundId,
+    record_type: record.recordType,
+    created_at: record.createdAt,
+    supersedes_id: record.supersedesId,
+    state_id: record.stateId,
+    decision_id: record.decisionId,
+    shot_spec_id: record.shotSpecId,
+    attempt_id: record.attemptId,
+    outcome_id: record.outcomeId,
+    gspro_round_id: record.gsproRoundId,
+    gspro_shot_id: record.gsproShotId,
+    payload: record.payload,
+  })
+  const own = records.filter((record) => !record.ownerUserId || record.ownerUserId === user.id)
+  // A linked player's records (multiplayer phase 2): this account may add them, not read them back,
+  // so a record sent twice is skipped, not rewritten.
+  const linked = records.filter((record) => record.ownerUserId && record.ownerUserId !== user.id)
+  if (own.length) {
+    const result = await client.from<unknown>('live_caddie_lineage_records').upsert(own.map(row), { onConflict: 'id' })
+    if (result.error) throw new Error(result.error.message)
+  }
+  if (linked.length) {
+    const result = await client.from<unknown>('live_caddie_lineage_records').upsert(linked.map(row), { onConflict: 'id', ignoreDuplicates: true })
+    if (result.error) throw new Error(result.error.message)
+  }
 }
 
 /** The cloud already has an attempt for this GSPro shot (saved under another id, e.g. before a reload). */

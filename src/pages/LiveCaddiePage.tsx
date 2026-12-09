@@ -140,7 +140,7 @@ import PlayersStack from '../components/PlayersStack'
 import { getCurrentLooperUser } from '../cloud/supabaseClient'
 import { GSPRO_PLAYER_EVENT, loadPlayerClaims, savePlayerVerdicts } from '../lib/gsproPlayers'
 import { colorPlayers, demoPlayerCount, demoTurnPlayers, playersStackHeight } from '../liveCaddie/turnPlayers'
-import { honorsUp, turnFromPlayerBox } from '../liveCaddie/roundPlayers'
+import { honorsUp, turnFromPlayerBox, setUpPlayerHint } from '../liveCaddie/roundPlayers'
 import PuttReadCard from '../components/PuttReadCard'
 import { slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
 import ChipOptionsCard, { type ChipAimState } from '../components/ChipOptionsCard'
@@ -1109,6 +1109,12 @@ export default function LiveCaddiePage() {
   const upPlayer = multiplayer
     ? turnPlayers.find((player) => player.id === upPlayerId) ?? (roundPlayers ? null : turnPlayers[0])
     : null
+  // Tell the round reader who is up when a tap or the player box says so, so a linked player's ball
+  // and bag are followed (and yours again on "It's me").
+  const hintKey = roundPlayers && upPlayer && upPlayer.id !== roundPlayers.upKey ? upPlayer.id : null
+  useEffect(() => {
+    setUpPlayerHint(hintKey ? { key: hintKey, shots: roundShotCount } : null)
+  }, [hintKey, roundShotCount])
   // Right after any shot with others in the round, whose turn it is waits for the player box (Brian,
   // 9 Dec: "worked the shot out first, then found Miranda; that's backwards"). The box is read a few
   // seconds after the ball lands (below); until then the card says it's checking and Auto Aim waits.

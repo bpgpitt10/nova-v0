@@ -35,6 +35,9 @@ export const PLAYER_LINKS_EVENT = 'looper:player-links-changed'
 const CACHE_KEY = 'looper:player-links:v1'
 
 let cache: { userId: string; links: PlayerLink[] } | null = null
+let linksVersion = 0
+/** Changes when the links do, so the live round rebuilds. */
+export const playerLinksVersion = () => linksVersion
 
 const announce = () => {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(PLAYER_LINKS_EVENT))
@@ -73,9 +76,13 @@ export const loadPlayerLinks = async (): Promise<PlayerLink[]> => {
     .is('ended_at', null)
   if (result.error) throw new Error(result.error.message)
   const links = (result.data ?? []).map((row) => toPlayerLink(row, user.id))
+  const changed = JSON.stringify(cache?.links ?? null) !== JSON.stringify(links) || cache?.userId !== user.id
   cache = { userId: user.id, links }
-  writeLocal(cache)
-  announce()
+  if (changed) {
+    linksVersion += 1
+    writeLocal(cache)
+    announce()
+  }
   return links
 }
 
@@ -87,6 +94,13 @@ export const cachedLinkedPlayers = (hostUserId: string | null): ReadonlyMap<stri
     .filter((link) => link.role === 'host')
     .map((link) => [link.gsproPlayerId, { userId: link.playerUserId, name: link.name, linkId: link.id }]))
 }
+
+/** The link for a GSPro player in a round: by GSPro's id, else by name (a link made before they had hit). */
+export const linkedPlayerFor = (
+  linked: ReadonlyMap<string, LinkedPlayer>,
+  player: Readonly<{ key: string; name: string | null }>,
+): LinkedPlayer | null =>
+  linked.get(player.key) ?? (player.name ? linked.get(`name:${player.name.trim().toLowerCase()}`) : undefined) ?? null
 
 /** A ten-minute code for the sim's screen. `players`: GSPro players in the current round. */
 export const createPlayerLinkCode = async (hostName: string, players: ReadonlyArray<{ id: string; name: string }>) => {

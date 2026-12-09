@@ -7,6 +7,7 @@ import {
   type LinkCodeView,
   type PlayerLink,
 } from '../cloud/playerLinks'
+import AddPlayerPanel from '../components/AddPlayerPanel'
 import './LinkPlayerPage.css'
 
 /**
@@ -17,6 +18,9 @@ import './LinkPlayerPage.css'
 export default function LinkPlayerPage({ code }: Readonly<{ code: string | null }>) {
   const [view, setView] = useState<LinkCodeView | null | 'missing'>(null)
   const [choice, setChoice] = useState<string | null>(null)
+  // Their GSPro name, typed: for a player who hasn't hit in the host's round yet (or no round is on).
+  const [typedName, setTypedName] = useState('')
+  const [addOpen, setAddOpen] = useState(false)
   const [state, setState] = useState<'idle' | 'saving' | 'done' | 'declined'>('idle')
   const [error, setError] = useState<string | null>(null)
   const [links, setLinks] = useState<PlayerLink[] | null>(null)
@@ -40,8 +44,10 @@ export default function LinkPlayerPage({ code }: Readonly<{ code: string | null 
   }, [code, refreshLinks])
 
   const allow = async () => {
-    if (!code || !view || view === 'missing' || !choice) return
+    if (!code || !view || view === 'missing') return
+    const typed = typedName.trim()
     const player = view.players.find((p) => p.id === choice)
+      ?? (typed ? view.players.find((p) => p.name.trim().toLowerCase() === typed.toLowerCase()) ?? { id: `name:${typed.toLowerCase()}`, name: typed } : null)
     if (!player) return
     setState('saving')
     setError(null)
@@ -77,19 +83,24 @@ export default function LinkPlayerPage({ code }: Readonly<{ code: string | null 
                 <li>You can stop it anytime, here or under Players.</li>
               </ul>
               <h2>Which one is you in GSPro?</h2>
-              {view.players.length === 0 ? <p>No GSPro players in their round yet. Ask them to start the round first, then make a new code.</p> : (
+              {view.players.length > 0 ? (
                 <div className="link-player__choices">
                   {view.players.map((player) => (
                     <label key={player.id} className={choice === player.id ? 'is-picked' : ''}>
-                      <input type="radio" name="gspro-player" checked={choice === player.id} onChange={() => setChoice(player.id)} />
+                      <input type="radio" name="gspro-player" checked={choice === player.id} onChange={() => { setChoice(player.id); setTypedName('') }} />
                       {player.name}
                     </label>
                   ))}
                 </div>
-              )}
+              ) : null}
+              <label className="link-player__typed">
+                {view.players.length > 0 ? 'Not listed? Type your GSPro player name' : 'Type your GSPro player name, exactly as it shows in GSPro'}
+                <input type="text" value={typedName} maxLength={60} autoCapitalize="words"
+                  onChange={(event) => { setTypedName(event.target.value); if (event.target.value.trim()) setChoice(null) }} />
+              </label>
               <div className="link-player__actions">
                 <button type="button" className="is-quiet" onClick={() => setState('declined')}>Not now</button>
-                <button type="button" disabled={!choice || state === 'saving'} onClick={() => void allow()}>
+                <button type="button" disabled={(!choice && !typedName.trim()) || state === 'saving'} onClick={() => void allow()}>
                   {state === 'saving' ? 'Allowing…' : 'Allow'}
                 </button>
               </div>
@@ -103,7 +114,10 @@ export default function LinkPlayerPage({ code }: Readonly<{ code: string | null 
       <section className="link-player__card">
         <h2>Players</h2>
         {links == null ? <p>Loading…</p> : null}
-        {links && playingOn.length === 0 && onMySim.length === 0 ? <p>Nobody yet. Add a player from Live Caddie on your sim.</p> : null}
+        {links && playingOn.length === 0 && onMySim.length === 0 ? <p>Nobody yet.</p> : null}
+        <p className="link-player__small">On your sim&apos;s computer, add each Looper player once. They stay added for every round on your account.</p>
+        <button type="button" className="link-player__add" onClick={() => setAddOpen(true)}>Add a player to my sim</button>
+        {addOpen ? <AddPlayerPanel roundPlayers={[]} onClose={() => { setAddOpen(false); refreshLinks() }} /> : null}
         {playingOn.length > 0 ? (
           <>
             <span className="link-player__label">Sims you play on</span>

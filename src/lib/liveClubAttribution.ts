@@ -595,6 +595,8 @@ const SHOWN_KEEP = 90
 const shownSamples: ShownRecommendation[] = []
 
 export const noteShownRecommendation = (sample: ShownRecommendation) => {
+  // A linked player's card (multiplayer phase 2) says nothing about this account's shots.
+  if (caddiedPlayerKey) return
   shownSamples.push(sample)
   if (shownSamples.length > SHOWN_KEEP) shownSamples.splice(0, shownSamples.length - SHOWN_KEEP)
 }
@@ -674,6 +676,7 @@ export const setShortGameCardSource = (source: (() => Omit<ShownShortGameCard, '
 }
 
 export const noteShownShortGameCard = (card: ShownShortGameCard) => {
+  if (caddiedPlayerKey) return
   shownCards.push(card)
   if (shownCards.length > SHOWN_KEEP) shownCards.splice(0, shownCards.length - SHOWN_KEEP)
 }

@@ -38,6 +38,22 @@ try {
   const byName = rp.withLinkedPlayers({ ...view, upKey: M }, new Map([['name:miranda', { userId: 'user-miranda', name: 'Miranda' }]]))
   assert.equal(byName.followKey, M)
 
+  // The log says Brian, but Miranda's pill was tapped (or the first tee is unknown): her ball until the next shot.
+  rp.setUpPlayerHint({ key: M, shots: 3 })
+  assert.equal(rp.upPlayerHintFor(bUp), M)
+  assert.equal(rp.withLinkedPlayers({ ...view, upKey: B, turn: 'host' }, linked, rp.upPlayerHintFor(bUp)).followKey, M)
+  // "It's me" while the log says Miranda: back to the host's ball.
+  assert.equal(rp.withLinkedPlayers({ ...view, upKey: M, turn: 'other' }, linked, B).followKey, null)
+  // Any new shot ends the tap.
+  const after = rp.multiplayerView([...records, rec(M, 'Miranda', 0, 2, 20)], null, claims)
+  assert.equal(rp.upPlayerHintFor(after), null)
+  rp.setUpPlayerHint(null)
+  // A link made by name finds her in the round for saving too.
+  const links = await server.ssrLoadModule('/src/cloud/playerLinks.ts')
+  const byNameMap = new Map([['name:miranda', { userId: 'user-miranda', name: 'Miranda', linkId: 'l1' }]])
+  assert.equal(links.linkedPlayerFor(byNameMap, { key: M, name: 'Miranda ' }).userId, 'user-miranda')
+  assert.equal(links.linkedPlayerFor(byNameMap, { key: G, name: 'Guest' }), null)
+
   // Her shots are written to her account.
   const archive = await server.ssrLoadModule('/src/lib/liveGsproRoundArchive.ts')
   const shot = { key: 'k1', player: { key: M, name: 'Miranda' }, roundId: 360, holeNumber: 1, holeShot: 1, globalShotNumber: 1, shotId: 's1', courseKey: 'c', startingSurfaceRaw: 0, endingSurfaceRaw: 1, distanceToPinYds: 113.8, isHoled: false, isGimme: false, ballSpeedMph: 140, carryYards: 210, totalYards: 225, verticalLaunchAngleDegrees: 12, horizontalLaunchAngleDegrees: 1, totalSpinRpm: 3000, spinAxisDegrees: 2, backSpinRpm: 3000, sideSpinRpm: 100, gsproClubIndex: 1, rawMetrics: {} }

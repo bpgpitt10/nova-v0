@@ -1,5 +1,6 @@
 import type { BrowserGsproCourseArchiveRound } from '../adapters/browserGsproCourseArchive'
-import { cachedLinkedPlayers, loadPlayerLinks } from '../cloud/playerLinks'
+import { cachedLinkedPlayers, linkedPlayerFor, loadPlayerLinks } from '../cloud/playerLinks'
+import { puttDetailRow } from './livePuttDetails'
 import { getCurrentLooperUser, getSupabaseClient, isSupabaseConfigured } from '../cloud/supabaseClient'
 import { loadPlayerKit } from '../liveCaddie/playerKit'
 import { decisionBasis, paperCostStrokes } from '../liveCaddie/decisionOptions'
@@ -27,11 +28,23 @@ import {
  * beyond this page's memory of which shots were already sent.
  */
 
-// Per linked player and round: the shots already sent (by key, with what was sent).
-const sent = new Map<string, Map<string, ArchivedGsproCourseShot>>()
+// Per linked player and round: the shot ids already in their account (read once from the cloud, so a
+// reload never rewrites a shot, or a club they corrected later, on their side).
+const sent = new Map<string, Set<string>>()
+const roundStart = new Map<string, string>()
+const sentPutts = new Set<string>()
 let linksLoadedAt = 0
 
-export const syncLinkedPlayerRounds = async (whole: BrowserGsproCourseArchiveRound, observedAt: string) => {
+/** `allowArm` false for shots read after the fact (the companion's backlog): no locked-in club applies. */
+let queue: Promise<void> = Promise.resolve()
+/** One at a time, so a shot is never sent twice at once. */
+export const syncLinkedPlayerRounds = (whole: BrowserGsproCourseArchiveRound, observedAt: string, allowArm = true): Promise<void> => {
+  const run = queue.then(() => syncOnce(whole, observedAt, allowArm))
+  queue = run.catch(() => undefined)
+  return run
+}
+
+const syncOnce = async (whole: BrowserGsproCourseArchiveRound, observedAt: string, allowArm: boolean) => {
   if (!isSupabaseConfigured()) return
   const user = await getCurrentLooperUser()
   if (!user) return
@@ -42,72 +55,99 @@ export const syncLinkedPlayerRounds = async (whole: BrowserGsproCourseArchiveRou
   }
   const linked = cachedLinkedPlayers(user.id)
   if (linked.size === 0) return
-  for (const [gsproPlayerId, link] of linked) {
-    const part = roundForPlayers(whole, new Set([gsproPlayerId]))
+  for (const player of whole.players) {
+    const link = linkedPlayerFor(linked, player)
+    if (!link) continue
+    const part = roundForPlayers(whole, new Set([player.key]))
     if (part.shots.length === 0) continue
     const memoryKey = `${link.userId}:${whole.roundId}`
-    const known = sent.get(memoryKey) ?? new Map<string, ArchivedGsproCourseShot>()
-    const fresh = part.shots.filter((shot) => !known.has(shot.key))
-    if (fresh.length === 0) continue
-    const kit = await loadPlayerKit(link.userId).catch(() => null)
-    const armed = loadArmedLiveClub()
-    const theirArm = armed?.playerKey === gsproPlayerId ? armed : null
-    let armUsed = false
-    const shots = part.shots.map((incoming): ArchivedGsproCourseShot => {
-      const prior = known.get(incoming.key)
-      if (prior) return prior
-      const archived = archivedFromIncoming(incoming, observedAt, undefined)
-      const inference = kit ? inferClubForGsproShot(kit.sessions, rawShotPayload(archived), observedAt, kit.quickBagPrior) : null
-      const fits = theirArm && !armUsed
-        ? armedClubFitsShot(theirArm.spot, { roundId: whole.roundId, holeNumber: archived.holeNumber, holeShot: archived.holeShot })
-        : null
-      if (!theirArm || fits !== 'apply') return { ...archived, clubInference: inference }
-      armUsed = true
-      const options = theirArm.intent?.options
-      return {
-        ...archived,
-        clubInference: inference,
-        actualClub: theirArm.club,
-        recommendedClub: theirArm.recommendedClub,
-        clubSource: 'user',
-        includeInAnalysis: true,
-        attributedAt: observedAt,
-        armedExpectedStrokes: options?.find((option) => option.club === theirArm.club)?.expectedStrokes ?? null,
-        recommendedExpectedStrokes: options?.find((option) => option.club === theirArm.recommendedClub)?.expectedStrokes ?? null,
-        paperCostStrokes: paperCostStrokes(options, theirArm.club, theirArm.recommendedClub),
-        modelBasis: decisionBasis(options),
-      }
-    })
-    const round: ArchivedGsproRound = {
-      id: `gspro-course-round-${whole.roundId}`,
-      roundId: whole.roundId,
-      courseKey: whole.courseKey,
-      firstObservedAt: [...shots.map((shot) => shot.observedAt)].sort()[0] ?? observedAt,
-      lastObservedAt: observedAt,
-      shots,
-      schemaVersion: 1,
+    let known = sent.get(memoryKey)
+    if (!known) {
+      const cloud = await cloudRound(link.userId, whole.roundId)
+      if (!cloud) continue // a round they deleted stays deleted
+      known = cloud.shotIds
+      sent.set(memoryKey, known)
+      roundStart.set(memoryKey, cloud.firstObservedAt ?? observedAt)
     }
-    await saveLinkedRound(round, link.userId)
-    shots.forEach((shot) => known.set(shot.key, shot))
-    sent.set(memoryKey, known)
-    if (armUsed) clearArmedLiveClub()
+    const fresh = part.shots.filter((shot) => !known.has(shot.shotId))
+    if (fresh.length > 0) {
+      const kit = await loadPlayerKit(link.userId).catch(() => null)
+      const armed = allowArm ? loadArmedLiveClub() : null
+      const theirArm = armed?.playerKey === player.key ? armed : null
+      let armUsed = false
+      const shots = fresh.map((incoming): ArchivedGsproCourseShot => {
+        const archived = archivedFromIncoming(incoming, observedAt, undefined)
+        const inference = kit ? inferClubForGsproShot(kit.sessions, rawShotPayload(archived), observedAt, kit.quickBagPrior) : null
+        const fits = theirArm && !armUsed
+          ? armedClubFitsShot(theirArm.spot, { roundId: whole.roundId, holeNumber: archived.holeNumber, holeShot: archived.holeShot })
+          : null
+        if (!theirArm || fits !== 'apply') return { ...archived, clubInference: inference }
+        armUsed = true
+        const options = theirArm.intent?.options
+        return {
+          ...archived,
+          clubInference: inference,
+          actualClub: theirArm.club,
+          recommendedClub: theirArm.recommendedClub,
+          clubSource: 'user',
+          includeInAnalysis: true,
+          attributedAt: observedAt,
+          armedExpectedStrokes: options?.find((option) => option.club === theirArm.club)?.expectedStrokes ?? null,
+          recommendedExpectedStrokes: options?.find((option) => option.club === theirArm.recommendedClub)?.expectedStrokes ?? null,
+          paperCostStrokes: paperCostStrokes(options, theirArm.club, theirArm.recommendedClub),
+          modelBasis: decisionBasis(options),
+        }
+      })
+      const round: ArchivedGsproRound = {
+        id: `gspro-course-round-${whole.roundId}`,
+        roundId: whole.roundId,
+        courseKey: whole.courseKey,
+        firstObservedAt: roundStart.get(memoryKey) ?? observedAt,
+        lastObservedAt: observedAt,
+        shots,
+        schemaVersion: 1,
+      }
+      await saveLinkedRound(round, link.userId, known.size + shots.length)
+      shots.forEach((shot) => known.add(shot.shotId))
+      if (armUsed) clearArmedLiveClub()
+    }
+    // Their putts' roll details (for their Putting page), once each.
+    const putts = part.puttDetails.filter((putt) => !sentPutts.has(`${link.userId}:${putt.roundId}:${putt.shotId}`))
+    if (putts.length > 0) {
+      const client = await getSupabaseClient()
+      const now = new Date().toISOString()
+      const result = await client.from<unknown>('live_putt_details').upsert(
+        putts.map((putt) => puttDetailRow(putt, link.userId, now)),
+        { onConflict: 'user_id,gspro_round_id,shot_id', ignoreDuplicates: true },
+      )
+      if (result.error) throw new Error(result.error.message)
+      putts.forEach((putt) => sentPutts.add(`${link.userId}:${putt.roundId}:${putt.shotId}`))
+    }
   }
 }
 
-const saveLinkedRound = async (round: ArchivedGsproRound, userId: string) => {
+/** What their account already has of this round; null when they deleted the round. */
+const cloudRound = async (userId: string, roundId: number): Promise<{ shotIds: Set<string>; firstObservedAt: string | null } | null> => {
   const client = await getSupabaseClient()
-  // A round they deleted stays deleted.
-  const existing = await client.from<Array<{ count_state: string | null }>>('live_course_rounds')
-    .select('count_state').eq('user_id', userId).eq('gspro_round_id', round.roundId).limit(1)
-  if (existing.error) throw new Error(existing.error.message)
-  if (existing.data?.[0]?.count_state === 'deleted') return
+  const round = await client.from<Array<{ count_state: string | null; first_observed_at: string | null }>>('live_course_rounds')
+    .select('count_state, first_observed_at').eq('user_id', userId).eq('gspro_round_id', roundId).limit(1)
+  if (round.error) throw new Error(round.error.message)
+  if (round.data?.[0]?.count_state === 'deleted') return null
+  const shots = await client.from<Array<{ shot_id: string }>>('live_course_shots')
+    .select('shot_id').eq('user_id', userId).eq('gspro_round_id', roundId)
+  if (shots.error) throw new Error(shots.error.message)
+  return { shotIds: new Set((shots.data ?? []).map((row) => row.shot_id)), firstObservedAt: round.data?.[0]?.first_observed_at ?? null }
+}
+
+const saveLinkedRound = async (round: ArchivedGsproRound, userId: string, shotCount: number) => {
+  const client = await getSupabaseClient()
   const roundResult = await client.from<unknown>('live_course_rounds').upsert({
     user_id: userId,
     gspro_round_id: round.roundId,
     course_key: round.courseKey,
     first_observed_at: round.firstObservedAt,
     last_observed_at: round.lastObservedAt,
-    shot_count: round.shots.length,
+    shot_count: shotCount,
     schema_version: round.schemaVersion,
     updated_at: new Date().toISOString(),
   }, { onConflict: 'user_id,gspro_round_id' })
@@ -119,4 +159,4 @@ const saveLinkedRound = async (round: ArchivedGsproRound, userId: string) => {
 }
 
 /** Tests only. */
-export const __resetLinkedRoundsForTests = () => { sent.clear(); linksLoadedAt = 0 }
+export const __resetLinkedRoundsForTests = () => { sent.clear(); roundStart.clear(); sentPutts.clear(); linksLoadedAt = 0 }

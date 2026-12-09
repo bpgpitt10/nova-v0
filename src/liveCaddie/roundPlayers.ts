@@ -300,14 +300,31 @@ export const honorsOrder = (view: MultiplayerView | null, holeNumber: number): s
 export const withLinkedPlayers = (
   view: MultiplayerView,
   linked: ReadonlyMap<string, Readonly<{ userId: string; name: string }>>,
+  /** Who the page says is up (a tapped pill, the player box), when that differs from the view. */
+  upKeyHint: string | null = null,
 ): MultiplayerView => {
   if (linked.size === 0) return view
   const players = view.players.map((player) => {
     const link = linked.get(player.key) ?? (player.name ? linked.get(`name:${player.name.toLowerCase()}`) : undefined)
     return link && !player.host ? { ...player, linkedUserId: link.userId, name: player.name ?? link.name } : player
   })
-  const up = players.find((player) => player.key === view.upKey)
+  const up = players.find((player) => player.key === (upKeyHint ?? view.upKey))
   return { ...view, players, followKey: up?.linkedUserId ? up.key : null }
+}
+
+// Who the Live Caddie page says is up (a tapped pill or the player box), good until the next shot by
+// anyone: `shots` is the round's shot count when it was said.
+let upHint: { key: string; shots: number } | null = null
+let upHintVersion = 0
+export const setUpPlayerHint = (hint: { key: string; shots: number } | null) => {
+  if (hint?.key === upHint?.key && hint?.shots === upHint?.shots) return
+  upHint = hint
+  upHintVersion += 1
+}
+export const upPlayerHintVersion = () => upHintVersion
+export const upPlayerHintFor = (view: MultiplayerView): string | null => {
+  const shots = view.players.reduce((sum, player) => sum + player.shots, 0)
+  return upHint && upHint.shots === shots ? upHint.key : null
 }
 
 /** The view the ball is built from: the followed linked player's, as if they were the host. */

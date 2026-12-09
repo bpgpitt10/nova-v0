@@ -22,8 +22,8 @@ import {
 import { nativeWorldToHoleLocalYds } from '../courseGeometry/nativeRegistration'
 import { gsproOnlyCourseKey } from '../courseGeometry/gsproOnlyCourse'
 import { loadActiveLiveCaddieRound } from '../liveCaddie/roundRuntime'
-import { followedView, honorsOrder, hostRecords, multiplayerView, playerKeyOf, withLinkedPlayers, type MultiplayerView } from '../liveCaddie/roundPlayers'
-import { cachedLinkedPlayers } from '../cloud/playerLinks'
+import { followedView, honorsOrder, hostRecords, multiplayerView, playerKeyOf, upPlayerHintFor, upPlayerHintVersion, withLinkedPlayers, type MultiplayerView } from '../liveCaddie/roundPlayers'
+import { cachedLinkedPlayers, playerLinksVersion } from '../cloud/playerLinks'
 import { logTurnUp, noteTurnLogText, teeUp, turnLogShots, turnLogVersion, type LogShot } from './gsproTurnLog'
 import { cachedPlayerClaims, GSPRO_PLAYER_EVENT } from '../lib/gsproPlayers'
 import { surfaceFromGsproRaw } from './gsproSurfaceCodes'
@@ -677,7 +677,9 @@ export const multiplayerForRound = (roundText: string): MultiplayerView | null =
   const inRound = roundId == null ? records : records.filter((record) => asNumber(record.RoundID) === roundId)
   const host = activeLocalUserId()
   const view = multiplayerView(inRound, current, cachedPlayerClaims(host))
-  return view ? withLinkedPlayers(withLogTurn(view, inRound, turnLogShots()), cachedLinkedPlayers(host)) : view
+  if (!view) return view
+  const turned = withLogTurn(view, inRound, turnLogShots())
+  return withLinkedPlayers(turned, cachedLinkedPlayers(host), upPlayerHintFor(turned))
 }
 
 /**
@@ -1039,7 +1041,7 @@ export const connectToBrowserGsproCourseState = ({
   let errorReported = false
   let lastRoundSignature = ''
   let lastLogSignature = ''
-  let lastTurnVersion = -1
+  let lastTurnVersion = ""
   let lastGoodLogTail = ''
   let logHoleBoundary: LogHoleBoundary | null = null
 
@@ -1061,7 +1063,8 @@ export const connectToBrowserGsproCourseState = ({
     const logFile = await readOptionalFile(handle, OUTPUT_LOG_FILE)
     const roundSignature = `${roundFile.size}:${roundFile.lastModified}`
     const logSignature = logFile ? `${logFile.size}:${logFile.lastModified}` : 'missing'
-    const turnVersion = turnLogVersion()
+    // The turn log, a new link or a tapped player pill all change whose ball is followed.
+    const turnVersion = `${turnLogVersion()}:${playerLinksVersion()}:${upPlayerHintVersion()}`
     if (roundSignature === lastRoundSignature && logSignature === lastLogSignature && turnVersion === lastTurnVersion) return
 
     const roundTextPromise = roundFile.text()

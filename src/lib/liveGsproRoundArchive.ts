@@ -707,6 +707,8 @@ export const ingestCompanionRoundBacklog = async (nowMs = Date.now()) => {
     const waitingRounds = new Set<number>()
     for (const whole of archiveRoundsFromRecords(usable.map((entry) => entry.record))) {
       // A shared sim: only this account's player. A round waiting on "which one is you?" is re-read next time.
+      // Linked players' shots hit while the page was closed still go to their accounts.
+      void import('./linkedPlayerRounds').then((linked) => linked.syncLinkedPlayerRounds(whole, new Date().toISOString(), false)).catch(() => undefined)
       const part = await myPartOfRound(whole)
       if (part.waiting) waitingRounds.add(whole.roundId)
       const incoming = part.round

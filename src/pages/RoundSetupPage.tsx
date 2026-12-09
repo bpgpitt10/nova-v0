@@ -322,6 +322,9 @@ export default function RoundSetupPage() {
           <p className="round-setup-lead">
             Pick the course, tees and pins you&apos;re playing in GSPro.
           </p>
+          <p className="round-setup-lead">
+            Playing with others who use Looper? <a href="/players">Add them to this sim once</a> and each gets their own picks.
+          </p>
 
           {activeRound && activeCourse ? (
             <div className="round-setup-active" role="status">
