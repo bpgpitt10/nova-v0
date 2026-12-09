@@ -688,10 +688,16 @@ export const withLogTurn = (view: MultiplayerView, records: readonly RoundShotRe
   let firstOfRound = -1
   logShots.forEach((shot, index) => {
     if (shot.distanceM == null) return
-    const match = records.find((record) => {
-      const metres = asNumber(record.DistanceToPin)
-      return metres != null && Math.abs(metres - shot.distanceM!) < 0.05
-    })
+    // The closest record of that hole and stroke: two balls can stop millimetres apart in distance
+    // (Pebble 2, 9 Dec: 172.8907 m and 172.8875 m off the tee), so the first within 5 cm mixed the
+    // players up. The log writes the metres to 4+ decimals.
+    const off = (record: RoundShotRecord) => Math.abs((asNumber(record.DistanceToPin) ?? Infinity) - shot.distanceM!)
+    const sameStroke = (record: RoundShotRecord) => asNumber(record.Hole) === shot.hole - 1
+      && asNumber(record.HoleShot) === shot.previousScore + 1
+    const pool = records.filter(sameStroke)
+    const match = (pool.length > 0 ? pool : records)
+      .filter((record) => off(record) < 0.002)
+      .sort((a, b) => off(a) - off(b))[0]
     if (!match) return
     const key = playerKeyOf(match).key
     if (key === 'unknown') return

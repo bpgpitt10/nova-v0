@@ -81,6 +81,16 @@ try {
   assert.equal(withLog.turn, 'host', "Brian's 94 m is farther than Miranda's 13")
   assert.equal(core.withLogTurn(view, records, parsed.slice(0, 2)).upKey, M)
   assert.equal(core.withLogTurn(view, records, parsed.slice(0, 2)).turn, 'other')
+  // Two balls millimetres apart in distance (Pebble 2, 9 Dec): each number still gets its own name.
+  const tee2 = [rec(M, 'Miranda', 1, 1, 172.8875), rec(B, 'Brian', 1, 1, 172.8907)]
+  const near = log.parseTurnLog([
+    ' * ------- Shot Fired! ------- *', 'ActivePlayer: 1  currentHole: 1  strokes: 1  Previous Score: 0',
+    'Selecting shot for player: 1', 'Logging tdist: 172.8875 and ActiveGameGimmieDistance: 1.525',
+    ' * ------- Shot Fired! ------- *', 'ActivePlayer: 0  currentHole: 1  strokes: 1  Previous Score: 0',
+    'Selecting shot for player: 0', 'Logging tdist: 172.8907 and ActiveGameGimmieDistance: 1.525', 'Next Player',
+  ].join('\r\n'))
+  const nearView = multiplayerView(tee2, null, claims)
+  assert.equal(core.withLogTurn(nearView, tee2, near).upKey, B, 'Brian 3 mm farther: Brian, as GSPro had it')
   // A log from another round (no distance matches this round's records): the file's view stands.
   const other = parsed.slice(0, 3).map((s) => ({ ...s, distanceM: s.distanceM + 7 }))
   assert.equal(core.withLogTurn(view, records, other), view)
