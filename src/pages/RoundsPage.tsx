@@ -1286,16 +1286,20 @@ function RealHoleMap({
     .filter((segment): segment is { shot: RoundShot; from: CoursePointYds; to: CoursePointYds } => segment.from != null && segment.to != null)
   if (segments.length === 0) return <PlainShotMap hole={hole} />
   const pin = hole.pin ? toLocal(hole.pin) : segments[segments.length - 1].to
-  const base = geometry.viewBounds ?? geometry.bounds
-  const points = [...segments.flatMap((segment) => [segment.from, segment.to]), ...(pin ? [pin] : [])]
-  const pad = 12
-  const minX = Math.min(base.minX, ...points.map((p) => p[0])) - pad
-  const maxX = Math.max(base.maxX, ...points.map((p) => p[0])) + pad
-  const minY = Math.min(base.minY, ...points.map((p) => p[1])) - pad
-  const maxY = Math.max(base.maxY, ...points.map((p) => p[1])) + pad
+  // Framed on the hole itself (tee, fairway, green) and the shots, not the whole map area around it:
+  // that left a tall empty band above and below (Brian, 9 Dec).
+  const holeOutline = geometry.surfaces
+    .filter((surface) => surface.kind === 'tee' || surface.kind === 'fairway' || surface.kind === 'green')
+    .flatMap((surface) => surface.polygons.flat())
+  const points = [...segments.flatMap((segment) => [segment.from, segment.to]), ...(pin ? [pin] : []), ...holeOutline]
+  const pad = 18
+  const minX = Math.min(...points.map((p) => p[0])) - pad
+  const maxX = Math.max(...points.map((p) => p[0])) + pad
+  const minY = Math.min(...points.map((p) => p[1])) - pad
+  const maxY = Math.max(...points.map((p) => p[1])) + pad
   const width = 320
   const scale = width / (maxX - minX)
-  const height = Math.max(260, Math.min(560, (maxY - minY) * scale))
+  const height = Math.max(200, Math.min(560, (maxY - minY) * scale))
   // Keep yards square: if the hole is taller than the frame allows, fit by height.
   const s = Math.min(scale, height / (maxY - minY))
   const offsetX = (width - (maxX - minX) * s) / 2
