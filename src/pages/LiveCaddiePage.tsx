@@ -295,6 +295,16 @@ const COURSE_FIDELITY_SEEN_KEY = 'looper.course-fidelity-seen.v1:'
 // Lies GSPro's file code identifies reliably; anything else asks the golfer.
 const KNOWN_LIES = new Set(['tee', 'fairway', 'rough', 'deep-rough', 'sand', 'green'])
 
+// The header's connection chip, in plain words ("received-state" was the internal name).
+const LIVE_STATUS_WORDS: Readonly<Record<BrowserGsproCourseStatus, string>> = {
+  idle: 'not started',
+  connecting: 'connecting',
+  waiting: 'waiting for a round',
+  'received-state': 'following',
+  error: "can't be read",
+  disconnected: 'disconnected',
+}
+
 export default function LiveCaddiePage() {
   const [sessions, setSessions] = useState<SavedSession[]>(() => loadSavedSessions())
   const [bagClubs, setBagClubs] = useState(() => [...activeBagClubIds])
@@ -2152,6 +2162,10 @@ export default function LiveCaddiePage() {
   // The close call: the next club is as good within a few hundredths of a stroke (Tobacco Road 14:
   // 7i over 8i by 0.01). Shares the slot with the safe play; display only.
   const closeCall = useMemo(() => (isShotStrategy || evaluations.length === 0 ? null : pickCloseCall(evaluations, safePick)), [evaluations, isShotStrategy, safePick])
+  // "Lands 2 short" means something only when both clubs go at the pin, not off a tee or on a layup.
+  const closeCallAtPin = closeCall != null && !isTeeSurface && pinEstimate != null
+    && pointDistance(closeCall.evaluation.planningTarget, pinEstimate) <= 8
+    && pointDistance(closeCall.pick.candidate.aimPoint ?? closeCall.evaluation.planningTarget, pinEstimate) <= 25
   const closeCallChosen = closeCall != null && viewedEvaluation?.club === closeCall.club
   // Green read (steepness, tilt, tiers, spines). Shown only when this shot can
   // actually get to the green: the expected finish reaches the front of the
@@ -2965,7 +2979,7 @@ export default function LiveCaddiePage() {
             ) : null}
             <div className={`live-connection-state state-${sim === 'muni' || livePrepared ? liveStatus : 'offline'}`}>
               <i />
-              <span>{sim === 'muni' ? `Muni Golf ${liveStatus}` : livePrepared ? `GSPro ${liveStatus}` : 'GSPro not connected'}</span>
+              <span>{sim === 'muni' ? `Muni Golf ${LIVE_STATUS_WORDS[liveStatus]}` : livePrepared ? `GSPro ${LIVE_STATUS_WORDS[liveStatus]}` : 'GSPro not connected'}</span>
             </div>
             {companionStatus?.gspro.status === 'connected' ? (
               <div className="live-connection-state state-connected"
@@ -3718,13 +3732,13 @@ export default function LiveCaddiePage() {
                         <>
                           <span className="live-safe-pick-label">Showing the close call</span>
                           <span className="live-safe-pick-what">Back to <strong>{closeCall.pick.club}</strong></span>
-                          <span className="live-safe-pick-why">Looper’s pick by a hair{describeCloseCallPick(closeCall) ? ` · ${describeCloseCallPick(closeCall)}` : ''}</span>
+                          <span className="live-safe-pick-why">Looper’s pick by a hair{describeCloseCallPick(closeCall, closeCallAtPin) ? ` · ${describeCloseCallPick(closeCall, closeCallAtPin)}` : ''}</span>
                         </>
                       ) : (
                         <>
                           <span className="live-safe-pick-label">Close call</span>
                           <span className="live-safe-pick-what"><strong>{closeCall.club}</strong></span>
-                          <span className="live-safe-pick-why">{simpleShot ? describeCloseCall(closeCall).split(' · ').slice(0, 2).join(' · ') : describeCloseCall(closeCall)}</span>
+                          <span className="live-safe-pick-why">{simpleShot ? describeCloseCall(closeCall, closeCallAtPin).split(' · ').slice(0, 2).join(' · ') : describeCloseCall(closeCall, closeCallAtPin)}</span>
                         </>
                       )}
                     </button>
