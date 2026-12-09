@@ -15,6 +15,8 @@ type ConditionsMathPanelProps = {
   hasLiveWind: boolean
   elevationDeltaFt: number | null
   lieUpDownDeg?: number | null
+  /** Where the lie slope came from, in the player's words. Null: GSPro's own wording. */
+  lieDetail?: string | null
   lieLeftRightDeg?: number | null
   strategyMode?: boolean
   strategyEffectiveDistanceYds?: number | null
@@ -25,7 +27,7 @@ type ConditionsMathPanelProps = {
   /** Distance from the expected finish to the pin (yd); null when unknown. */
   leavesYds?: number | null
   /** Where the altitude came from, for its row: GSPro's own, or Looper's map before GSPro reports it. */
-  altitudeSource?: 'gspro' | 'map' | null
+  altitudeSource?: 'gspro' | 'muni' | 'map' | null
   /** Read GSPro's wind again now (gusty days swirl). */
   onRefreshWind?: () => void
   windRefreshing?: boolean
@@ -136,7 +138,7 @@ function afterLanding(evaluation: ClubAimEvaluation | null): { yards: number; de
     }
   }
   // No course settings yet (GSPro reports them after the first shot): the roll is the range's.
-  const fromRange = ' Your range rollout until GSPro reports the course settings after your first shot.'
+  const fromRange = ' Your range rollout until the course settings come in after your first shot.'
   const words: Record<string, string> = {
     green: `Mostly finishes on the green.${green ? '' : fromRange}`,
     fairway: `Mostly finishes on the fairway.${fairway ? '' : fromRange}`,
@@ -198,6 +200,7 @@ export default function ConditionsMathPanel({
   hasLiveWind,
   elevationDeltaFt,
   lieUpDownDeg = null,
+  lieDetail: lieDetailGiven = null,
   lieLeftRightDeg = null,
   strategyMode = false,
   strategyEffectiveDistanceYds = null,
@@ -259,13 +262,13 @@ export default function ConditionsMathPanel({
     : 'No terrain elevation available'
   const altitudeDetail = evaluation?.airAltitudeFt != null
     ? `${Math.round(evaluation.airAltitudeFt).toLocaleString()} ft above sea level`
-      + (altitudeSource === 'gspro' ? ', from GSPro' : altitudeSource === 'map' ? ", Looper's map until GSPro reports it after your first shot" : '')
+      + (altitudeSource === 'gspro' ? ', from GSPro' : altitudeSource === 'muni' ? ", from Muni's round settings" : altitudeSource === 'map' ? ", Looper's map until GSPro reports it after your first shot" : '')
     : 'Base altitude unavailable'
   const landing = strategyMode ? null : afterLanding(evaluation)
   const hasLie = finite(lieUpDownDeg) || finite(lieLeftRightDeg)
   const lieUpDownLabel = upDownLie(lieUpDownDeg)
   const lieLeftRightLabel = leftRightLie(lieLeftRightDeg)
-  const lieDetail = hasLie ? 'GSPro minimap lie input' : 'Lie angle not captured yet'
+  const lieDetail = lieDetailGiven ?? (hasLie ? 'GSPro minimap lie input' : 'Lie angle not captured yet')
 
   const outcomeDetails = risk ? [
     ['Bunker', risk.bySurface.bunker ?? 0],

@@ -79,8 +79,13 @@ export const pickCloseCall = (
   return { club: other.club, evaluation: otherEvaluation, candidate: other.candidate, gapStrokes: Math.max(0, gap), pick, other }
 }
 
-const landsText = (yds: number | null): string | null => {
-  if (yds == null) return null
+/**
+ * Where it lands against the target. Only when the target is the pin: off a tee or on a layup each
+ * club has its own target, so "lands at the pin" (Muni, Pebble 1 tee, 7 Dec) or "lands 12 short"
+ * says nothing true.
+ */
+const landsText = (yds: number | null, targetIsPin: boolean): string | null => {
+  if (yds == null || !targetIsPin) return null
   const rounded = Math.round(Math.abs(yds))
   if (rounded <= 1) return 'lands at the pin'
   return `lands ${rounded} ${yds < 0 ? 'short' : 'past'}`
@@ -98,13 +103,13 @@ const riskText = (from: CloseCallSide, against: CloseCallSide): string | null =>
 }
 
 /** "8i is just as good · lands 2 short · more water or penalty (1 in 5 vs 1 in 16)". */
-export const describeCloseCall = (close: CloseCall): string =>
+export const describeCloseCall = (close: CloseCall, targetIsPin = true): string =>
   [
     close.gapStrokes < 0.005 ? 'just as good' : `just as good (${close.gapStrokes.toFixed(2)} strokes behind)`,
-    landsText(close.other.landsVsTargetYds),
+    landsText(close.other.landsVsTargetYds, targetIsPin),
     riskText(close.other, close.pick),
   ].filter(Boolean).join(' · ')
 
 /** Once the close call is on the card: what going back to the pick means. */
-export const describeCloseCallPick = (close: CloseCall): string =>
-  [landsText(close.pick.landsVsTargetYds), riskText(close.pick, close.other)].filter(Boolean).join(' · ')
+export const describeCloseCallPick = (close: CloseCall, targetIsPin = true): string =>
+  [landsText(close.pick.landsVsTargetYds, targetIsPin), riskText(close.pick, close.other)].filter(Boolean).join(' · ')

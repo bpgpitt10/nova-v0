@@ -244,6 +244,25 @@ export const getSurfaceResponse = (surface: string | null | undefined, shot?: Su
   }
 }
 
+/**
+ * A lie penalty given as numbers by the sim itself (Muni Golf saves what each lie keeps of speed and
+ * spin for the round), in place of GSPro's measured ones.
+ */
+export type GivenSurfaceFactors = Readonly<{ speed: number; spin: number; source: string }>
+
+export const surfaceResponseFromFactors = (surface: string | null | undefined, given: GivenSurfaceFactors): SurfaceResponse => {
+  const value = normalize(surface)
+  const clean = given.speed >= 0.999 && given.spin >= 0.999
+  const pct = (x: number) => `${Math.round(x * 100)}%`
+  return {
+    kind: clean ? 'baseline' : value.includes('deep') ? 'deep-rough' : value === 'sand' || value === 'bunker' ? 'sand' : 'rough',
+    label: surface?.trim() || 'Lie',
+    factors: { speed: given.speed, spin: given.spin, vla: 1 },
+    modeled: true,
+    evidence: `${given.source}: Speed ${pct(given.speed)}, Spin ${pct(given.spin)}.`,
+  }
+}
+
 export const applySurfaceLaunchFactors = <T extends {
   ballSpeedMph: number
   vlaDeg: number

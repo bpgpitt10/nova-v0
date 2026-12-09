@@ -35,6 +35,7 @@ import gspro_native_wind_ocr as native_wind  # HWND-only wind OCR; no desktop sc
 import gspro_file_bridge as file_bridge  # read-only GSPro files + round recorder
 import looper_voice as voice  # EXPERIMENTAL: local voice commands; reports only, no input
 import gspro_hotkeys as hotkeys  # EXPERIMENTAL: one named GSPro shortcut per request
+import muni_files  # EXPERIMENTAL: Muni Golf's local round store, read from a copy (no locks, no writes)
 
 base = lie_footer.base
 COMPANION_VERSION = "courses.10"
@@ -50,6 +51,7 @@ COMPANION_COURSE_LAYOUTS_PATH = "/companion/v1/course-layouts"
 COMPANION_AIM_PREVIEW_PATH = "/companion/v1/aim-preview"
 # The one input endpoint: POST only, explicit intent header, allowlisted Origin.
 COMPANION_AIM_CLICK_PATH = "/companion/v1/aim-click"
+MUNI_AIM_DEADLINE_S = 12.0   # the page gives up at 15 s
 AIM_CLICK_INTENT = "aim-click"
 AIM_CLICK_MIN_INTERVAL_S = 1.5
 COMPANION_COURSE_LIBRARY_PATH = "/companion/v1/course-library"
@@ -71,6 +73,13 @@ COMPANION_READ_PATHS = (
 # EXPERIMENTAL voice commands: what the microphone heard after a wake word.
 COMPANION_VOICE_PATH = "/companion/v1/voice"
 COMPANION_READ_PATHS = (*COMPANION_READ_PATHS, COMPANION_VOICE_PATH)
+# EXPERIMENTAL (28 Nov): Muni Golf rounds for Looper's Rounds pages, read-only.
+COMPANION_MUNI_ROUNDS_PATH = "/companion/v1/muni-rounds"
+COMPANION_READ_PATHS = (*COMPANION_READ_PATHS, COMPANION_MUNI_ROUNDS_PATH)
+# EXPERIMENTAL (29 Nov): the Muni round in progress (ball, pins, aim, settings) and whether Muni is running.
+COMPANION_MUNI_LIVE_PATH = "/companion/v1/muni-live"
+COMPANION_MUNI_SCREEN_PATH = "/companion/v1/muni-screen"  # EXPERIMENTAL: the slope under the ball and the wind, from Muni's screen
+COMPANION_READ_PATHS = (*COMPANION_READ_PATHS, COMPANION_MUNI_LIVE_PATH)
 # EXPERIMENTAL: press one of GSPro's own shortcuts (flyover, scorecard...).
 # POST only, explicit intent header, allowlisted Origin: the aim-click rules.
 COMPANION_GSPRO_KEY_PATH = "/companion/v1/gspro-key"
@@ -126,6 +135,13 @@ def _query_int(query: dict, key: str) -> int | None:
     except ValueError:
         return None
     return value if value >= 0 else None
+
+
+def _muni_running() -> bool:
+    try:
+        return native.find_gspro_window("munigolf").get("status") in ("connected", "ambiguous")
+    except Exception:
+        return False
 
 
 def discover_gspro_context() -> dict:
@@ -281,6 +297,7 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
             pin = (float(body["pinX"]), float(body["pinZ"]))
             target = (float(body["targetX"]), float(body["targetZ"]))
             shot_key = str(body["shotKey"])
+            sim = str(body.get("sim") or "gspro")
         except (ValueError, KeyError, TypeError, UnicodeDecodeError):
             reply({"status": "blocked", "reason": "invalid-request"})
             return
@@ -290,12 +307,36 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
                 reply({"status": "blocked", "reason": "too-soon"})
                 return
             try:
-                result = aim_click.aim_click(
-                    ball_world=ball, pin_world=pin, target_world=target, shot_key=shot_key,
-                    find_window=native.find_gspro_window,
-                    capture=minimap_pipeline.capture_native_bgr,
-                    click=native_click.execute_prepared_click,
-                )
+                if sim == "muni":
+                    # EXPERIMENTAL Muni Golf: Looper's hole yards (right, forward), Muni's minimap.
+                    import muni_aim
+                    import muni_screen
+                    # The page waits 15 s; no click after it has told the player to aim by hand.
+                    deadline = time.monotonic() + MUNI_AIM_DEADLINE_S
+                    game = muni_screen.muni_game_window()
+                    # Muni's game window first, then its others (launcher, data screen) in case the
+                    # one picked shows the lie box but not the minimap.
+                    hwnds = [game.get("hwnd")] if game else []
+                    hwnds += [w.get("hwnd") for w in muni_screen.muni_windows() if w.get("hwnd") not in hwnds]
+                    result = {"schemaVersion": muni_aim.SCHEMA_VERSION, "status": "blocked", "reason": "muni-not-connected"}
+                    for hwnd in hwnds or [None]:
+                        result = muni_aim.aim_click(
+                            ball_yds=ball, pin_yds=pin, target_yds=target, shot_key=shot_key,
+                            find_window=lambda hwnd=hwnd: muni_screen.window_by_hwnd(hwnd),
+                            capture=minimap_pipeline.capture_native_bgr,
+                            click=native_click.execute_prepared_click,
+                            deadline=deadline,
+                        )
+                        if result.get("reason") != "minimap-not-read" or "FRONT, PIN and BACK not found" not in str(result.get("detail")) \
+                                or time.monotonic() > deadline - 3:
+                            break
+                else:
+                    result = aim_click.aim_click(
+                        ball_world=ball, pin_world=pin, target_world=target, shot_key=shot_key,
+                        find_window=native.find_gspro_window,
+                        capture=minimap_pipeline.capture_native_bgr,
+                        click=native_click.execute_prepared_click,
+                    )
             except Exception as error:  # never let an input request crash the server
                 result = {"status": "blocked", "reason": "unavailable", "detail": type(error).__name__}
             if result.get("status") == "clicked":
@@ -342,6 +383,8 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
                 "status": "ready",
                 "gspro": context["gspro"],
                 "dataFolder": context["dataFolder"],
+                # EXPERIMENTAL (29 Nov): is Muni Golf's game window open? Live Caddie picks its sim from this.
+                "muniRunning": _muni_running(),
                 "capabilities": {
                     "windowDiscovery": True,
                     "folderDiscovery": True,
@@ -362,6 +405,10 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
                     "aimClick": True,
                     "voice": voice.available(),
                     "gsproKeys": sorted(hotkeys.HOTKEYS),
+                    "muniRounds": True,
+                    "muniAimClick": True,
+                    "muniLive": True,
+                    "muniScreen": True,
                 },
             })
             return
@@ -424,6 +471,41 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
                 "status": "ok" if ROUND_RECORDER is not None else "unavailable",
                 "rounds": ROUND_RECORDER.round_pars() if ROUND_RECORDER is not None else [],
             })
+            return
+        if urlsplit(self.path).path == COMPANION_MUNI_LIVE_PATH:
+            if not self._companion_authorized():
+                self._send_companion(403, {"error": "origin_or_host_forbidden"})
+                return
+            try:
+                payload = muni_files.read_muni_live()
+            except Exception as error:  # a Muni read must never take the companion down
+                payload = {"status": "error", "detail": type(error).__name__}
+            self._send_companion(200, {"service": "looper-companion", "version": COMPANION_VERSION,
+                                       "schemaVersion": "looper-companion-muni-live-v1",
+                                       "muniRunning": _muni_running(), **payload})
+            return
+        if urlsplit(self.path).path == COMPANION_MUNI_SCREEN_PATH:
+            if not self._companion_authorized():
+                self._send_companion(403, {"error": "origin_or_host_forbidden"})
+                return
+            try:
+                import muni_screen
+                payload = muni_screen.read_muni_screen(wind="wind=1" in urlsplit(self.path).query)
+            except Exception as error:  # a Muni read must never take the companion down
+                payload = {"status": "error", "detail": type(error).__name__}
+            self._send_companion(200, {"service": "looper-companion", "version": COMPANION_VERSION,
+                                       "schemaVersion": "looper-companion-muni-screen-v1", **payload})
+            return
+        if urlsplit(self.path).path == COMPANION_MUNI_ROUNDS_PATH:
+            if not self._companion_authorized():
+                self._send_companion(403, {"error": "origin_or_host_forbidden"})
+                return
+            try:
+                payload = muni_files.read_muni()
+            except Exception as error:  # a Muni read must never take the companion down
+                payload = {"status": "error", "detail": type(error).__name__}
+            self._send_companion(200, {"service": "looper-companion", "version": COMPANION_VERSION,
+                                       "schemaVersion": "looper-companion-muni-rounds-v1", **payload})
             return
         if urlsplit(self.path).path == COMPANION_ROUND_RECORDS_PATH:
             if not self._companion_authorized():

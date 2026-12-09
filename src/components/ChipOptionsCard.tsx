@@ -20,6 +20,8 @@ type Props = {
   /** False: no green map here, so no break. */
   hasGreenMap: boolean
   fromSand?: boolean
+  /** The sim's own penalty for this lie (Muni Golf), shown in place of GSPro's wording. */
+  lieFactors?: Readonly<{ speed: number; spin: number }> | null
   /** GSPro's lie: + starts the ball left, + uphill. Null when it hasn't been read. */
   lieLeftRightDeg?: number | null
   lieUpDownDeg?: number | null
@@ -31,7 +33,7 @@ type Props = {
   breakScaled?: boolean
   /** Height of the hole above (+) or below (-) the ball, feet, and where it was read. */
   riseFt?: number | null
-  riseSource?: 'GSPro' | 'green map' | null
+  riseSource?: 'GSPro' | 'Muni' | 'green map' | null
   /** Aim GSPro for this chip (Auto Aim). */
   onAim?: (type: ChipType) => void
   aim?: { type: ChipType; state: ChipAimState; message: string } | null
@@ -74,7 +76,7 @@ const feet = (value: number) => (Math.abs(value) >= 9.5 ? `${Math.round(Math.abs
  * Tap a row to put its landing on the map.
  */
 export default function ChipOptionsCard({
-  distanceYds, options, shown, onShow, hasGreenMap, fromSand = false,
+  distanceYds, options, shown, onShow, hasGreenMap, fromSand = false, lieFactors = null,
   lieLeftRightDeg = null, lieUpDownDeg = null, surface = '', onAim, aim = null,
   pinNotes = [], greenEdgeUncertain = false, riseFt = null, riseSource = null, breakLeftFt = null,
   playRatio = 1, windAimLeftFt = null, inTrees = false,
@@ -181,7 +183,7 @@ export default function ChipOptionsCard({
           ) : null}
           {greenEdgeUncertain ? (
             <p className="chip-options__edge">
-              Check where GSPro&rsquo;s green starts. Confirm your aim.
+              Check where the green starts on your screen. Confirm your aim.
             </p>
           ) : null}
         </div>
@@ -221,7 +223,7 @@ export default function ChipOptionsCard({
             disabled={aimedThis && aim?.state === 'aiming'}
             onClick={() => onAim(current.type)}
           >
-            {aimedThis && aim?.state === 'aiming' ? 'AIMING IN GSPRO…'
+            {aimedThis && aim?.state === 'aiming' ? 'AIMING ON THE MINIMAP…'
               : aimedThis && aim?.state === 'aimed' ? `${CHIP_LABEL[current.type].toUpperCase()} · AIMED · TAP TO RE-AIM`
                 : aimedThis && aim?.state === 'unconfirmed' ? `${CHIP_LABEL[current.type].toUpperCase()} · CHECK THE AIM · TAP TO RE-AIM`
                   : aimedThis && aim?.state === 'mismatch' ? `${CHIP_LABEL[current.type].toUpperCase()} · AIM IS OFF · TAP TO RE-AIM`
@@ -257,10 +259,12 @@ export default function ChipOptionsCard({
         </div>
         <div className="chip-conditions__row">
           <span>Lie</span>
-          <b>{fromSand ? 'sand' : /rough/.test(surface) ? 'rough' : 'clean'}</b>
+          <b>{fromSand ? 'sand' : /semi/.test(surface) ? 'semi-rough' : /rough/.test(surface) ? 'rough' : 'clean'}</b>
           <em>
-            {fromSand ? 'about a quarter of the speed gone: bigger swing, pitch or flop only'
-              : /rough/.test(surface) ? 'about a third less spin: runs a little more' : 'no change'}
+            {lieFactors
+              ? `keeps ${Math.round(lieFactors.speed * 100)}% of the speed and ${Math.round(lieFactors.spin * 100)}% of the spin${fromSand ? ': pitch or flop only' : ''}`
+              : fromSand ? 'about a quarter of the speed gone: bigger swing, pitch or flop only'
+                : /rough/.test(surface) ? 'about a third less spin: runs a little more' : 'no change'}
           </em>
         </div>
         {wedge ? (
@@ -284,7 +288,7 @@ export default function ChipOptionsCard({
               : current?.runGrade != null ? 'level from where it lands: no change'
               : riseFt == null ? '—'
               : Math.abs(riseFt) < 0.25 ? 'no change'
-                : `${(Math.abs(riseFt) / (distanceYds * 3) * 100).toFixed(1)}% ${riseFt > 0 ? 'uphill: runs less' : 'downhill: runs more'}${hasGreenMap || riseSource === 'GSPro' ? ' · included in Run' : ''}`}
+                : `${(Math.abs(riseFt) / (distanceYds * 3) * 100).toFixed(1)}% ${riseFt > 0 ? 'uphill: runs less' : 'downhill: runs more'}${hasGreenMap || riseSource === 'GSPro' || riseSource === 'Muni' ? ' · included in Run' : ''}`}
           </em>
         </div>
         <div className="chip-conditions__row">

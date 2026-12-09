@@ -115,6 +115,18 @@ try {
   noteShownRecommendation({ recommendedClub: '9i', intent: null, seenAt: new Date().toISOString() })
   assert.equal(shownRecommendationBefore(new Date(Date.now() + 1000).toISOString())?.recommendedClub, '9i')
 
+  // --- Attempts the cloud already has under another id are not sent (409s on every load, 8 Dec) ---
+  const { dropCloudDuplicateAttempts } = await load('/src/liveCaddie/shotLineageStore.ts')
+  const rec = (id, recordType, gsproRoundId, gsproShotId) => ({ id, recordType, gsproRoundId, gsproShotId })
+  const kept = dropCloudDuplicateAttempts([
+    rec('a-new', 'shot_attempt', 355, '7'), // the cloud has shot 7 as a-old: dropped
+    rec('a-same', 'shot_attempt', 355, '8'), // the cloud has this one: sent again (an update)
+    rec('a-free', 'shot_attempt', 355, '9'), // not in the cloud: sent
+    rec('o-7', 'shot_outcome', 355, '7'), // outcomes and states always go
+    rec('s-1', 'state', null, null),
+  ], [{ id: 'a-old', gspro_round_id: 355, gspro_shot_id: 7 }, { id: 'a-same', gspro_round_id: 355, gspro_shot_id: '8' }])
+  assert.deepEqual(kept.map((r) => r.id), ['a-same', 'a-free', 'o-7', 's-1'])
+
   stop()
   console.warn = warn
   console.log('lineage durable: ok')

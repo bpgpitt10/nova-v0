@@ -42,7 +42,9 @@ import { YourGame } from './YourGame'
 import { PuttingPage } from './PuttingPage'
 import { defaultRoundWindow, ROUND_WINDOWS, roundsInWindow, type RoundWindow } from '../lib/roundWindow'
 import { buildYourGame } from '../lib/yourGame'
-import { RoundWindowPills } from '../components/RoundWindowPills'
+import { RoundWindowPills, SimFilterPills } from '../components/RoundWindowPills'
+import { playsBothSims, roundsForSim, SIM_FILTERS, type SimFilter } from '../lib/roundSim'
+import { isMuniCourseKey } from '../muni/muniRounds'
 
 const FULL_ROUNDS_FOR_TRENDS = 5
 /** A shot that lost at least half a stroke is carnage; anything milder just got away. */
@@ -252,6 +254,16 @@ function useRoundData() {
   return state
 }
 
+const SIM_FILTER_KEY = 'looper.simFilter'
+const storedSimFilter = (): SimFilter => {
+  try {
+    const value = window.sessionStorage.getItem(SIM_FILTER_KEY)
+    return SIM_FILTERS.some(([id]) => id === value) ? value as SimFilter : 'all'
+  } catch {
+    return 'all'
+  }
+}
+
 const ROUND_WINDOW_KEY = 'looper.roundWindow'
 /** The window picked earlier this visit, so it carries between Your game and Putting. */
 const storedRoundWindow = (): RoundWindow | null => {
@@ -271,7 +283,7 @@ export default function RoundsPage({ pathname }: { pathname: string }) {
   const [countChoices, setCountChoices] = useState<Record<number, RoundCountChoice | null>>({})
   const [deletedIds, setDeletedIds] = useState<ReadonlySet<number>>(() => new Set())
   const [manageError, setManageError] = useState<string | null>(null)
-  const rounds = useMemo(() => {
+  const allRounds = useMemo(() => {
     if (data.status !== 'ready') return []
     const records = data.records.filter((record) => !deletedIds.has(record.roundId))
     const ids = new Set<number>(records.map((record) => record.roundId))
@@ -281,6 +293,16 @@ export default function RoundsPage({ pathname }: { pathname: string }) {
     })
     return buildRounds(records, toCourseInfoMap(data.courses), merged)
   }, [data, flags, countChoices, deletedIds])
+  // GSPro / Muni / both, for players with rounds in both sims (Brian, 8 Dec). One choice for the round
+  // list, Your game and Putting; a round opened by its link shows whatever its sim.
+  const [pickedSim, setPickedSim] = useState<SimFilter>(() => storedSimFilter())
+  const bothSims = useMemo(() => playsBothSims(allRounds), [allRounds])
+  const simFilter: SimFilter = bothSims ? pickedSim : 'all'
+  const rounds = useMemo(() => roundsForSim(allRounds, simFilter), [allRounds, simFilter])
+  const chooseSim = useCallback((next: SimFilter) => {
+    setPickedSim(next)
+    try { window.sessionStorage.setItem(SIM_FILTER_KEY, next) } catch { /* private window: the choice lasts for this page */ }
+  }, [])
   // Your game and Putting share one choice of rounds; it opens on the last six months (or All, with nothing that recent).
   const roundWindow = useMemo(() => pickedWindow ?? defaultRoundWindow(rounds), [pickedWindow, rounds])
   // The shots on Your game's Hero shots and Carnage lists, so a round's own shot list can tag them.
@@ -301,7 +323,7 @@ export default function RoundsPage({ pathname }: { pathname: string }) {
   const isPutting = pathname === '/game/putting' || pathname === '/rounds/putting'
   const isGame = pathname === '/game' || pathname.startsWith('/game/') || pathname === '/rounds/game' || isPutting
   const roundIdParam = !isGame && pathname.startsWith('/rounds/') ? Number(pathname.slice('/rounds/'.length)) : null
-  const selected = roundIdParam != null ? rounds.find((round) => round.roundId === roundIdParam) ?? null : null
+  const selected = roundIdParam != null ? allRounds.find((round) => round.roundId === roundIdParam) ?? null : null
 
   // Backdrop choices made on this visit (saved to the account in the background).
   const [backdropChoices, setBackdropChoices] = useState<Record<string, Backdrop | null>>({})
@@ -354,7 +376,12 @@ export default function RoundsPage({ pathname }: { pathname: string }) {
         <BagTopBar
           active={isPutting ? 'putting' : isGame ? 'game' : 'rounds'}
           showGamePages={isGame}
-          clubSwitcher={isGame && data.status === 'ready' ? <RoundWindowPills onChange={chooseRoundWindow} value={roundWindow} /> : undefined}
+          clubSwitcher={data.status !== 'ready' || (!isGame && (!bothSims || selected)) ? undefined : (
+            <>
+              {bothSims && !selected ? <SimFilterPills onChange={chooseSim} value={simFilter} /> : null}
+              {isGame ? <RoundWindowPills onChange={chooseRoundWindow} value={roundWindow} /> : null}
+            </>
+          )}
           editBagHref={`/bag-setup?returnTo=${encodeURIComponent('/rounds')}`}
           onBag={() => navigate('/bag')}
         />
@@ -667,6 +694,7 @@ function RoundsList({
                               ? 'Test session, not scored'
                               : `${STATUS_LABEL[round.status]} · ${round.completeHoles} of ${round.holesPlayed} holes finished`}
                           {isLiveCaddieRound(round) ? ' · Live Caddie' : ''}
+                          {isMuniCourseKey(round.courseKey) ? ' · Muni Golf' : ''}
                         </span>
                       </a>
                     </td>
@@ -834,7 +862,7 @@ function RoundDetail({
         <div className="rounds-titlebar">
           <div className="rounds-titlebar-left">
             <a className="rounds-back" href="/rounds">← All rounds</a>
-            <span className="rounds-eyebrow">Round · {formatDate(round.playedAt)}</span>
+            <span className="rounds-eyebrow">Round · {formatDate(round.playedAt)}{isMuniCourseKey(round.courseKey) ? ' · Muni Golf' : ''}</span>
             <h1 className="rounds-course-title">{round.courseName}</h1>
             <p className="rounds-muted rounds-meta">
               {round.completeHoles === round.holesPlayed ? `${round.completeHoles} holes` : `${round.completeHoles} of ${round.holesPlayed} holes finished`} · {STATUS_LABEL[round.status].toLowerCase()} · {isLiveCaddieRound(round) ? 'Live Caddie' : 'no Live Caddie'} · {parNote} ·{' '}
@@ -1210,6 +1238,8 @@ type MapState =
 
 function ShotMap({ hole, courseKey, courseName }: { hole: RoundHole; courseKey: string | null; courseName: string }) {
   const [state, setState] = useState<MapState>({ status: 'loading' })
+  // Muni Golf positions aren't placed on Looper's course maps yet (claude/multi-sim-plan-2026-11-28.md).
+  const shown: MapState = isMuniCourseKey(courseKey) ? { status: 'plain', reason: 'Muni Golf course maps are coming', gap: 'muni' } : state
   const worldPoints = useMemo(
     () => hole.shots.flatMap((shot) => [shot.start, shot.end]).filter((point): point is NonNullable<typeof point> => point != null),
     [hole],
@@ -1238,15 +1268,15 @@ function ShotMap({ hole, courseKey, courseName }: { hole: RoundHole; courseKey: 
         <strong>Shot map · hole {hole.holeNumber}</strong>
         <span className="rounds-muted">Tee at bottom</span>
       </div>
-      {state.status === 'real'
-        ? <RealHoleMap geometry={state.geometry} hole={hole} toLocal={state.toLocal} />
+      {shown.status === 'real'
+        ? <RealHoleMap geometry={shown.geometry} hole={hole} toLocal={shown.toLocal} />
         : <PlainShotMap hole={hole} />}
       <p className="rounds-muted rounds-small">
-        {state.status === 'real'
+        {shown.status === 'real'
           ? 'Dashed lines are putts.'
-          : state.status === 'loading'
+          : shown.status === 'loading'
             ? 'Loading the hole…'
-            : `Dashed lines are putts. ${MAP_GAP_NOTE[state.gap]}`}
+            : `Dashed lines are putts. ${MAP_GAP_NOTE[shown.gap]}`}
       </p>
     </>
   )
@@ -1259,6 +1289,7 @@ const MAP_GAP_NOTE: Record<HoleMapGap, string> = {
   'area-needs-live-caddie': 'Play this course beside Live Caddie once more and the real hole will show on your GSPro PC.',
   'sim-pc-only': "This course's holes are drawn from GSPro's own course file, so the real hole shows on your GSPro PC only.",
   other: "The real hole couldn't be drawn for these shots.",
+  muni: 'Muni Golf course maps are coming.',
 }
 
 const SURFACE_ORDER: readonly CourseSurfaceKind[] = ['rough', 'deep-rough', 'fairway', 'tee', 'penalty', 'water', 'bunker', 'green']

@@ -73,6 +73,8 @@ export type BrowserGsproCourseSnapshot = Omit<
   pinDistanceValidationErrorYds: number | null
   /** Height of the pin in GSPro's world (metres), from the course file on this PC. */
   pinWorldYM?: number | null
+  /** Height of the ball in the same world (metres), when the sim says where the ball is now (Muni). */
+  ballWorldYM?: number | null
   /** Shot 1: tee -> pin from GSPro's round layout in output_log (validated on use). */
   gsproLayoutTee?: GsproRoundLayoutTee | null
   teePlacement?: 'mapped' | 'locked' | 'provisional' | null

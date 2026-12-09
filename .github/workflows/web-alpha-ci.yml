@@ -100,6 +100,19 @@ jobs:
       - name: Live Caddie records survive a full browser
         run: node tools/test-lineage-durable.mjs
 
+      - name: GSPro / Muni / both on Rounds and Your game
+        run: node tools/test-round-sim-filter.mjs
+
+      - name: Muni Golf (experimental) - rounds, course match, built-in courses, conditions
+        run: |
+          node tools/test-muni-rounds.mjs
+          node tools/test-muni-course-match.mjs
+          node tools/test-muni-built-in-osm.mjs
+          node tools/test-muni-conditions.mjs
+
+      - name: Close call wording
+        run: node tools/test-close-call.mjs
+
       - name: Admin course installs (most-installed courses to load)
         run: node tools/test-course-installs.mjs
 

@@ -1,3 +1,4 @@
+import { reportStorageFull } from '../lib/storageFullReport'
 import {
   getAllowedUserRecord,
   getCurrentLooperUser,
@@ -159,7 +160,7 @@ export const pickInputsBetween = (fromIso: string, toIso: string): LivePickInput
  * the green map (what the card shows first) and GSPro's own files. Saved with the putt so the two
  * can be compared with what GSPro's records show once the ball is holed, before the order changes.
  */
-export type LivePuttRise = { mapIn: number | null; gsproIn: number | null; shown: 'green map' | 'GSPro' | null; lengthFt: number | null }
+export type LivePuttRise = { mapIn: number | null; gsproIn: number | null; shown: 'green map' | 'GSPro' | 'Muni' | null; lengthFt: number | null }
 const puttRises: (LivePuttRise & { notedAt: string })[] = []
 const tenth = (value: number | null) => (value == null || !Number.isFinite(value) ? null : Math.round(value * 10) / 10)
 
@@ -375,6 +376,7 @@ const saveStore = (store: LiveCaddieLineageStore) => {
   } catch (error) {
     if (!storeInMemory) {
       console.warn('[Live Caddie lineage] browser storage is full; records go to the cloud and are kept in this page.', error)
+      reportStorageFull('lineage')
     }
   }
   storeInMemory = { userId: getActiveLocalUserId(), store: { ...store, records: [...store.records] } }
@@ -403,6 +405,26 @@ const archivePhysicalKeys = () => loadLiveGsproRoundArchive().rounds.flatMap(
 const pendingCloud = new Map<string, LiveCaddieLineageRecord>()
 let cloudTimer: number | null = null
 
+type CloudAttemptRow = Readonly<{ id: string; gspro_round_id: number | null; gspro_shot_id: string | number | null }>
+
+/**
+ * Shot attempts the cloud already has for the same GSPro shot under another id: a page reload that
+ * couldn't keep the local records (browser storage full) makes them again with new ids. Sending
+ * them failed with 409 and then retried every record one at a time, on every page load (Brian's
+ * console, 8 Dec). They are dropped before sending; the cloud keeps its own.
+ */
+export const dropCloudDuplicateAttempts = (
+  records: readonly LiveCaddieLineageRecord[],
+  cloud: readonly CloudAttemptRow[],
+): LiveCaddieLineageRecord[] => {
+  const cloudIdFor = new Map(cloud.map((row) => [`${row.gspro_round_id}:${row.gspro_shot_id}`, row.id]))
+  return records.filter((record) => {
+    if (record.recordType !== 'shot_attempt' || record.gsproRoundId == null || record.gsproShotId == null) return true
+    const cloudId = cloudIdFor.get(`${record.gsproRoundId}:${record.gsproShotId}`)
+    return cloudId == null || cloudId === record.id
+  })
+}
+
 const syncRecordsToCloud = async (records: readonly LiveCaddieLineageRecord[]) => {
   if (!isSupabaseConfigured() || records.length === 0) return
   const user = await getCurrentLooperUser()
@@ -410,6 +432,21 @@ const syncRecordsToCloud = async (records: readonly LiveCaddieLineageRecord[]) =
   const allowed = await getAllowedUserRecord(user)
   if (!allowed) return
   const client = await getSupabaseClient()
+  const attemptRounds = [...new Set(records
+    .filter((record) => record.recordType === 'shot_attempt' && record.gsproRoundId != null && record.gsproShotId != null)
+    .map((record) => record.gsproRoundId as number))]
+  if (attemptRounds.length > 0) {
+    const existing = await client.from<CloudAttemptRow>('live_caddie_lineage_records')
+      .select('id,gspro_round_id,gspro_shot_id')
+      .eq('user_id', user.id)
+      .eq('record_type', 'shot_attempt')
+      .in('gspro_round_id', attemptRounds)
+    // If the check fails, send everything: the 409 path below still drops duplicates.
+    if (!existing.error && Array.isArray(existing.data)) {
+      records = dropCloudDuplicateAttempts(records, existing.data)
+      if (records.length === 0) return
+    }
+  }
   const result = await client.from<unknown>('live_caddie_lineage_records').upsert(
     records.map((record) => ({
       id: record.id,
@@ -474,6 +511,11 @@ const queueCloudRecord = (record: LiveCaddieLineageRecord) => {
 
 const STAMPED_RECORDS = new Set<string>(['decision', 'shot_spec', 'shot_attempt'])
 
+// The sim Live Caddie is beside, stamped on every record (Brian, 8 Dec: save and tag everything,
+// filter by sim later). Muni records don't always carry a round id to join to its tagged round.
+let lineageSim: 'gspro' | 'muni' | 'other' = 'gspro'
+export const setLineageSim = (sim: 'gspro' | 'muni' | 'other') => { lineageSim = sim }
+
 const appendRecord = (
   store: LiveCaddieLineageStore,
   input: Omit<LiveCaddieLineageRecord, 'id'> & { id?: string },
@@ -482,9 +524,11 @@ const appendRecord = (
     ...input,
     // Picks and locked-in shots carry the site build that made them, so a change to the
     // caddie can be judged by the shots hit before and after it.
-    ...(STAMPED_RECORDS.has(input.recordType)
-      ? { payload: { ...input.payload, siteBuild: SITE_BUILD } }
-      : {}),
+    payload: {
+      sim: lineageSim,
+      ...input.payload,
+      ...(STAMPED_RECORDS.has(input.recordType) ? { siteBuild: SITE_BUILD } : {}),
+    },
     id: input.id ?? uuid(),
   }
   store.records.push(record)
