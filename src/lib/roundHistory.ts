@@ -53,6 +53,8 @@ export type RoundShotRecord = {
   pickExpectedStrokes?: number | null
   /** 'starting-bag' | 'learning' | 'measured': what the recommendation rested on. */
   modelBasis?: string | null
+  /** The sim the shot was played in ('muni' when its raw numbers say so, else GSPro). */
+  sim?: 'gspro' | 'muni'
   /** Launch monitor ball speed, mph. */
   ballSpeedMph?: number | null
   /** Ball speed off the club, before any lie penalty, mph. Equal to ballSpeedMph from a clean lie. */
@@ -812,6 +814,7 @@ const bool = (value: unknown) => value === true || value === 'true'
 const launchFromRaw = (raw: Record<string, unknown> | null | undefined) => {
   const putt = raw?.putt && typeof raw.putt === 'object' ? raw.putt as Record<string, unknown> : null
   return {
+    sim: raw?.sim === 'muni' ? 'muni' as const : 'gspro' as const,
     ballSpeedMph: num(raw?.lmfSP) ?? num(raw?.ballSpeedRaw),
     rawBallSpeedMph: num(raw?.ballSpeedRaw),
     launchDeg: num(raw?.lmfEL),

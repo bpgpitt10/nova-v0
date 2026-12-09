@@ -25,6 +25,7 @@ try {
   assert.equal(isFullCourseSwing(shot({}), undefined, 240), true)
   assert.equal(isFullCourseSwing(shot({ clubSource: 'inferred' }), undefined, 240), false, 'only a locked-in club')
   assert.equal(isFullCourseSwing(shot({ roundId: -1 }), undefined, 240), false, 'not the range')
+  assert.equal(isFullCourseSwing(shot({ sim: 'muni' }), undefined, 240), false, 'GSPro only for now: Muni shots are saved, not counted')
   assert.equal(isFullCourseSwing(shot({ club: 'Putter', recommendedClub: 'Putter' }), undefined, 10), false)
   // From rough, or with speed taken off by the lie: no.
   assert.equal(isFullCourseSwing(shot({ holeShot: 2, startSurface: 1 }), shot({ distanceToPinYds: 260 }), 240), false, 'rough')

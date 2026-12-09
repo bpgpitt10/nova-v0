@@ -71,6 +71,8 @@ export const isFullCourseSwing = (
   record: RoundShotRecord, previous: RoundShotRecord | undefined, stockCarryYds: number | null,
 ): boolean => {
   if (record.clubSource !== 'armed' || !record.club || record.club === 'Putter') return false
+  // GSPro only for now: Muni shots are saved and tagged, not counted (see loadCountedCourseRecords).
+  if (record.sim === 'muni') return false
   if (record.gsproClubIndex === GSPRO_PUTTER_CLUB_INDEX || record.roundId < 0) return false
   if (!cleanLie(record)) return false
   if (record.holeShot === 1 && TEE_WOODS.has(record.club)) return true
