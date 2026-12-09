@@ -69,6 +69,8 @@ export type LivePlayer = Readonly<{
   holeScores?: Readonly<Record<number, number>>
   /** Where their tee shot on each hole sits in the round file (the file is in the order shots were hit). */
   teeOrder?: Readonly<Record<number, number>>
+  /** A linked Looper player (phase 2): their account, whose bag their picks come from. */
+  linkedUserId?: string | null
 }>
 
 export type MultiplayerView = Readonly<{
@@ -82,6 +84,8 @@ export type MultiplayerView = Readonly<{
   askWhichPlayer: boolean
   /** 'log': whose turn came from GSPro's Player.log (exact). */
   turnSource?: 'log'
+  /** A linked player is up (phase 2): Looper caddies their ball, from their bag. Null: the host's ball. */
+  followKey?: string | null
 }>
 
 const SAME_SPOT_M = 0.75
@@ -288,3 +292,24 @@ export const honorsOrder = (view: MultiplayerView | null, holeNumber: number): s
   const order = orderOn(holeNumber)
   return order.length === players.length ? order : null
 }
+
+/**
+ * Linked players (phase 2) marked on the view, and whose ball Looper follows: a linked player who is up,
+ * else the host's. `linked`: this sim's linked players by GSPro player id (cloud/playerLinks).
+ */
+export const withLinkedPlayers = (
+  view: MultiplayerView,
+  linked: ReadonlyMap<string, Readonly<{ userId: string; name: string }>>,
+): MultiplayerView => {
+  if (linked.size === 0) return view
+  const players = view.players.map((player) => {
+    const link = linked.get(player.key) ?? (player.name ? linked.get(`name:${player.name.toLowerCase()}`) : undefined)
+    return link && !player.host ? { ...player, linkedUserId: link.userId, name: player.name ?? link.name } : player
+  })
+  const up = players.find((player) => player.key === view.upKey)
+  return { ...view, players, followKey: up?.linkedUserId ? up.key : null }
+}
+
+/** The view the ball is built from: the followed linked player's, as if they were the host. */
+export const followedView = (view: MultiplayerView): MultiplayerView =>
+  view.followKey ? { ...view, hostKeys: new Set([view.followKey]), turn: 'host' } : view

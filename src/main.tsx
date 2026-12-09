@@ -9,6 +9,7 @@ import LiveCaddiePage from './pages/LiveCaddiePage.tsx'
 import RoundSetupPage from './pages/RoundSetupPage.tsx'
 import LoadCoursePage from './pages/LoadCoursePage.tsx'
 import FaqPage, { LooperFooter } from './pages/FaqPage'
+import LinkPlayerPage from './pages/LinkPlayerPage'
 import InsightsPage from './pages/InsightsPage.tsx'
 import IntroTour, { introTourSeen, markIntroTourSeen } from './components/IntroTour.tsx'
 import DataManagementPage from './pages/DataManagementPage.tsx'
@@ -329,6 +330,8 @@ function RootRouter() {
   const showPuttReadPreview = pathname === '/dev/putt-read'
   const showChipLabPreview = pathname === '/dev/chip-lab'
   const showFaq = pathname === '/faq' || pathname === '/help'
+  // Multiplayer phase 2 on a player's phone: no GSPro, no bag setup needed.
+  const showLinkPlayer = pathname.startsWith('/link/') || pathname === '/players'
   // Public: GSPro physics, measured. No account, so it sits outside the sign-in gate.
   const showInsights = pathname === '/insights' || pathname.startsWith('/insights/')
   // Public: how Looper works, five cards. Linked from Insights and the sign-in card.
@@ -372,6 +375,7 @@ function RootRouter() {
     if (showPuttReadPreview) return <PuttReadPreviewPage />
     if (showChipLabPreview) return <ChipLabPreviewPage />
     if (showFaq) return <FaqPage />
+    if (showLinkPlayer) return <LinkPlayerPage code={pathname.startsWith('/link/') ? decodeURIComponent(pathname.slice('/link/'.length)) : null} />
     if (showSignOut) return <SignOutPage />
     if (showAdminUsers) return <AdminUsersPage />
     if (showAdminCourses) return <AdminCoursesPage />
@@ -415,6 +419,7 @@ function RootRouter() {
     showDecisionAudit,
     showDecisionReplay,
     showFaq,
+    showLinkPlayer,
     showGsproReplay,
     showLiveCaddie,
     showOcrTest,
@@ -447,7 +452,7 @@ function RootRouter() {
       <LiveGsproRoundArchiveBridge />
       <GsproPlayerQuestion />
       {/* The starting-bag question lives on the Bag and Rounds pages now (BagQuestionCard), not here. */}
-      {(showDevPage || showFaq) && !showLiveCaddie
+      {(showDevPage || showFaq || showLinkPlayer) && !showLiveCaddie
         ? view
         : <BrowserGsproSetupGate>{normalContent}</BrowserGsproSetupGate>}
       {showDevPage ? null : <LooperFooter />}

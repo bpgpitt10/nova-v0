@@ -199,3 +199,23 @@
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* Whose bag the pick is from, when a linked player is up (multiplayer phase 2). */
+.live-linked-bag {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin: 2px 0 6px;
+}
+
+.live-add-player {
+  background: none;
+  border: 0;
+  color: rgba(232, 224, 200, 0.6);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 0;
+  align-self: flex-end;
+}
+.live-add-player:hover { color: #e8c74a; }

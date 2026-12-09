@@ -99,7 +99,7 @@ const shotOrder = (left: BrowserGsproCourseArchiveShot, right: BrowserGsproCours
   return (left.holeShot ?? Number.MAX_SAFE_INTEGER) - (right.holeShot ?? Number.MAX_SAFE_INTEGER)
 }
 
-const rawShotPayload = (
+export const rawShotPayload = (
   shot: BrowserGsproCourseArchiveShot | ArchivedGsproCourseShot,
 ): BrowserGsproCourseArchiveShot => ({
   key: shot.key,
@@ -204,7 +204,7 @@ const saveLiveGsproRoundArchive = (state: LiveGsproRoundArchiveState) => {
   }
 }
 
-const archivedFromIncoming = (
+export const archivedFromIncoming = (
   incoming: BrowserGsproCourseArchiveShot,
   observedAt: string,
   prior: ArchivedGsproCourseShot | undefined,
@@ -352,9 +352,11 @@ export const annotateNewShots = ({
 
   const sessions = loadSavedSessions()
   const quickBag = loadQuickBagPrior()
+  // A club locked in for a linked player (multiplayer phase 2) is theirs: never this account's shots.
   const armed = allowArm ? loadArmedLiveClub() : null
-  const usableArmed = armed && isFreshArmedSelection(armed.armedAt, observedAt) ? armed : null
-  if (armed && !usableArmed) clearArmedLiveClub()
+  const ownArm = armed && !armed.playerKey ? armed : null
+  const usableArmed = ownArm && isFreshArmedSelection(ownArm.armedAt, observedAt) ? ownArm : null
+  if (ownArm && !usableArmed) clearArmedLiveClub()
 
   const orderedNewKeys = new Set([...newShots].sort(shotOrder).map((shot) => shot.key))
   let mayConsumeArm = Boolean(usableArmed)
@@ -385,7 +387,7 @@ export const annotateNewShots = ({
     // what Live Caddie had on screen when the shot was hit (20 Nov). The club
     // hit stays the inferred one; this only records "Looper said X".
     // Nor from a lock that didn't fit: the card on screen was for that other spot too.
-    const shown = !shouldApplyArm && allowArm && archived.recommendedClub == null
+    const shown = !shouldApplyArm && allowArm && !armed?.playerKey && archived.recommendedClub == null
       && archived.startingSurfaceRaw !== 5 && (fit == null || fit === 'apply')
       ? shownRecommendationBefore(observedAt)
       : null
@@ -557,6 +559,10 @@ export const captureAndPersistLiveGsproCourseRound = async (
   const wholeRound = await readBrowserGsproCourseRoundArchive()
   if (!wholeRound) return null
   // A shared sim: only this account's player. Waiting on "which one is you?" keeps nothing yet.
+  // Linked players' shots go to their own accounts (multiplayer phase 2).
+  void import('./linkedPlayerRounds').then((linked) => linked.syncLinkedPlayerRounds(wholeRound, observedAt)).catch((error) => {
+    console.warn('[GSPro course archive] linked players\' shots not saved yet; will retry.', error)
+  })
   const currentRound = (await myPartOfRound(wholeRound)).round
   if (!currentRound) return null
 

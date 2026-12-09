@@ -240,7 +240,13 @@ export type LiveCaddieLineageRecord = {
   gsproRoundId: number | null
   gsproShotId: string | null
   payload: Record<string, unknown>
+  /** Multiplayer phase 2: a linked player's account, when the record is about their ball. */
+  ownerUserId?: string
 }
+
+// Whose ball the records are about now (multiplayer phase 2): a linked player, or null for this account.
+let lineagePlayer: { userId: string; playerKey: string } | null = null
+export const setLineagePlayer = (player: { userId: string; playerKey: string } | null) => { lineagePlayer = player }
 
 export type LiveCaddieLineageStore = {
   version: 1
@@ -414,7 +420,7 @@ const syncRecordsToCloud = async (records: readonly LiveCaddieLineageRecord[]) =
   const result = await client.from<unknown>('live_caddie_lineage_records').upsert(
     records.map((record) => ({
       id: record.id,
-      user_id: user.id,
+      user_id: record.ownerUserId ?? user.id,
       lineage_round_id: record.lineageRoundId,
       record_type: record.recordType,
       created_at: record.createdAt,
@@ -487,6 +493,10 @@ const appendRecord = (
       ? { payload: { ...input.payload, siteBuild: SITE_BUILD } }
       : {}),
     id: input.id ?? uuid(),
+    ...(lineagePlayer && !input.ownerUserId ? {
+      ownerUserId: lineagePlayer.userId,
+      payload: { ...(STAMPED_RECORDS.has(input.recordType) ? { ...input.payload, siteBuild: SITE_BUILD } : input.payload), linkedPlayerKey: lineagePlayer.playerKey },
+    } : {}),
   }
   store.records.push(record)
   // Cloud first: a browser that refuses the local save must not lose the record.

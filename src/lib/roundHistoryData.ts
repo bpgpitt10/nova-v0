@@ -612,3 +612,41 @@ export const loadCountedCourseRecords = async (): Promise<RoundShotRecord[]> => 
   // way with spin, so its shots stay saved and tagged but don't move the Bag's course numbers.
   return data.records.filter((record) => counted.has(record.roundId) && record.sim !== 'muni')
 }
+
+/**
+ * A linked player's counted GSPro course shots (multiplayer phase 2), from the cloud only, the same rule
+ * as loadCountedCourseRecords. Read only: nothing in this browser changes.
+ */
+export const loadCountedCourseRecordsForUser = async (userId: string): Promise<RoundShotRecord[]> => {
+  const client = await getSupabaseClient()
+  const rounds = await awaitQuery<CloudRoundRow[]>(
+    client.from<CloudRoundRow[]>('live_course_rounds').select('gspro_round_id, count_state, hole_scores').eq('user_id', userId),
+  )
+  const live = rounds.filter((row) => row.count_state !== 'deleted')
+  const ids = [...new Set(live.map((row) => row.gspro_round_id))]
+  const records: RoundShotRecord[] = []
+  for (let start = 0; start < ids.length; start += ROUNDS_PER_QUERY) {
+    const rows = await awaitQuery<LiveCourseShotRow[]>(
+      client.from<LiveCourseShotRow[]>('live_course_shots').select(SHOT_COLUMNS)
+        .eq('user_id', userId).in('gspro_round_id', ids.slice(start, start + ROUNDS_PER_QUERY)),
+    )
+    rows.forEach((row) => records.push(recordFromCloudRow(row)))
+  }
+  const flags: Record<number, RoundFlags> = {}
+  live.forEach((row) => {
+    const scores: Record<number, { score: number; conceded: boolean }> = {}
+    Object.entries(row.hole_scores ?? {}).forEach(([hole, value]) => {
+      const holeNumber = Number(hole)
+      const score = Number(value?.score)
+      if (Number.isInteger(holeNumber) && holeNumber >= 1 && holeNumber <= 18 && Number.isInteger(score) && score >= 1) {
+        scores[holeNumber] = { score, conceded: value?.conceded === true }
+      }
+    })
+    flags[row.gspro_round_id] = {
+      countState: row.count_state === 'counts' || row.count_state === 'excluded' ? row.count_state : null,
+      holeScores: Object.keys(scores).length > 0 ? scores : undefined,
+    }
+  })
+  const counted = new Set(buildRounds(records, {}, flags).filter((round) => round.counts && round.status !== 'range').map((round) => round.roundId))
+  return records.filter((record) => counted.has(record.roundId) && record.sim !== 'muni')
+}

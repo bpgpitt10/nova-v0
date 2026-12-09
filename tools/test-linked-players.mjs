@@ -1,0 +1,52 @@
+// Multiplayer phase 2: linked players (claude/multiplayer-plan-2026-12-02.md). Their turn follows their
+// ball and their bag; guests still pause; the host's own ball is unchanged.
+import assert from 'node:assert/strict'
+import { createServer } from 'vite'
+const server = await createServer({ appType: 'custom', logLevel: 'silent', server: { middlewareMode: true } })
+try {
+  const rp = await server.ssrLoadModule('/src/liveCaddie/roundPlayers.ts')
+  const B = 'a1b2c3d4-0000-4000-8000-000000000001'
+  const M = 'a1b2c3d4-0000-4000-8000-000000000003'
+  const G = 'a1b2c3d4-0000-4000-8000-000000000005'
+  const rec = (guid, name, hole, holeShot, metres) => ({ UserGuid: guid, PlayerName: name, Hole: hole, HoleShot: holeShot, GlobalShotNumber: hole * 100 + holeShot, DistanceToPin: metres, RoundID: 360 })
+  const records = [rec(B, 'Brian', 0, 1, 94.2), rec(M, 'Miranda', 0, 1, 104.1), rec(G, 'Guest', 0, 1, 120.3)]
+  const claims = new Map([[B, { verdict: 'mine', name: 'Brian' }], [M, { verdict: 'not-mine', name: 'Miranda' }]])
+  const view = rp.multiplayerView(records, null, claims)
+  const linked = new Map([[M, { userId: 'user-miranda', name: 'Miranda' }]])
+
+  // Miranda (linked) is up: Looper caddies her ball, from her bag.
+  const mUp = rp.withLinkedPlayers({ ...view, upKey: M, turn: 'other' }, linked)
+  assert.equal(mUp.followKey, M)
+  assert.equal(mUp.players.find((p) => p.key === M).linkedUserId, 'user-miranda')
+  assert.equal(mUp.players.find((p) => p.key === G).linkedUserId, undefined, 'a guest stays a guest')
+  const followed = rp.followedView(mUp)
+  assert.equal(followed.turn, 'host')
+  assert.deepEqual([...followed.hostKeys], [M])
+  assert.deepEqual(rp.hostRecords(records, followed).map((r) => r.PlayerName), ['Miranda'], "her ball, not Brian's")
+
+  // A guest is up: nothing followed; the host's ball as before.
+  const gUp = rp.withLinkedPlayers({ ...view, upKey: G, turn: 'other' }, linked)
+  assert.equal(gUp.followKey, null)
+  assert.deepEqual(rp.hostRecords(records, rp.followedView(gUp)).map((r) => r.PlayerName), ['Brian'])
+  // The host is up: same.
+  const bUp = rp.withLinkedPlayers({ ...view, upKey: B, turn: 'host' }, linked)
+  assert.equal(bUp.followKey, null)
+  assert.deepEqual(rp.hostRecords(records, rp.followedView(bUp)).map((r) => r.PlayerName), ['Brian'])
+  // No links: the view is untouched.
+  assert.equal(rp.withLinkedPlayers(view, new Map()), view)
+  // A link made from a name alone (GSPro gave no id).
+  const byName = rp.withLinkedPlayers({ ...view, upKey: M }, new Map([['name:miranda', { userId: 'user-miranda', name: 'Miranda' }]]))
+  assert.equal(byName.followKey, M)
+
+  // Her shots are written to her account.
+  const archive = await server.ssrLoadModule('/src/lib/liveGsproRoundArchive.ts')
+  const shot = { key: 'k1', player: { key: M, name: 'Miranda' }, roundId: 360, holeNumber: 1, holeShot: 1, globalShotNumber: 1, shotId: 's1', courseKey: 'c', startingSurfaceRaw: 0, endingSurfaceRaw: 1, distanceToPinYds: 113.8, isHoled: false, isGimme: false, ballSpeedMph: 140, carryYards: 210, totalYards: 225, verticalLaunchAngleDegrees: 12, horizontalLaunchAngleDegrees: 1, totalSpinRpm: 3000, spinAxisDegrees: 2, backSpinRpm: 3000, sideSpinRpm: 100, gsproClubIndex: 1, rawMetrics: {} }
+  const archived = archive.archivedFromIncoming(shot, '2026-12-09T21:00:00Z', undefined)
+  const round = { id: 'r', roundId: 360, courseKey: 'c', firstObservedAt: 'x', lastObservedAt: 'x', shots: [{ ...archived, actualClub: '3H', clubSource: 'user', includeInAnalysis: true, attributedAt: 'x' }], schemaVersion: 1 }
+  const batches = archive.shotUploadBatches(round, 'user-miranda')
+  assert.equal(batches.flat()[0].user_id, 'user-miranda')
+  assert.equal(batches.flat()[0].actual_club, '3H', 'the club locked in for her')
+  console.log('linked players: ok')
+} finally {
+  await server.close()
+}

@@ -22,7 +22,8 @@ import {
 import { nativeWorldToHoleLocalYds } from '../courseGeometry/nativeRegistration'
 import { gsproOnlyCourseKey } from '../courseGeometry/gsproOnlyCourse'
 import { loadActiveLiveCaddieRound } from '../liveCaddie/roundRuntime'
-import { honorsOrder, hostRecords, multiplayerView, playerKeyOf, type MultiplayerView } from '../liveCaddie/roundPlayers'
+import { followedView, honorsOrder, hostRecords, multiplayerView, playerKeyOf, withLinkedPlayers, type MultiplayerView } from '../liveCaddie/roundPlayers'
+import { cachedLinkedPlayers } from '../cloud/playerLinks'
 import { logTurnUp, noteTurnLogText, teeUp, turnLogShots, turnLogVersion, type LogShot } from './gsproTurnLog'
 import { cachedPlayerClaims, GSPRO_PLAYER_EVENT } from '../lib/gsproPlayers'
 import { surfaceFromGsproRaw } from './gsproSurfaceCodes'
@@ -674,8 +675,9 @@ export const multiplayerForRound = (roundText: string): MultiplayerView | null =
   const roundId = asNumber(current?.RoundID)
     ?? asNumber([...records].sort((a, b) => recordSortValue(a) - recordSortValue(b)).at(-1)?.RoundID)
   const inRound = roundId == null ? records : records.filter((record) => asNumber(record.RoundID) === roundId)
-  const view = multiplayerView(inRound, current, cachedPlayerClaims(activeLocalUserId()))
-  return view ? withLogTurn(view, inRound, turnLogShots()) : view
+  const host = activeLocalUserId()
+  const view = multiplayerView(inRound, current, cachedPlayerClaims(host))
+  return view ? withLinkedPlayers(withLogTurn(view, inRound, turnLogShots()), cachedLinkedPlayers(host)) : view
 }
 
 /**
@@ -746,7 +748,9 @@ const buildSnapshot = async (
   logHoleIsFresh = true,
 ): Promise<BrowserGsproCourseSnapshot> => {
   const multiplayer = multiplayerForRound(roundText)
-  const snapshot = await buildBallSnapshot(roundText, logTail, selectedCourseId, logHoleIsFresh, multiplayer)
+  // A linked player who is up: their ball, as if they were the host (phase 2).
+  const snapshot = await buildBallSnapshot(roundText, logTail, selectedCourseId, logHoleIsFresh,
+    multiplayer ? followedView(multiplayer) : null)
   return multiplayer ? { ...snapshot, multiplayer } : snapshot
 }
 

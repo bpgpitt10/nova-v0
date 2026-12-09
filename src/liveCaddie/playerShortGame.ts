@@ -142,10 +142,11 @@ const SHOTS_READ = 1500
 let cached: { userId: string; at: number; fit: Promise<PlayerShortGame | null> } | null = null
 const CACHE_MS = 10 * 60 * 1000
 
-/** The signed-in player's short game, from their captured rounds. Null when signed out or offline. */
-export const loadPlayerShortGame = async (): Promise<PlayerShortGame | null> => {
+/** The signed-in player's short game, from their captured rounds. Null when signed out or offline.
+ * `userId`: a linked player's instead (multiplayer phase 2). */
+export const loadPlayerShortGame = async (userId?: string): Promise<PlayerShortGame | null> => {
   if (!isSupabaseConfigured()) return null
-  const user = await getCurrentLooperUser()
+  const user = userId ? { id: userId } : await getCurrentLooperUser()
   if (!user) return null
   if (cached && cached.userId === user.id && Date.now() - cached.at < CACHE_MS) return cached.fit
   const fit = (async () => {
