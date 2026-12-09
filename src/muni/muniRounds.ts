@@ -71,6 +71,10 @@ export type MuniShotRow = {
   total_yards?: number | null
   offline_yards?: number | null
   apex_feet?: number | null
+  /** Muni's flight on flat ground from a clean lie, no wind ("RAW CARRY" on its stats box). */
+  raw_carry_yards?: number | null
+  raw_offline_yards?: number | null
+  raw_apex_feet?: number | null
   start_x: number | null
   start_y: number | null
   start_z: number | null
@@ -343,6 +347,9 @@ export const muniRoundImports = (payload: MuniPayload): MuniRoundImport[] => {
           lmfSA: numOrNull(shot.spin_axis),
           offlineYards: numOrNull(shot.offline_yards),
           apexFeet: numOrNull(shot.apex_feet),
+          rawCarryYards: numOrNull(shot.raw_carry_yards),
+          rawOfflineYards: numOrNull(shot.raw_offline_yards),
+          rawApexFeet: numOrNull(shot.raw_apex_feet),
           clubSpeedMph: numOrNull(shot.club_speed),
           attackAngleDeg: numOrNull(shot.angle_of_attack),
           penaltyType: shot.penalty_type ?? null,

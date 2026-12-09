@@ -40,6 +40,8 @@ SHOT_COLUMNS = (
     "club_used", "ball_speed", "spin_axis", "total_spin", "hla", "vla", "back_spin", "side_spin",
     "club_speed", "angle_of_attack", "face_to_target", "dynamic_loft", "club_path",
     "carry_yards", "total_yards", "offline_yards", "apex_feet",
+    # Muni's "raw" flight: flat ground and a clean lie, no wind, as its stats box shows it.
+    "raw_carry_yards", "raw_offline_yards", "raw_apex_feet",
     "start_x", "start_y", "start_z", "end_x", "end_y", "end_z", "start_surface", "end_surface",
     "distance_to_pin", "distance_to_pin_after", "penalty_type", "taken_at", "ignored", "deleted_at",
 )

@@ -45,7 +45,7 @@ try {
     ],
     holes: [{ id: 'h1', round_id: 'r1', hole_number: 1, pin_x: pin.x + O, pin_y: pin.y + O, pin_z: pin.z }],
     shots: [
-      shot(1, 0, 0, 220 * yd, 5 * yd, 'tee', 'fairway', { club_used: 'DR', ball_speed: 140, vla: 12, total_spin: 2600, carry_yards: 205 }),
+      shot(1, 0, 0, 220 * yd, 5 * yd, 'tee', 'fairway', { club_used: 'DR', ball_speed: 140, vla: 12, total_spin: 2600, carry_yards: 205, raw_carry_yards: 211.5 }),
       shot(2, 220 * yd, 5 * yd, 294 * yd, 0, 'fairway', 'green', { club_used: 'GW', ball_speed: 80, carry_yards: 70 }),
       shot(3, 294 * yd, 0, 299.5 * yd, 0, 'green', 'green', { club_used: 'PT', is_putt: 1, ball_speed: 6, hla: -1.5 }),
       shot(4, 299.5 * yd, 0, pin.x, pin.y, 'green', 'green', { club_used: 'PT', is_putt: 1, is_auto: 1, distance_to_pin_after: null }),
@@ -70,6 +70,9 @@ try {
   assert.equal(drive.actual_club, 'Driver')
   assert.equal(drive.club_source, 'sim')
   assert.equal(drive.starting_surface_raw, 18)
+  // Muni's flat, clean-lie, calm carry rides along for the flight comparison.
+  assert.equal(drive.raw_metrics.rawCarryYards, 211.5)
+  assert.equal(wedge.raw_metrics.rawCarryYards, null)
   assert.equal(wedge.ending_surface_raw, 5)
   assert.equal(putt.raw_metrics.putt.startOffsetDeg, -1.5)
   assert.equal(awarded.raw_metrics.isHoled, true)
