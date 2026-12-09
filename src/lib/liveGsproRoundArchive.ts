@@ -26,6 +26,7 @@ import type { Club } from './bagConfig'
 import { loadSavedSessions } from './sessions'
 import { loadQuickBagPrior } from './quickBagStore'
 import {
+  armedClubFitsShot,
   clearArmedLiveClub,
   inferClubForGsproShot,
   loadArmedLiveClub,
@@ -335,7 +336,7 @@ export const startDistanceYds = (
   return finiteOrNull(previous?.distanceToPinYds)
 }
 
-const annotateNewShots = ({
+export const annotateNewShots = ({
   round,
   newShots,
   observedAt,
@@ -358,13 +359,24 @@ const annotateNewShots = ({
   const orderedNewKeys = new Set([...newShots].sort(shotOrder).map((shot) => shot.key))
   let mayConsumeArm = Boolean(usableArmed)
   let consumedArmedClub = false
+  let staleArm = false
   let changed = false
 
   const shots = round.shots.map((archived) => {
     if (!orderedNewKeys.has(archived.key)) return archived
     const raw = rawShotPayload(archived)
     const inference = inferClubForGsproShot(sessions, raw, observedAt, quickBag)
-    const shouldApplyArm = mayConsumeArm && usableArmed != null
+    // Only a shot from the spot the club was locked in on takes it (overnight fix, 9 Dec).
+    const fit = mayConsumeArm && usableArmed != null
+      ? armedClubFitsShot(usableArmed.spot, {
+        roundId: round.roundId, holeNumber: archived.holeNumber, holeShot: archived.holeShot,
+      })
+      : null
+    if (fit === 'stale') {
+      mayConsumeArm = false
+      staleArm = true
+    }
+    const shouldApplyArm = mayConsumeArm && usableArmed != null && fit === 'apply'
     if (shouldApplyArm) {
       mayConsumeArm = false
       consumedArmedClub = true
@@ -372,8 +384,9 @@ const annotateNewShots = ({
     // No club armed, live (not the companion backlog), not already attributed:
     // what Live Caddie had on screen when the shot was hit (20 Nov). The club
     // hit stays the inferred one; this only records "Looper said X".
+    // Nor from a lock that didn't fit: the card on screen was for that other spot too.
     const shown = !shouldApplyArm && allowArm && archived.recommendedClub == null
-      && archived.startingSurfaceRaw !== 5
+      && archived.startingSurfaceRaw !== 5 && (fit == null || fit === 'apply')
       ? shownRecommendationBefore(observedAt)
       : null
     // The chip or wedge card, whether or not a club was armed: what it expected this shot to do.
@@ -416,7 +429,7 @@ const annotateNewShots = ({
 
   const annotated = changed ? { ...round, shots } : round
   if (changed) replaceRoundInArchive(annotated)
-  if (consumedArmedClub) clearArmedLiveClub()
+  if (consumedArmedClub || staleArm) clearArmedLiveClub()
   return { round: annotated, changed, consumedArmedClub }
 }
 
