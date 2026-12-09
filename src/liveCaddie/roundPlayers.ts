@@ -330,3 +330,69 @@ export const upPlayerHintFor = (view: MultiplayerView): string | null => {
 /** The view the ball is built from: the followed linked player's, as if they were the host. */
 export const followedView = (view: MultiplayerView): MultiplayerView =>
   view.followKey ? { ...view, hostKeys: new Set([view.followKey]), turn: 'host' } : view
+
+/**
+ * The lineup set on Start a Round (roundLineup), laid over what GSPro's file shows. GSPro names nobody
+ * until they have hit, and tees off the round's first hole in the order its players were added: so
+ * until everyone has teed off, the first lineup player without a shot is up. After that the view is
+ * GSPro's own (the log decides turns). A file player the lineup doesn't know means the lineup is wrong:
+ * it is left out of it.
+ */
+export const withLineup = (
+  view: MultiplayerView | null,
+  records: readonly RecordLike[],
+  lineup: ReadonlyArray<Readonly<{ kind: 'you' | 'linked' | 'guest'; name: string; gsproPlayerId?: string }>>,
+  claims: PlayerClaims,
+): MultiplayerView | null => {
+  if (lineup.length < 2) return view
+  const mine = [...claims.entries()].filter(([, claim]) => claim.verdict === 'mine').map(([key]) => key)
+  const isMine = (key: string, name: string | null) => mine.includes(key) || (name != null && mine.includes(`name:${name.toLowerCase()}`))
+  // The file's players: the view's, or (one player or none so far) straight from the records.
+  let filePlayers: LivePlayer[]
+  if (view) filePlayers = view.players
+  else {
+    const seen = new Map<string, LivePlayer>()
+    records.forEach((record) => {
+      const key = playerKeyOf(record)
+      if (key.key === 'unknown') return
+      const hole = num(record.Hole)
+      const metres = num(record.DistanceToPin)
+      const prior = seen.get(key.key)
+      seen.set(key.key, {
+        key: key.key, name: key.name ?? prior?.name ?? null, host: isMine(key.key, key.name), up: false,
+        shots: (prior?.shots ?? 0) + 1,
+        lastHole: hole == null ? prior?.lastHole ?? null : hole + 1,
+        distanceYds: metres == null ? prior?.distanceYds ?? null : metres * YARDS_PER_METRE,
+      })
+    })
+    filePlayers = [...seen.values()]
+  }
+  const same = (a: string | null | undefined, b: string) => a != null && a.trim().toLowerCase() === b.trim().toLowerCase()
+  const used = new Set<string>()
+  const lined = lineup.map((entry): LivePlayer => {
+    const found = filePlayers.find((player) => !used.has(player.key) && (
+      entry.kind === 'you' ? player.host
+        : entry.kind === 'linked'
+          ? player.key === entry.gsproPlayerId || entry.gsproPlayerId === `name:${(player.name ?? '').toLowerCase()}` || same(player.name, entry.name)
+          : !player.host && same(player.name, entry.name)))
+    if (found) { used.add(found.key); return found }
+    const key = entry.kind === 'you' ? mine[0] ?? 'lineup:you'
+      : entry.kind === 'linked' ? entry.gsproPlayerId ?? `name:${entry.name.trim().toLowerCase()}`
+        : `name:${entry.name.trim().toLowerCase()}`
+    return { key, name: entry.kind === 'you' ? null : entry.name, host: entry.kind === 'you', up: false, shots: 0, lastHole: null, distanceYds: null }
+  })
+  if (filePlayers.some((player) => !used.has(player.key))) return view
+  const holes = new Set(records.map((record) => num(record.Hole)).filter((hole) => hole != null))
+  const teeing = holes.size <= 1 && lined.every((player) => player.shots <= 1) && lined.some((player) => player.shots === 0)
+  if (!teeing) return view
+  const up = lined.find((player) => player.shots === 0)!
+  const hostKeys = new Set([...(view?.hostKeys ?? mine), ...lined.filter((player) => player.host).map((player) => player.key)])
+  return {
+    players: lined.map((player) => ({ ...player, up: player.key === up.key })),
+    hostKeys,
+    turn: up.host ? 'host' : 'other',
+    upKey: up.key,
+    askWhichPlayer: false,
+    turnSource: 'log',
+  }
+}

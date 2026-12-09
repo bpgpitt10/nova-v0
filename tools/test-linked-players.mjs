@@ -54,6 +54,40 @@ try {
   assert.equal(links.linkedPlayerFor(byNameMap, { key: M, name: 'Miranda ' }).userId, 'user-miranda')
   assert.equal(links.linkedPlayerFor(byNameMap, { key: G, name: 'Guest' }), null)
 
+  // The lineup from Start a Round settles the first tee (GSPro names nobody until they have hit).
+  const lineup = [
+    { kind: 'linked', name: 'Miranda', gsproPlayerId: M },
+    { kind: 'you', name: 'You' },
+    { kind: 'guest', name: 'Guest' },
+  ]
+  const t0 = rp.withLineup(null, [], lineup, claims)
+  assert.deepEqual(t0.players.map((p) => p.name ?? 'you'), ['Miranda', 'you', 'Guest'])
+  assert.equal(t0.upKey, M, 'nobody has hit: the first in the lineup')
+  assert.equal(rp.withLinkedPlayers(t0, linked).followKey, M, "her pick, before she's hit a shot")
+  const r1 = [rec(M, 'Miranda', 0, 1, 104.1)]
+  const t1 = rp.withLineup(rp.multiplayerView(r1, null, claims), r1, lineup, claims)
+  assert.equal(t1.turn, 'host', 'Miranda teed off: you are next')
+  assert.equal(t1.upKey, B)
+  const r2 = [...r1, rec(B, 'Brian', 0, 1, 94.2)]
+  const t2 = rp.withLineup(rp.multiplayerView(r2, null, claims), r2, lineup, claims)
+  assert.equal(t2.upKey, 'name:guest')
+  assert.equal(t2.turn, 'other')
+  // Everyone has teed off: GSPro's own view (the log) from here.
+  const v3 = rp.multiplayerView(records, null, claims)
+  assert.equal(rp.withLineup(v3, records, lineup, claims), v3)
+  // Someone in GSPro the lineup doesn't know: the lineup is left out.
+  const stray = [rec('a1b2c3d4-0000-4000-8000-0000000000ff', 'Nada', 0, 1, 99)]
+  assert.equal(rp.withLineup(null, stray, lineup, claims), null)
+  // A solo lineup changes nothing.
+  assert.equal(rp.withLineup(null, [], [{ kind: 'you', name: 'You' }], claims), null)
+  const lu = await server.ssrLoadModule('/src/liveCaddie/roundLineup.ts')
+  lu.saveLineup(lineup, 1000)
+  assert.equal(lu.currentLineup(2000).length, 3)
+  assert.equal(lu.currentLineup(1000 + 9 * 3600 * 1000).length, 0, 'not for tomorrow')
+  lu.endLineup()
+  assert.equal(lu.currentLineup(2000).length, 0, 'the round ended')
+  assert.equal(lu.lastLineup().length, 3, 'offered again next time')
+
   // Her shots are written to her account.
   const archive = await server.ssrLoadModule('/src/lib/liveGsproRoundArchive.ts')
   const shot = { key: 'k1', player: { key: M, name: 'Miranda' }, roundId: 360, holeNumber: 1, holeShot: 1, globalShotNumber: 1, shotId: 's1', courseKey: 'c', startingSurfaceRaw: 0, endingSurfaceRaw: 1, distanceToPinYds: 113.8, isHoled: false, isGimme: false, ballSpeedMph: 140, carryYards: 210, totalYards: 225, verticalLaunchAngleDegrees: 12, horizontalLaunchAngleDegrees: 1, totalSpinRpm: 3000, spinAxisDegrees: 2, backSpinRpm: 3000, sideSpinRpm: 100, gsproClubIndex: 1, rawMetrics: {} }

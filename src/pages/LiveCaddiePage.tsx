@@ -80,7 +80,7 @@ import {
 import { fairwayRollModelOn } from '../liveCaddie/roundConditions'
 import { loadPlayerShortGame, type PlayerShortGame } from '../liveCaddie/playerShortGame'
 import { usePlayerKit } from '../liveCaddie/playerKit'
-import AddPlayerPanel from '../components/AddPlayerPanel'
+import { endLineup } from '../liveCaddie/roundLineup'
 import { loadPlayerLinks } from '../cloud/playerLinks'
 import { setCaddiedPlayerKey } from '../lib/liveClubAttribution'
 import { useGsproRoundConditions } from '../liveCaddie/useGsproRoundConditions'
@@ -446,6 +446,7 @@ export default function LiveCaddiePage() {
   }, [confirmEndRound])
   const endRound = () => {
     clearActiveLiveCaddieRound()
+    endLineup()
     window.location.assign('/rounds')
   }
   const lastCaptureRoundIdRef = useRef(captureRoundId)
@@ -2869,11 +2870,6 @@ export default function LiveCaddiePage() {
     H: holeNumber,
   })
 
-  // Add a player (multiplayer phase 2): a code for their phone. Offers the round's other GSPro players.
-  const [addPlayerOpen, setAddPlayerOpen] = useState(false)
-  const addablePlayers = useMemo(() => (roundPlayers?.players ?? [])
-    .filter((player) => !player.host && player.key !== 'unknown')
-    .map((player) => ({ id: player.key, name: player.name ?? 'Player' })), [roundPlayers])
   // Players and whose turn: on the shot card and on the putt card alike (Brian, 9 Dec: the putt card
   // showed his putt while Miranda was up in the sand).
   const turnUi = (
@@ -2881,9 +2877,6 @@ export default function LiveCaddiePage() {
       {multiplayer ? (
         <PlayersStack players={turnPlayers} upId={askWhichPlayer ? null : upPlayer?.id ?? null} ask={askWhichPlayer}
           onPick={(id) => (askWhichPlayer ? void claimRoundPlayer(id) : setUpOverride({ id, turnKey }))} />
-      ) : null}
-      {multiplayer && roundPlayers ? (
-        <button type="button" className="live-add-player" onClick={() => setAddPlayerOpen(true)}>+ Add a player</button>
       ) : null}
       {/* A linked player is up: this pick is from their bag, and their shot goes to their account. */}
       {followedLinkedId && upPlayer?.kind === 'linked' ? (
@@ -3109,10 +3102,9 @@ export default function LiveCaddiePage() {
           <div className="live-support-line" data-players-line>
             <span>Players</span>
             <code>{roundPlayers ? roundPlayers.players.map((player) => `${player.name ?? '?'}${player.host ? ' (you)' : player.linkedUserId ? ' (linked)' : ''}`).join(', ') : 'solo'}</code>
-            <button type="button" onClick={() => setAddPlayerOpen(true)}>Add a player</button>
           </div>
         ) : null}
-        {addPlayerOpen ? <AddPlayerPanel roundPlayers={addablePlayers} onClose={() => setAddPlayerOpen(false)} /> : null}
+
         {showDiagnostics && voiceSupported && voiceEnabled ? (
           <div className="live-support-line" data-voice-line>
             <span>Voice</span>

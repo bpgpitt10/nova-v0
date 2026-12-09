@@ -7,7 +7,6 @@ import {
   type LinkCodeView,
   type PlayerLink,
 } from '../cloud/playerLinks'
-import AddPlayerPanel from '../components/AddPlayerPanel'
 import './LinkPlayerPage.css'
 
 /**
@@ -20,7 +19,7 @@ export default function LinkPlayerPage({ code }: Readonly<{ code: string | null 
   const [choice, setChoice] = useState<string | null>(null)
   // Their GSPro name, typed: for a player who hasn't hit in the host's round yet (or no round is on).
   const [typedName, setTypedName] = useState('')
-  const [addOpen, setAddOpen] = useState(false)
+
   const [state, setState] = useState<'idle' | 'saving' | 'done' | 'declined'>('idle')
   const [error, setError] = useState<string | null>(null)
   const [links, setLinks] = useState<PlayerLink[] | null>(null)
@@ -115,9 +114,7 @@ export default function LinkPlayerPage({ code }: Readonly<{ code: string | null 
         <h2>Players</h2>
         {links == null ? <p>Loading…</p> : null}
         {links && playingOn.length === 0 && onMySim.length === 0 ? <p>Nobody yet.</p> : null}
-        <p className="link-player__small">On your sim&apos;s computer, add each Looper player once. They stay added for every round on your account.</p>
-        <button type="button" className="link-player__add" onClick={() => setAddOpen(true)}>Add a player to my sim</button>
-        {addOpen ? <AddPlayerPanel roundPlayers={[]} onClose={() => { setAddOpen(false); refreshLinks() }} /> : null}
+        <p className="link-player__small">Players are added on Start a Round, on the sim&apos;s computer. They stay added for every round there.</p>
         {playingOn.length > 0 ? (
           <>
             <span className="link-player__label">Sims you play on</span>
