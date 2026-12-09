@@ -86,13 +86,9 @@
   bottom: 0;
   left: 0;
   z-index: 5;
-  width: 8px;
+  width: 24px;
   background: var(--turn-color);
   pointer-events: none;
-}
-
-.live-caddie-shell.multiplayer .live-club-strip-card {
-  border-color: var(--turn-color) !important;
 }
 
 .live-caddie-shell.multiplayer .live-club-strip button.recommended {
@@ -104,8 +100,56 @@
   background: color-mix(in srgb, var(--turn-color) 18%, transparent) !important;
 }
 
-.live-caddie-shell.multiplayer.guest-up .live-club-strip button {
-  opacity: 0.45;
+/* Someone else is up at your sim (Brian, 9 Dec): only the players' pills show. Your next shot is
+   worked out behind it and comes back the moment it's your turn. */
+.live-caddie-shell.guest-up .live-club-strip button {
+  visibility: hidden;
+}
+
+.live-caddie-shell.guest-up .live-decision-card {
+  position: relative;
+}
+
+.live-caddie-shell.guest-up .live-decision-card > :not(.live-players-stack):not(.live-turn-screen) {
+  visibility: hidden;
+}
+
+.live-turn-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  pointer-events: none;
+}
+
+.live-turn-screen > * {
+  pointer-events: auto;
+}
+
+.live-turn-screen__pill {
+  padding: 16px 30px;
+  border-radius: 999px;
+  background: #8e9b90;
+  color: #0e1710;
+  font: 700 28px/1 Inter, system-ui, sans-serif;
+}
+
+.live-turn-screen__note {
+  color: #cfd8cd;
+  font: 500 22px/1.2 Inter, system-ui, sans-serif;
+}
+
+.live-turn-screen .live-turn-me {
+  border: 0;
+  background: none;
+  color: #8e9b90;
+  font: 500 14px/1 Inter, system-ui, sans-serif;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 /* "Which one is you?": every name a button of the same size until one is picked. */

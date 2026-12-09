@@ -1043,7 +1043,10 @@ export default function LiveCaddiePage() {
     ? colorPlayers(roundPlayers.players.map((player) => ({ id: player.key, name: player.name ?? 'Player', kind: player.host ? 'you' as const : 'guest' as const })))
     : demoPlayers, [roundPlayers, demoPlayers])
   // A tap on a player says it's their turn, until GSPro's turn moves on.
-  const turnKey = `${holeNumber}|${roundPlayers?.upKey ?? '-'}|${liveSnapshot?.latestShotKey ?? '-'}`
+  // Any shot by anyone moves the turn on, so a tap or a box read never outlives the shot after it
+  // (Brian, 9 Dec: it stayed on Miranda after her tee shot).
+  const roundShotCount = roundPlayers?.players.reduce((sum, player) => sum + player.shots, 0) ?? 0
+  const turnKey = `${holeNumber}|${roundPlayers?.upKey ?? '-'}|${liveSnapshot?.latestShotKey ?? '-'}|${roundShotCount}`
   const [upOverride, setUpOverride] = useState<{ id: string; turnKey: string } | null>(null)
   const multiplayer = roundPlayers != null || turnPlayers.length > 1
   const hostPlayer = turnPlayers.find((player) => player.kind === 'you') ?? null
@@ -1052,8 +1055,8 @@ export default function LiveCaddiePage() {
   // (Brian, 9 Dec: Miranda on the tee while Looper showed his shot 2). A fresh box read, taken after
   // the latest shot landed, settles whose turn it is.
   const lastShotSeen = useRef<{ key: string | null; at: number }>({ key: null, at: 0 })
-  if (lastShotSeen.current.key !== (liveSnapshot?.latestShotKey ?? null)) {
-    lastShotSeen.current = { key: liveSnapshot?.latestShotKey ?? null, at: Date.now() }
+  if (lastShotSeen.current.key !== turnKey) {
+    lastShotSeen.current = { key: turnKey, at: Date.now() }
   }
   const boxRead = nativeObservations?.ocr?.hud
   const boxAt = Date.parse(nativeObservations?.observedAt ?? '')
@@ -1068,6 +1071,7 @@ export default function LiveCaddiePage() {
   const boxUpKey = boxTurn?.kind === 'player' ? boxTurn.key
     : roundPlayers?.turn === 'unknown' ? honorsUp(roundPlayers, holeNumber) : null
   const [boxMeKey, setBoxMeKey] = useState<string | null>(null)
+  const [, setTurnClock] = useState(0)
   const boxSaysNotYou = boxTurn?.kind === 'not-you' && boxMeKey !== turnKey
   const upPlayerId = upOverride?.turnKey === turnKey ? upOverride.id
     : boxUpKey ?? (roundPlayers ? (roundPlayers.turn === 'unknown' ? hostPlayer?.id ?? roundPlayers.upKey : roundPlayers.upKey)
@@ -1075,6 +1079,12 @@ export default function LiveCaddiePage() {
   const upPlayer = multiplayer
     ? turnPlayers.find((player) => player.id === upPlayerId) ?? (roundPlayers ? null : turnPlayers[0])
     : null
+  // Right after any shot with others in the round, whose turn it is waits for the player box (Brian,
+  // 9 Dec: "worked the shot out first, then found Miranda; that's backwards"). The box is read a few
+  // seconds after the ball lands (below); until then the card says it's checking and Auto Aim waits.
+  const turnPending = roundPlayers != null && boxYds == null && upOverride?.turnKey !== turnKey
+    && lastShotSeen.current.at > 0 && Date.now() - lastShotSeen.current.at < 25_000
+    && roundPlayers.turn === 'unknown' && honorsUp(roundPlayers, holeNumber) == null
   const someoneElseUp = (upPlayer != null && upPlayer.kind === 'guest') || (boxSaysNotYou && upPlayer?.kind !== 'guest')
   // Who to name on the waiting line when the box says it isn't you but not who (one other player: them).
   const waitingName = upPlayer?.kind === 'guest' ? upPlayer.name
@@ -1108,8 +1118,17 @@ export default function LiveCaddiePage() {
   // With others in the round and GSPro not saying whose turn it is (a tee, if its next shot has no
   // name), a click could move someone else's aim: Auto Aim waits until you tap your name.
   const turnUncertainRef = useRef(false)
-  turnUncertainRef.current = roundPlayers != null && roundPlayers.turn === 'unknown' && boxUpKey == null
-    && !(upOverride?.turnKey === turnKey && upOverride.id === hostPlayer?.id)
+  turnUncertainRef.current = turnPending || (roundPlayers != null && roundPlayers.turn === 'unknown' && boxUpKey == null
+    && !(upOverride?.turnKey === turnKey && upOverride.id === hostPlayer?.id))
+  // Read the player box soon after any shot, not on the 16 s cycle: about when GSPro has moved on.
+  useEffect(() => {
+    if (!roundPlayers) return
+    const reads = [4_500, 9_000, 15_000].map((ms) => window.setTimeout(() => nativeVisualRef.current?.refreshNow(), ms))
+    // And look again when the wait runs out, so the card doesn't sit on "checking".
+    const done = window.setTimeout(() => setTurnClock((value) => value + 1), 25_500)
+    return () => { reads.forEach((id) => window.clearTimeout(id)); window.clearTimeout(done) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turnKey])
   const provisionalTeeRadiusYds = liveMatchesHole && liveSnapshot?.teePlacement === 'provisional'
     && liveSnapshot.nextShotNumber === 1
     ? measuredPreShotTee?.uncertaintyYds ?? liveSnapshot.teeUncertaintyYds ?? 50
@@ -2852,7 +2871,7 @@ export default function LiveCaddiePage() {
         </LooperNoticeModal>
       ) : null}
       <div
-        className={`live-caddie-shell${upPlayer ? ' multiplayer' : ''}${upPlayer?.kind === 'guest' ? ' guest-up' : ''}`}
+        className={`live-caddie-shell${upPlayer ? ' multiplayer' : ''}${someoneElseUp || turnPending ? ' guest-up' : ''}`}
         style={upPlayer ? { '--turn-color': upPlayer.color } as CSSProperties : undefined}
       >
         <header className="live-caddie-header">
@@ -3306,15 +3325,6 @@ export default function LiveCaddiePage() {
                   style={upPlayer ? { '--players-stack-space': `${playersStackHeight(turnPlayers.length)}px` } as CSSProperties : undefined}
                 >
                   <div className={`live-decision-label-row${!inTrees && !chipLab && !evaluationPending && !isShotStrategy && !spatialPositionProvisional && !isAlternateClub ? ' is-plain' : ''}`}>
-                    {someoneElseUp ? (
-                      <p className="live-turn-wait" role="status">
-                        <b>{waitingName}</b> is up. Your next shot is ready below.
-                        {' '}<button type="button" className="live-turn-me" onClick={() => {
-                          if (upPlayer?.kind === 'guest') void claimRoundPlayer(upPlayer.id)
-                          else setBoxMeKey(turnKey)
-                        }}>That&apos;s me</button>
-                      </p>
-                    ) : null}
                     {/* The view switch sits on the card, above the club, where the eye already is, and is a
                         two-part toggle so it reads as something to press (Brian, 7 Dec). */}
                     {!isShotStrategy ? (
@@ -3358,6 +3368,20 @@ export default function LiveCaddiePage() {
                   {multiplayer ? (
                     <PlayersStack players={turnPlayers} upId={askWhichPlayer ? null : upPlayer?.id ?? null} ask={askWhichPlayer}
                       onPick={(id) => (askWhichPlayer ? void claimRoundPlayer(id) : setUpOverride({ id, turnKey }))} />
+                  ) : null}
+                  {/* Someone else is up at your sim: just their name. Your next shot is worked out behind it
+                      and shows the moment it's your turn (Brian, 9 Dec). */}
+                  {someoneElseUp || turnPending ? (
+                    <div className="live-turn-screen" role="status">
+                      {turnPending && !someoneElseUp
+                        ? <span className="live-turn-screen__note">Checking whose turn&hellip;</span>
+                        : multiplayer ? null : <span className="live-turn-screen__pill">{waitingName} is up</span>}
+                      <button type="button" className="live-turn-me" onClick={() => {
+                        if (upPlayer?.kind === 'guest' && askWhichPlayer) void claimRoundPlayer(upPlayer.id)
+                        else if (hostPlayer) setUpOverride({ id: hostPlayer.id, turnKey })
+                        else setBoxMeKey(turnKey)
+                      }}>It&apos;s me</button>
+                    </div>
                   ) : null}
 
                   {/* Around the green the chip options take the shot card's place; the map and the club rail stay. */}
