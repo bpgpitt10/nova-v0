@@ -5,7 +5,7 @@ import { createServer } from 'vite'
 
 const server = await createServer({ appType: 'custom', logLevel: 'silent', server: { middlewareMode: true } })
 try {
-  const { multiplayerView, currentShotPlayer, hostRecords, playerKeyOf, turnFromPlayerBox } = await server.ssrLoadModule('/src/liveCaddie/roundPlayers.ts')
+  const { multiplayerView, currentShotPlayer, hostRecords, playerKeyOf, turnFromPlayerBox, honorsUp } = await server.ssrLoadModule('/src/liveCaddie/roundPlayers.ts')
 
   const BRIAN = 'a1b2c3d4-0000-4000-8000-000000000001'
   const MIKE = 'a1b2c3d4-0000-4000-8000-000000000002'
@@ -167,6 +167,34 @@ try {
     // Two balls the same distance out: the box can't tell them apart.
     const tied = [brianTee, shot(M, 'Miranda', 0, 1, 1, tee, pos(0, 160), { DistanceToPin: yd(162.5) })]
     assert.equal(turnFromPlayerBox(multiplayerView(tied, null, claims), 163, 1, 163.6), null)
+
+    // Honors on the next tee (Brian, 9 Dec): lowest score on the hole before goes first; a tie keeps
+    // the order from that tee, back to the first tee, where it's who hit first. The file is in hit order.
+    const hole = (who, name, h, strokes, holedLast = true) => Array.from({ length: strokes }, (_, i) =>
+      shot(who, name, h, i + 1, 0, tee, pos(0, 100), { DistanceToPin: i === strokes - 1 && holedLast ? 0 : 50 }))
+    const P = 'a1b2c3d4-0000-4000-8000-000000000004'
+    // Hole 1: Brian tees first, both make 5. Hole 2 tee: Brian keeps honors.
+    let file = [hole(BRIAN, 'Brian', 0, 5)[0], hole(M, 'Miranda', 0, 5)[0], ...hole(BRIAN, 'Brian', 0, 5).slice(1), ...hole(M, 'Miranda', 0, 5).slice(1)]
+    assert.equal(honorsUp(multiplayerView(file, null, claims), 2), BRIAN)
+    // Miranda wins hole 1 instead (4 to 5): she's first on 2.
+    file = [hole(BRIAN, 'Brian', 0, 5)[0], hole(M, 'Miranda', 0, 4)[0], ...hole(BRIAN, 'Brian', 0, 5).slice(1), ...hole(M, 'Miranda', 0, 4).slice(1)]
+    assert.equal(honorsUp(multiplayerView(file, null, claims), 2), M)
+    // She ties hole 2 (5 each): she keeps honors on 3.
+    file = [...file, hole(M, 'Miranda', 1, 5)[0], hole(BRIAN, 'Brian', 1, 5)[0], ...hole(M, 'Miranda', 1, 5).slice(1), ...hole(BRIAN, 'Brian', 1, 5).slice(1)]
+    assert.equal(honorsUp(multiplayerView(file, null, claims), 3), M)
+    // Someone already teed off on this hole, or someone still putting on the last: not honors' call.
+    assert.equal(honorsUp(multiplayerView([...file, hole(M, 'Miranda', 2, 1, false)[0]], null, claims), 3), null)
+    assert.equal(honorsUp(multiplayerView([...file.slice(0, -1)], null, claims), 3), null, 'Brian not holed out on 2')
+    // Three players: two tie for lowest, the one who teed first on the hole before goes first.
+    const three = [
+      hole(P, 'Pat', 0, 4)[0], hole(BRIAN, 'Brian', 0, 4)[0], hole(M, 'Miranda', 0, 3)[0],
+      ...hole(P, 'Pat', 0, 4).slice(1), ...hole(BRIAN, 'Brian', 0, 4).slice(1), ...hole(M, 'Miranda', 0, 3).slice(1),
+    ]
+    assert.equal(honorsUp(multiplayerView(three, null, claims), 2), M)
+    const tie3 = three.map((r) => (r.PlayerName === 'Miranda' ? r : r))
+    tie3.push(shot(M, 'Miranda', 0, 4, 0, tee, pos(0, 100), { DistanceToPin: 0 }))
+    tie3.forEach((r) => { if (r.PlayerName === 'Miranda' && r.HoleShot === 3) r.DistanceToPin = 50 })
+    assert.equal(honorsUp(multiplayerView(tie3, null, claims), 2), P, 'all on 4: Pat teed first on 1')
   }
 
   console.log('multiplayer turn ok')

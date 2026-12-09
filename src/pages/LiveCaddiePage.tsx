@@ -135,7 +135,7 @@ import PlayersStack from '../components/PlayersStack'
 import { getCurrentLooperUser } from '../cloud/supabaseClient'
 import { GSPRO_PLAYER_EVENT, loadPlayerClaims, savePlayerVerdicts } from '../lib/gsproPlayers'
 import { colorPlayers, demoPlayerCount, demoTurnPlayers, playersStackHeight } from '../liveCaddie/turnPlayers'
-import { turnFromPlayerBox } from '../liveCaddie/roundPlayers'
+import { honorsUp, turnFromPlayerBox } from '../liveCaddie/roundPlayers'
 import PuttReadCard from '../components/PuttReadCard'
 import { slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
 import ChipOptionsCard, { type ChipAimState } from '../components/ChipOptionsCard'
@@ -1063,7 +1063,10 @@ export default function LiveCaddiePage() {
     ? boxRead.distanceToPinYds : null
   const ownBallYds = liveMatchesHole && liveSnapshot?.nextShotNumber !== 1 ? liveSnapshot?.distanceToPinYds ?? null : null
   const boxTurn = boxYds != null ? turnFromPlayerBox(roundPlayers, boxYds, holeNumber, ownBallYds) : null
-  const boxUpKey = boxTurn?.kind === 'player' ? boxTurn.key : null
+  // Everyone on the same tee, nobody hit yet: the box's distance is the same for all, so honors says
+  // who's first (lowest score on the hole before; a tie keeps the order from that tee). Brian, 9 Dec.
+  const boxUpKey = boxTurn?.kind === 'player' ? boxTurn.key
+    : roundPlayers?.turn === 'unknown' ? honorsUp(roundPlayers, holeNumber) : null
   const [boxMeKey, setBoxMeKey] = useState<string | null>(null)
   const boxSaysNotYou = boxTurn?.kind === 'not-you' && boxMeKey !== turnKey
   const upPlayerId = upOverride?.turnKey === turnKey ? upOverride.id

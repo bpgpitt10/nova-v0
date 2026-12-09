@@ -65,6 +65,10 @@ export type LivePlayer = Readonly<{
   /** The hole of their latest shot (from 1, as Live Caddie counts), and yards to the pin after it (null before their first shot). */
   lastHole?: number | null
   distanceYds?: number | null
+  /** Strokes on each hole they've finished (holes from 1), for honors on the next tee. */
+  holeScores?: Readonly<Record<number, number>>
+  /** Where their tee shot on each hole sits in the round file (the file is in the order shots were hit). */
+  teeOrder?: Readonly<Record<number, number>>
 }>
 
 export type MultiplayerView = Readonly<{
@@ -115,6 +119,36 @@ export const multiplayerView = (
   const counts = new Map<string, { key: RoundPlayerKey; shots: number }>()
   // Each player's latest shot (GSPro counts each player's own shots): its hole and where it finished.
   const latest = new Map<string, { order: number; hole: number | null; yds: number | null }>()
+  const byHole = new Map<string, Map<number, { strokes: number; holed: boolean; tee: number | null }>>()
+  records.forEach((record, index) => {
+    const key = playerKeyOf(record).key
+    const hole0 = num(record.Hole)
+    const holeShot = num(record.HoleShot)
+    if (key === 'unknown' || hole0 == null || holeShot == null) return
+    const holes = byHole.get(key) ?? new Map()
+    const entry = holes.get(hole0 + 1) ?? { strokes: 0, holed: false, tee: null }
+    if (holeShot >= entry.strokes) {
+      entry.strokes = holeShot
+      const metres = num(record.DistanceToPin)
+      entry.holed = metres != null && metres < 0.3
+    }
+    if (holeShot === 1 && entry.tee == null) entry.tee = index
+    holes.set(hole0 + 1, entry)
+    byHole.set(key, holes)
+  })
+  const finishedScores = (key: string): Record<number, number> => {
+    const holes = byHole.get(key)
+    if (!holes) return {}
+    const last = Math.max(...holes.keys())
+    const out: Record<number, number> = {}
+    holes.forEach((entry, hole) => { if (hole < last || entry.holed) out[hole] = entry.strokes })
+    return out
+  }
+  const teeOrderOf = (key: string): Record<number, number> => {
+    const out: Record<number, number> = {}
+    byHole.get(key)?.forEach((entry, hole) => { if (entry.tee != null) out[hole] = entry.tee })
+    return out
+  }
   for (const record of records) {
     const key = playerKeyOf(record)
     if (key.key === 'unknown') continue
@@ -170,6 +204,7 @@ export const multiplayerView = (
     players: roundPlayers.map((player) => ({
       key: player.key, name: player.name, shots: player.shots, host: hostKeys.has(player.key), up: player.key === upKey,
       lastHole: latest.get(player.key)?.hole ?? null, distanceYds: latest.get(player.key)?.yds ?? null,
+      holeScores: finishedScores(player.key), teeOrder: teeOrderOf(player.key),
     })),
     hostKeys,
     turn,
@@ -213,4 +248,34 @@ export const turnFromPlayerBox = (
   if (onTee.length === 1 && onHole.every((player) => boxYds > player.distanceYds! + 3)) return { kind: 'player', key: onTee[0].key }
   if (ownYds != null && !sameYards(boxYds, ownYds)) return { kind: 'not-you' }
   return null
+}
+
+/**
+ * Who tees off first on `holeNumber`, by honors (Brian, 9 Dec): the lowest score on the hole before
+ * goes first; a tie keeps the order they teed off in on that hole, back to the first tee, where the
+ * order is who hit first. Only when every player has finished the hole before and nobody has teed off
+ * on this one yet (then all balls sit on the same tee and the player box's distance can't tell them
+ * apart). After that GSPro's "farthest away goes next" is read from the player box. Null when it
+ * can't say.
+ */
+export const honorsUp = (view: MultiplayerView | null, holeNumber: number): string | null => {
+  if (!view || view.players.length < 2) return null
+  const players = view.players
+  if (players.some((player) => player.teeOrder?.[holeNumber] != null)) return null
+  if (holeNumber > 1 && players.some((player) => player.holeScores?.[holeNumber - 1] == null)) return null
+  const orderOn = (hole: number): string[] => {
+    if (hole <= 1) {
+      const teed = players.filter((player) => player.teeOrder?.[1] != null)
+      if (teed.length !== players.length) return []
+      return [...teed].sort((a, b) => a.teeOrder![1] - b.teeOrder![1]).map((player) => player.key)
+    }
+    if (players.some((player) => player.holeScores?.[hole - 1] == null)) return []
+    const before = orderOn(hole - 1)
+    if (before.length !== players.length) return []
+    return [...players]
+      .sort((a, b) => a.holeScores![hole - 1] - b.holeScores![hole - 1] || before.indexOf(a.key) - before.indexOf(b.key))
+      .map((player) => player.key)
+  }
+  if (holeNumber <= 1) return null
+  return orderOn(holeNumber)[0] ?? null
 }
