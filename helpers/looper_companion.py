@@ -309,9 +309,12 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
                 if sim == "muni":
                     # EXPERIMENTAL Muni Golf: Looper's hole yards (right, forward), Muni's minimap.
                     import muni_aim
+                    import muni_screen
+                    game = muni_screen.muni_game_window()
+                    hwnd = game.get("hwnd") if game else None
                     result = muni_aim.aim_click(
                         ball_yds=ball, pin_yds=pin, target_yds=target, shot_key=shot_key,
-                        find_window=lambda: native.find_gspro_window("munigolf", prefer_largest=True),
+                        find_window=lambda: muni_screen.window_by_hwnd(hwnd),
                         capture=minimap_pipeline.capture_native_bgr,
                         click=native_click.execute_prepared_click,
                     )

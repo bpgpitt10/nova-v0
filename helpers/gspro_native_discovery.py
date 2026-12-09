@@ -172,7 +172,7 @@ def ensure_per_monitor_dpi_awareness() -> bool:
     except (AttributeError, OSError, ValueError):
         return False
 
-def find_gspro_window(process_prefix: str = "gspro", prefer_largest: bool = False) -> dict:
+def find_gspro_window(process_prefix: str = "gspro", prefer_largest: bool = False, all_windows: bool = False) -> dict:
     """Query top-level HWNDs, tie each to an actual process executable.
 
     `process_prefix` is the executable's name start: GSPro by default; "munigolf" finds Muni Golf's
@@ -199,6 +199,7 @@ def find_gspro_window(process_prefix: str = "gspro", prefer_largest: bool = Fals
 
     process_paths: dict[int, str | None] = {}
     candidates: dict[int, dict] = {}
+    windows: list[dict] = []
     callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
     @callback_type
@@ -245,6 +246,7 @@ def find_gspro_window(process_prefix: str = "gspro", prefer_largest: bool = Fals
                 "width": width, "height": height,
             },
         }
+        windows.append(dict(current))
         prior = candidates.get(pid.value)
         priority = (
             (2 if process_prefix in title.value.lower().replace(" ", "") else 0)
@@ -261,6 +263,11 @@ def find_gspro_window(process_prefix: str = "gspro", prefer_largest: bool = Fals
     user32.EnumWindows.restype = wintypes.BOOL
     user32.EnumWindows(on_window, 0)
 
+    if all_windows:
+        # Every matching window, biggest unminimized first (Muni runs a launcher, the game and a data
+        # screen: the caller finds the game by what is on it).
+        found = sorted(windows, key=lambda c: (not c["minimized"], c["bounds"]["width"] * c["bounds"]["height"]), reverse=True)
+        return {"status": "connected" if found else "waiting", "windows": [{**c, "status": "connected"} for c in found]}
     if not candidates:
         return {"status": "waiting", "reason": "gspro_window_not_found"}
     if len(candidates) != 1 and not prefer_largest:

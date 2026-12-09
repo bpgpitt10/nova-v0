@@ -442,17 +442,62 @@ def _words(picture: np.ndarray) -> list[tuple[str, int, int, int, int]]:
             Path(path).unlink(missing_ok=True)
 
 
-def read_muni_screen(*, wind: bool = True) -> dict[str, Any]:
-    """Status: ok, not-running, or unavailable (minimized, covered by nothing readable, not Windows)."""
+# Muni runs up to three windows: its launcher, the game and a second data screen (Brian, 8 Dec). The
+# game is the one with Muni's lie box or minimap on it; once found it is remembered while it's open.
+_GAME_HWND: int | None = None
+
+
+def muni_windows() -> list[dict]:
     import gspro_native_discovery as native
+    found = native.find_gspro_window("munigolf", all_windows=True)
+    return [w for w in found.get("windows", []) if not w.get("minimized")]
+
+
+def window_by_hwnd(hwnd: int | None) -> dict:
+    match = next((w for w in muni_windows() if w.get("hwnd") == hwnd), None)
+    return match or {"status": "waiting", "reason": "muni_window_gone"}
+
+
+def capture_window(window: dict) -> np.ndarray | None:
     import gspro_window_capture as capture
-    window = native.find_gspro_window("munigolf", prefer_largest=True)
-    if window.get("status") != "connected":
-        return {"status": "not-running"}
     report = capture.probe_gspro_capture(window, keep_pixels=True)
     raw = report.get("_private_bgra")
     width, height = int(report.get("windowWidth") or 0), int(report.get("windowHeight") or 0)
     if report.get("status") != "captured" or not isinstance(raw, bytes) or len(raw) != width * height * 4:
-        return {"status": "unavailable", "reason": str(report.get("reason") or report.get("status"))}
-    frame = np.frombuffer(raw, dtype=np.uint8).reshape(height, width, 4)[:, :, :3]
+        return None
+    return np.frombuffer(raw, dtype=np.uint8).reshape(height, width, 4)[:, :, :3]
+
+
+def looks_like_game(frame: np.ndarray, words: Words) -> bool:
+    """Muni's game window: its lie box or its minimap's FRONT / PIN / BACK are on it."""
+    import muni_aim
+    return search_window(frame, words, lambda found: find_lie_labels(found) or muni_aim.find_footer(found)) is not None
+
+
+def muni_game_window(words: Words | None = None) -> dict | None:
+    """The game window among Muni's windows: the remembered one, the only one, or the first that
+    shows the lie box or minimap. None when Muni has no window open."""
+    global _GAME_HWND
+    windows = muni_windows()
+    if not windows:
+        return None
+    remembered = next((w for w in windows if w.get("hwnd") == _GAME_HWND), None)
+    if remembered is not None or len(windows) == 1:
+        return remembered or windows[0]
+    for window in windows:
+        frame = capture_window(window)
+        if frame is not None and looks_like_game(frame, words or _words):
+            _GAME_HWND = window.get("hwnd")
+            return window
+    return windows[0]
+
+
+def read_muni_screen(*, wind: bool = True) -> dict[str, Any]:
+    """Status: ok, not-running, or unavailable (minimized, covered by nothing readable, not Windows)."""
+    window = muni_game_window()
+    if window is None:
+        return {"status": "not-running"}
+    frame = capture_window(window)
+    if frame is None:
+        return {"status": "unavailable", "reason": "capture"}
     return {"status": "ok", **read_muni_frame(frame, _ocr, wind=wind, words=_words)}

@@ -365,6 +365,34 @@ class MuniScreenTest(unittest.TestCase):
         self.assertIsNotNone(found)
         self.assertLess(abs(found[0][0] - 40), 12)
 
+    def test_game_window_among_launcher_and_data_screen(self):
+        """Muni runs a launcher, the game and a data screen: the game is the one with the lie box or minimap."""
+        import numpy as np
+        import muni_screen
+        launcher = {"hwnd": 1, "status": "connected"}
+        data = {"hwnd": 2, "status": "connected"}
+        game = {"hwnd": 3, "status": "connected"}
+        saved = (muni_screen.muni_windows, muni_screen.capture_window, muni_screen.looks_like_game, muni_screen._GAME_HWND)
+        checked = []
+        try:
+            muni_screen._GAME_HWND = None
+            muni_screen.muni_windows = lambda: [data, launcher, game]
+            muni_screen.capture_window = lambda w: np.full((4, 4, 3), w["hwnd"], np.uint8)
+            def looks(frame, _words):
+                checked.append(int(frame[0, 0, 0]))
+                return int(frame[0, 0, 0]) == 3
+            muni_screen.looks_like_game = looks
+            self.assertIs(muni_screen.muni_game_window(lambda _p: []), game)
+            checked.clear()
+            self.assertIs(muni_screen.muni_game_window(lambda _p: []), game)
+            self.assertEqual(checked, [], "remembered: no search")
+            muni_screen.muni_windows = lambda: [launcher]
+            self.assertIs(muni_screen.muni_game_window(lambda _p: []), launcher, "only one window: that one")
+            muni_screen.muni_windows = lambda: []
+            self.assertIsNone(muni_screen.muni_game_window(lambda _p: []))
+        finally:
+            muni_screen.muni_windows, muni_screen.capture_window, muni_screen.looks_like_game, muni_screen._GAME_HWND = saved
+
     def test_not_running_off_windows(self):
         import muni_screen
         self.assertIn(muni_screen.read_muni_screen()["status"], ("not-running", "unavailable"))
