@@ -361,7 +361,7 @@ const applyNativeIfReady = async (
         : dayNow.day
           ? `Pin day: ${dayNow.day}, from GSPro's log (${dayNow.holes} holes)${pickedDay ? '; matches Start Round.' : '.'}`
           : dayNow.holes === 1 && logPinDays?.length
-            ? `Pin day: ${logPinDays.join(' or ')} so far (1 hole).`
+            ? `Pin day: ${logPinDays.length > 1 ? `${logPinDays.slice(0, -1).join(', ')} or ${logPinDays[logPinDays.length - 1]}` : logPinDays[0]} so far (1 hole).`
             : null
     if (pinSlot != null) rememberNativePinSlot(context.courseKey, snapshot.roundId, snapshot.holeNumber, pinSlot)
     // Against what another round confirmed for this hole, tee and day: a pin

@@ -347,7 +347,13 @@ export const readPlayerLog = async (file: File | null) => {
     // log is plain ASCII, so it also places the text in characters.
     if (restarted) forgetGsproConcededHoles()
     noteGsproConcededHoles(parseGsproConcededHoles(text, from))
-    // The pin in play, written when a hole loads (gsproLogPin).
+    // The pin in play, written when a hole loads (gsproLogPin). Conditions are only read from the
+    // page opening on, so on the first read look back for the last pin: the hole was loaded before
+    // (Pebble 1, 9 Dec: the page opened on the tee, no pin until hole 2). Another hole's or course's
+    // pin is turned away by the green check.
+    if (playerLogWatch == null && !restarted && from >= file.size) {
+      noteLogPinText(await file.slice(Math.max(0, file.size - OUTPUT_LOG_TAIL_BYTES)).text())
+    }
     noteLogPinText(text, restarted)
     const seen = parseGsproLogConditions(text)
     // A settings line past what was read before is a shot hit just now (the overlap only repeats old ones).
