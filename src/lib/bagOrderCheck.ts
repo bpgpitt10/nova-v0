@@ -47,9 +47,10 @@ export type OrderFlag = Readonly<{
 export const bagOrderFlags = (
   prior: QuickBagPrior | null | undefined,
   measured: readonly MeasuredClub[],
+  { includeKept = false }: { includeKept?: boolean } = {},
 ): OrderFlag[] => {
   if (!prior) return []
-  const kept = new Set(prior.input.rescale?.kept ?? [])
+  const kept = new Set(includeKept ? [] : prior.input.rescale?.kept ?? [])
   const starting = new Map<string, number>(prior.clubs.map((club) => [club.club as string, club.carryYds]))
   const range = new Map<string, MeasuredClub>(measured.filter((club) => club.shots > 0 && club.carryYds > 0).map((club) => [club.club, club]))
   const numberOf = (club: string) => range.get(club)?.carryYds ?? starting.get(club) ?? null
@@ -149,3 +150,11 @@ export const shotVariantFor = (
     ? { variant: { id: same.id, name: same.name, club: same.club ?? club }, isNew: false }
     : { variant: { id: newId(), name: wanted, club }, isNew: true }
 }
+
+/**
+ * Clubs out of loft order, kept or not. A club the player kept ("No, that's my full swing") is used
+ * for itself, but never moves the rest of the bag: his sand wedge at 52 mustn't pull his PW from
+ * 130 to 98 (seen checking the card's exits, 9 Dec).
+ */
+export const outOfOrderClubs = (prior: QuickBagPrior | null | undefined, measured: readonly MeasuredClub[]): Set<string> =>
+  new Set(bagOrderFlags(prior, measured, { includeKept: true }).map((flag) => flag.club))

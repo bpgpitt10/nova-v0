@@ -9,7 +9,7 @@ import {
 import type { DecisionPlayerClubModel, DecisionPlayerSample } from './decisionEngine'
 import type { LiveCaddieClubProfile, LiveCaddieProfileSet } from './types'
 import { bagEvidence, rescaleApplies, rescaleQuickBagPrior, type MeasuredClub } from '../lib/quickBagRescale'
-import { bagOrderFlags } from '../lib/bagOrderCheck'
+import { bagOrderFlags, outOfOrderClubs } from '../lib/bagOrderCheck'
 
 /**
  * Lays the Quick Bag prior under the player's range data for the engine.
@@ -219,7 +219,9 @@ export const applyQuickBagToProfileSet = (
   // The clubs the player hasn't hit follow the ones they have, once they've agreed or three clubs
   // say the same thing (lib/quickBagRescale). `given` is the bag as typed at signup.
   const given = prior
-  const evidence = bagEvidence(given, measuredClubsOf(profileSet))
+  // A club kept out of order is the player's own number for that club, not evidence for the rest.
+  const outOfOrder = outOfOrderClubs(given, measuredClubsOf(profileSet))
+  const evidence = bagEvidence(given, measuredClubsOf(profileSet).filter((club) => !outOfOrder.has(club.club)))
   const rescaled = rescaleApplies(evidence, given.input.rescale) ? rescaleQuickBagPrior(given, evidence) : null
   prior = rescaled?.prior ?? given
   const clubs: LiveCaddieClubProfile[] = profileSet.clubs.map((profile) => ({ ...profile }))

@@ -72,8 +72,17 @@ try {
   assert.ok(!sw.samples.some((s) => s.shotId.startsWith('half-')), 'the half swings are not replayed')
   const mean = sw.samples.reduce((sum, s) => sum + s.carryYds * s.weight, 0) / sw.samples.reduce((sum, s) => sum + s.weight, 0)
   assert.ok(mean > 90, `replayed SW centers on the starting bag: ${Math.round(mean)}`)
-  // Kept: his number is used.
-  assert.equal(Math.round(stock(applyQuickBagToProfileSet(set(halfSwings), kept), 'SW')), 52)
+  // Kept: his number is used for the SW, but it moves nothing else, and no second question follows
+  // (checking the card's exits, 9 Dec: "Keep" was followed by "move your PW from 130 to 98?").
+  const keptSet = applyQuickBagToProfileSet(set(halfSwings), kept)
+  assert.equal(Math.round(stock(keptSet, 'SW')), 52)
+  assert.equal(Math.round(stock(keptSet, 'PW')), 130, 'the PW stays on 130')
+  assert.equal(Math.round(stock(keptSet, 'GW')), 110, 'the GW stays on 110')
+  assert.deepEqual([...o.outOfOrderClubs(kept, halfSwings)], ['SW'])
+  const bq = await server.ssrLoadModule('/src/lib/bagQuestion.ts')
+  const keptRange = halfSwings.filter((club) => !o.outOfOrderClubs(kept, halfSwings).has(club.club))
+  assert.equal(bq.bagQuestion(kept, keptRange, new Map(), []), null, 'no bag question after "No, that\'s my full swing"')
+  console.log('  kept: LW now', Math.round(stock(keptSet, 'LW')))
 
   // The answers.
   const shot = (id, club, extra = {}) => ({ id, club, included: true, capturedAt: '2026-11-30T23:33:30Z', enrichmentStatus: 'raw_only', ...extra })

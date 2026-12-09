@@ -3,7 +3,7 @@ import { buildLiveCaddieProfileSet } from '../liveCaddie/profileProvider'
 import { measuredClubsOf } from '../liveCaddie/quickBagProfiles'
 import { answerBagQuestion, answeredClubs, answeredHere, applyAutoSwitch, bagAutoSwitch, bagQuestion, bagQuestionTitle, rememberAnswered, setKeepNumber, switchSeen, undoBagAnswer } from '../lib/bagQuestion'
 import { courseClubNumbers } from '../lib/courseClubNumbers'
-import { bagOrderFlags, clubInWords, flaggedSwingCount, moveFlaggedSwings, shotVariantFor, skipFlaggedSwings, type OrderFlag } from '../lib/bagOrderCheck'
+import { bagOrderFlags, clubInWords, outOfOrderClubs, flaggedSwingCount, moveFlaggedSwings, shotVariantFor, skipFlaggedSwings, type OrderFlag } from '../lib/bagOrderCheck'
 import type { Club } from '../lib/bagConfig'
 import { getCustomShotVariants, saveCustomShotVariants } from '../lib/shotVariants'
 import type { RoundShotRecord } from '../lib/roundHistory'
@@ -52,7 +52,8 @@ export default function BagQuestionCard({ where }: Readonly<{ where: 'bag' | 'ro
     const measured = measuredClubsOf(buildLiveCaddieProfileSet(sessions, Date.now()))
     const flags = bagOrderFlags(prior, measured)
     // A club out of order doesn't move the rest of the bag while it waits for an answer.
-    const flagged = new Set(flags.map((flag) => flag.club))
+    // Nor does one the player kept ("No, that's my full swing"): it's his number, not evidence for the rest.
+    const flagged = outOfOrderClubs(prior, measured)
     const range = measured.filter((club) => !flagged.has(club.club))
     const stock = new Map<string, number>(prior.clubs.map((club) => [club.club as string, club.carryYds]))
     range.forEach((club) => stock.set(club.club, club.carryYds))
