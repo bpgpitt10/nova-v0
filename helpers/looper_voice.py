@@ -1,6 +1,6 @@
 """EXPERIMENTAL: local voice commands for Looper.
 
-"Looper, arm three wood" -> {"action": "arm", "club": "3W"}
+"Looper, arm three wood" / "Looper, lock the three wood" -> {"action": "arm", "club": "3W"}
 
 Everything voice-related lives in this module so it can be merged into the
 companion, or left out, as one piece. The companion calls three things:
@@ -100,7 +100,24 @@ ARM_RECOMMENDED_PHRASES = frozenset((
     "your call", "your pick", "your club", "arm your pick", "arm your call",
     "recommended", "arm recommended", "play", "arm play",
 ))
-DETAILS_PHRASES = frozenset(("details", "hide details"))
+# The card's two views (the Simple / Details switch on the card, Brian 9 Dec).
+# "show" is filler, so "show details" is "details".
+VIEW_PHRASES = {
+    "details": "details", "detailed": "details", "detailed view": "details", "details view": "details",
+    "full view": "details", "full card": "details",
+    "simple": "simple", "simple view": "simple", "simple card": "simple", "hide details": "simple",
+}
+# The Details panel in the page header (what the companion heard, follow state).
+DIAGNOSTICS_PHRASES = frozenset(("diagnostics", "hide diagnostics"))
+# The switches over the shot map.
+MAP_LAYER_PHRASES = {
+    "ninety five": "95", "ninety five percent": "95",
+    "practice shots": "practice", "practice": "practice",
+    "risk tail": "risk", "risk": "risk",
+}
+# "lock" is the core word for arming (Brian, 9 Dec): "lock seven iron", "lock in the seven
+# iron", "lock it in". Anything "arm" does, "lock" does.
+ARM_WORDS = frozenset(("arm", "lock"))
 # The three aim lines on the map, for the club on screen. Said alone it shows
 # the line; with "arm" in front it arms it.
 AIM_LINE_PHRASES = {
@@ -168,9 +185,26 @@ GSPRO_VIEWS = {
     "putting mode": "putt",
     "hide": "hideui",
     "hide screen": "hideui",
+    "tee left": "teeleft",
+    "tee right": "teeright",
+    "rangefinder": "rangefinder",
+    "range finder": "rangefinder",
+    "dots": "dots",
+    "green dots": "dots",
+    "aim camera": "aimcam",
+    "aim view": "aimcam",
+    "landing view": "aimcam",
+    "camera": "aimcam",
+    "ball camera": "ballcam",
+    "camera ball": "ballcam",
+    "go to ball": "gotoball",
+    "play from ball": "gotoball",
+    "next hole": "nexthole",
+    "previous hole": "prevhole",
+    "last hole": "prevhole",
 }
 # Two spellings of one sound halve the recogniser's confidence: listen for one.
-_NOT_LISTENED = frozenset(("caddie", "fly over", "score card"))
+_NOT_LISTENED = frozenset(("caddie", "fly over", "score card", "range finder"))
 
 
 def grammar(clubs: frozenset[str] | None = None) -> list[str]:
@@ -182,14 +216,17 @@ def grammar(clubs: frozenset[str] | None = None) -> list[str]:
     phrases += [phrase for phrase, club in CLUB_PHRASES.items() if clubs is None or club in clubs]
     phrases += list(GSPRO_VIEWS)
     for table in (CLEAR_PHRASES, CONFIRM_PHRASES, ARM_SHOWN_PHRASES, ARM_RECOMMENDED_PHRASES, RETRY_PHRASES,
-                  DETAILS_PHRASES, AIM_RESET_PHRASES):
+                  DIAGNOSTICS_PHRASES, AIM_RESET_PHRASES):
         phrases += sorted(table)
+    phrases += list(VIEW_PHRASES)
+    phrases += list(MAP_LAYER_PHRASES)
     phrases += list(AIM_LINE_PHRASES)
     phrases += list(CHIP_PHRASES)
-    words: set[str] = set(FILLER_WORDS) | WIND_VERBS | AIM_VERBS | AIM_QUALIFIERS
-    words |= CLUB_STEP_UP | CLUB_STEP_DOWN | {"wind", "club", "left", "right", "one"}
+    words: set[str] = set(FILLER_WORDS) | WIND_VERBS | AIM_VERBS | AIM_QUALIFIERS | ARM_WORDS
+    words |= CLUB_STEP_UP | CLUB_STEP_DOWN | {"wind", "club", "left", "right", "one", "in"}
     phrases += sorted(words)
     phrases += list(_NUMBER_VALUES)
+    phrases += ["ninety"]
     seen: set[str] = set()
     unique = [phrase for phrase in phrases
               if phrase not in _NOT_LISTENED and not (phrase in seen or seen.add(phrase))]
@@ -244,6 +281,9 @@ def _parse_words(rest: list[str]) -> dict | None:
         return {"action": "retry"}
     if spoken_all in CONFIRM_PHRASES:
         return {"action": "confirm"}
+    view, after_view = _match_phrase(rest, GSPRO_VIEWS)
+    if view and not after_view:
+        return {"action": "gspro", "key": view}
     words = [word for word in rest if word not in FILLER_WORDS]
     if not words:
         return None
@@ -256,10 +296,22 @@ def _parse_words(rest: list[str]) -> dict | None:
         return {"action": "confirm"}
     if spoken in ARM_SHOWN_PHRASES:
         return {"action": "arm-shown"}
+    # "lock" and "lock in" say what "arm" says: "lock in the seven iron" is "arm seven iron".
+    if words[0] == "lock":
+        words = ["arm"] + [word for word in words[1:] if word != "in"]
+        spoken = " ".join(words)
+        if spoken in ARM_SHOWN_PHRASES:
+            return {"action": "arm-shown"}
+    if "in" in words:
+        return None
     if spoken in ARM_RECOMMENDED_PHRASES:
         return {"action": "arm-recommended"}
-    if spoken in DETAILS_PHRASES:
-        return {"action": "details"}
+    if spoken in VIEW_PHRASES:
+        return {"action": "view", "view": VIEW_PHRASES[spoken]}
+    if spoken in DIAGNOSTICS_PHRASES:
+        return {"action": "diagnostics"}
+    if spoken in MAP_LAYER_PHRASES:
+        return {"action": "map", "layer": MAP_LAYER_PHRASES[spoken]}
     if spoken in AIM_RESET_PHRASES:
         return {"action": "aim-reset"}
     if words.count("wind") == 1 and all(word == "wind" or word in WIND_VERBS for word in words):
@@ -282,6 +334,9 @@ def _parse_words(rest: list[str]) -> dict | None:
     club, after_club = _match_phrase(club_words, CLUB_PHRASES)
     if club and not after_club:
         return {"action": "arm", "club": club}
+    # "lock seven", "arm three": the number alone. The page picks the club from the bag.
+    if words[0] == "arm" and len(club_words) == 1 and _NUMBER_VALUES.get(club_words[0], 0) in range(1, 10):
+        return {"action": "arm", "club": None, "number": _NUMBER_VALUES[club_words[0]]}
     # "switch to seven iron" is heard as "two seven iron".
     if len(club_words) > 1 and club_words[0] in ("two", "four"):
         club, after_club = _match_phrase(club_words[1:], CLUB_PHRASES)

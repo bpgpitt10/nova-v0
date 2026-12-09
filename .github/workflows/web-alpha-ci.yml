@@ -182,6 +182,8 @@ jobs:
         run: node tools/test-companion-presence.mjs
       - name: Auto Aim with an estimated pin
         run: node tools/test-aim-estimated-pin.mjs
+      - name: Voice "lock seven" picks the club from the bag
+        run: node tools/test-voice-lock-number.mjs
       - name: Caddie vs you decision options
         run: node tools/test-decision-options.mjs
       - name: Quick Bag prior, gapping and blending

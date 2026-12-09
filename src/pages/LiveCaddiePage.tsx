@@ -149,6 +149,7 @@ import LiveDecisionDetails from './LiveDecisionDetails'
 import {
   loadVoiceEnabled,
   saveVoiceEnabled,
+  clubForNumber,
   startVoiceCommands,
   voiceReasonText,
   GSPRO_KEYS_NEEDING_CONFIRM,
@@ -2296,7 +2297,21 @@ export default function LiveCaddiePage() {
       voiceMissed("Didn't catch that", heard)
       return
     }
-    if (command.action === 'details') { toggleDiagnostics(); voiceDid('Details'); return }
+    // The card's Simple / Details switch. An older companion only says "details": a toggle.
+    if (command.action === 'view' || command.action === 'details') {
+      const simple = command.action === 'view' ? command.view === 'simple' : !simpleView
+      chooseSimpleView(simple)
+      voiceDid(simple ? 'Simple view' : 'Details view')
+      return
+    }
+    if (command.action === 'diagnostics') { toggleDiagnostics(); voiceDid(showDiagnostics ? 'Hide details' : 'Details'); return }
+    if (command.action === 'map') {
+      if (command.layer === '95') { setShow95((value) => !value); voiceDid(show95 ? '95% off' : '95% on'); return }
+      if (command.layer === 'practice') { setShowPracticeShots((value) => !value); voiceDid(showPracticeShots ? 'Practice shots off' : 'Practice shots on'); return }
+      if (command.layer === 'risk') { setShowRiskTail((value) => !value); voiceDid(showRiskTail ? 'Risk tail off' : 'Risk tail on'); return }
+      voiceMissed("Didn't catch that", heard)
+      return
+    }
     if (command.action === 'wind') {
       if (companionStatus?.gspro.status !== 'connected') { voiceMissed('GSPro is not connected', heard); return }
       refreshWind()
@@ -2365,6 +2380,14 @@ export default function LiveCaddiePage() {
       setVoiceArmRequest({ club: pick, id: command.seq })
       voiceDid(`Arm ${pick} (Looper's pick)`)
       return
+    }
+    if (command.action === 'arm' && !command.club && typeof command.number === 'number') {
+      const { club, choices } = clubForNumber(bagClubs as string[], command.number)
+      if (!club) {
+        voiceMissed(choices.length ? `Say which: ${choices.join(' or ')}` : `No ${command.number} in your bag`, heard)
+        return
+      }
+      command = { ...command, club }
     }
     if (command.action === 'arm' && command.club) {
       if (!(bagClubs as string[]).includes(command.club)) {
@@ -2791,7 +2814,7 @@ export default function LiveCaddiePage() {
                 data-voice-miss={voiceEnabled && voiceMiss ? 'true' : undefined}
                 title={voiceEnabled && voiceStatus.state === 'unavailable'
                   ? voiceReasonText(voiceStatus.reason)
-                  : 'Say "Looper" or "Caddie", then: "three wood", "arm it", "clear", "aim left five", "reset aim", "club up", "refresh wind", "pitch" or "flop" around the green, "standard" or "flighted" on a part wedge, "flyover", "scorecard", "green grid"'}>
+                  : 'Say "Looper" or "Caddie", then: "lock seven", "lock it in", "three wood", "clear", "aim left five", "reset aim", "club up", "refresh wind", "pitch" or "flop" around the green, "standard" or "flighted" on a part wedge, "details" or "simple", "flyover", "scorecard", "green grid"'}>
                 {voiceNote ?? voiceLabel}
               </button>
             ) : null}

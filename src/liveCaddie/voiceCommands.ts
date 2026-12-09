@@ -10,7 +10,7 @@ const VOICE_ENABLED_KEY = 'looper.live-caddie.voice.v1'
 
 const VOICE_ACTIONS = [
   'arm', 'arm-shown', 'arm-recommended', 'clear', 'aim', 'aim-reset', 'aim-line', 'club-step', 'wind', 'details', 'gspro', 'confirm',
-  'chip', 'retry',
+  'chip', 'retry', 'view', 'diagnostics', 'map',
 ] as const
 
 export type VoiceCommand = {
@@ -33,6 +33,12 @@ export type VoiceCommand = {
   arm?: boolean
   /** chip: 'bump' | 'chip' | 'pitch' | 'flop', or a wedge flight: 'runner' | 'flighted' | 'standard' | 'high'. Shows it; with `arm`, aims it too. */
   shot?: string
+  /** arm with no club: "lock seven". The page picks the club with that number from the bag. */
+  number?: number
+  /** view: the card's 'simple' or 'details' view */
+  view?: string
+  /** map: '95' | 'practice' | 'risk', the switches over the shot map */
+  layer?: string
 }
 
 /** Below this the command is treated as misheard. Tuned from real rounds. */
@@ -203,10 +209,28 @@ export const GSPRO_VIEW_LABELS: Record<string, string> = {
   putt: 'Putt mode',
   hideui: 'Hide UI',
   mulligan: 'Mulligan',
+  teeleft: 'Tee left',
+  teeright: 'Tee right',
+  rangefinder: 'Rangefinder',
+  dots: 'Green dots',
+  aimcam: 'Aim camera',
+  ballcam: 'Ball camera',
+  gotoball: 'Go to ball',
+  prevhole: 'Previous hole',
+  nexthole: 'Next hole',
 }
 
 /** Shortcuts that change the round: asked for twice ("Looper, confirm"). */
-export const GSPRO_KEYS_NEEDING_CONFIRM = new Set(['mulligan'])
+export const GSPRO_KEYS_NEEDING_CONFIRM = new Set(['mulligan', 'nexthole', 'prevhole'])
+
+/**
+ * "Lock seven": the club in the bag with that number. A 7-iron when the bag has a 7-iron
+ * and a 7-wood is not a guess Looper makes; that comes back as null with the choices.
+ */
+export const clubForNumber = (bag: readonly string[], number: number): { club: string | null; choices: string[] } => {
+  const choices = bag.filter((club) => new RegExp(`^${number}(i|W|H)$`).test(club))
+  return { club: choices.length === 1 ? choices[0] : null, choices }
+}
 
 export const gsproKeyReasonText = (reason: string | undefined) => {
   if (reason === 'gspro-not-connected') return 'GSPro is not open'
