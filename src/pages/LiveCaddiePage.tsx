@@ -134,6 +134,7 @@ import ConditionsMathPanel from './ConditionsMathPanel'
 import ScreenOnlyCaddie from '../components/ScreenOnlyCaddie'
 import PuttReadCard from '../components/PuttReadCard'
 import { GSPRO_BALL_RADIUS_M, slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
+import { lastMulligan, onMulliganChange, takeMulligan, undoMulligan } from '../adapters/gsproMulligan'
 import ChipOptionsCard, { type ChipAimState } from '../components/ChipOptionsCard'
 import { CHIP_LABEL, CHIP_ZONE_YDS, GREEN_EDGE_DOUBT_YDS, chipBreakAimFt, defaultChip, chipLieRead, chipOptions, type ChipType, type LandingSurface, type ShotFamily } from '../liveCaddie/chipOptions'
 import { isChipLabEnabled } from '../liveCaddie/chipLabSwitch'
@@ -1096,6 +1097,24 @@ export default function LiveCaddiePage() {
   // needs on doglegs.
   const pinDayPicked = Boolean(loadActiveLiveCaddieRound()?.pinDay)
   const hudGuess = hudPin && hudPin.key === hudPinKey && !pinDayPicked ? hudPin : null
+  // Mulligan (Brian, 9 Dec): GSPro puts the ball back but its files keep the shot until the replay.
+  // Bottom left of the map, only once there's a shot on this hole to take back.
+  const [, setMulliganTick] = useState(0)
+  useEffect(() => onMulliganChange(() => setMulliganTick((n) => n + 1)), [])
+  const takeBackShot = liveMatchesHole && liveSnapshot?.latestShot?.holeNumber === liveSnapshot?.holeNumber
+    && liveSnapshot?.latestShot?.holeShot != null ? liveSnapshot.latestShot : null
+  const pendingMulligan = lastMulligan(liveSnapshot?.roundId ?? null)
+  const mulliganPending = pendingMulligan != null && liveSnapshot?.holeNumber === pendingMulligan.hole + 1
+    && (liveSnapshot?.latestShot?.holeNumber !== pendingMulligan.hole + 1
+      || (liveSnapshot.latestShot.holeShot ?? 0) < pendingMulligan.holeShot)
+  const mulliganControl = mulliganPending ? (
+    <button type="button" className="live-mulligan is-taken" onClick={() => undoMulligan(pendingMulligan.shotId)}
+      title="Put the shot back">Mulligan · Undo</button>
+  ) : takeBackShot ? (
+    <button type="button" className="live-mulligan" title="Took a mulligan in GSPro? Put the ball back where this shot started."
+      onClick={() => takeMulligan({ shotId: takeBackShot.shotId, roundId: takeBackShot.roundId ?? null,
+        hole: (takeBackShot.holeNumber ?? 1) - 1, holeShot: takeBackShot.holeShot ?? 1 })}>Mulligan</button>
+  ) : null
   // GSPro's log named the pin exactly: nothing to check it against.
   const pinFromLog = Boolean(liveMatchesHole && liveSnapshot?.warnings.some((w) => w.startsWith('Pin from GSPro')))
   const pinCheck = reconcilePinWithHud({
@@ -3648,7 +3667,7 @@ export default function LiveCaddiePage() {
                   showPracticeShots={showPracticeShots}
                   provisionalTeeRadiusYds={provisionalPositionRadiusYds ?? provisionalTeeRadiusYds}
                   greenRead={shownGreenRead}
-                  overlay={aimLineOptions.length > 1 ? (
+                  overlay={<>{mulliganControl}{aimLineOptions.length > 1 ? (
                     <div className="live-aim-lines" role="group" aria-label="Aim lines for this club">
                       <span className="live-aim-lines-title">AIM LINE</span>
                       {aimLineOptions.map((option) => {
@@ -3671,7 +3690,7 @@ export default function LiveCaddiePage() {
                         )
                       })}
                     </div>
-                  ) : null}
+                  ) : null}</>}
                 />
 
                 <div className="live-map-legend">
