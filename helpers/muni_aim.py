@@ -47,6 +47,7 @@ VERIFY_SHARE = 0.02            # the red dot within 2% of the map's width of the
 VERIFY_DELAY_S = 0.3
 CAPTURE_ATTEMPTS = 4
 SEARCH_EVERY_S = 10.0
+GREEN_SEARCH_EVERY_S = 30.0
 
 
 @dataclass(frozen=True)
@@ -130,7 +131,17 @@ def map_box(frame: np.ndarray, footer: Footer) -> tuple[int, int, int, int]:
         if run >= max(3, round(0.3 * h)):
             y1 = max(0, y2 - len(panel)) + row + run
             break
-    return x1, y1, x2, max(y1 + 1, y2)
+    y2 = max(y1 + 1, y2)
+    # The sides from the label size can come out a little wide when a label's box is read tall:
+    # bring each side in to where Muni's dark panel stops, never out (a click must stay on the map).
+    if y2 - y1 > 10 and x2 - x1 > 10:
+        hsv = cv2.cvtColor(frame[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
+        dark = ((hsv[..., 2] < 80) & (hsv[..., 1] < 60)).mean(axis=0)
+        limit = round(0.15 * (x2 - x1))
+        left = next((c for c in range(limit) if dark[c] <= 0.85), 0)
+        right = next((c for c in range(limit) if dark[len(dark) - 1 - c] <= 0.85), 0)
+        x1, x2 = x1 + left, x2 - right
+    return x1, y1, x2, y2
 
 
 # The last numbers read and the pictures they were read from: the live read asks every few seconds
@@ -165,7 +176,9 @@ def read_footer_yards(frame: np.ndarray, footer: Footer, ocr: muni_screen.Ocr) -
 def green_yards(frame: np.ndarray, ocr: muni_screen.Ocr, words: muni_screen.Words, spot: MapSpot | None = None) -> dict[str, Any]:
     """Muni's own FRONT / PIN / BACK yards for the live card (8 Dec: Looper's map edges were ~2 yd off).
     READY only when FRONT and BACK were both read and are in order."""
-    _, yards = (spot or MAP_SPOT).footer(frame, ocr, words)
+    # A whole-window word search is heavy on the sim PC while Muni runs: for these numbers alone,
+    # at most every 30 s (Arm searches whenever it's pressed).
+    _, yards = (spot or MAP_SPOT).footer(frame, ocr, words, search_every=GREEN_SEARCH_EVERY_S)
     front, back = yards.get("front"), yards.get("back")
     if front is None or back is None or back < front:
         return {"status": "not-read"}
@@ -501,7 +514,8 @@ class MapSpot:
         self.footers: dict[tuple[int, int], Footer] = {}
         self.searched_at: dict[tuple[int, int], float] = {}
 
-    def footer(self, frame: np.ndarray, ocr: muni_screen.Ocr, words: muni_screen.Words, *, force: bool = False) -> tuple[Footer | None, dict]:
+    def footer(self, frame: np.ndarray, ocr: muni_screen.Ocr, words: muni_screen.Words, *, force: bool = False,
+               search_every: float = SEARCH_EVERY_S) -> tuple[Footer | None, dict]:
         """force: search now even if a search found nothing a moment ago (Arm was pressed: the live
         read's last search may have been while the camera flew)."""
         size = (frame.shape[1], frame.shape[0])
@@ -512,7 +526,7 @@ class MapSpot:
                 return known, yards
         now = self.clock()
         last = self.searched_at.get(size)
-        if not force and last is not None and now - last < SEARCH_EVERY_S:
+        if not force and last is not None and now - last < search_every:
             return None, {}
         self.searched_at[size] = now
         found = search_footer(frame, words)

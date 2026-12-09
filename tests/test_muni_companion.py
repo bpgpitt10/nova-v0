@@ -454,7 +454,7 @@ class MuniScreenTest(unittest.TestCase):
         import muni_aim
         class Spot:
             def __init__(self, yards): self.yards = yards
-            def footer(self, *_a): return None, self.yards
+            def footer(self, *_a, **_k): return None, self.yards
         frame = np.zeros((10, 10, 3), np.uint8)
         self.assertEqual(muni_aim.green_yards(frame, None, None, Spot({"front": 142, "pin": 150, "back": 161})),
                          {"status": "READY", "frontYds": 142, "pinYds": 150, "backYds": 161})
@@ -532,10 +532,11 @@ class MuniScreenTest(unittest.TestCase):
         launcher = {"hwnd": 1, "status": "connected"}
         data = {"hwnd": 2, "status": "connected"}
         game = {"hwnd": 3, "status": "connected"}
-        saved = (muni_screen.muni_windows, muni_screen.capture_window, muni_screen.looks_like_game, muni_screen._GAME_HWND)
+        saved = (muni_screen.muni_windows, muni_screen.capture_window, muni_screen.looks_like_game, muni_screen._GAME_HWND, muni_screen._GAME_SEARCHED_AT)
         checked = []
         try:
             muni_screen._GAME_HWND = None
+            muni_screen._GAME_SEARCHED_AT = None
             muni_screen.muni_windows = lambda: [data, launcher, game]
             muni_screen.capture_window = lambda w: np.full((4, 4, 3), w["hwnd"], np.uint8)
             def looks(frame, _words):
@@ -550,8 +551,17 @@ class MuniScreenTest(unittest.TestCase):
             self.assertIs(muni_screen.muni_game_window(lambda _p: []), launcher, "only one window: that one")
             muni_screen.muni_windows = lambda: []
             self.assertIsNone(muni_screen.muni_game_window(lambda _p: []))
+            # None shows the game: one look, then the biggest window for 30 s without looking again.
+            muni_screen._GAME_HWND = None
+            muni_screen._GAME_SEARCHED_AT = None
+            muni_screen.muni_windows = lambda: [data, launcher]
+            checked.clear()
+            self.assertIs(muni_screen.muni_game_window(lambda _p: []), data)
+            self.assertEqual(len(checked), 2)
+            self.assertIs(muni_screen.muni_game_window(lambda _p: []), data)
+            self.assertEqual(len(checked), 2, "not searched again straight away")
         finally:
-            muni_screen.muni_windows, muni_screen.capture_window, muni_screen.looks_like_game, muni_screen._GAME_HWND = saved
+            muni_screen.muni_windows, muni_screen.capture_window, muni_screen.looks_like_game, muni_screen._GAME_HWND, muni_screen._GAME_SEARCHED_AT = saved
 
     def test_not_running_off_windows(self):
         import muni_screen

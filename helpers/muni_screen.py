@@ -445,6 +445,8 @@ def _words(picture: np.ndarray) -> list[tuple[str, int, int, int, int]]:
 # Muni runs up to three windows: its launcher, the game and a second data screen (Brian, 8 Dec). The
 # game is the one with Muni's lie box or minimap on it; once found it is remembered while it's open.
 _GAME_HWND: int | None = None
+_GAME_SEARCHED_AT: float | None = None
+GAME_SEARCH_EVERY_S = 30.0
 
 
 def muni_windows() -> list[dict]:
@@ -484,6 +486,12 @@ def muni_game_window(words: Words | None = None) -> dict | None:
     remembered = next((w for w in windows if w.get("hwnd") == _GAME_HWND), None)
     if remembered is not None or len(windows) == 1:
         return remembered or windows[0]
+    # Looking means a word search of each window: at most every 30 s while none shows the game.
+    global _GAME_SEARCHED_AT
+    now = time.monotonic()
+    if _GAME_SEARCHED_AT is not None and now - _GAME_SEARCHED_AT < GAME_SEARCH_EVERY_S:
+        return windows[0]
+    _GAME_SEARCHED_AT = now
     for window in windows:
         frame = capture_window(window)
         if frame is not None and looks_like_game(frame, words or _words):
