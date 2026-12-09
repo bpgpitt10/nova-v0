@@ -2,6 +2,7 @@ import {
   resolveCourseIdFromGsproName,
   UNSELECTED_COURSE_ID,
 } from '../courseGeometry/courseCatalog'
+import { latestLogPin } from './gsproLogPin'
 import { loadCourseHoleGeometry } from '../courseGeometry/courseProvider'
 import {
   nativeCourseContextForLive,
@@ -342,6 +343,7 @@ const applyNativeIfReady = async (
       legacyTeeLocal,
       roundLayout: layoutRow ? { tee: layoutRow.teePos, pin: layoutRow.pinPos } : null,
       pinDay: round?.courseId === selectedCourseId ? round.pinDay ?? null : null,
+      logPin: latestLogPin()?.pin ?? null,
     })
     if (pinSlot != null) rememberNativePinSlot(context.courseKey, snapshot.roundId, snapshot.holeNumber, pinSlot)
     // Against what another round confirmed for this hole, tee and day: a pin

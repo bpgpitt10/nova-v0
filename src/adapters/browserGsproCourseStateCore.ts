@@ -5,6 +5,7 @@ import {
   type CourseId,
 } from '../courseGeometry/courseCatalog'
 import { capturePlayerLogText } from '../lib/playerLogCapture'
+import { latestLogPin, noteLogPinText } from './gsproLogPin'
 import { loadLastSelectedCourseId } from '../courseGeometry/courseSelection'
 import { advanceLogHoleBoundary, logHoleMarkerIsFresh, type LogHoleBoundary } from './gsproLogHoleFreshness'
 import { loadCourseHoleGeometry } from '../courseGeometry/courseProvider'
@@ -346,6 +347,8 @@ export const readPlayerLog = async (file: File | null) => {
     // log is plain ASCII, so it also places the text in characters.
     if (restarted) forgetGsproConcededHoles()
     noteGsproConcededHoles(parseGsproConcededHoles(text, from))
+    // The pin in play, written when a hole loads (gsproLogPin).
+    noteLogPinText(text, restarted)
     const seen = parseGsproLogConditions(text)
     // A settings line past what was read before is a shot hit just now (the overlap only repeats old ones).
     const freshShot = parseGsproLogConditions(text.slice(Math.max(0, playerLogReadTo - from))) != null
@@ -896,6 +899,7 @@ export const connectToBrowserGsproCourseState = ({
   let errorReported = false
   let lastRoundSignature = ''
   let lastLogSignature = ''
+  let lastPinSeq = 0
   let lastGoodLogTail = ''
   let logHoleBoundary: LogHoleBoundary | null = null
 
@@ -917,7 +921,9 @@ export const connectToBrowserGsproCourseState = ({
     const logFile = await readOptionalFile(handle, OUTPUT_LOG_FILE)
     const roundSignature = `${roundFile.size}:${roundFile.lastModified}`
     const logSignature = logFile ? `${logFile.size}:${logFile.lastModified}` : 'missing'
-    if (roundSignature === lastRoundSignature && logSignature === lastLogSignature) return
+    // A newly logged pin reads the round again, so the pin is in place before the tee shot.
+    const pinSeq = latestLogPin()?.seq ?? 0
+    if (roundSignature === lastRoundSignature && logSignature === lastLogSignature && pinSeq === lastPinSeq) return
 
     const roundTextPromise = roundFile.text()
     const logTailPromise = logFile
@@ -940,6 +946,7 @@ export const connectToBrowserGsproCourseState = ({
 
     lastRoundSignature = roundSignature
     lastLogSignature = logSignature
+    lastPinSeq = pinSeq
     consecutiveFailures = 0
     errorReported = false
     onStatusChange?.('received-state')

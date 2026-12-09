@@ -192,6 +192,36 @@ try {
     roundLayout: { tee: pos(0, 20, 9), pin: pos(60, 170, 8) },
   })
   assert.equal(strayLayout.snapshot.ballSource, 'unavailable', 'a layout whose pin is not a GKD pin is not trusted for its tee either')
+  // GSPro's Player.log names the pin exactly before any shot (Brian, 9 Dec): it beats the pin day,
+  // and the note says what the old way would have picked.
+  const logFriday = snap.applyNativeCourseSnapshot({
+    base, context, holeNumber: 1, teeContext: true, preShotStart: null, normalizedTeeSet: 'black',
+    rememberedPinSlot: null, pinDay: 'Thursday', logPin: pos(36.3, 150.2, 8),
+  })
+  assert.equal(logFriday.pinSlot, 2, "the log's pin, not the day's")
+  assert.ok(Math.abs(logFriday.snapshot.distanceToPinYds - Math.hypot(36, 150) * Y) < 1e-6)
+  assert.ok(logFriday.snapshot.warnings.some((w) => /^Pin from GSPro's log \(exact\); the old way had the Thursday position, \d+ yd away\.$/.test(w)), logFriday.snapshot.warnings)
+  const logAgrees = snap.applyNativeCourseSnapshot({
+    base, context, holeNumber: 1, teeContext: true, preShotStart: null, normalizedTeeSet: 'black',
+    rememberedPinSlot: null, pinDay: 'Friday', logPin: pos(36, 150, 8),
+  })
+  assert.ok(logAgrees.snapshot.warnings.includes("Pin from GSPro's log (exact); the old way agreed."))
+  // A pin between the course file's slots (a custom pin) is used as it is.
+  const custom = snap.applyNativeCourseSnapshot({
+    base, context, holeNumber: 1, teeContext: true, preShotStart: null, normalizedTeeSet: 'black',
+    rememberedPinSlot: null, logPin: pos(33, 142, 8),
+  })
+  assert.equal(custom.pinSlot, null)
+  assert.equal(custom.snapshot.pinSource, 'native-gkd')
+  assert.ok(Math.abs(custom.snapshot.distanceToPinYds - Math.hypot(33, 142) * Y) < 1e-6)
+  // Another hole's pin (the log still has the last hole's while the next one loads) is ignored.
+  const stale = snap.applyNativeCourseSnapshot({
+    base, context, holeNumber: 1, teeContext: true, preShotStart: null, normalizedTeeSet: 'black',
+    rememberedPinSlot: null, pinDay: 'Friday', logPin: pos(400, 600, 8),
+  })
+  assert.equal(stale.pinSlot, 2, 'the day stands')
+  assert.ok(!stale.snapshot.warnings.some((w) => w.startsWith('Pin from GSPro')))
+
   // With a pin day, a slot remembered from an earlier guess is ignored.
   const dayOverRemembered = snap.applyNativeCourseSnapshot({
     base, context, holeNumber: 1, teeContext: true, preShotStart: null, normalizedTeeSet: 'black',

@@ -1096,10 +1096,12 @@ export default function LiveCaddiePage() {
   // needs on doglegs.
   const pinDayPicked = Boolean(loadActiveLiveCaddieRound()?.pinDay)
   const hudGuess = hudPin && hudPin.key === hudPinKey && !pinDayPicked ? hudPin : null
+  // GSPro's log named the pin exactly: nothing to check it against.
+  const pinFromLog = Boolean(liveMatchesHole && liveSnapshot?.warnings.some((w) => w.startsWith('Pin from GSPro')))
   const pinCheck = reconcilePinWithHud({
     snapshotPin: snapshotExactPin,
     // Only against an exact ball: a provisional tee can be yards off itself.
-    ball: liveSnapshot?.ballSource === 'native-gkd' ? liveSnapshot.ballLocalYds ?? null : null,
+    ball: liveSnapshot?.ballSource === 'native-gkd' && !pinFromLog ? liveSnapshot.ballLocalYds ?? null : null,
     hudYds: hudShotOneYds,
     hudPin: hudGuess?.pinLocal ?? null,
     aimPoints: hudPin && hudPin.key === hudPinKey ? hudPin.aimPointsLocal : [],
@@ -2913,6 +2915,14 @@ export default function LiveCaddiePage() {
           </div>
         ) : null}
         {showDiagnostics ? <LiveFollowDetails /> : null}
+        {showDiagnostics ? (
+          // Where this hole's pin came from (Brian, 9 Dec): GSPro's log when it wrote one, and how far
+          // the old way was off, to see what it missed.
+          <div className="live-support-line" data-pin-line>
+            <span>Pin</span>
+            <code>{liveSnapshot?.warnings.find((w) => w.startsWith('Pin from GSPro')) ?? 'old way (no pin in GSPro\'s log for this hole yet)'}</code>
+          </div>
+        ) : null}
         {showDiagnostics && voiceSupported && voiceEnabled ? (
           <div className="live-support-line" data-voice-line>
             <span>Voice</span>
