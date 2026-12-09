@@ -3,7 +3,7 @@ import type { Club } from '../lib/bagConfig'
 import { formatMiss, type YardageBook, type YardageBookRow } from '../lib/bagYardageBook'
 import { BLEND_RULES, type QuickBagClubPrior, type QuickBagPrior } from '../lib/quickBag'
 import TheReadLadderExportCard, { type ReadLadderExportRow } from '../components/TheReadLadderExportCard'
-import { COURSE_SHOTS_TO_ASK, courseClubNumbers, courseShotCount, splitsByTee, type CourseCarry, type CourseClubNumber } from '../lib/courseClubNumbers'
+import { blendMishits, COURSE_SHOTS_TO_ASK, courseClubNumbers, courseShotCount, splitsByTee, type CourseCarry, type CourseClubNumber } from '../lib/courseClubNumbers'
 import type { RoundShotRecord } from '../lib/roundHistory'
 import BagQuestionCard from '../components/BagQuestionCard'
 import { setKeepNumber } from '../lib/bagQuestion'
@@ -176,6 +176,8 @@ function DataRow({
 }) {
   const call = row.trust?.call ?? 'Insufficient Data'
   const callSlug = call.toLowerCase().replace(/\s+/g, '-')
+  // One mishit number from the range and the course together (Brian, 8 Dec).
+  const mishits = blendMishits(row.mishits, course)
   return (
     // The whole row opens the club for mouse users; the name button is the
     // keyboard/screen-reader target, and its click simply bubbles to the row.
@@ -269,14 +271,15 @@ function DataRow({
               {row.trust ? Math.round(row.trust.score) : '–'}
             </span>
           </div>
-          <div className="bagbook-cell bagbook-mishits" role="cell">
-            {row.mishits ? (
+          <div className="bagbook-cell bagbook-mishits" role="cell"
+            title={mishits ? `${mishits.rangeShots} range ${mishits.rangeShots === 1 ? 'shot' : 'shots'}${mishits.courseShots ? `, ${mishits.courseShots} on the course` : ''}` : undefined}>
+            {mishits ? (
               <>
-                <span className={row.mishits.rate >= MISHIT_FLAG_RATE ? 'is-high' : undefined}>
-                  {pct(row.mishits.rate)}
+                <span className={mishits.rate >= MISHIT_FLAG_RATE ? 'is-high' : undefined}>
+                  {pct(mishits.rate)}
                 </span>
                 <span className="bagbook-mishits-severe">
-                  {row.mishits.severeRate > 0 ? `${pct(row.mishits.severeRate)} severe` : 'none severe'}
+                  {mishits.severeRate > 0 ? `${pct(mishits.severeRate)} severe` : 'none severe'}
                 </span>
               </>
             ) : (
@@ -503,7 +506,7 @@ export default function BagYardageBook({ book, onOpenClub, startingBag = null, c
           <i className="bagbook-legend-pure" aria-hidden="true" />
           Pure
         </span>
-        <span>Mishits are left out of Stock and Pure. Trust is the Caddie Score.</span>
+        <span>Mishits: range and course swings together, left out of Stock, Course and Pure. Trust is the Caddie Score.</span>
         <span>Course = carry from your full swings on the course with the club locked in beside Live Caddie. A wood or hybrid is two shots, off the ground and off the tee, each with its own numbers.</span>
         {exportRows.length > 0 ? (
           <button
