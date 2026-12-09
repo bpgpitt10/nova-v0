@@ -83,6 +83,8 @@ const MUNI_REASONS: Record<string, string> = {
   'minimap-not-aligned': "Muni's pin distance doesn't match Looper's",
   'preflight-failed': 'Muni window check failed',
   'minimap-moved': "Muni's map moved while it was read. Press Arm again",
+  'too-slow': 'Muni took too long to read',
+  'capture-mismatch': "Muni's window couldn't be read at full size",
   'click-failed': "couldn't click Muni",
 }
 
@@ -106,7 +108,9 @@ export const aimInMuni = async ({
     const result = await sendLooperCompanionAimClick(
       { ball: point(ball), pin: point(pin), target: point(target) }, shotKey, 15000, 'muni')
     if (result.status !== 'clicked') {
-      const why = MUNI_REASONS[result.reason ?? ''] ?? REASONS[result.reason ?? ''] ?? result.reason ?? 'unknown reason'
+      // The one reason a player can act on: the green is off Muni's map (zoom it out, or aim by hand).
+      const why = result.reason === 'minimap-not-read' && result.detail === "the green isn't on Muni's map" ? result.detail
+        : MUNI_REASONS[result.reason ?? ''] ?? REASONS[result.reason ?? ''] ?? result.reason ?? 'unknown reason'
       if (result.detail) console.info('[Looper] Muni Auto Aim not sent:', result.reason, result.detail)
       return { outcome: 'not-sent', message: `Aim by hand: ${why}.`, reason: result.reason ?? 'unknown', ...(result.detail ? { detail: result.detail } : {}) }
     }

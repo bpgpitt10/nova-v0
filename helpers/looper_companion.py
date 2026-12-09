@@ -51,6 +51,7 @@ COMPANION_COURSE_LAYOUTS_PATH = "/companion/v1/course-layouts"
 COMPANION_AIM_PREVIEW_PATH = "/companion/v1/aim-preview"
 # The one input endpoint: POST only, explicit intent header, allowlisted Origin.
 COMPANION_AIM_CLICK_PATH = "/companion/v1/aim-click"
+MUNI_AIM_DEADLINE_S = 12.0   # the page gives up at 15 s
 AIM_CLICK_INTENT = "aim-click"
 AIM_CLICK_MIN_INTERVAL_S = 1.5
 COMPANION_COURSE_LIBRARY_PATH = "/companion/v1/course-library"
@@ -310,14 +311,25 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
                     # EXPERIMENTAL Muni Golf: Looper's hole yards (right, forward), Muni's minimap.
                     import muni_aim
                     import muni_screen
+                    # The page waits 15 s; no click after it has told the player to aim by hand.
+                    deadline = time.monotonic() + MUNI_AIM_DEADLINE_S
                     game = muni_screen.muni_game_window()
-                    hwnd = game.get("hwnd") if game else None
-                    result = muni_aim.aim_click(
-                        ball_yds=ball, pin_yds=pin, target_yds=target, shot_key=shot_key,
-                        find_window=lambda: muni_screen.window_by_hwnd(hwnd),
-                        capture=minimap_pipeline.capture_native_bgr,
-                        click=native_click.execute_prepared_click,
-                    )
+                    # Muni's game window first, then its others (launcher, data screen) in case the
+                    # one picked shows the lie box but not the minimap.
+                    hwnds = [game.get("hwnd")] if game else []
+                    hwnds += [w.get("hwnd") for w in muni_screen.muni_windows() if w.get("hwnd") not in hwnds]
+                    result = {"schemaVersion": muni_aim.SCHEMA_VERSION, "status": "blocked", "reason": "muni-not-connected"}
+                    for hwnd in hwnds or [None]:
+                        result = muni_aim.aim_click(
+                            ball_yds=ball, pin_yds=pin, target_yds=target, shot_key=shot_key,
+                            find_window=lambda hwnd=hwnd: muni_screen.window_by_hwnd(hwnd),
+                            capture=minimap_pipeline.capture_native_bgr,
+                            click=native_click.execute_prepared_click,
+                            deadline=deadline,
+                        )
+                        if result.get("reason") != "minimap-not-read" or "FRONT, PIN and BACK not found" not in str(result.get("detail")) \
+                                or time.monotonic() > deadline - 3:
+                            break
                 else:
                     result = aim_click.aim_click(
                         ball_world=ball, pin_world=pin, target_world=target, shot_key=shot_key,

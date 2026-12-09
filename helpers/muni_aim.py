@@ -62,6 +62,7 @@ class Dot:
     y: float
     size: float      # mean of the box's width and height
     filled: bool
+    white: bool = True   # pure white at its centre: Muni's marks; sand and paths are greyer
 
 
 def _is(text: str, word: str) -> bool:
@@ -152,6 +153,8 @@ def read_footer_yards(frame: np.ndarray, footer: Footer, ocr: muni_screen.Ocr) -
     out = {}
     for name, box in boxes.items():
         ink = muni_screen._ink(cv2.cvtColor(box, cv2.COLOR_BGR2GRAY), values_only=False)
+        if _feet_and_inches(ink):
+            continue   # on the green Muni shows 22' 9": not yards (8 Dec, read as 229)
         text = _read_yards(ink, ocr)
         if text and text.isdigit() and 1 <= int(text) <= 700:
             out[name] = int(text)
@@ -167,6 +170,17 @@ def green_yards(frame: np.ndarray, ocr: muni_screen.Ocr, words: muni_screen.Word
     if front is None or back is None or back < front:
         return {"status": "not-read"}
     return {"status": "READY", "frontYds": front, "pinYds": yards.get("pin"), "backYds": back}
+
+
+def _feet_and_inches(ink: np.ndarray) -> bool:
+    """Muni's ' and " marks: short marks at the top of the line, beside full-height digits."""
+    count, _, stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
+    marks = [tuple(int(v) for v in stats[i][:5]) for i in range(1, count) if stats[i][4] >= 6]
+    if not marks:
+        return False
+    line_top = min(m[1] for m in marks)
+    line = max(m[1] + m[3] for m in marks) - line_top
+    return any(h < 0.45 * line and y + h < line_top + 0.55 * line and h >= 0.12 * line for _, y, _, h, _ in marks)
 
 
 def _digits(ink: np.ndarray) -> list[np.ndarray]:
@@ -214,39 +228,73 @@ def _read_whole(ink: np.ndarray, ocr: muni_screen.Ocr) -> str | None:
 
 
 def find_dots(map_bgr: np.ndarray) -> list[Dot]:
-    """Round, bright, near-white dots the size Muni draws its ball, pin and green marks."""
+    """Round, bright, near-white dots the size Muni draws its ball, pin and green marks.
+
+    Read three ways, the same dot kept once: bright pixels; the same with thin lines taken off (near
+    the green Muni's aim line is white and joins the ball, 8 Dec); and pure white only (a ball in a
+    bunker sits on near-white sand, 8 Dec)."""
     width = map_bgr.shape[1]
     hsv = cv2.cvtColor(map_bgr, cv2.COLOR_BGR2HSV)
     bright = ((hsv[..., 2] > 205) & (hsv[..., 1] < 150)).astype(np.uint8) * 255
-    count, _, stats, centroids = cv2.connectedComponentsWithStats(bright, connectivity=8)
-    dots = []
-    for i in range(1, count):
-        x, y, w, h, area = (int(v) for v in stats[i])
-        size = (w + h) / 2
-        if not (0.6 * SMALL_DOT * width <= size <= 1.4 * BIG_DOT * width) or not 0.75 < w / h < 1.33:
-            continue
-        if area / (w * h) < 0.62:   # text and outlines are thin; a filled dot is about 0.78
-            continue
-        dots.append(Dot(float(centroids[i][0]), float(centroids[i][1]), size, size >= (SMALL_DOT + BIG_DOT) / 2 * width))
+    white = ((hsv[..., 2] >= 246) & (hsv[..., 1] < 30)).astype(np.uint8) * 255
+    k = max(5, round(0.009 * width))   # wider than the aim line (3 px at 4K), narrower than a dot
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+    dots: list[Dot] = []
+    for mask in (bright, cv2.morphologyEx(bright, cv2.MORPH_OPEN, kernel), white, cv2.morphologyEx(white, cv2.MORPH_OPEN, kernel)):
+        count, _, stats, centroids = cv2.connectedComponentsWithStats(mask, connectivity=8)
+        for i in range(1, count):
+            x, y, w, h, area = (int(v) for v in stats[i])
+            size = (w + h) / 2
+            if not (0.6 * SMALL_DOT * width <= size <= 1.4 * BIG_DOT * width) or not 0.75 < w / h < 1.33:
+                continue
+            if area / (w * h) < 0.62:   # text and outlines are thin; a filled dot is about 0.78
+                continue
+            cx, cy = float(centroids[i][0]), float(centroids[i][1])
+            if any(math.dist((cx, cy), (d.x, d.y)) < 0.5 * max(size, d.size) for d in dots):
+                continue
+            ix, iy = round(cx), round(cy)
+            centre = hsv[max(0, iy - 1):iy + 2, max(0, ix - 1):ix + 2, 2]
+            # The green's front and back (and layup marks) have a dark ring; the ball and pin don't.
+            # Size alone mixed them up: near the top of the map the pin is drawn smaller (8 Dec).
+            filled = not _ringed(hsv, cx, cy, size) and size >= 0.55 * BIG_DOT * width
+            dots.append(Dot(cx, cy, size, filled, bool(centre.size and centre.max() >= 245)))
     return dots
 
 
-def find_red_dot(map_bgr: np.ndarray, near: tuple[float, float] | None = None) -> tuple[float, float] | None:
-    """Muni's aim marker: a saturated red round dot (roofs are orange and duller)."""
+def _ringed(hsv: np.ndarray, x: float, y: float, size: float) -> bool:
+    """A dark ring just outside the dot (median brightness under 80 on 16 points)."""
+    r = size / 2 + 1.5
+    values = []
+    for k in range(16):
+        t = 2 * math.pi * k / 16
+        px, py = round(x + r * math.cos(t)), round(y + r * math.sin(t))
+        if 0 <= py < hsv.shape[0] and 0 <= px < hsv.shape[1]:
+            values.append(int(hsv[py, px, 2]))
+    return bool(values) and float(np.median(values)) < 80
+
+
+def find_red_dots(map_bgr: np.ndarray) -> list[tuple[float, float, int]]:
+    """Muni's aim marker: saturated red round dots (roofs are orange and duller). x, y, area."""
     width = map_bgr.shape[1]
     hsv = cv2.cvtColor(map_bgr, cv2.COLOR_BGR2HSV)
     red = ((((hsv[..., 0] <= 8) | (hsv[..., 0] >= 172)) & (hsv[..., 1] > 170) & (hsv[..., 2] > 190))).astype(np.uint8) * 255
     count, _, stats, centroids = cv2.connectedComponentsWithStats(red, connectivity=8)
-    best = None
+    out = []
     for i in range(1, count):
         w, h, area = int(stats[i][2]), int(stats[i][3]), int(stats[i][4])
         size = (w + h) / 2
         if not (0.6 * BIG_DOT * width <= size <= 1.5 * BIG_DOT * width) or area / (w * h) < 0.5:
             continue
-        point = (float(centroids[i][0]), float(centroids[i][1]))
-        rank = math.dist(point, near) if near else -area
+        out.append((float(centroids[i][0]), float(centroids[i][1]), area))
+    return out
+
+
+def find_red_dot(map_bgr: np.ndarray, near: tuple[float, float] | None = None) -> tuple[float, float] | None:
+    best = None
+    for x, y, area in find_red_dots(map_bgr):
+        rank = math.dist((x, y), near) if near else -area
         if best is None or rank < best[0]:
-            best = (rank, point)
+            best = (rank, (x, y))
     return best[1] if best else None
 
 
@@ -262,34 +310,53 @@ def read_map(map_bgr: np.ndarray, yards: dict[str, int], looper_pin_yards: float
     """Ball, and pixels per yard from the green's dots and the yards under the map. Raises with a
     short reason when the map can't be trusted."""
     height, width = map_bgr.shape[:2]
-    dots = find_dots(map_bgr)
+    # Muni's ball, pin and green marks are pure white; a round patch of sand is greyer (8 Dec).
+    dots = [d for d in find_dots(map_bgr) if d.white]
     balls = [d for d in dots if d.filled and d.y > 0.6 * height and abs(d.x - width / 2) < 0.2 * width]
     if not balls:
         raise ValueError("ball dot not found")
     ball = max(balls, key=lambda d: d.y)
     marks = [d for d in dots if d is not ball and d.y < ball.y - 0.05 * height]
+    # Muni's aim dot starts on the pin and hides it (most screenshots, 8 Dec): a red dot may be the
+    # pin too, but only counts beside another dot that agrees.
+    reds = [Dot(x, y, BIG_DOT * width, True) for x, y, _ in find_red_dots(map_bgr) if y < ball.y - 0.05 * height]
     # Each dot could be the pin (big) or the front or back (small): try each scale, keep the one
     # most dots agree with.
-    roles = [("pin", d) for d in marks if d.filled] + [(r, d) for d in marks if not d.filled for r in ("front", "back")]
+    roles = ([("pin", d) for d in marks if d.filled] + [("pin", d) for d in reds]
+             + [(r, d) for d in marks if not d.filled for r in ("front", "back")])
+    # Muni's own PIN number is what ties its map to Looper's ball and pin (plan() checks they
+    # agree). Without it nothing shows the two are on the same ball, so no click.
+    if "pin" not in yards:
+        raise ValueError("Muni's PIN yards not read")
     known = dict(yards)
-    if "pin" not in known:
-        known["pin"] = round(looper_pin_yards)
     best: tuple[int, float, list] | None = None
     for role, dot in roles:
         if role not in known:
             continue
         scale = math.dist((dot.x, dot.y), (ball.x, ball.y)) / known[role]
+        # Muni's numbers are whole yards: half a yard is 5% at 10 yd (8 Dec, a 10 yd bunker shot).
         agree = [(r, d) for r, d in roles if r in known
-                 and abs(math.dist((d.x, d.y), (ball.x, ball.y)) / known[r] - scale) <= SCALE_AGREE * scale]
+                 and abs(math.dist((d.x, d.y), (ball.x, ball.y)) / scale - known[r]) <= max(SCALE_AGREE * known[r], 0.6)]
         agree = list({r: (r, d) for r, d in agree}.values())   # one dot per role
         if best is None or len(agree) > len(best[2]):
             best = (len(agree), scale, agree)
-    if best is None or (best[0] < 2 and not any(r == "pin" for r, _ in best[2])):
+    if best is None or (best[0] < 2 and not any(r == "pin" and d not in reds for r, d in best[2])):
         raise ValueError("green dots not found")
     used = best[2]
-    scale = float(np.mean([math.dist((d.x, d.y), (ball.x, ball.y)) / known[r] for r, d in used]))
+    scale = sum(math.dist((d.x, d.y), (ball.x, ball.y)) for _, d in used) / sum(known[r] for r, _ in used)
     pin = next(((d.x, d.y) for r, d in used if r == "pin"), None)
-    if pin is not None and abs(pin[0] - ball.x) > MAX_TILT * (ball.y - pin[1]):
+    if pin is None:
+        # The pin must show where Muni's PIN number puts it (its white dot, or the aim dot on it).
+        # Two other markers can agree by chance (8 Dec, a par 5 tee: layup dots at 225 and 246 yd
+        # fitted FRONT 441 and BACK 472, with the green off the map).
+        expect = (ball.x, ball.y - known["pin"] * scale)
+        near = [d for d in [*reds, *(m for m in marks if m.filled)] if math.dist((d.x, d.y), expect) <= max(4.0, 0.6 * BIG_DOT * width)]
+        if not near:
+            raise ValueError("the green isn't on Muni's map")
+        pin = (near[0].x, near[0].y)
+    # Muni draws the pin and the green's front and back on the ball-to-pin line: every dot used
+    # must be straight above the ball, or the map isn't turned the way Looper assumes.
+    if any(abs(d.x - ball.x) > max(2.0, MAX_TILT * (ball.y - d.y)) for _, d in used):
         raise ValueError("pin not straight above the ball")
     return MapRead((ball.x, ball.y), scale, pin, tuple(sorted(r for r, _ in used)))
 
@@ -310,9 +377,11 @@ class MapSpot:
     def __init__(self, clock: Callable[[], float] = time.monotonic):
         self.clock = clock
         self.footers: dict[tuple[int, int], Footer] = {}
-        self.searched_at: float | None = None
+        self.searched_at: dict[tuple[int, int], float] = {}
 
-    def footer(self, frame: np.ndarray, ocr: muni_screen.Ocr, words: muni_screen.Words) -> tuple[Footer | None, dict]:
+    def footer(self, frame: np.ndarray, ocr: muni_screen.Ocr, words: muni_screen.Words, *, force: bool = False) -> tuple[Footer | None, dict]:
+        """force: search now even if a search found nothing a moment ago (Arm was pressed: the live
+        read's last search may have been while the camera flew)."""
         size = (frame.shape[1], frame.shape[0])
         known = self.footers.get(size)
         if known is not None:
@@ -320,9 +389,10 @@ class MapSpot:
             if len(yards) >= 2:
                 return known, yards
         now = self.clock()
-        if self.searched_at is not None and now - self.searched_at < SEARCH_EVERY_S:
+        last = self.searched_at.get(size)
+        if not force and last is not None and now - last < SEARCH_EVERY_S:
             return None, {}
-        self.searched_at = now
+        self.searched_at[size] = now
         found = search_footer(frame, words)
         if found is None:
             return None, {}
@@ -346,14 +416,16 @@ def _capture(capture, window, sleep):
 
 def plan(frame: np.ndarray, *, ball_yds, pin_yds, target_yds, ocr, words, spot: MapSpot) -> dict[str, Any]:
     """Where to click on this frame, or why not. Read-only."""
-    footer, yards = spot.footer(frame, ocr, words)
+    footer, yards = spot.footer(frame, ocr, words, force=True)
     if footer is None:
         seen = muni_screen.LAST_SEARCH
         return {"status": "minimap-not-read",
                 "detail": f"FRONT, PIN and BACK not found ({seen.get('words', 0)} words read in a {seen.get('frame')} window)"}
     x1, y1, x2, y2 = map_box(frame, footer)
     looper_pin = math.dist(ball_yds, pin_yds)
-    if "pin" in yards and abs(yards["pin"] - looper_pin) > max(PIN_YARDS_AGREE[0], PIN_YARDS_AGREE[1] * looper_pin):
+    if "pin" not in yards:
+        return {"status": "minimap-not-read", "detail": f"Muni's PIN yards not read ({sorted(yards)} read)", "yards": yards}
+    if abs(yards["pin"] - looper_pin) > max(PIN_YARDS_AGREE[0], PIN_YARDS_AGREE[1] * looper_pin):
         return {"status": "minimap-not-aligned",
                 "detail": f"Muni says {yards['pin']} yd to the pin, Looper {looper_pin:.0f}"}
     try:
@@ -381,10 +453,22 @@ def plan(frame: np.ndarray, *, ball_yds, pin_yds, target_yds, ocr, words, spot: 
 MAP_SAME_MAX_DIFF = 12.0
 
 
+def _blank_share(frame: np.ndarray) -> float:
+    """How much of the window's right and bottom edges came back black. A window Windows draws
+    scaled (an app that isn't DPI aware) can come back drawn small in one corner, and a click
+    placed from that picture would land in the wrong place."""
+    h, w = frame.shape[:2]
+    edges = np.concatenate([frame[:, int(w * 0.9):].reshape(-1, 3), frame[int(h * 0.9):].reshape(-1, 3)])
+    return float((edges.max(axis=1) < 6).mean()) if edges.size else 1.0
+
+
 def aim_click(*, ball_yds, pin_yds, target_yds, shot_key: str, find_window, capture, click,
-              ocr=None, words=None, spot: MapSpot | None = None,
+              ocr=None, words=None, spot: MapSpot | None = None, deadline: float | None = None,
               now: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> dict:
-    """Plan, click and verify on Muni's minimap. Never raises; the same answers as GSPro's."""
+    """Plan, click and verify on Muni's minimap. Never raises; the same answers as GSPro's.
+
+    deadline (on now()'s clock): no click after it. The page stops waiting after 15 s and tells the
+    player to aim by hand; a click arriving after that would undo their own aim."""
     import gspro_direct_click as direct_click
 
     def blocked(reason: str, **extra) -> dict:
@@ -413,6 +497,8 @@ def aim_click(*, ball_yds, pin_yds, target_yds, shot_key: str, find_window, capt
         return blocked("minimap-not-read", detail=str(error)[:200])
     if planned["status"] != "ready":
         return blocked(planned["status"], detail=planned.get("detail"))
+    if _blank_share(frame) > 0.98:
+        return blocked("capture-mismatch", detail=f"Muni's window came back mostly black at its edges ({frame.shape[1]}x{frame.shape[0]})")
     x0, y0, w, h = planned["box"]
     # Reading the map takes a few seconds, longer than the click check's 1 s freshness limit. So
     # take a new picture and click only if the map in it is the one that was read (8 Dec: "Muni
@@ -425,6 +511,8 @@ def aim_click(*, ball_yds, pin_yds, target_yds, shot_key: str, find_window, capt
             return blocked("minimap-moved")
     except Exception as error:
         return blocked("minimap-not-read", detail=str(error)[:200])
+    if deadline is not None and now() > deadline:
+        return blocked("too-slow")
     try:
         prepared = direct_click.prepare_verified_minimap_click(
             window=window, minimap_roi=(x0, y0, w, h), target_roi_px=tuple(planned["target"]),

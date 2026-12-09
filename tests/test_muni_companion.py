@@ -301,7 +301,51 @@ class MuniScreenTest(unittest.TestCase):
         # The aim dot over the pin: the front and back of the green still give the scale.
         covered = muni_aim.read_map(self._muni_map(pin_covered=True), {"front": 290, "pin": 300, "back": 312}, 300.0)
         self.assertAlmostEqual(covered.yards_to_px, 2.0, delta=0.05)
-        self.assertEqual(set(covered.used), {"front", "back"})
+        self.assertTrue({"front", "back"} <= set(covered.used))
+        self.assertAlmostEqual(covered.pin[1], 300, delta=2, msg="the aim dot on the pin shows where the pin is")
+
+    def test_muni_minimap_refusals(self):
+        """Audit, 8 Dec: what must never give a scale."""
+        import cv2
+        import muni_aim
+        yards = {"front": 290, "pin": 300, "back": 312}
+        # Muni's PIN number not read (on the green it shows feet): no click.
+        with self.assertRaisesRegex(ValueError, "PIN"):
+            muni_aim.read_map(self._muni_map(), {"front": 290, "back": 312}, 300.0)
+        # The green off the map (a par 5 tee): two layup dots that happen to fit FRONT and BACK.
+        m = self._muni_map()
+        m[:420] = (40, 140, 60)    # pin, front and back gone
+        for yards_at in (225, 241):
+            cv2.circle(m, (310, round(900 - yards_at * 2.6)), 7, (20, 20, 20), -1)
+            cv2.circle(m, (310, round(900 - yards_at * 2.6)), 5, (255, 255, 255), -1)
+        with self.assertRaises(ValueError):
+            muni_aim.read_map(m, {"front": 290 * 225 // 225, "pin": 300, "back": 290 * 241 // 225}, 300.0)
+        # A round patch of sand below the ball is not the ball.
+        m = self._muni_map()
+        cv2.circle(m, (300, 930), 8, (226, 226, 226), -1)
+        self.assertEqual(muni_aim.read_map(m, yards, 300.0).ball, (310.0, 900.0))
+
+    def test_muni_ball_with_white_aim_line(self):
+        """Near the green Muni's aim line is white and runs into the ball (8 Dec, a 48 yd chip)."""
+        import cv2
+        import muni_aim
+        m = self._muni_map()
+        cv2.line(m, (310, 900), (310, 300), (255, 255, 255), 3)
+        read = muni_aim.read_map(m, {"front": 290, "pin": 300, "back": 312}, 300.0)
+        self.assertAlmostEqual(read.ball[0], 310, delta=1.5)
+        self.assertAlmostEqual(read.ball[1], 900, delta=1.5)
+        self.assertAlmostEqual(read.yards_to_px, 2.0, delta=0.05)
+
+    def test_feet_and_inches_are_not_yards(self):
+        import cv2
+        import numpy as np
+        import muni_aim
+        ink = np.zeros((60, 200), np.uint8)
+        cv2.putText(ink, "22' 9\"", (5, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.6, 255, 3)
+        self.assertTrue(muni_aim._feet_and_inches(ink))
+        ink = np.zeros((60, 200), np.uint8)
+        cv2.putText(ink, "229", (5, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.6, 255, 3)
+        self.assertFalse(muni_aim._feet_and_inches(ink))
 
     def test_muni_target_pixel(self):
         import muni_aim
@@ -336,7 +380,7 @@ class MuniScreenTest(unittest.TestCase):
             def __init__(self, yards):
                 self.yards = yards
 
-            def footer(self, *_):
+            def footer(self, *_, **_k):
                 return footer, self.yards
         ready = muni_aim.plan(frame, ball_yds=(0, 0), pin_yds=(0, 300), target_yds=(-20, 230), ocr=None, words=None,
                               spot=Spot({"front": 290, "pin": 300, "back": 312}))
@@ -405,9 +449,10 @@ class MuniScreenTest(unittest.TestCase):
         window = {"status": "connected", "hwnd": 7, "pid": 9, "minimized": False, "dpiAwareness": "per-monitor",
                   "bounds": {"left": 0, "top": 0, "width": 1000, "height": 600}}
         clock = [0.0]
-        frames = [np.zeros((600, 1000, 3), np.uint8) for _ in range(3)]
+        grey = lambda: np.full((600, 1000, 3), 40, np.uint8)
+        frames = [grey() for _ in range(3)]
         def capture(_w):
-            return frames.pop(0) if frames else np.zeros((600, 1000, 3), np.uint8)
+            return frames.pop(0) if frames else grey()
         def slow_plan(*_a, **_k):
             clock[0] += 4.0
             return {"status": "ready", "box": (800, 300, 150, 250), "target": (75.0, 100.0)}
@@ -421,10 +466,22 @@ class MuniScreenTest(unittest.TestCase):
             result = muni_aim.aim_click(**args)
             self.assertEqual(result["status"], "clicked", result)
             self.assertEqual((clicks[0].desktop_x, clicks[0].desktop_y), (875, 400))
-            moved = np.zeros((600, 1000, 3), np.uint8)
+            moved = grey()
             moved[300:550, 800:950] = 200
-            frames[:] = [np.zeros((600, 1000, 3), np.uint8), moved]
+            frames[:] = [grey(), moved]
             self.assertEqual(muni_aim.aim_click(**args)["reason"], "minimap-moved")
+            # The page gave up (15 s): no click after the deadline.
+            clicks.clear()
+            frames[:] = [grey(), grey()]
+            clock[0] = 0.0
+            self.assertEqual(muni_aim.aim_click(**args, deadline=3.0)["reason"], "too-slow")
+            self.assertEqual(clicks, [])
+            # A window drawn small in one corner (black right and bottom edges): no click.
+            black = np.zeros((600, 1000, 3), np.uint8)
+            black[:400, :600] = 40
+            frames[:] = [black, black]
+            self.assertEqual(muni_aim.aim_click(**args)["reason"], "capture-mismatch")
+            self.assertEqual(clicks, [])
         finally:
             muni_aim.plan = saved
 
