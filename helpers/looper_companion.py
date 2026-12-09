@@ -311,7 +311,7 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
                     import muni_aim
                     result = muni_aim.aim_click(
                         ball_yds=ball, pin_yds=pin, target_yds=target, shot_key=shot_key,
-                        find_window=lambda: native.find_gspro_window("munigolf"),
+                        find_window=lambda: native.find_gspro_window("munigolf", prefer_largest=True),
                         capture=minimap_pipeline.capture_native_bgr,
                         click=native_click.execute_prepared_click,
                     )

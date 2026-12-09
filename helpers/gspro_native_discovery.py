@@ -172,11 +172,13 @@ def ensure_per_monitor_dpi_awareness() -> bool:
     except (AttributeError, OSError, ValueError):
         return False
 
-def find_gspro_window(process_prefix: str = "gspro") -> dict:
+def find_gspro_window(process_prefix: str = "gspro", prefer_largest: bool = False) -> dict:
     """Query top-level HWNDs, tie each to an actual process executable.
 
     `process_prefix` is the executable's name start: GSPro by default; "munigolf" finds Muni Golf's
-    game window the same way (EXPERIMENTAL, 29 Nov)."""
+    game window the same way (EXPERIMENTAL, 29 Nov). `prefer_largest`: when more than one process
+    matches, the biggest unminimized window wins instead of "ambiguous" (Muni: its launcher can stay
+    open beside the game, 8 Dec)."""
     if os.name != "nt":
         return {"status": "waiting", "reason": "windows_only"}
 
@@ -261,9 +263,9 @@ def find_gspro_window(process_prefix: str = "gspro") -> dict:
 
     if not candidates:
         return {"status": "waiting", "reason": "gspro_window_not_found"}
-    if len(candidates) != 1:
+    if len(candidates) != 1 and not prefer_largest:
         return {"status": "ambiguous", "reason": "multiple_gspro_processes", "processCount": len(candidates)}
-    winner = next(iter(candidates.values()))
+    winner = max(candidates.values(), key=lambda c: (not c["minimized"], c["bounds"]["width"] * c["bounds"]["height"]))
     del winner["priority"]
     winner["status"] = "connected"
     return winner

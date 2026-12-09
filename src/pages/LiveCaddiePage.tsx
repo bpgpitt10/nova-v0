@@ -3735,7 +3735,9 @@ export default function LiveCaddiePage() {
                   {!chipLab && armedHere && aimResult && aimResult.outcome !== 'aimed' ? (
                     <p className={`live-arm-note${aimResult.outcome === 'not-sent' || aimResult.outcome === 'clicked-mismatch' ? ' is-failed' : ''}`}>{aimResult.message}</p>
                   ) : null}
-                  {!chipLab && courseShotsLine ? <p className="live-arm-note live-arm-course">{courseShotsLine}</p> : null}
+                  {/* One note at a time: both sit in the card's note slot (Muni, 8 Dec: they overlapped). */}
+                  {!chipLab && courseShotsLine && !(armedHere && aimResult && aimResult.outcome !== 'aimed')
+                    ? <p className="live-arm-note live-arm-course">{courseShotsLine}</p> : null}
                   {safePick && !armedHere && !chipLab ? (
                     // One line, two states. Before the tap it offers the safe play; after
                     // the tap the card shows the safe play, so the line offers the way back.

@@ -446,7 +446,7 @@ def read_muni_screen(*, wind: bool = True) -> dict[str, Any]:
     """Status: ok, not-running, or unavailable (minimized, covered by nothing readable, not Windows)."""
     import gspro_native_discovery as native
     import gspro_window_capture as capture
-    window = native.find_gspro_window("munigolf")
+    window = native.find_gspro_window("munigolf", prefer_largest=True)
     if window.get("status") != "connected":
         return {"status": "not-running"}
     report = capture.probe_gspro_capture(window, keep_pixels=True)
