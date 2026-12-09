@@ -474,6 +474,11 @@ const queueCloudRecord = (record: LiveCaddieLineageRecord) => {
 
 const STAMPED_RECORDS = new Set<string>(['decision', 'shot_spec', 'shot_attempt'])
 
+// The sim Live Caddie is beside, stamped on every record (Brian, 8 Dec: save and tag everything,
+// filter by sim later). Muni records don't always carry a round id to join to its tagged round.
+let lineageSim: 'gspro' | 'muni' | 'other' = 'gspro'
+export const setLineageSim = (sim: 'gspro' | 'muni' | 'other') => { lineageSim = sim }
+
 const appendRecord = (
   store: LiveCaddieLineageStore,
   input: Omit<LiveCaddieLineageRecord, 'id'> & { id?: string },
@@ -482,9 +487,11 @@ const appendRecord = (
     ...input,
     // Picks and locked-in shots carry the site build that made them, so a change to the
     // caddie can be judged by the shots hit before and after it.
-    ...(STAMPED_RECORDS.has(input.recordType)
-      ? { payload: { ...input.payload, siteBuild: SITE_BUILD } }
-      : {}),
+    payload: {
+      sim: lineageSim,
+      ...input.payload,
+      ...(STAMPED_RECORDS.has(input.recordType) ? { siteBuild: SITE_BUILD } : {}),
+    },
     id: input.id ?? uuid(),
   }
   store.records.push(record)

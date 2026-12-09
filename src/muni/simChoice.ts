@@ -31,3 +31,15 @@ export const saveSimChoice = (choice: SimChoice) => {
 /** The sim in use: the player's pick, else Muni when it is running and GSPro isn't, else GSPro. */
 export const resolveSim = (choice: SimChoice, seen: Readonly<{ muniRunning: boolean; gsproRunning: boolean }>): Sim =>
   choice !== 'auto' ? choice : seen.muniRunning && !seen.gsproRunning ? 'muni' : 'gspro'
+
+/**
+ * Which sims a course can be played beside, worked out rather than tagged by hand (Brian, 8 Dec).
+ * Muni builds any OpenStreetMap course itself, so Looper follows it there wherever Looper has a full
+ * map with holes. A course known only from GSPro's own file, or loaded as a map area whose holes come
+ * from GSPro, is GSPro only. Whether GSPro has a mapped course is the player's own GSPro library.
+ */
+export const courseWorksIn = (entry: Readonly<{ id: string; source?: string; packageKind?: string; packageStatus?: string }>)
+  : Readonly<{ gspro: boolean; muni: boolean }> => ({
+  gspro: true,
+  muni: entry.source !== 'gspro-only' && entry.packageKind !== 'area' && entry.packageStatus === 'ready',
+})

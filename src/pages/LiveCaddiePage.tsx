@@ -1,4 +1,4 @@
-import { noteLiveAutoAim, noteLivePickInputs, noteLivePickTiming, noteLivePuttRise, noteLiveShotWind } from '../liveCaddie/shotLineageStore'
+import { noteLiveAutoAim, noteLivePickInputs, noteLivePickTiming, noteLivePuttRise, noteLiveShotWind, setLineageSim } from '../liveCaddie/shotLineageStore'
 import { nextWindMemory, type WindMemory } from '../liveCaddie/windAnchor'
 import { GIVE_UP_AFTER_MS, afterWindRead, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait } from '../liveCaddie/windWait'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -401,6 +401,8 @@ export default function LiveCaddiePage() {
   })
   const simRef = useRef(sim)
   simRef.current = sim
+  // Every record this page saves says which sim it was beside.
+  setLineageSim(sim)
   const [muniCourse, setMuniCourse] = useState<MuniCourseState | null>(null)
   // Muni's own numbers for the round in progress, and its name for the lie the ball is in.
   const [muniRound, setMuniRound] = useState<{ conditions: MuniConditions | null; rawLie: string | null } | null>(null)

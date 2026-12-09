@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { readLooperCompanionStatus } from '../adapters/looperCompanion'
+import { readLooperCompanionMuniLive, readLooperCompanionStatus, type LooperCompanionStatus } from '../adapters/looperCompanion'
 import {
   COURSES_UPDATED_EVENT,
   GREYWOLF_COURSE_ID,
@@ -47,6 +47,8 @@ import {
   type RoundConditions,
 } from '../liveCaddie/roundConditions'
 import type { CourseTeeCandidate } from '../courseGeometry/types'
+import { courseWorksIn, loadSimChoice, resolveSim, saveSimChoice, SIM_CHOICE_EVENT, type SimChoice } from '../muni/simChoice'
+import { looperCourseForMuni, type MuniLivePayload } from '../muni/muniLiveState'
 import looperLogoWhite from '../assets/LooperLogo.webp'
 import './RoundSetupPage.css'
 
@@ -69,6 +71,24 @@ const ACTIVE_ROUND_RECENT_MS = 12 * 60 * 60 * 1000
 
 export default function RoundSetupPage() {
   const presence = useCompanionPresence()
+  // GSPro or Muni Golf (Brian, 8 Dec): picked from what the companion sees running, else the player's
+  // pill. The same setting as the sim picker in Live Caddie's header.
+  const [simChoice, setSimChoice] = useState<SimChoice>(() => loadSimChoice())
+  const [simSeen, setSimSeen] = useState<LooperCompanionStatus | null>(null)
+  useEffect(() => {
+    let active = true
+    const look = () => void readLooperCompanionStatus().then((status) => { if (active) setSimSeen(status) }).catch(() => undefined)
+    look()
+    const timer = window.setInterval(look, 15000)
+    const onChoice = () => setSimChoice(loadSimChoice())
+    window.addEventListener(SIM_CHOICE_EVENT, onChoice)
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener(SIM_CHOICE_EVENT, onChoice) }
+  }, [])
+  const sim = resolveSim(simChoice, { muniRunning: simSeen?.muniRunning === true, gsproRunning: simSeen?.gspro.status === 'connected' })
+  const pickSim = (choice: 'gspro' | 'muni') => {
+    saveSimChoice(choice)
+    setSimChoice(choice)
+  }
   const initialCourse = loadLastSelectedCourseId()
   // Nothing chosen yet: Greywolf (our home course) when it is loaded, else the first course.
   const initialCourseId = initialCourse === '__no-course-selected__'
@@ -289,15 +309,15 @@ export default function RoundSetupPage() {
   // The page checks again every 15 seconds and when it gets focus, and shows the form by itself.
   const companionGate = presence.status === 'elsewhere' ? (
     <div className="round-setup-gate" role="status">
-      <strong>Start your round on your GSPro PC</strong>
-      <p>Live Caddie runs beside GSPro. Open thelooper.golf on the PC that runs GSPro and start the round there.</p>
+      <strong>Start your round on your {sim === 'muni' ? 'Muni Golf' : 'GSPro'} PC</strong>
+      <p>Live Caddie runs beside {sim === 'muni' ? 'Muni Golf' : 'GSPro'}. Open thelooper.golf on the PC that runs it and start the round there.</p>
       <p>This computer is fine for your bag, your rounds and your stats.</p>
       <p className="round-setup-gate-links"><a href="/looper">Home</a> · <a href="/rounds">Rounds</a> · <a href="/bag">Your bag</a></p>
     </div>
   ) : presence.status === 'not-installed' ? (
     <div className="round-setup-gate" role="status">
       <strong>You need the Looper Companion to play a round</strong>
-      <p>It&apos;s the small app that connects Looper to GSPro on this PC. Download it, install it, and this page carries on by itself.</p>
+      <p>It&apos;s the small app that connects Looper to {sim === 'muni' ? 'Muni Golf' : 'GSPro'} on this PC. Download it, install it, and this page carries on by itself.</p>
       <p><CompanionDownloadLinks /></p>
       <CompanionInstallSteps className="round-setup-gate-steps" />
     </div>
@@ -319,8 +339,28 @@ export default function RoundSetupPage() {
         <section className="round-setup-panel" aria-labelledby="round-setup-title">
           <span className="round-setup-kicker">Live Caddie</span>
           <h1 id="round-setup-title">Start a Round</h1>
+          <div className="round-setup-sims" role="radiogroup" aria-label="Sim">
+            {(['gspro', 'muni'] as const).map((choice) => (
+              <button
+                aria-checked={sim === choice}
+                className={sim === choice ? 'is-on' : ''}
+                key={choice}
+                onClick={() => pickSim(choice)}
+                role="radio"
+                type="button"
+              >
+                {choice === 'gspro' ? 'GSPro' : 'Muni Golf'}
+                {choice === 'muni' ? <small>Experimental</small> : null}
+              </button>
+            ))}
+          </div>
+          {simChoice === 'auto' && simSeen ? (
+            <p className="round-setup-sim-auto">Picked because {sim === 'muni' ? 'Muni Golf' : 'GSPro'} is the one running.</p>
+          ) : null}
           <p className="round-setup-lead">
-            Pick the course, tees and pins you&apos;re playing in GSPro.
+            {sim === 'muni'
+              ? <>Muni tells Looper your course, tees, pins and conditions. Check your course is ready, then start your round in Muni.</>
+              : <>Pick the course, tees and pins you&apos;re playing in GSPro.</>}
           </p>
 
           {activeRound && activeCourse ? (
@@ -334,7 +374,7 @@ export default function RoundSetupPage() {
             </div>
           ) : null}
 
-          {companionGate ?? (<>
+          {companionGate ?? (sim === 'muni' ? <MuniRoundSetup /> : <>
           <div className="round-setup-field">
             <span className="round-setup-label">Course</span>
             <CoursePicker
@@ -466,5 +506,81 @@ export default function RoundSetupPage() {
         </section>
       </div>
     </main>
+  )
+}
+
+/**
+ * Start a Round beside Muni Golf (EXPERIMENTAL): nothing to pick. Muni hands over the course, tees,
+ * pins, wind and greens when its round starts, so this only checks Looper has a map of the course
+ * and says how to get going.
+ */
+function MuniRoundSetup() {
+  // Loaded courses can arrive after the first render (the page re-renders on COURSES_UPDATED_EVENT).
+  const muniCourses = courseRegistry.filter((entry) => courseWorksIn(entry).muni)
+  const [courseId, setCourseId] = useState<string>('')
+  const picked = muniCourses.find((entry) => entry.id === courseId) ?? null
+  // The course Muni has open right now, when its round has started.
+  const [live, setLive] = useState<{ name: string; ready: boolean } | null>(null)
+  useEffect(() => {
+    let active = true
+    const look = async () => {
+      try {
+        const payload = await readLooperCompanionMuniLive() as MuniLivePayload
+        const name = payload.course?.name ?? payload.courseName ?? null
+        if (!active) return
+        if (payload.status !== 'live' || !name) { setLive(null); return }
+        const id = await looperCourseForMuni(payload)
+        const entry = id ? courseRegistry.find((course) => course.id === id) : null
+        if (active) setLive({ name, ready: Boolean(entry && courseWorksIn(entry).muni) })
+      } catch {
+        if (active) setLive(null)
+      }
+    }
+    void look()
+    const timer = window.setInterval(() => void look(), 10000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [])
+  const loadLink = (name: string) => `/load-course?q=${encodeURIComponent(name)}`
+
+  return (
+    <div className="round-setup-muni">
+      {live ? (
+        <div className={`round-setup-muni-live ${live.ready ? 'is-ready' : 'is-missing'}`} role="status">
+          <span>Muni has <strong>{live.name}</strong> open.</span>
+          {live.ready
+            ? <span>Looper has its map. You&apos;re set.</span>
+            : <span>Looper doesn&apos;t have its map yet. <a href={loadLink(live.name)}>Load it</a> (about 10 minutes, once, for everyone).</span>}
+        </div>
+      ) : null}
+
+      <div className="round-setup-field">
+        <span className="round-setup-label">Check a course</span>
+        <CoursePicker courses={muniCourses} onChange={setCourseId} value={courseId} />
+        {picked ? (
+          <p className="round-setup-muni-ready">Ready: Looper has a full map of {picked.name}.</p>
+        ) : (
+          <p className="round-setup-hint">{muniCourses.length} courses are ready. Muni can build almost any course; if yours isn&apos;t listed, load it once and it&apos;s ready for everyone.</p>
+        )}
+        <a className="round-setup-hint-link" href="/load-course">Don&apos;t see your course? Load a course →</a>
+      </div>
+
+      <ol className="round-setup-muni-steps">
+        <li>Start your round in Muni Golf. Pick tees, pins and conditions there.</li>
+        <li>Open Live Caddie. Looper follows Muni from your first shot.</li>
+      </ol>
+
+      <a className="round-setup-start round-setup-start-link" href="/live-caddie">Open Live Caddie</a>
+
+      <details className="round-setup-muni-notes">
+        <summary>Setting up Muni for Looper</summary>
+        <ul>
+          <li>Install the Looper Companion on the PC that runs Muni.</li>
+          <li>Keep Muni&apos;s lie box and minimap on screen (anywhere, any size), not popped out. Looper reads the slope under the ball from the lie box and aims on the minimap.</li>
+          <li>For putting stats, turn auto-putt off (or use a small gimme). Putts Muni awards have no ball data.</li>
+          <li>Muni&apos;s putts roll shorter than GSPro&apos;s for the same stroke. Looper&apos;s &ldquo;plays like&rdquo; is still right; your stroke for a given length may need to be firmer.</li>
+          <li>Muni shots are saved and tagged Muni. They don&apos;t change your Bag&apos;s course numbers for now.</li>
+        </ul>
+      </details>
+    </div>
   )
 }
