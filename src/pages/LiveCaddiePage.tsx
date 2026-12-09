@@ -1064,6 +1064,11 @@ export default function LiveCaddiePage() {
   }
   const someoneElseUpRef = useRef(false)
   someoneElseUpRef.current = someoneElseUp
+  // With others in the round and GSPro not saying whose turn it is (a tee, if its next shot has no
+  // name), a click could move someone else's aim: Auto Aim waits until you tap your name.
+  const turnUncertainRef = useRef(false)
+  turnUncertainRef.current = roundPlayers != null && roundPlayers.turn === 'unknown'
+    && !(upOverride?.turnKey === turnKey && upOverride.id === hostPlayer?.id)
   const provisionalTeeRadiusYds = liveMatchesHole && liveSnapshot?.teePlacement === 'provisional'
     && liveSnapshot.nextShotNumber === 1
     ? measuredPreShotTee?.uncertaintyYds ?? liveSnapshot.teeUncertaintyYds ?? 50
@@ -2232,6 +2237,10 @@ export default function LiveCaddiePage() {
         finish({ outcome: 'not-sent', message: "Aim by hand: it's someone else's turn in GSPro.", reason: 'not-your-turn' })
         return
       }
+      if (turnUncertainRef.current) {
+        finish({ outcome: 'not-sent', message: "Aim by hand: Looper can't tell whose turn it is. Tap your name if it's yours.", reason: 'turn-unknown' })
+        return
+      }
       void aimInGspro({
         courseId: snap.courseId, courseKey: snap.courseKey, holeNumber: snap.holeNumber,
         ball: snap.ball, pin: snap.pin, target: snap.target,
@@ -2257,6 +2266,7 @@ export default function LiveCaddiePage() {
     const lieRead = { ...lieOnly, aimLeftFt: lieOnly.aimLeftFt + (chipBreak?.[type] ?? 0) + wedgeWindAimLeftFt }
     // Always click, even for a straight line: GSPro's aim may not be on the pin.
     if (someoneElseUpRef.current) return fail("Aim by hand: it's someone else's turn in GSPro.", 'not-your-turn')
+    if (turnUncertainRef.current) return fail("Aim by hand: Looper can't tell whose turn it is. Tap your name if it's yours.", 'turn-unknown')
     if (!trustedLivePin) return fail("Aim by hand: GSPro hasn't reported this pin yet (it does after your first shot).", 'pin-not-reported')
     if (!companionCanAim) {
       return fail(companionStatus?.gspro.status === 'connected'
