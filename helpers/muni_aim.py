@@ -278,6 +278,9 @@ def find_red_dots(map_bgr: np.ndarray) -> list[tuple[float, float, int]]:
     width = map_bgr.shape[1]
     hsv = cv2.cvtColor(map_bgr, cv2.COLOR_BGR2HSV)
     red = ((((hsv[..., 0] <= 8) | (hsv[..., 0] >= 172)) & (hsv[..., 1] > 170) & (hsv[..., 2] > 190))).astype(np.uint8) * 255
+    # The aim line runs over the dot and can cut it in two (8 Dec, 4K): close the gap first.
+    k = max(3, round(0.006 * width))
+    red = cv2.morphologyEx(red, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
     count, _, stats, centroids = cv2.connectedComponentsWithStats(red, connectivity=8)
     out = []
     for i in range(1, count):
@@ -306,16 +309,135 @@ class MapRead:
     used: tuple[str, ...]
 
 
-def read_map(map_bgr: np.ndarray, yards: dict[str, int], looper_pin_yards: float) -> MapRead:
-    """Ball, and pixels per yard from the green's dots and the yards under the map. Raises with a
-    short reason when the map can't be trusted."""
+def read_map(map_bgr: np.ndarray, yards: dict[str, int], looper_pin_yards: float, ocr: muni_screen.Ocr | None = None) -> MapRead:
+    """Ball, and pixels per yard from the green's dots and the yards under the map. With the green
+    off the top of the map (a long hole's tee), from Muni's aim dot label and its distance rings
+    instead (needs ocr). Raises with a short reason when the map can't be trusted."""
+    try:
+        return _read_map_green(map_bgr, yards)
+    except ValueError as error:
+        if ocr is None or str(error) not in ("the green isn't on Muni's map", "green dots not found") or "pin" not in yards:
+            raise
+        fallback = _read_map_without_green(map_bgr, yards, ocr)
+        if fallback is None:
+            raise
+        return fallback
+
+
+def _find_ball(map_bgr: np.ndarray) -> Dot:
     height, width = map_bgr.shape[:2]
-    # Muni's ball, pin and green marks are pure white; a round patch of sand is greyer (8 Dec).
     dots = [d for d in find_dots(map_bgr) if d.white]
     balls = [d for d in dots if d.filled and d.y > 0.6 * height and abs(d.x - width / 2) < 0.2 * width]
     if not balls:
         raise ValueError("ball dot not found")
-    ball = max(balls, key=lambda d: d.y)
+    return max(balls, key=lambda d: d.y)
+
+
+# Muni's distance rings around the ball, in yards (8 Dec screenshots: 25y, 50y, then every 50).
+RINGS = (25, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 550, 600)
+RING_WORK_WIDTH = 620     # rings are read on the map at about 4K size (thin lines blur when smaller)
+RINGS_AGREE = 0.03        # the aim label's scale and the rings' within 3%
+
+
+def ring_scale(map_bgr: np.ndarray, ball: tuple[float, float]) -> tuple[float, int] | None:
+    """Pixels per yard from Muni's distance rings (thin light circles around the ball), and how many
+    rings it rests on. None with fewer than three. Checked on 8 Dec screenshots: within 1-2% of
+    the green's dots at 4K and at Brian's capture size."""
+    up = max(1.0, RING_WORK_WIDTH / map_bgr.shape[1])
+    work = cv2.resize(map_bgr, None, fx=up, fy=up, interpolation=cv2.INTER_CUBIC) if up > 1.05 else map_bgr
+    up = work.shape[1] / map_bgr.shape[1]
+    v = cv2.cvtColor(work, cv2.COLOR_BGR2HSV)[..., 2].astype(np.float32)
+    k = max(3, round(work.shape[1] * 0.008)) | 1
+    top = cv2.morphologyEx(v, cv2.MORPH_TOPHAT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    h, w = v.shape
+    bx, by = ball[0] * up, ball[1] * up
+    rmax = int(math.hypot(max(bx, w - bx), by))
+    angles = np.linspace(math.radians(200), math.radians(340), 420)   # the arc above the ball
+    profile = np.zeros(rmax + 2)
+    for r in range(4, rmax + 1):
+        xs, ys = bx + r * np.cos(angles), by + r * np.sin(angles)
+        ok = (xs >= 0) & (xs < w - 1) & (ys >= 0) & (ys < h - 1)
+        if ok.sum() >= 20:
+            profile[r] = float(np.median(top[ys[ok].astype(int), xs[ok].astype(int)]))
+    best = None
+    for s in np.arange(0.3, 12.0, 0.002):
+        radii = [d * s for d in RINGS if 6 < d * s < (rmax - 2) / 1.07]
+        if len(radii) < 3:
+            continue
+        on = np.mean([profile[int(round(r)) - 1:int(round(r)) + 2].max() for r in radii])
+        off = np.mean([profile[int(round(r * f))] for r in radii for f in (0.94, 1.06)])
+        if best is None or on - off > best[0]:
+            best = (on - off, s)
+    if best is None or best[0] < 0.8:
+        return None
+    # Each ring's own peak near where the best scale puts it, then one least-squares scale.
+    num = den = 0.0
+    rings = 0
+    for d in RINGS:
+        r0 = d * best[1]
+        lo, hi = int(r0 * 0.97) - 1, int(r0 * 1.03) + 2
+        if r0 < 8 or hi >= len(profile):
+            continue
+        seg = profile[lo:hi]
+        if seg.max() <= np.median(profile[max(0, lo - 10):hi + 10]) + 0.5:
+            continue
+        i = int(np.argmax(seg))
+        r = float(lo + i)
+        if 0 < i < len(seg) - 1:
+            curve = seg[i - 1] - 2 * seg[i] + seg[i + 1]
+            if curve != 0:
+                r += 0.5 * (seg[i - 1] - seg[i + 1]) / curve
+        num += r * d
+        den += d * d
+        rings += 1
+    if rings < 3:
+        return None
+    return num / den / up, rings
+
+
+def read_red_label(map_bgr: np.ndarray, red: tuple[float, float], ocr: muni_screen.Ocr) -> int | None:
+    """The yards Muni writes beside its aim dot ("231y"): ball to aim. None if it can't be read."""
+    width = map_bgr.shape[1]
+    dot = BIG_DOT * width
+    x1, x2 = int(red[0] + 0.7 * dot), int(min(width, red[0] + 0.7 * dot + 0.17 * width))
+    y1, y2 = int(max(0, red[1] - 1.1 * dot)), int(min(map_bgr.shape[0], red[1] + 1.1 * dot))
+    crop = map_bgr[y1:y2, x1:x2]
+    if crop.size == 0:
+        return None
+    grey = cv2.resize(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), None, fx=4, fy=4, interpolation=cv2.INTER_CUBIC)
+    png = muni_screen._page(cv2.threshold(grey, 200, 255, cv2.THRESH_BINARY)[1], 48)
+    found = re.search(r"(\d{1,3})\s*y", ocr(png, "0123456789y") if png else "")
+    return int(found.group(1)) if found else None
+
+
+def _read_map_without_green(map_bgr: np.ndarray, yards: dict[str, int], ocr: muni_screen.Ocr) -> MapRead | None:
+    """The green off the top of the map: the scale from Muni's aim dot (its label is its distance
+    from the ball), checked against the distance rings. Muni turns its map so the pin is straight
+    above the ball (every 8 Dec screenshot, the aim 60 yd off line too); the pin must be past the
+    top of the map at this scale, or something else is wrong."""
+    ball = _find_ball(map_bgr)
+    rings = ring_scale(map_bgr, (ball.x, ball.y))
+    if rings is None:
+        return None
+    for x, y, _ in find_red_dots(map_bgr):
+        label = read_red_label(map_bgr, (x, y), ocr)
+        pixels = math.dist((x, y), (ball.x, ball.y))
+        if not label or label < 20 or pixels < 20:
+            continue
+        scale = pixels / label
+        if abs(scale - rings[0]) > RINGS_AGREE * rings[0]:
+            continue
+        if ball.y - yards["pin"] * scale > 0:
+            return None   # the pin would be on the map: it should have been seen
+        return MapRead((ball.x, ball.y), scale, None, ("aim-label", "rings"))
+    return None
+
+
+def _read_map_green(map_bgr: np.ndarray, yards: dict[str, int]) -> MapRead:
+    height, width = map_bgr.shape[:2]
+    # Muni's ball, pin and green marks are pure white; a round patch of sand is greyer (8 Dec).
+    dots = [d for d in find_dots(map_bgr) if d.white]
+    ball = _find_ball(map_bgr)
     marks = [d for d in dots if d is not ball and d.y < ball.y - 0.05 * height]
     # Muni's aim dot starts on the pin and hides it (most screenshots, 8 Dec): a red dot may be the
     # pin too, but only counts beside another dot that agrees.
@@ -429,7 +551,7 @@ def plan(frame: np.ndarray, *, ball_yds, pin_yds, target_yds, ocr, words, spot: 
         return {"status": "minimap-not-aligned",
                 "detail": f"Muni says {yards['pin']} yd to the pin, Looper {looper_pin:.0f}"}
     try:
-        read = read_map(frame[y1:y2, x1:x2], yards, looper_pin)
+        read = read_map(frame[y1:y2, x1:x2], yards, looper_pin, ocr)
     except ValueError as error:
         return {"status": "minimap-not-read", "detail": str(error), "yards": yards}
     tx, ty = target_pixel(read, ball_yds, pin_yds, target_yds)
@@ -537,4 +659,14 @@ def aim_click(*, ball_yds, pin_yds, target_yds, shot_key: str, find_window, capt
     offset = math.dist(red, planned["target"])
     result["markerOffsetPx"] = round(offset, 1)
     result["verified"] = "match" if offset <= max(6.0, VERIFY_SHARE * w) else "mismatch"
+    # Muni writes the aim's distance beside its dot: it must be Looper's distance to the target too.
+    try:
+        label = read_red_label(after[y0:y0 + h, x0:x0 + w], red, ocr)
+    except Exception:
+        label = None
+    if label is not None:
+        wanted = math.dist(ball_yds, target_yds)
+        result["markerYards"] = label
+        if abs(label - wanted) > max(3.0, 0.03 * wanted):
+            result["verified"] = "mismatch"
     return result

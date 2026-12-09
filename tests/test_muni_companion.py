@@ -325,6 +325,46 @@ class MuniScreenTest(unittest.TestCase):
         cv2.circle(m, (300, 930), 8, (226, 226, 226), -1)
         self.assertEqual(muni_aim.read_map(m, yards, 300.0).ball, (310.0, 900.0))
 
+    def _long_hole_map(self, px_per_yd=1.8, aim=(0, 231)):
+        """A par 5 tee as Muni draws it: rings every 50 yd round the ball, the green off the top."""
+        import cv2
+        import numpy as np
+        m = np.zeros((948, 620, 3), np.uint8)
+        m[:] = (40, 140, 60)
+        rng = np.random.default_rng(3)
+        m = np.clip(m.astype(int) + rng.integers(-12, 12, m.shape), 0, 255).astype(np.uint8)
+        ball = (310, 900)
+        for d in (25, 50, 100, 150, 200, 250, 300, 350, 400, 450):
+            cv2.circle(m, ball, round(d * px_per_yd), (150, 200, 160), 1, cv2.LINE_AA)
+        cv2.circle(m, ball, 8, (255, 255, 255), -1)
+        red = (round(ball[0] + aim[0] * px_per_yd), round(ball[1] - aim[1] * px_per_yd))
+        cv2.circle(m, red, 9, (25, 58, 253), -1)
+        cv2.rectangle(m, (red[0] + 14, red[1] - 14), (red[0] + 84, red[1] + 14), (40, 40, 40), -1)   # Muni's "231y" box
+        cv2.putText(m, "231y", (red[0] + 18, red[1] + 8), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
+        return m, red
+
+    def test_muni_scale_without_the_green(self):
+        """Green off the top: the scale from the aim dot's label, checked against the rings."""
+        import math
+        import muni_aim
+        m, red = self._long_hole_map()
+        rings = muni_aim.ring_scale(m, (310.0, 900.0))
+        self.assertIsNotNone(rings)
+        self.assertAlmostEqual(rings[0], 1.8, delta=0.03)
+        self.assertGreaterEqual(rings[1], 3)
+        yards = {"front": 521, "pin": 530, "back": 545}
+        label = lambda distance: (lambda _png, _wl: f"{distance}y")
+        read = muni_aim.read_map(m, yards, 530.0, label(231))
+        self.assertEqual(read.used, ("aim-label", "rings"))
+        self.assertAlmostEqual(read.yards_to_px, math.dist(red, (310, 900)) / 231, delta=0.01)
+        # Without a reader, or a label the rings disagree with, or a pin that should be on the map: no.
+        with self.assertRaises(ValueError):
+            muni_aim.read_map(m, yards, 530.0)
+        with self.assertRaises(ValueError):
+            muni_aim.read_map(m, yards, 530.0, label(260))
+        with self.assertRaises(ValueError):
+            muni_aim.read_map(m, {"front": 380, "pin": 390, "back": 400}, 390.0, label(231))
+
     def test_muni_ball_with_white_aim_line(self):
         """Near the green Muni's aim line is white and runs into the ball (8 Dec, a 48 yd chip)."""
         import cv2
