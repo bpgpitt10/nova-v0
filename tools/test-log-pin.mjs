@@ -21,6 +21,20 @@ try {
   assert.equal(m.latestLogPin().pin.x, 1388.26)
   m.noteLogPinText('', true)
   assert.equal(m.latestLogPin(), null, 'GSPro reopened')
+  // The pin day, from which day's pin each logged pin is (the log never names it).
+  m.__resetLogPinForTests()
+  assert.deepEqual(m.logPinDay('c:1'), { day: null, holes: 0, mixed: false })
+  m.noteLogPinDays('c:1', 1, ['Friday', 'Saturday'])   // two days share hole 1's pin
+  assert.deepEqual(m.logPinDay('c:1'), { day: null, holes: 1, mixed: false }, 'one hole names no day')
+  m.noteLogPinDays('c:1', 2, ['Friday'])
+  assert.deepEqual(m.logPinDay('c:1'), { day: 'Friday', holes: 2, mixed: false })
+  m.noteLogPinDays('c:1', 2, ['Friday'])               // the same hole again: still 2
+  assert.equal(m.logPinDay('c:1').holes, 2)
+  m.noteLogPinDays('c:1', 3, ['Sunday'])
+  assert.deepEqual(m.logPinDay('c:1'), { day: null, holes: 3, mixed: true }, 'random pins')
+  assert.equal(m.logPinDay('c:2').holes, 0, 'another round starts clean')
+  m.noteLogPinDays('c:2', 1, [])
+  assert.equal(m.logPinDay('c:2').mixed, true, 'a pin of no day')
   console.log('log pin: ok')
 } finally {
   await server.close()

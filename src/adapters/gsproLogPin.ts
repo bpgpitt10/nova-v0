@@ -10,6 +10,8 @@
  */
 import type { NativeXYZ } from '../courseGeometry/nativeGkd'
 
+import type { GsproPinDay } from '../courseGeometry/nativeGkd'
+
 export type LogPin = Readonly<{
   pin: NativeXYZ
   /** GSPro's aim waypoints for the hole, in order. */
@@ -50,8 +52,36 @@ export const noteLogPinText = (text: string, restarted = false) => {
 /** The pin GSPro last logged, or null when none since Live Caddie started reading. */
 export const latestLogPin = (): LogPin | null => latest
 
+// The pin day, worked out from the logged pins (Brian, 9 Dec): the log never names it, but each
+// course-file pin carries a day. Per hole, the days whose pin sits where the log's pin is.
+let dayRound: string | null = null
+const holeDays = new Map<number, readonly GsproPinDay[]>()
+
+/** This hole's logged pin matched these days' pins (empty: a pin of no day, e.g. random). */
+export const noteLogPinDays = (roundKey: string, holeNumber: number, days: readonly GsproPinDay[]) => {
+  if (dayRound !== roundKey) { dayRound = roundKey; holeDays.clear() }
+  holeDays.set(holeNumber, days)
+}
+
+export type LogPinDay = Readonly<{
+  /** Named once two holes agree on one day and none disagrees. */
+  day: GsproPinDay | null
+  /** Holes whose logged pin was checked. */
+  holes: number
+  /** The holes' pins fit no single day: random pins, or a custom set. */
+  mixed: boolean
+}>
+
+export const logPinDay = (roundKey: string): LogPinDay => {
+  if (dayRound !== roundKey || holeDays.size === 0) return { day: null, holes: 0, mixed: false }
+  let common: GsproPinDay[] | null = null
+  for (const days of holeDays.values()) common = (common ?? [...days]).filter((d) => days.includes(d))
+  const left = common ?? []
+  return { day: holeDays.size >= 2 && left.length === 1 ? left[0] : null, holes: holeDays.size, mixed: left.length === 0 }
+}
+
 /** Tests only. */
-export const __resetLogPinForTests = () => { latest = null }
+export const __resetLogPinForTests = () => { latest = null; dayRound = null; holeDays.clear() }
 
 /** A logged pin this far from the hole's green centre isn't this hole's. */
 export const LOG_PIN_GREEN_M = 45

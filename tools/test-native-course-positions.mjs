@@ -199,6 +199,7 @@ try {
     rememberedPinSlot: null, pinDay: 'Thursday', logPin: pos(36.3, 150.2, 8),
   })
   assert.equal(logFriday.pinSlot, 2, "the log's pin, not the day's")
+  assert.deepEqual(logFriday.logPinDays, ['Friday'], "the logged pin is Friday's")
   assert.ok(Math.abs(logFriday.snapshot.distanceToPinYds - Math.hypot(36, 150) * Y) < 1e-6)
   assert.ok(logFriday.snapshot.warnings.some((w) => /^Pin from GSPro's log \(exact\); the old way had the Thursday position, \d+ yd away\.$/.test(w)), logFriday.snapshot.warnings)
   const logAgrees = snap.applyNativeCourseSnapshot({
@@ -212,6 +213,9 @@ try {
     rememberedPinSlot: null, logPin: pos(33, 142, 8),
   })
   assert.equal(custom.pinSlot, null)
+  assert.deepEqual(custom.logPinDays, [], 'no day has this pin')
+  assert.ok(Math.abs(custom.snapshot.pinWorldYM - 8.148) < 1e-9, 'cup bottom raised to the green')
+  assert.equal(logFriday.snapshot.pinWorldYM, 10, "a course-file pin keeps the file's height")
   assert.equal(custom.snapshot.pinSource, 'native-gkd')
   assert.ok(Math.abs(custom.snapshot.distanceToPinYds - Math.hypot(33, 142) * Y) < 1e-6)
   // Another hole's pin (the log still has the last hole's while the next one loads) is ignored.
@@ -220,6 +224,7 @@ try {
     rememberedPinSlot: null, pinDay: 'Friday', logPin: pos(400, 600, 8),
   })
   assert.equal(stale.pinSlot, 2, 'the day stands')
+  assert.equal(stale.logPinDays, null)
   assert.ok(!stale.snapshot.warnings.some((w) => w.startsWith('Pin from GSPro')))
 
   // With a pin day, a slot remembered from an earlier guess is ignored.

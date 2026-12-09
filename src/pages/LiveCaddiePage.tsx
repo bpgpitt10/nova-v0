@@ -133,7 +133,7 @@ import type { SavedSession } from '../types'
 import ConditionsMathPanel from './ConditionsMathPanel'
 import ScreenOnlyCaddie from '../components/ScreenOnlyCaddie'
 import PuttReadCard from '../components/PuttReadCard'
-import { slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
+import { GSPRO_BALL_RADIUS_M, slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
 import ChipOptionsCard, { type ChipAimState } from '../components/ChipOptionsCard'
 import { CHIP_LABEL, CHIP_ZONE_YDS, GREEN_EDGE_DOUBT_YDS, chipBreakAimFt, defaultChip, chipLieRead, chipOptions, type ChipType, type LandingSurface, type ShotFamily } from '../liveCaddie/chipOptions'
 import { isChipLabEnabled } from '../liveCaddie/chipLabSwitch'
@@ -1353,7 +1353,10 @@ export default function LiveCaddiePage() {
     if (!isGreenSurface || !liveMatchesHole || !last?.endWorld || typeof pinY !== 'number') return null
     if (last.holeNumber !== holeNumber || liveSnapshot?.pinSource !== 'native-gkd') return null
     if (last.holeShot == null || liveSnapshot.nextShotNumber !== last.holeShot + 1) return null
-    const rise = (pinY - last.endWorld.y) * 39.3701
+    // GSPro's ball heights are the ball's centre, the pin's is the green: take the ball down to the
+    // green (0.84 in), or every read is that much too downhill (Brian, 9 Dec: "about an inch off";
+    // ~0.7 in low against the ball crossing the hole on every logged putt since Dec 1).
+    const rise = (pinY - (last.endWorld.y - GSPRO_BALL_RADIUS_M)) * 39.3701
     // A putt doesn't climb or drop more than a few feet: anything else is a mismatched pin or ball.
     return Number.isFinite(rise) && Math.abs(rise) <= 96 ? rise : null
   })()
@@ -2920,7 +2923,10 @@ export default function LiveCaddiePage() {
           // the old way was off, to see what it missed.
           <div className="live-support-line" data-pin-line>
             <span>Pin</span>
-            <code>{liveSnapshot?.warnings.find((w) => w.startsWith('Pin from GSPro')) ?? 'old way (no pin in GSPro\'s log for this hole yet)'}</code>
+            <code>{[
+              liveSnapshot?.warnings.find((w) => w.startsWith('Pin from GSPro')) ?? 'old way (no pin in GSPro\'s log for this hole yet)',
+              liveSnapshot?.warnings.find((w) => w.startsWith('Pin day:')),
+            ].filter(Boolean).join(' ')}</code>
           </div>
         ) : null}
         {showDiagnostics && voiceSupported && voiceEnabled ? (

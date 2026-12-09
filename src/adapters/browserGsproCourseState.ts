@@ -2,7 +2,7 @@ import {
   resolveCourseIdFromGsproName,
   UNSELECTED_COURSE_ID,
 } from '../courseGeometry/courseCatalog'
-import { latestLogPin } from './gsproLogPin'
+import { latestLogPin, logPinDay, noteLogPinDays } from './gsproLogPin'
 import { loadCourseHoleGeometry } from '../courseGeometry/courseProvider'
 import {
   nativeCourseContextForLive,
@@ -332,7 +332,11 @@ const applyNativeIfReady = async (
       const named = geometry ? matchingTeeCandidates(geometry, normalizedTeeSet) : []
       legacyTeeLocal = named.length === 1 ? named[0].coursePoint : null
     }
-    const { snapshot: next, pinSlot, confirmed } = applyNativeCourseSnapshot({
+    // The pin day: picked in Start Round, else worked out from GSPro's logged pins (Brian, 9 Dec).
+    const dayKey = `${context.courseKey}:${snapshot.roundId ?? ''}`
+    const pickedDay = round?.courseId === selectedCourseId ? round.pinDay ?? null : null
+    const dayBefore = logPinDay(dayKey)
+    const { snapshot: next, pinSlot, confirmed, logPinDays } = applyNativeCourseSnapshot({
       base: snapshot,
       context,
       holeNumber: snapshot.holeNumber,
@@ -342,9 +346,23 @@ const applyNativeIfReady = async (
       rememberedPinSlot: recallNativePinSlot(context.courseKey, snapshot.roundId, snapshot.holeNumber),
       legacyTeeLocal,
       roundLayout: layoutRow ? { tee: layoutRow.teePos, pin: layoutRow.pinPos } : null,
-      pinDay: round?.courseId === selectedCourseId ? round.pinDay ?? null : null,
+      // Two holes of GSPro's own pins beat the day picked by hand.
+      pinDay: dayBefore.day ?? pickedDay,
       logPin: latestLogPin()?.pin ?? null,
     })
+    if (logPinDays) noteLogPinDays(dayKey, snapshot.holeNumber, logPinDays)
+    const dayNow = logPinDay(dayKey)
+    const pinDay = dayNow.day ?? pickedDay
+    const dayNote = dayNow.mixed
+      ? `Pin day: the pins on ${dayNow.holes} holes fit no single day (random pins?)`
+        + (pickedDay ? `; ${pickedDay} was picked in Start Round.` : '.')
+      : dayNow.day && pickedDay && dayNow.day !== pickedDay
+        ? `Pin day: GSPro's log says ${dayNow.day} (${dayNow.holes} holes), not ${pickedDay} as picked in Start Round.`
+        : dayNow.day
+          ? `Pin day: ${dayNow.day}, from GSPro's log (${dayNow.holes} holes)${pickedDay ? '; matches Start Round.' : '.'}`
+          : dayNow.holes === 1 && logPinDays?.length
+            ? `Pin day: ${logPinDays.join(' or ')} so far (1 hole).`
+            : null
     if (pinSlot != null) rememberNativePinSlot(context.courseKey, snapshot.roundId, snapshot.holeNumber, pinSlot)
     // Against what another round confirmed for this hole, tee and day: a pin
     // that didn't come from GSPro's own record and disagrees gets a note.
@@ -353,17 +371,17 @@ const applyNativeIfReady = async (
       const rows = await loadConfirmedPositions(selectedCourseId).catch(() => [])
       crossCheckNote = confirmedPinNote({
         position: findConfirmedPosition(rows, {
-          holeNumber: snapshot.holeNumber, teeSet: round.normalizedTeeSet ?? '', pinDay: round.pinDay ?? null,
+          holeNumber: snapshot.holeNumber, teeSet: round.normalizedTeeSet ?? '', pinDay,
           layoutFingerprint: context.registration.layoutFingerprint,
         }),
-        pinSlot, pinFromGsproRecord: false, pinDay: round.pinDay ?? null,
+        pinSlot, pinFromGsproRecord: false, pinDay,
       })
     }
     // Both confirmed by GSPro's own record: share them for players without the file.
     if (confirmed && round?.courseId === selectedCourseId && context.registration.layoutFingerprint) {
       void recordConfirmedPosition({
         courseId: selectedCourseId, courseKey: context.courseKey, holeNumber: snapshot.holeNumber,
-        teeSet: round.normalizedTeeSet ?? '', pinDay: round.pinDay ?? '',
+        teeSet: round.normalizedTeeSet ?? '', pinDay: pinDay ?? '',
         layoutFingerprint: context.registration.layoutFingerprint,
         teeName: confirmed.teeName, teeWorld: confirmed.teeWorld,
         pinSlot: confirmed.pinSlot, pinLabel: confirmed.pinLabel, pinWorld: confirmed.pinWorld,
@@ -372,7 +390,7 @@ const applyNativeIfReady = async (
     const placed = registrationForHole(context.registration, snapshot.holeNumber)
     const turned = { ...next, gsproSceneRotationDeg: placed.rotationDeg ?? 0,
       gsproSceneMirrored: placed.mirrored === true,
-      warnings: crossCheckNote ? [...new Set([...next.warnings, crossCheckNote])] : next.warnings }
+      warnings: [...new Set([...next.warnings, crossCheckNote, dayNote].filter((w): w is string => Boolean(w)))] }
     if (!teeContext) return turned
     // Shown under Details: whether GSPro's round layout gave Shot 1 its pin.
     const gkdHole = nativeHole(context.layout, snapshot.holeNumber)
