@@ -5,7 +5,7 @@ import { createServer } from 'vite'
 
 const server = await createServer({ appType: 'custom', logLevel: 'silent', server: { middlewareMode: true } })
 try {
-  const { multiplayerView, currentShotPlayer, hostRecords, playerKeyOf } = await server.ssrLoadModule('/src/liveCaddie/roundPlayers.ts')
+  const { multiplayerView, currentShotPlayer, hostRecords, playerKeyOf, turnFromPlayerBox } = await server.ssrLoadModule('/src/liveCaddie/roundPlayers.ts')
 
   const BRIAN = 'a1b2c3d4-0000-4000-8000-000000000001'
   const MIKE = 'a1b2c3d4-0000-4000-8000-000000000002'
@@ -136,6 +136,37 @@ try {
     } finally {
       delete globalThis.window
     }
+  }
+
+  // GSPro's player box says whose turn it is when the file doesn't (Brian and Miranda, 9 Dec, Pebble 1:
+  // CurrentShot named nobody). DistanceToPin is metres in the file.
+  {
+    const M = 'a1b2c3d4-0000-4000-8000-000000000003'
+    const yd = (y) => y / 1.0936133
+    const claims = new Map([[BRIAN, { verdict: 'mine', name: 'Brian' }]])
+    const brianTee = shot(BRIAN, 'Brian', 0, 1, 1, tee, pos(0, 150), { DistanceToPin: yd(163.6) })
+    // Before Miranda's first shot the file has Brian only: no view. The box shows Miranda on the tee at 333.7.
+    assert.equal(multiplayerView([brianTee], null, claims), null)
+    assert.deepEqual(turnFromPlayerBox(null, 333.7, 1, 163.6), { kind: 'not-you' })
+    assert.equal(turnFromPlayerBox(null, 163.6, 1, 163.6), null, "the box shows Brian's ball: his turn as before")
+    assert.equal(turnFromPlayerBox(null, 165, 1, 163.6), null, 'a read a yard or two off is still him')
+    assert.equal(turnFromPlayerBox(null, 333.7, 1, null), null, 'no ball of his own to compare (his tee)')
+    // After her tee shot (150.5 out): the box tells the two balls apart.
+    const both = [brianTee, shot(M, 'Miranda', 0, 1, 1, tee, pos(0, 160), { DistanceToPin: yd(150.5) })]
+    const v = multiplayerView(both, null, claims)
+    assert.equal(v.turn, 'unknown', 'no name in CurrentShot')
+    assert.deepEqual(v.players.map((p) => [p.name, p.lastHole, Math.round(p.distanceYds)]), [['Brian', 1, 164], ['Miranda', 1, 151]])
+    assert.deepEqual(turnFromPlayerBox(v, 163.6, 1, 163.6), { kind: 'player', key: BRIAN })
+    assert.deepEqual(turnFromPlayerBox(v, 150.5, 1, 163.6), { kind: 'player', key: M })
+    // Brian chipped to 40; Miranda is up from 150.5.
+    const after = [...both, shot(BRIAN, 'Brian', 0, 2, 2, pos(0, 150), pos(0, 290), { DistanceToPin: yd(40) })]
+    assert.deepEqual(turnFromPlayerBox(multiplayerView(after, null, claims), 150.5, 1, 40), { kind: 'player', key: M })
+    // Next hole: Brian holed out and teed off on 2; Miranda still on hole 1's green... and the box shows her tee on 2.
+    const hole2 = [...after, shot(BRIAN, 'Brian', 1, 1, 5, tee, pos(0, 200), { DistanceToPin: yd(180) })]
+    assert.deepEqual(turnFromPlayerBox(multiplayerView(hole2, null, claims), 402, 2, 180), { kind: 'player', key: M }, 'the one player still on the tee')
+    // Two balls the same distance out: the box can't tell them apart.
+    const tied = [brianTee, shot(M, 'Miranda', 0, 1, 1, tee, pos(0, 160), { DistanceToPin: yd(162.5) })]
+    assert.equal(turnFromPlayerBox(multiplayerView(tied, null, claims), 163, 1, 163.6), null)
   }
 
   console.log('multiplayer turn ok')

@@ -62,6 +62,9 @@ export type LivePlayer = Readonly<{
   up: boolean
   /** Shots so far this round. */
   shots: number
+  /** The hole of their latest shot (from 1, as Live Caddie counts), and yards to the pin after it (null before their first shot). */
+  lastHole?: number | null
+  distanceYds?: number | null
 }>
 
 export type MultiplayerView = Readonly<{
@@ -76,6 +79,7 @@ export type MultiplayerView = Readonly<{
 }>
 
 const SAME_SPOT_M = 0.75
+const YARDS_PER_METRE = 1.0936133
 
 /** Whose shot GSPro's CurrentShot is: by name, else by a starting spot only one player's ball is on. */
 export const currentShotPlayer = (current: RecordLike | null, records: readonly RecordLike[]): string | null => {
@@ -109,6 +113,8 @@ export const multiplayerView = (
   claims: PlayerClaims,
 ): MultiplayerView | null => {
   const counts = new Map<string, { key: RoundPlayerKey; shots: number }>()
+  // Each player's latest shot (GSPro counts each player's own shots): its hole and where it finished.
+  const latest = new Map<string, { order: number; hole: number | null; yds: number | null }>()
   for (const record of records) {
     const key = playerKeyOf(record)
     if (key.key === 'unknown') continue
@@ -117,6 +123,13 @@ export const multiplayerView = (
       known.shots += 1
       if (!known.key.name && key.name) counts.set(key.key, { key, shots: known.shots })
     } else counts.set(key.key, { key, shots: 1 })
+    const order = num(record.GlobalShotNumber) ?? (num(record.Hole) ?? 0) * 100 + (num(record.HoleShot) ?? 0)
+    const metres = num(record.DistanceToPin)
+    if (order >= (latest.get(key.key)?.order ?? -Infinity)) {
+      // Hole is zero-based in GSPro's file; Live Caddie's holes start at 1.
+      const hole = num(record.Hole)
+      latest.set(key.key, { order, hole: hole == null ? null : hole + 1, yds: metres == null ? null : metres * YARDS_PER_METRE })
+    }
   }
   // Someone with no shot yet can be up (the second player's first tee shot): count them too.
   const currentKey = current ? playerKeyOf(current) : null
@@ -133,7 +146,10 @@ export const multiplayerView = (
     const isMine = claimedKeys.some(([key]) => key === only.key.key || (only.key.name && key === `name:${only.key.name.toLowerCase()}`))
     if (claimedKeys.length === 0 || isMine) return null
     return {
-      players: [{ key: only.key.key, name: only.key.name, shots: only.shots, host: false, up: true }],
+      players: [{
+        key: only.key.key, name: only.key.name, shots: only.shots, host: false, up: true,
+        lastHole: latest.get(only.key.key)?.hole ?? null, distanceYds: latest.get(only.key.key)?.yds ?? null,
+      }],
       hostKeys: new Set(claimedKeys.map(([key]) => key)),
       turn: 'other',
       upKey: only.key.key,
@@ -153,6 +169,7 @@ export const multiplayerView = (
   return {
     players: roundPlayers.map((player) => ({
       key: player.key, name: player.name, shots: player.shots, host: hostKeys.has(player.key), up: player.key === upKey,
+      lastHole: latest.get(player.key)?.hole ?? null, distanceYds: latest.get(player.key)?.yds ?? null,
     })),
     hostKeys,
     turn,
@@ -164,3 +181,36 @@ export const multiplayerView = (
 /** The host's records only (their ball), when Looper knows who the host is; otherwise all of them. */
 export const hostRecords = <T extends RecordLike>(records: readonly T[], view: MultiplayerView | null): T[] =>
   !view || view.hostKeys.size === 0 ? [...records] : records.filter((record) => view.hostKeys.has(playerKeyOf(record).key))
+
+/** What GSPro's player box says about whose turn it is (see turnFromPlayerBox). */
+export type BoxTurn = Readonly<{ kind: 'player'; key: string }> | Readonly<{ kind: 'not-you' }>
+
+const sameYards = (a: number, b: number) => Math.abs(a - b) <= Math.max(3, 0.02 * Math.max(a, b))
+
+/**
+ * Whose turn it is by GSPro's player box ("Miranda · 333.7 yd · Tee"): the box always shows whoever is
+ * up, but the round file only says so when its next shot names a player, and not at all before a
+ * player's first shot (Brian, 9 Dec: Miranda on the tee while Looper showed his shot 2).
+ * `boxYds`: the box's distance to the pin. `ownYds`: this account's ball (used when the file holds
+ * only one player). Null when the box can't tell.
+ */
+export const turnFromPlayerBox = (
+  view: MultiplayerView | null,
+  boxYds: number,
+  holeNumber: number,
+  ownYds: number | null,
+): BoxTurn | null => {
+  if (!view) {
+    if (ownYds == null) return null
+    return sameYards(boxYds, ownYds) ? null : { kind: 'not-you' }
+  }
+  const onHole = view.players.filter((player) => player.lastHole === holeNumber && player.distanceYds != null && player.distanceYds > 1)
+  const matches = onHole.filter((player) => sameYards(boxYds, player.distanceYds!))
+  if (matches.length === 1) return { kind: 'player', key: matches[0].key }
+  if (matches.length > 1) return null
+  // Nobody's ball on this hole is that far out: the one player still on the tee.
+  const onTee = view.players.filter((player) => player.lastHole == null || player.lastHole < holeNumber)
+  if (onTee.length === 1 && onHole.every((player) => boxYds > player.distanceYds! + 3)) return { kind: 'player', key: onTee[0].key }
+  if (ownYds != null && !sameYards(boxYds, ownYds)) return { kind: 'not-you' }
+  return null
+}

@@ -135,6 +135,7 @@ import PlayersStack from '../components/PlayersStack'
 import { getCurrentLooperUser } from '../cloud/supabaseClient'
 import { GSPRO_PLAYER_EVENT, loadPlayerClaims, savePlayerVerdicts } from '../lib/gsproPlayers'
 import { colorPlayers, demoPlayerCount, demoTurnPlayers, playersStackHeight } from '../liveCaddie/turnPlayers'
+import { turnFromPlayerBox } from '../liveCaddie/roundPlayers'
 import PuttReadCard from '../components/PuttReadCard'
 import { slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
 import ChipOptionsCard, { type ChipAimState } from '../components/ChipOptionsCard'
@@ -1046,13 +1047,36 @@ export default function LiveCaddiePage() {
   const [upOverride, setUpOverride] = useState<{ id: string; turnKey: string } | null>(null)
   const multiplayer = roundPlayers != null || turnPlayers.length > 1
   const hostPlayer = turnPlayers.find((player) => player.kind === 'you') ?? null
+  // GSPro's player box always shows whoever is up; the round file only says so when its next shot
+  // names a player (on Brian's sim it doesn't: "cur none"), and not before a player's first shot
+  // (Brian, 9 Dec: Miranda on the tee while Looper showed his shot 2). A fresh box read, taken after
+  // the latest shot landed, settles whose turn it is.
+  const lastShotSeen = useRef<{ key: string | null; at: number }>({ key: null, at: 0 })
+  if (lastShotSeen.current.key !== (liveSnapshot?.latestShotKey ?? null)) {
+    lastShotSeen.current = { key: liveSnapshot?.latestShotKey ?? null, at: Date.now() }
+  }
+  const boxRead = nativeObservations?.ocr?.hud
+  const boxAt = Date.parse(nativeObservations?.observedAt ?? '')
+  // Off the green only: near and on the green the box reads short distances unevenly.
+  const boxYds = liveMatchesHole && boxRead?.status === 'READY' && boxRead.distanceToPinYds != null && boxRead.distanceToPinYds > 30
+    && Number.isFinite(boxAt) && Date.now() - boxAt < 45_000 && boxAt > lastShotSeen.current.at + 4_000
+    ? boxRead.distanceToPinYds : null
+  const ownBallYds = liveMatchesHole && liveSnapshot?.nextShotNumber !== 1 ? liveSnapshot?.distanceToPinYds ?? null : null
+  const boxTurn = boxYds != null ? turnFromPlayerBox(roundPlayers, boxYds, holeNumber, ownBallYds) : null
+  const boxUpKey = boxTurn?.kind === 'player' ? boxTurn.key : null
+  const [boxMeKey, setBoxMeKey] = useState<string | null>(null)
+  const boxSaysNotYou = boxTurn?.kind === 'not-you' && boxMeKey !== turnKey
   const upPlayerId = upOverride?.turnKey === turnKey ? upOverride.id
-    : roundPlayers ? (roundPlayers.turn === 'unknown' ? hostPlayer?.id ?? roundPlayers.upKey : roundPlayers.upKey)
-      : null
+    : boxUpKey ?? (roundPlayers ? (roundPlayers.turn === 'unknown' ? hostPlayer?.id ?? roundPlayers.upKey : roundPlayers.upKey)
+      : null)
   const upPlayer = multiplayer
     ? turnPlayers.find((player) => player.id === upPlayerId) ?? (roundPlayers ? null : turnPlayers[0])
     : null
-  const someoneElseUp = upPlayer != null && upPlayer.kind === 'guest'
+  const someoneElseUp = (upPlayer != null && upPlayer.kind === 'guest') || (boxSaysNotYou && upPlayer?.kind !== 'guest')
+  // Who to name on the waiting line when the box says it isn't you but not who (one other player: them).
+  const waitingName = upPlayer?.kind === 'guest' ? upPlayer.name
+    : turnPlayers.filter((player) => player.kind === 'guest').length === 1
+      ? turnPlayers.find((player) => player.kind === 'guest')!.name : 'Someone else'
   const askWhichPlayer = roundPlayers?.askWhichPlayer === true
   const lieObservation = someoneElseUp ? null : rawLieObservation
   // "Which one is you?" on Live Caddie: the same claim Rounds uses (gspro_players), so this round's
@@ -1081,7 +1105,7 @@ export default function LiveCaddiePage() {
   // With others in the round and GSPro not saying whose turn it is (a tee, if its next shot has no
   // name), a click could move someone else's aim: Auto Aim waits until you tap your name.
   const turnUncertainRef = useRef(false)
-  turnUncertainRef.current = roundPlayers != null && roundPlayers.turn === 'unknown'
+  turnUncertainRef.current = roundPlayers != null && roundPlayers.turn === 'unknown' && boxUpKey == null
     && !(upOverride?.turnKey === turnKey && upOverride.id === hostPlayer?.id)
   const provisionalTeeRadiusYds = liveMatchesHole && liveSnapshot?.teePlacement === 'provisional'
     && liveSnapshot.nextShotNumber === 1
@@ -3279,10 +3303,13 @@ export default function LiveCaddiePage() {
                   style={upPlayer ? { '--players-stack-space': `${playersStackHeight(turnPlayers.length)}px` } as CSSProperties : undefined}
                 >
                   <div className={`live-decision-label-row${!inTrees && !chipLab && !evaluationPending && !isShotStrategy && !spatialPositionProvisional && !isAlternateClub ? ' is-plain' : ''}`}>
-                    {someoneElseUp && upPlayer ? (
+                    {someoneElseUp ? (
                       <p className="live-turn-wait" role="status">
-                        <b>{upPlayer.name}</b> is up. Your next shot is ready below.
-                        {' '}<button type="button" className="live-turn-me" onClick={() => void claimRoundPlayer(upPlayer.id)}>That&apos;s me</button>
+                        <b>{waitingName}</b> is up. Your next shot is ready below.
+                        {' '}<button type="button" className="live-turn-me" onClick={() => {
+                          if (upPlayer?.kind === 'guest') void claimRoundPlayer(upPlayer.id)
+                          else setBoxMeKey(turnKey)
+                        }}>That&apos;s me</button>
                       </p>
                     ) : null}
                     {/* The view switch sits on the card, above the club, where the eye already is, and is a
@@ -3548,7 +3575,9 @@ export default function LiveCaddiePage() {
                   {!chipLab && armedHere && aimResult && aimResult.outcome !== 'aimed' ? (
                     <p className={`live-arm-note${aimResult.outcome === 'not-sent' || aimResult.outcome === 'clicked-mismatch' ? ' is-failed' : ''}`}>{aimResult.message}</p>
                   ) : null}
-                  {!chipLab && courseShotsLine ? <p className="live-arm-note live-arm-course">{courseShotsLine}</p> : null}
+                  {/* One note at a time: both sit in the card's note slot (Muni, 8 Dec: they overlapped). */}
+                  {!chipLab && courseShotsLine && !(armedHere && aimResult && aimResult.outcome !== 'aimed')
+                    ? <p className="live-arm-note live-arm-course">{courseShotsLine}</p> : null}
                   {safePick && !armedHere && !chipLab ? (
                     // One line, two states. Before the tap it offers the safe play; after
                     // the tap the card shows the safe play, so the line offers the way back.
