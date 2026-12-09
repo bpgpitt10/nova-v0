@@ -133,7 +133,7 @@ import ConditionsMathPanel from './ConditionsMathPanel'
 import ScreenOnlyCaddie from '../components/ScreenOnlyCaddie'
 import PlayersStack from '../components/PlayersStack'
 import { getCurrentLooperUser } from '../cloud/supabaseClient'
-import { savePlayerVerdicts } from '../lib/gsproPlayers'
+import { GSPRO_PLAYER_EVENT, loadPlayerClaims, savePlayerVerdicts } from '../lib/gsproPlayers'
 import { colorPlayers, demoPlayerCount, demoTurnPlayers, playersStackHeight } from '../liveCaddie/turnPlayers'
 import PuttReadCard from '../components/PuttReadCard'
 import { slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
@@ -1062,6 +1062,18 @@ export default function LiveCaddiePage() {
     await savePlayerVerdicts(user.id, [{ player: { key: player.key, name: player.name }, verdict: 'mine' }])
       .catch((error) => console.warn('[Live Caddie] could not save which player is you', error))
   }
+  // This account's GSPro players, fresh from the cloud, before the round is read with them
+  // (multiplayer: which ball is yours). The round follow reads them again when they arrive.
+  useEffect(() => {
+    let active = true
+    void getCurrentLooperUser()
+      .then((user) => (user ? loadPlayerClaims(user.id) : null))
+      .then((claims) => {
+        if (active && claims) window.dispatchEvent(new Event(GSPRO_PLAYER_EVENT))
+      })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [])
   const someoneElseUpRef = useRef(false)
   someoneElseUpRef.current = someoneElseUp
   // With others in the round and GSPro not saying whose turn it is (a tee, if its next shot has no
