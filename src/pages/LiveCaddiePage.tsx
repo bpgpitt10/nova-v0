@@ -2222,7 +2222,7 @@ export default function LiveCaddiePage() {
     const fy = (trustedLivePin[1] - ball[1]) / chipDistanceYds
     const rightYds = -read.aimLeftFt / 3
     const target: CoursePointYds = [trustedLivePin[0] + fy * rightYds, trustedLivePin[1] - fx * rightYds]
-    setChipAim({ shot: chipShotKey, type, state: 'aiming', message: 'Aiming in GSPro…' })
+    setChipAim({ shot: chipShotKey, type, state: 'aiming', message: 'Aiming on the minimap…' })
     void aimInGspro({
       courseId, courseKey: liveSnapshot?.courseKey ?? null, holeNumber,
       ball, pin: trustedLivePin, target,
@@ -3467,7 +3467,7 @@ export default function LiveCaddiePage() {
                         : armPhase === 'filling'
                           ? `ARMING ${displayedClub}… TAP TO CANCEL`
                           : armPhase === 'aiming'
-                            ? `${displayedClub} ARMED · AIMING IN GSPRO…`
+                            ? `${displayedClub} ARMED · AIMING ON THE MINIMAP…`
                             : aimChanged
                               ? `${displayedClub} ARMED · AIM CHANGED, TAP TO RE-AIM`
                               : armedHere && inTrees
