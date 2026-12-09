@@ -410,7 +410,8 @@ const enrichSnapshotLegacy = async (
   snapshot: CoreBrowserGsproCourseSnapshot,
 ): Promise<BrowserGsproCourseSnapshot> => {
   const roundText = await readCurrentRoundText()
-  const preShotStart = roundText == null
+  // With others in the round, GSPro's next shot is only this account's when it's their turn.
+  const preShotStart = roundText == null || (snapshot.multiplayer && snapshot.multiplayer.turn !== 'host')
     ? null
     : parseGsproStartingPosition(roundText, snapshot.holeNumber)
   const liveHoleNumber = preShotStart?.holeNumber ?? snapshot.holeNumber
@@ -576,6 +577,8 @@ const snapshotSignature = (
   snapshot.pinSource,
   snapshot.gsproLayoutTee?.distanceYds ?? null,
   snapshot.warnings,
+  // Whose turn changes without this account's ball moving (multiplayer).
+  snapshot.multiplayer ? [snapshot.multiplayer.turn, snapshot.multiplayer.upKey, snapshot.multiplayer.players.map((p) => `${p.key}:${p.host ? 1 : 0}`)] : null,
 ])
 
 export const connectToBrowserGsproCourseState = ({
@@ -752,6 +755,11 @@ export const connectToBrowserGsproCourseState = ({
           shotId: physicalSnapshotIdentity(snapshot),
           warnings: snapshot.warnings.length,
         },
+        players: snapshot.multiplayer ? {
+          count: snapshot.multiplayer.players.length,
+          turn: snapshot.multiplayer.turn,
+          knowsYou: !snapshot.multiplayer.askWhichPlayer,
+        } : null,
       })
 
       if (manualRoundStart.active) {

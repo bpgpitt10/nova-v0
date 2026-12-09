@@ -133,6 +133,15 @@ export const loadPlayerClaims = async (userId: string, { fresh = false } = {}): 
   }
 }
 
+/** This account's claims without waiting: the in-memory copy, else this browser's saved copy. Live Caddie
+ * reads it on every poll of GSPro's round file; loadPlayerClaims keeps it fresh. */
+export const cachedPlayerClaims = (userId: string | null): PlayerClaims => {
+  if (!userId) return new Map()
+  const cached = cache.get(userId)
+  if (cached) return cached.claims
+  return toMap(readLocal<ClaimRow[]>(`${CACHE_PREFIX}${userId}`, []))
+}
+
 /** Save verdicts for players on this account. */
 export const savePlayerVerdicts = async (
   userId: string,

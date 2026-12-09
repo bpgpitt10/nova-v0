@@ -32,6 +32,9 @@ export type GsproRoundFileSummary = {
     holeShot: number | null
     courseKey: string | null
     surface: number | null
+    /** Whether GSPro names whose shot it is (multiplayer: whose turn). Never the name itself. */
+    named?: boolean
+    keys?: string[]
   } | null
   /** One entry per RoundID, in the order each first appears in the file. */
   rounds: Array<{
@@ -41,6 +44,8 @@ export type GsproRoundFileSummary = {
     maxGlobal: number | null
     maxHole: number | null
     lastIndex: number
+    /** Different GSPro players with shots in the round. */
+    players?: number
   }>
   /** The last records in file order. */
   tail: Array<{ roundId: number | null; hole: number | null; holeShot: number | null; global: number | null; id: string }>
@@ -73,6 +78,8 @@ export const summarizeGsproRoundFile = (text: string | null): GsproRoundFileSumm
         holeShot: num(current.HoleShot),
         courseKey: str(current.CourseKey),
         surface: num(current.StartingSurface),
+        named: Boolean(str(current.PlayerName) || str(current.UserGuid)),
+        keys: Object.keys(current).slice(0, 40),
       }
     }
     Object.values(parsed).forEach((value) => {
@@ -80,6 +87,7 @@ export const summarizeGsproRoundFile = (text: string | null): GsproRoundFileSumm
     })
   }
   const byRound = new Map<string, GsproRoundFileSummary['rounds'][number]>()
+  const playersByRound = new Map<string, Set<string>>()
   records.forEach((record, index) => {
     if (!str(record.ShotID)) return
     const roundId = num(record.RoundID)
@@ -91,6 +99,13 @@ export const summarizeGsproRoundFile = (text: string | null): GsproRoundFileSumm
     }
     entry.shots += 1
     entry.lastIndex = index
+    const who = str(record.UserGuid) ?? str(record.PlayerName)
+    if (who) {
+      const set = playersByRound.get(key) ?? new Set<string>()
+      set.add(who)
+      playersByRound.set(key, set)
+      entry.players = set.size
+    }
     const global = num(record.GlobalShotNumber)
     if (global != null && (entry.maxGlobal == null || global > entry.maxGlobal)) entry.maxGlobal = global
     const h = hole(record)
@@ -134,10 +149,10 @@ export const roundFileSummaryLine = (
   if (!file) return 'file: not read'
   if (file.parseError) return `file: unreadable (${file.parseError})`
   const cur = file.currentShot
-    ? `cur r${file.currentShot.roundId ?? '?'}/h${file.currentShot.hole ?? '?'}/s${file.currentShot.holeShot ?? '?'}`
+    ? `cur r${file.currentShot.roundId ?? '?'}/h${file.currentShot.hole ?? '?'}/s${file.currentShot.holeShot ?? '?'}${file.currentShot.named ? '/named' : ''}`
     : 'cur none'
   const rounds = file.rounds.length
-    ? file.rounds.map((round) => `r${round.roundId ?? '?'}x${round.shots}g${round.maxGlobal ?? '-'}`).join(' ')
+    ? file.rounds.map((round) => `r${round.roundId ?? '?'}x${round.shots}g${round.maxGlobal ?? '-'}${(round.players ?? 1) > 1 ? `p${round.players}` : ''}`).join(' ')
     : 'no shots'
   const last = file.tail.length ? file.tail[file.tail.length - 1] : null
   const lastText = last ? `last r${last.roundId ?? '?'}/h${last.hole ?? '?'}/s${last.holeShot ?? '?'}/${last.id}` : 'last none'

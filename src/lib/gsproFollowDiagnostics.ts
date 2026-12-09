@@ -27,6 +27,8 @@ export type LiveFollowState = {
     shotId: string | null
     warnings: number
   } | null
+  /** Others in the round (multiplayer): how many players, whose turn, and whether Looper knows which is you. */
+  players: { count: number; turn: 'host' | 'other' | 'unknown'; knowsYou: boolean } | null
   /** What Live Caddie was last given: Looper's own Hole 1 tee, or GSPro's state. */
   published: 'manual-start' | 'gspro' | null
   /** GSPro reads that arrived while an earlier one was still being placed. */
@@ -36,7 +38,7 @@ export type LiveFollowState = {
 }
 
 const state: LiveFollowState = {
-  hold: 'off', baselineId: null, unreleasedReads: 0, gspro: null, published: null, overtaken: 0, reads: 0, updatedAt: null,
+  hold: 'off', baselineId: null, unreleasedReads: 0, gspro: null, players: null, published: null, overtaken: 0, reads: 0, updatedAt: null,
 }
 let lastFile: GsproRoundFileSummary | null = null
 let lastLog: GsproOutputLogHoleSummary | null = null
@@ -75,7 +77,8 @@ export const liveFollowLine = () => {
   const gspro = state.gspro
     ? `gspro r${state.gspro.roundId ?? '?'}/h${state.gspro.hole ?? '?'}/s${state.gspro.nextShot ?? '?'}/${shortId(state.gspro.shotId)}`
     : 'gspro none'
-  return `${hold} | ${gspro} | out ${state.published ?? '-'} | reads ${state.reads} q${state.overtaken} | ${roundFileSummaryLine(lastFile, lastLog)}`
+  const players = state.players ? ` | mp ${state.players.count}p ${state.players.turn}${state.players.knowsYou ? '' : ' ask'}` : ''
+  return `${hold} | ${gspro}${players} | out ${state.published ?? '-'} | reads ${state.reads} q${state.overtaken} | ${roundFileSummaryLine(lastFile, lastLog)}`
 }
 
 const reported = new Set<string>()

@@ -132,7 +132,9 @@ import type { SavedSession } from '../types'
 import ConditionsMathPanel from './ConditionsMathPanel'
 import ScreenOnlyCaddie from '../components/ScreenOnlyCaddie'
 import PlayersStack from '../components/PlayersStack'
-import { demoPlayerCount, demoTurnPlayers, playersStackHeight } from '../liveCaddie/turnPlayers'
+import { getCurrentLooperUser } from '../cloud/supabaseClient'
+import { savePlayerVerdicts } from '../lib/gsproPlayers'
+import { colorPlayers, demoPlayerCount, demoTurnPlayers, playersStackHeight } from '../liveCaddie/turnPlayers'
 import PuttReadCard from '../components/PuttReadCard'
 import { slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
 import ChipOptionsCard, { type ChipAimState } from '../components/ChipOptionsCard'
@@ -361,7 +363,7 @@ export default function LiveCaddiePage() {
       .catch((error: unknown) => console.warn('[Live Caddie] Wind refresh failed.', error))
       .finally(() => setWindRefreshing(false))
   }
-  const [lieObservation, setLieObservation] = useState<GsproLieObservation | null>(null)
+  const [rawLieObservation, setLieObservation] = useState<GsproLieObservation | null>(null)
   const [manualShotLie, setManualShotLie] = useState<ManualLieSelection | null>(null)
   const [visualCaptureStatus, setVisualCaptureStatus] = useState<BrowserGsproVisualCaptureStatus>('idle')
   const [visualCaptureError, setVisualCaptureError] = useState<string | null>(null)
@@ -1028,6 +1030,40 @@ export default function LiveCaddiePage() {
   }, [nativeProvisionalTee, hole, courseId])
 
   const liveMatchesHole = Boolean(liveSnapshot?.holeNumber === holeNumber)
+  // Whose turn, with others in the round (multiplayer phase 1). Looper follows this account's ball
+  // and waits while someone else is up: GSPro's screen (lie box, player box, minimap) then shows
+  // their ball, so it isn't read and Auto Aim doesn't click. Solo: none of this, as before.
+  // ?players=2 to 4 shows made-up players, for the layout.
+  const [demoPlayers] = useState(() => demoTurnPlayers(typeof window === 'undefined' ? null : demoPlayerCount(window.location.search)))
+  const roundPlayers = liveSnapshot?.multiplayer ?? null
+  const turnPlayers = useMemo(() => roundPlayers
+    ? colorPlayers(roundPlayers.players.map((player) => ({ id: player.key, name: player.name ?? 'Player', kind: player.host ? 'you' as const : 'guest' as const })))
+    : demoPlayers, [roundPlayers, demoPlayers])
+  // A tap on a player says it's their turn, until GSPro's turn moves on.
+  const turnKey = `${holeNumber}|${roundPlayers?.upKey ?? '-'}|${liveSnapshot?.latestShotKey ?? '-'}`
+  const [upOverride, setUpOverride] = useState<{ id: string; turnKey: string } | null>(null)
+  const multiplayer = roundPlayers != null || turnPlayers.length > 1
+  const hostPlayer = turnPlayers.find((player) => player.kind === 'you') ?? null
+  const upPlayerId = upOverride?.turnKey === turnKey ? upOverride.id
+    : roundPlayers ? (roundPlayers.turn === 'unknown' ? hostPlayer?.id ?? roundPlayers.upKey : roundPlayers.upKey)
+      : null
+  const upPlayer = multiplayer
+    ? turnPlayers.find((player) => player.id === upPlayerId) ?? (roundPlayers ? null : turnPlayers[0])
+    : null
+  const someoneElseUp = upPlayer != null && upPlayer.kind === 'guest'
+  const askWhichPlayer = roundPlayers?.askWhichPlayer === true
+  const lieObservation = someoneElseUp ? null : rawLieObservation
+  // "Which one is you?" on Live Caddie: the same claim Rounds uses (gspro_players), so this round's
+  // saved shots and every later round on this sim know too.
+  const claimRoundPlayer = async (key: string) => {
+    const player = roundPlayers?.players.find((candidate) => candidate.key === key)
+    const user = await getCurrentLooperUser().catch(() => null)
+    if (!player || !user) return
+    await savePlayerVerdicts(user.id, [{ player: { key: player.key, name: player.name }, verdict: 'mine' }])
+      .catch((error) => console.warn('[Live Caddie] could not save which player is you', error))
+  }
+  const someoneElseUpRef = useRef(false)
+  someoneElseUpRef.current = someoneElseUp
   const provisionalTeeRadiusYds = liveMatchesHole && liveSnapshot?.teePlacement === 'provisional'
     && liveSnapshot.nextShotNumber === 1
     ? measuredPreShotTee?.uncertaintyYds ?? liveSnapshot.teeUncertaintyYds ?? 50
@@ -1039,7 +1075,7 @@ export default function LiveCaddiePage() {
   const hudReading = nativeObservations?.ocr?.hud?.status === 'READY'
     && Math.abs(Date.now() - Date.parse(nativeObservations.observedAt ?? '')) < 30_000
     ? nativeObservations.ocr.hud : null
-  const freshHudShotOneYds = liveMatchesHole && liveSnapshot?.nextShotNumber === 1
+  const freshHudShotOneYds = liveMatchesHole && !someoneElseUp && liveSnapshot?.nextShotNumber === 1
     && hudReading?.shotNumber === 1 && hudReading.distanceToPinYds != null
     ? hudReading.distanceToPinYds : null
   // Keep the last reading for this tee: the player box can drop out of a
@@ -1580,7 +1616,10 @@ export default function LiveCaddiePage() {
   // that, so go ahead after the minimum wait instead of the 12 s cap (Brian, 5 Dec).
   const windReadButUnused = windReadReadyKey === shotConditionsKey && windMinWaitKey === shotConditionsKey
   const windWaitDone = windReadButUnused || windWaitOver(windWait, shotConditionsKey, windMinWaitKey === shotConditionsKey)
+  // Someone else is up: GSPro's screen is theirs, so don't wait on it; the pick shows now and
+  // takes your wind and lie when it's your turn.
   const waitingForConditions = companionReadsConditions
+    && !someoneElseUp
     && shotConditionsKey != null
     && !(conditionsWait?.key === shotConditionsKey && conditionsWait.expired)
     && !((hasLiveWind || windWaitDone) && hasLiveLie)
@@ -1861,12 +1900,6 @@ export default function LiveCaddiePage() {
   const chipLab = chipZoneLab ?? wedgeLab
   // The labs are beta (Brian, 28 Nov): say so the first time a player reaches one, and keep a tag on the card.
   const [labsInfoOpen, setLabsInfoOpen] = useState(false)
-  // Whose turn, with others in the round (multiplayer, Dec 2026). Made-up players only for now
-  // (?players=2 to 4); solo play has none, and the page is exactly as before.
-  const [turnPlayers] = useState(() => demoTurnPlayers(typeof window === 'undefined' ? null : demoPlayerCount(window.location.search)))
-  const [upPlayerId, setUpPlayerId] = useState<string | null>(null)
-  const multiplayer = turnPlayers.length > 1
-  const upPlayer = multiplayer ? turnPlayers.find((player) => player.id === upPlayerId) ?? turnPlayers[0] : null
   const inLab = chipLab != null
   useEffect(() => {
     if (inLab && !seenOnce(LABS_BETA_SEEN_KEY)) setLabsInfoOpen(true)
@@ -2194,6 +2227,11 @@ export default function LiveCaddiePage() {
         })
         return
       }
+      // Someone else is up: GSPro's minimap is theirs, and a click would move their aim.
+      if (someoneElseUpRef.current) {
+        finish({ outcome: 'not-sent', message: "Aim by hand: it's someone else's turn in GSPro.", reason: 'not-your-turn' })
+        return
+      }
       void aimInGspro({
         courseId: snap.courseId, courseKey: snap.courseKey, holeNumber: snap.holeNumber,
         ball: snap.ball, pin: snap.pin, target: snap.target,
@@ -2218,6 +2256,7 @@ export default function LiveCaddiePage() {
     const lieOnly = chipLieRead(option, chipDistanceYds, hasLiveLie ? lieLeftRightDeg : null, hasLiveLie ? lieUpDownDeg : null)
     const lieRead = { ...lieOnly, aimLeftFt: lieOnly.aimLeftFt + (chipBreak?.[type] ?? 0) + wedgeWindAimLeftFt }
     // Always click, even for a straight line: GSPro's aim may not be on the pin.
+    if (someoneElseUpRef.current) return fail("Aim by hand: it's someone else's turn in GSPro.", 'not-your-turn')
     if (!trustedLivePin) return fail("Aim by hand: GSPro hasn't reported this pin yet (it does after your first shot).", 'pin-not-reported')
     if (!companionCanAim) {
       return fail(companionStatus?.gspro.status === 'connected'
@@ -3256,7 +3295,16 @@ export default function LiveCaddiePage() {
                     ) : null}
                   </div>
 
-                  {upPlayer ? <PlayersStack players={turnPlayers} upId={upPlayer.id} onPick={setUpPlayerId} /> : null}
+                  {multiplayer ? (
+                    <PlayersStack players={turnPlayers} upId={askWhichPlayer ? null : upPlayer?.id ?? null} ask={askWhichPlayer}
+                      onPick={(id) => (askWhichPlayer ? void claimRoundPlayer(id) : setUpOverride({ id, turnKey }))} />
+                  ) : null}
+                  {someoneElseUp && upPlayer ? (
+                    <p className="live-turn-wait" role="status">
+                      <b>{upPlayer.name}</b> is up. Your next shot is below; Auto Aim waits for your turn.
+                      {' '}<button type="button" className="live-turn-me" onClick={() => void claimRoundPlayer(upPlayer.id)}>That&apos;s me</button>
+                    </p>
+                  ) : null}
 
                   {/* Around the green the chip options take the shot card's place; the map and the club rail stay. */}
                   {chipLab && chipDistanceYds != null ? (

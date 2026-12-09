@@ -107,3 +107,36 @@
 .live-caddie-shell.multiplayer.guest-up .live-club-strip button {
   opacity: 0.45;
 }
+
+/* "Which one is you?": every name a button of the same size until one is picked. */
+.live-players-ask {
+  color: #eab308;
+  font: 600 13px/1.2 Inter, system-ui, sans-serif;
+}
+
+.live-players-stack.is-asking .live-player-pill {
+  color: #cfd8cd;
+  border-color: rgba(234, 179, 8, 0.55);
+}
+
+/* Someone else is up: one plain line at the top of the card. */
+.live-turn-wait {
+  margin: 0 0 10px;
+  color: #cfd8cd;
+  font: 500 15px/1.35 Inter, system-ui, sans-serif;
+}
+
+.live-turn-wait b {
+  color: var(--turn-color, #9aa79c);
+}
+
+.live-turn-me {
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #8ec5ff;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
