@@ -36,7 +36,7 @@ export const normalizeCustomShotVariants = (variants: unknown): ShotVariant[] =>
   Array.isArray(variants)
     ? variants
         .filter(isShotVariant)
-        .filter((variant) => variant.id !== STOCK_SHOT_VARIANT_ID)
+        .filter((variant) => variant.id !== STOCK_SHOT_VARIANT_ID && variant.id !== TEE_SHOT_VARIANT_ID)
     : []
 
 const stockShotVariant: ShotVariant = {
@@ -142,15 +142,25 @@ export const saveCustomShotVariants = (
   })
 }
 
+/**
+ * Built in for every fairway wood and hybrid (Brian, 8 Dec): the same club off a tee, so range
+ * practice fills the Bag page's "Off the tee" row. A player's own tee variant for the club, made
+ * before this existed, is kept instead.
+ */
+export const TEE_SHOT_VARIANT_ID = 'tee'
+const TEE_VARIANT_NAME = 'Off the tee'
+const hasTeeVariant = (club: Club) => /^\d+(W|H)$/.test(club)
+const namesTee = (name: string) => /\btee\b/i.test(name)
+
 export const getShotVariantsForClub = (club: Club): ShotVariant[] => {
   const storedVariants = getCustomShotVariants().filter((variant) => {
     return !variant.club || variant.club === club
-  })
+  }).filter((variant) => variant.id !== STOCK_SHOT_VARIANT_ID && variant.id !== TEE_SHOT_VARIANT_ID)
+  const builtInTee = hasTeeVariant(club) && !storedVariants.some((variant) => namesTee(variant.name))
+    ? [{ id: TEE_SHOT_VARIANT_ID, name: TEE_VARIANT_NAME, club }]
+    : []
 
-  return [
-    stockShotVariant,
-    ...storedVariants.filter((variant) => variant.id !== STOCK_SHOT_VARIANT_ID),
-  ]
+  return [stockShotVariant, ...builtInTee, ...storedVariants]
 }
 
 export const getShotVariantLabel = (club: Club, shotVariantId?: string) => {
