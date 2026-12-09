@@ -38,6 +38,7 @@ import {
   LIVE_GSPRO_ROUND_ARCHIVE_STORAGE_KEY,
   persistWorkingCacheValueForActiveUser,
 } from './localUserScope'
+import { reportStorageFull } from './storageFullReport'
 
 const finiteOrNull = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null
@@ -199,6 +200,7 @@ const saveLiveGsproRoundArchive = (state: LiveGsproRoundArchiveState) => {
       persistWorkingCacheValueForActiveUser(LIVE_GSPRO_ROUND_ARCHIVE_STORAGE_KEY, smaller)
     } catch {
       console.warn('[GSPro course archive] local safety cache could not be updated.', error)
+      reportStorageFull('round-archive')
     }
   }
 }
