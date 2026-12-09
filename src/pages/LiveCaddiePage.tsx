@@ -814,7 +814,9 @@ export default function LiveCaddiePage() {
       || liveSnapshot.teePlacement !== 'provisional'
       || liveSnapshot.nextShotNumber !== 1
       || companionStatus?.gspro.status !== 'connected'
-      || nativeVisualActive) return
+      || nativeVisualActive
+      // Someone else is on the tee: GSPro's minimap shows their ball. Take the one read on your turn.
+      || liveSnapshot.multiplayer?.turn === 'other') return
     const key = teeCaptureKey
     if (triedProvisionalTeeNative.current.has(key)) return
     triedProvisionalTeeNative.current.add(key)
@@ -846,7 +848,7 @@ export default function LiveCaddiePage() {
     hole, courseId, holeNumber, liveSnapshot?.holeNumber,
     liveSnapshot?.nextShotNumber, liveSnapshot?.teePlacement,
     companionStatus?.gspro.status, nativeVisualActive,
-    teeCaptureKey, captureRetryNonce,
+    teeCaptureKey, captureRetryNonce, liveSnapshot?.multiplayer?.turn,
   ])
 
   // Wind and lie for every other shot. The tee capture above only runs for a
