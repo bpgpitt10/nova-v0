@@ -23,7 +23,7 @@ import { nativeWorldToHoleLocalYds } from '../courseGeometry/nativeRegistration'
 import { gsproOnlyCourseKey } from '../courseGeometry/gsproOnlyCourse'
 import { loadActiveLiveCaddieRound } from '../liveCaddie/roundRuntime'
 import { honorsOrder, hostRecords, multiplayerView, playerKeyOf, type MultiplayerView } from '../liveCaddie/roundPlayers'
-import { logTurnUp, noteTurnLogText, turnLogShots, turnLogVersion, type LogShot } from './gsproTurnLog'
+import { logTurnUp, noteTurnLogText, teeUp, turnLogShots, turnLogVersion, type LogShot } from './gsproTurnLog'
 import { cachedPlayerClaims, GSPRO_PLAYER_EVENT } from '../lib/gsproPlayers'
 import { surfaceFromGsproRaw } from './gsproSurfaceCodes'
 import { forgetGsproConcededHoles, noteGsproConcededHoles, parseGsproConcededHoles } from './gsproHoleScoreLog'
@@ -704,9 +704,25 @@ export const withLogTurn = (view: MultiplayerView, records: readonly RoundShotRe
     keyByNumber.set(shot.player, key)
     if (firstOfRound < 0) firstOfRound = index
   })
-  if (firstOfRound < 0 || keyByNumber.size !== view.players.length) return view
+  if (firstOfRound < 0) return view
+  const allNamed = keyByNumber.size === view.players.length
   const numberByKey = new Map([...keyByNumber.entries()].map(([number, key]) => [key, number]))
   const shots = logShots.slice(firstOfRound)
+  // Someone is still to tee off: GSPro placed the next ball on the tee (gsproTurnLog). On the round's
+  // first tee Looper only knows the players who have hit; once you have teed off, it isn't you.
+  const tee = teeUp(shots)
+  if (tee) {
+    const nextKey = tee.player == null ? null : keyByNumber.get(tee.player) ?? null
+    const hostTeed = [...view.hostKeys].some((key) => numberByKey.has(key) && tee.teed.has(numberByKey.get(key)!))
+    return {
+      ...view,
+      upKey: nextKey,
+      turn: nextKey ? (view.hostKeys.has(nextKey) ? 'host' : 'other') : hostTeed ? 'other' : 'unknown',
+      turnSource: 'log',
+      players: view.players.map((player) => ({ ...player, up: player.key === nextKey })),
+    }
+  }
+  if (!allNamed) return view
   const up = logTurnUp(shots, [...keyByNumber.keys()], (hole) => {
     const order = honorsOrder(view, hole)
     return order ? order.map((key) => numberByKey.get(key)).filter((n): n is number => n != null) : null

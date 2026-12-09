@@ -124,6 +124,30 @@ try {
   log.noteTurnLogText(whole.slice(at))
   assert.equal(log.turnLogShots().length, 9)
   assert.equal(log.turnLogShots().at(-1).score, 6)
+  // Four players (Sawgrass 1, 9 Dec): no "Next Player" while teeing off; GSPro places the next ball on
+  // the tee instead, in player-number order on the round's first tee.
+  const t4 = (player, tdist, placed = true) => [
+    ' * ------- Shot Fired! ------- *', `ActivePlayer: ${player}  currentHole: 0  strokes: 1  Previous Score: 0`,
+    `Selecting shot for player: ${player}`, `Logging tdist: ${tdist} and ActiveGameGimmieDistance: 3.05`,
+    ...(placed ? ['Placement height adjust: Ball V3 (637.70, 16.84, 1199.20) Player XYZ 637.6967,16.8208,1199.198'] : []),
+  ].join('\r\n')
+  const four = log.parseTurnLog([t4(0, 151.4213), t4(1, 154.7164), t4(2, 113.945)].join('\r\n'))
+  assert.deepEqual(four.map((s) => s.nextTee), [true, true, true])
+  assert.equal(log.teeUp(four).player, 3, 'player 3 tees off next')
+  assert.equal(log.teeUp(four.slice(0, 1)).player, 1)
+  const T = 'a1b2c3d4-0000-4000-8000-000000000009'
+  const N = 'a1b2c3d4-0000-4000-8000-00000000000a'
+  const r4 = [rec(T, 'Tester', 0, 1, 151.4213), rec(M, 'Miranda', 0, 1, 154.7164), rec(B, 'Brian', 0, 1, 113.945)]
+  const v4 = multiplayerView(r4, null, claims)
+  const after3 = core.withLogTurn(v4, r4, four)
+  assert.equal(after3.turn, 'other', 'Brian has teed off: not him (he was lit, 9 Dec)')
+  assert.equal(after3.upKey, null, 'player 3 has no name yet')
+  const before = core.withLogTurn(v4, r4, four.slice(0, 2))
+  assert.equal(before.turn, 'unknown', "Brian hasn't hit yet: could be him")
+  // The fourth tee shot: no new ball on the tee; the farthest plays.
+  const all = log.parseTurnLog([t4(0, 151.4213), t4(1, 154.7164), t4(2, 113.945), t4(3, 140.2, false), 'Next Player'].join('\r\n'))
+  const r4b = [...r4, rec(N, 'Nada', 0, 1, 140.2)]
+  assert.equal(core.withLogTurn(multiplayerView(r4b, null, claims), r4b, all).upKey, M, 'Miranda 154.7 m, the farthest')
   console.log('turn log: ok')
 } finally {
   await server.close()

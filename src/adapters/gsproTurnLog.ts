@@ -29,6 +29,9 @@ export type LogShot = {
   score?: number
   /** What GSPro said next: another player, the same one again, or nothing yet. */
   next: 'next' | 'same' | null
+  /** GSPro put the next ball on the tee after this shot: someone is still to tee off (four players,
+   * Sawgrass 1, 9 Dec: no "Next Player" at all while teeing off, a "Placement height adjust" instead). */
+  nextTee?: boolean
 }
 
 const ACTIVE = /^\s*ActivePlayer:\s*(\d+)\s+currentHole:\s*(\d+)\s+strokes:\s*(-?\d+)\s+Previous Score:\s*(-?\d+)/
@@ -79,6 +82,7 @@ export const parseTurnLog = (text: string): LogShot[] => {
       if (gimme != null && current.distanceM <= gimme) current.holed = true
       continue
     }
+    if (line.startsWith('Placement height adjust') && !current.holed) { current.nextTee = true; continue }
     if (line === 'Next Player' || line === 'Concede New Active Player') current.next = 'next'
     else if (line === 'Same player') current.next = 'same'
   }
@@ -116,6 +120,7 @@ export const noteTurnLogText = (text: string, restarted = false) => {
       if (shot.next && kept.next !== shot.next) { kept.next = shot.next; version += 1 }
       if (shot.distanceM != null && kept.distanceM == null) { kept.distanceM = shot.distanceM; version += 1 }
       if (shot.holed && !kept.holed) { kept.holed = true; version += 1 }
+      if (shot.nextTee && !kept.nextTee) { kept.nextTee = true; version += 1 }
       if (shot.score != null && kept.score !== shot.score) { kept.score = shot.score; version += 1 }
       continue
     }
@@ -147,6 +152,21 @@ export const logHonors = (shots: readonly LogShot[], players: readonly number[],
   }
   if (!players.every((player) => score.has(player) && teeOrder.includes(player))) return null
   return [...players].sort((a, b) => (score.get(a)! - score.get(b)!) || (teeOrder.indexOf(a) - teeOrder.indexOf(b)))
+}
+
+/**
+ * Someone is still to tee off (the last shot's ball was followed by a new one on the tee): who. On the
+ * round's first tee GSPro goes in player-number order; after that, honors. `player` is null when it
+ * can't say; `teed` is who has already teed off on this hole.
+ */
+export const teeUp = (shots: readonly LogShot[]): { player: number | null; teed: Set<number> } | null => {
+  const last = shots.at(-1)
+  if (!last?.nextTee || last.holed) return null
+  const teed = new Set(shots.filter((shot) => shot.hole === last.hole).map((shot) => shot.player))
+  const before = shots.filter((shot) => shot.hole === last.hole - 1)
+  if (before.length === 0) return { player: last.player + 1, teed }
+  const order = logHonors(shots, [...new Set(before.map((shot) => shot.player))], last.hole)
+  return { player: order?.find((player) => !teed.has(player)) ?? null, teed }
 }
 
 /** A player's latest state on the hole being played. */

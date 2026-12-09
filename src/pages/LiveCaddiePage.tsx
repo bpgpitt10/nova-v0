@@ -1094,7 +1094,9 @@ export default function LiveCaddiePage() {
   const turnPending = roundPlayers != null && boxYds == null && upOverride?.turnKey !== turnKey
     && lastShotSeen.current.at > 0 && Date.now() - lastShotSeen.current.at < 25_000
     && roundPlayers.turn === 'unknown' && honorsUp(roundPlayers, holeNumber) == null
-  const someoneElseUp = (upPlayer != null && upPlayer.kind === 'guest') || (boxSaysNotYou && upPlayer?.kind !== 'guest')
+  // The log says it isn't you but not who (the first tee, before everyone has hit).
+  const logSaysNotYou = turnFromLog && roundPlayers?.turn === 'other' && roundPlayers.upKey == null
+  const someoneElseUp = (upPlayer != null && upPlayer.kind === 'guest') || ((boxSaysNotYou || logSaysNotYou) && upPlayer?.kind !== 'guest')
   // Who to name on the waiting line when the box says it isn't you but not who (one other player: them).
   const waitingName = upPlayer?.kind === 'guest' ? upPlayer.name
     : turnPlayers.filter((player) => player.kind === 'guest').length === 1
