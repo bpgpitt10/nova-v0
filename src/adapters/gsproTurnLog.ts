@@ -199,14 +199,15 @@ export const logTurnUp = (
   const order = (h: number) => logHonors(shots, players, h) ?? honors(h)
   // Everyone in (GSPro writes no "Next Player" after the last one): the next tee, by honors.
   if (entries.every((entry) => entry.holed)) return order(hole + 1)?.[0] ?? null
-  if (last.next == null) return null
-  if (last.next === 'same' && !last.holed) return last.player
-  // Still to tee off: they go first, in honors order.
+  // Still to tee off: they go first, in honors order. GSPro may write nothing at all between tee
+  // shots (four players, Sawgrass 2, 9 Dec), so this doesn't wait for "Next Player".
   const onTee = entries.filter((entry) => !entry.teed)
   if (onTee.length > 0) {
     if (onTee.length === 1) return onTee[0].player
     return order(hole)?.find((player) => onTee.some((entry) => entry.player === player)) ?? null
   }
+  if (last.next == null) return null
+  if (last.next === 'same' && !last.holed) return last.player
   // Then farthest from the hole.
   const playing = entries.filter((entry) => !entry.holed)
   if (playing.some((entry) => entry.distanceM == null)) return null

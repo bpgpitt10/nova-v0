@@ -148,6 +148,27 @@ try {
   const all = log.parseTurnLog([t4(0, 151.4213), t4(1, 154.7164), t4(2, 113.945), t4(3, 140.2, false), 'Next Player'].join('\r\n'))
   const r4b = [...r4, rec(N, 'Nada', 0, 1, 140.2)]
   assert.equal(core.withLogTurn(multiplayerView(r4b, null, claims), r4b, all).upKey, M, 'Miranda 154.7 m, the farthest')
+  // Hole 2 of that round: nothing at all between the tee shots. Honors (P1, P2, P3 on 4, ties in hole 1's
+  // order, then P0 on 6) says who's next without waiting.
+  const sh = (player, hole, prev, tdist, tail = []) => [' * ------- Shot Fired! ------- *',
+    `ActivePlayer: ${player}  currentHole: ${hole}  strokes: 1  Previous Score: ${prev}`,
+    `Selecting shot for player: ${player}`, `Logging tdist: ${tdist} and ActiveGameGimmieDistance: 3.05`, ...tail].join('\r\n')
+  const aw = (player, hole, prev) => `ActivePlayer: ${player}  currentHole: ${hole}  strokes: 1  Previous Score: ${prev}`
+  const P = ['Placement height adjust: Ball V3 (637.70, 16.84, 1199.20) Player XYZ 637.6967,16.8208,1199.198']
+  const NP = ['Next Player', 'Next Player']
+  const saw = log.parseTurnLog([
+    sh(0, 0, 0, 151.4213, P), sh(1, 0, 0, 154.7164, P), sh(2, 0, 0, 113.945, P), sh(3, 0, 0, 117.2759, NP),
+    sh(1, 0, 1, 13.73318, ['Next Player']), sh(0, 0, 1, 81.68874, NP), sh(3, 0, 1, 13.90703, NP), sh(2, 0, 1, 9.563102, ['Next Player']),
+    sh(0, 0, 2, 12.68191, NP), sh(3, 0, 2, 0.3317889), aw(3, 0, 3), 'Next Player', sh(1, 0, 2, 1.022731), aw(1, 0, 3), 'Next Player',
+    sh(0, 0, 3, 4.206194, ['Same player']), sh(0, 0, 4, 0.3322658), aw(0, 0, 5), 'Next Player',
+    sh(2, 0, 2, 1.396014), aw(2, 0, 3), 'Real putt made and all players done - AllPlayersHoledOut',
+    sh(1, 1, 0, 255.1779), sh(2, 1, 0, 245.6589), sh(3, 1, 0, 291.5888), sh(0, 1, 0, 274.3981, NP),
+  ].join('\r\n'))
+  const who = [1, 0, 3, 2, 0, 3, 1, 0, 0, 2, 1, 2, 3, 0, 3]
+  assert.equal(saw.length, 18)
+  ;[1, 2, 3].forEach((up, i) => assert.equal(log.teeUp(saw.slice(0, i + 1)).player, up, `first tee, after shot ${i + 1}`))
+  who.forEach((up, i) => assert.equal(log.logTurnUp(saw.slice(0, i + 4), [0, 1, 2, 3], honorsNone), up, `Sawgrass, after shot ${i + 4}`))
+  assert.deepEqual(log.logHonors(saw, [0, 1, 2, 3], 2), [1, 2, 3, 0])
   console.log('turn log: ok')
 } finally {
   await server.close()
