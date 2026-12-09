@@ -543,7 +543,7 @@ function MuniRoundSetup() {
     <div className="round-setup-muni">
       {live ? (
         <p className={`round-setup-muni-live ${live.ready ? 'is-ready' : 'is-missing'}`} role="status">
-          {live.ready ? <>{live.name}: ready</> : <>{live.name}: not loaded. <a href={loadLink(live.name)}>Load it</a></>}
+          {live.ready ? <>In Muni now: {live.name}. Ready</> : <>In Muni now: {live.name}. Not loaded. <a href={loadLink(live.name)}>Load it</a></>}
         </p>
       ) : null}
 
