@@ -354,6 +354,10 @@ def plan(frame: np.ndarray, *, ball_yds, pin_yds, target_yds, ocr, words, spot: 
     }
 
 
+# Mean pixel difference (0-255) under which a new picture shows the same minimap.
+MAP_SAME_MAX_DIFF = 12.0
+
+
 def aim_click(*, ball_yds, pin_yds, target_yds, shot_key: str, find_window, capture, click,
               ocr=None, words=None, spot: MapSpot | None = None,
               now: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> dict:
@@ -379,7 +383,6 @@ def aim_click(*, ball_yds, pin_yds, target_yds, shot_key: str, find_window, capt
         return blocked("muni-not-connected")
     if window.get("minimized"):
         return blocked("muni-minimized")
-    started = now()
     try:
         frame = _capture(capture, window, sleep)
         planned = plan(frame, ball_yds=ball_yds, pin_yds=pin_yds, target_yds=target_yds, ocr=ocr, words=words, spot=spot)
@@ -388,10 +391,21 @@ def aim_click(*, ball_yds, pin_yds, target_yds, shot_key: str, find_window, capt
     if planned["status"] != "ready":
         return blocked(planned["status"], detail=planned.get("detail"))
     x0, y0, w, h = planned["box"]
+    # Reading the map takes a few seconds, longer than the click check's 1 s freshness limit. So
+    # take a new picture and click only if the map in it is the one that was read (8 Dec: "Muni
+    # window check failed" on every shot).
+    try:
+        fresh = _capture(capture, window, sleep)
+        fresh_at = now()
+        before, after = frame[y0:y0 + h, x0:x0 + w], fresh[y0:y0 + h, x0:x0 + w]
+        if before.shape != after.shape or float(np.abs(before.astype(np.int16) - after.astype(np.int16)).mean()) > MAP_SAME_MAX_DIFF:
+            return blocked("minimap-moved")
+    except Exception as error:
+        return blocked("minimap-not-read", detail=str(error)[:200])
     try:
         prepared = direct_click.prepare_verified_minimap_click(
             window=window, minimap_roi=(x0, y0, w, h), target_roi_px=tuple(planned["target"]),
-            snapshot_age_ms=(now() - started) * 1000, pin_registration_error_px=0.0,
+            snapshot_age_ms=(now() - fresh_at) * 1000, pin_registration_error_px=0.0,
             shot_key=shot_key, ui_confirmed=True)
     except ValueError as error:
         return blocked("preflight-failed", detail=str(error)[:160])

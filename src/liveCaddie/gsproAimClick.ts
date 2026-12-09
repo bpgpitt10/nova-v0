@@ -82,6 +82,7 @@ const MUNI_REASONS: Record<string, string> = {
   'minimap-not-read': "couldn't read Muni's minimap",
   'minimap-not-aligned': "Muni's pin distance doesn't match Looper's",
   'preflight-failed': 'Muni window check failed',
+  'minimap-moved': "Muni's map moved while it was read. Press Arm again",
   'click-failed': "couldn't click Muni",
 }
 

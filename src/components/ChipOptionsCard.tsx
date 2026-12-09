@@ -223,7 +223,7 @@ export default function ChipOptionsCard({
             disabled={aimedThis && aim?.state === 'aiming'}
             onClick={() => onAim(current.type)}
           >
-            {aimedThis && aim?.state === 'aiming' ? 'AIMING IN GSPRO…'
+            {aimedThis && aim?.state === 'aiming' ? 'AIMING ON THE MINIMAP…'
               : aimedThis && aim?.state === 'aimed' ? `${CHIP_LABEL[current.type].toUpperCase()} · AIMED · TAP TO RE-AIM`
                 : aimedThis && aim?.state === 'unconfirmed' ? `${CHIP_LABEL[current.type].toUpperCase()} · CHECK THE AIM · TAP TO RE-AIM`
                   : aimedThis && aim?.state === 'mismatch' ? `${CHIP_LABEL[current.type].toUpperCase()} · AIM IS OFF · TAP TO RE-AIM`

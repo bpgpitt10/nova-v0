@@ -365,6 +365,36 @@ class MuniScreenTest(unittest.TestCase):
         self.assertIsNotNone(found)
         self.assertLess(abs(found[0][0] - 40), 12)
 
+    def test_aim_click_after_slow_map_read(self):
+        """Reading the map takes seconds; the click goes on a fresh picture of the same map."""
+        import numpy as np
+        import muni_aim
+        window = {"status": "connected", "hwnd": 7, "pid": 9, "minimized": False, "dpiAwareness": "per-monitor",
+                  "bounds": {"left": 0, "top": 0, "width": 1000, "height": 600}}
+        clock = [0.0]
+        frames = [np.zeros((600, 1000, 3), np.uint8) for _ in range(3)]
+        def capture(_w):
+            return frames.pop(0) if frames else np.zeros((600, 1000, 3), np.uint8)
+        def slow_plan(*_a, **_k):
+            clock[0] += 4.0
+            return {"status": "ready", "box": (800, 300, 150, 250), "target": (75.0, 100.0)}
+        clicks = []
+        saved = muni_aim.plan
+        try:
+            muni_aim.plan = slow_plan
+            args = dict(ball_yds=(0, 0), pin_yds=(0, 300), target_yds=(0, 250), shot_key="h1s1",
+                        find_window=lambda: window, capture=capture, click=lambda p, **_k: clicks.append(p),
+                        ocr=lambda *_a: "", words=lambda *_a: [], now=lambda: clock[0], sleep=lambda _s: None)
+            result = muni_aim.aim_click(**args)
+            self.assertEqual(result["status"], "clicked", result)
+            self.assertEqual((clicks[0].desktop_x, clicks[0].desktop_y), (875, 400))
+            moved = np.zeros((600, 1000, 3), np.uint8)
+            moved[300:550, 800:950] = 200
+            frames[:] = [np.zeros((600, 1000, 3), np.uint8), moved]
+            self.assertEqual(muni_aim.aim_click(**args)["reason"], "minimap-moved")
+        finally:
+            muni_aim.plan = saved
+
     def test_game_window_among_launcher_and_data_screen(self):
         """Muni runs a launcher, the game and a data screen: the game is the one with the lie box or minimap."""
         import numpy as np
