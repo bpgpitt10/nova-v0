@@ -39,7 +39,17 @@ export type QuickBagInput = Readonly<{
   handed: 'right' | 'left'
   savedAt: string
   /** The player's answer to adjusting the unmeasured clubs to their range numbers (lib/quickBagRescale). */
-  rescale?: Readonly<{ choice: 'adjust' | 'leave'; clubs: readonly string[]; at: string }> | null
+  rescale?: Readonly<{
+    choice: 'adjust' | 'leave'
+    clubs: readonly string[]
+    at: string
+    /** Typed numbers before "Use these numbers" wrote course-based ones (null: none typed), for "Put it back". */
+    before?: Readonly<Record<string, number | null>>
+    /** "Keep my number": clubs whose typed number stands whatever the course shots say. */
+    kept?: readonly string[]
+    /** Clubs Looper moved on its own from 15+ course shots, until the player has seen it. */
+    switched?: readonly Readonly<{ club: string; fromYds: number; toYds: number; shots: number }>[]
+  }> | null
 }>
 
 export type QuickBagClubPrior = Readonly<{

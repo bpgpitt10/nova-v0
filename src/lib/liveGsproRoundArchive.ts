@@ -21,6 +21,7 @@ import type { ModelBasis } from './quickBag'
 import { syncPuttDetailsToCloud } from './livePuttDetails'
 import { myPartOfRound } from './gsproPlayers'
 import { syncRoundSettingsToCloud } from './roundSettings'
+import { syncConcededHolesToCloud } from './concededHoles'
 import type { Club } from './bagConfig'
 import { loadSavedSessions } from './sessions'
 import { loadQuickBagPrior } from './quickBagStore'
@@ -579,6 +580,15 @@ export const captureAndPersistLiveGsproCourseRound = async (
   // without one, what GSPro's own log says for the round being played.
   await syncRoundSettingsToCloud(finalRound.roundId, finalRound.firstObservedAt, finalRound.lastObservedAt).catch((error) => {
     console.warn('[GSPro course archive] round settings not saved yet; will retry.', error)
+  })
+  // Conceded holes: the score GSPro's log gave them, so the round can count as a full one.
+  await syncConcededHolesToCloud({
+    roundId: finalRound.roundId,
+    firstObservedAt: finalRound.firstObservedAt,
+    lastObservedAt: finalRound.lastObservedAt,
+    holes: [...new Set(finalRound.shots.map((shot) => shot.holeNumber).filter((hole): hole is number => typeof hole === 'number'))],
+  }).catch((error) => {
+    console.warn('[GSPro course archive] conceded holes not saved yet; will retry.', error)
   })
 
   return finalRound

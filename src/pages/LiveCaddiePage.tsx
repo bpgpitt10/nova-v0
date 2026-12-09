@@ -61,6 +61,10 @@ import { priceAimError } from '../liveCaddie/aimErrorCost'
 import { estimatedPinAim, type EstimatedPinAim } from '../liveCaddie/pinUncertainty'
 import { rerankClubs } from '../liveCaddie/clubRerank'
 import { BasicCaddieChip } from '../components/BasicCaddieChip'
+import { markWhatsNewSeen, shouldShowWhatsNew } from '../lib/whatsNew'
+import { COURSE_SHOTS_TO_ASK, courseClubNumbers, splitsByTee } from '../lib/courseClubNumbers'
+import type { RoundShotRecord } from '../lib/roundHistory'
+import { loadLiveGsproRoundArchive } from '../lib/liveGsproRoundArchive'
 import { LooperNoticeModal } from '../components/LooperNoticeModal'
 import { markSeen, seenOnce } from '../lib/seenOnce'
 import { BASIC_CADDIE_MISSING, BASIC_CADDIE_WORKS } from '../lib/basicCaddie'
@@ -554,6 +558,22 @@ export default function LiveCaddiePage() {
   // What to expect on a course with less than a full map, once per course (Brian, 28 Nov). Full maps say nothing.
   const fidelity = selectedCourse?.source === 'gspro-only' ? 'basic' : selectedCourse?.packageKind === 'area' ? 'area' : null
   const [fidelityOpen, setFidelityOpen] = useState<string | null>(null)
+  // What's new, once, for a browser that has played a round before (lib/whatsNew.ts).
+  // The player's saved course shots, for the count beside a locked-in club.
+  const [courseRecords, setCourseRecords] = useState<readonly RoundShotRecord[]>([])
+  useEffect(() => {
+    let active = true
+    void import('../lib/roundHistoryData')
+      .then((data) => data.loadCountedCourseRecords())
+      .then((records) => { if (active) setCourseRecords(records) })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [])
+  const [whatsNewOpen, setWhatsNewOpen] = useState(() => previewParam('whatsnew') === '1' || shouldShowWhatsNew(loadLiveGsproRoundArchive().rounds.length > 0))
+  const closeWhatsNew = useCallback(() => {
+    markWhatsNewSeen()
+    setWhatsNewOpen(false)
+  }, [])
   useEffect(() => {
     if (fidelity && selectedCourse && !seenOnce(`${COURSE_FIDELITY_SEEN_KEY}${selectedCourse.id}`)) setFidelityOpen(selectedCourse.id)
   }, [fidelity, selectedCourse])
@@ -2319,6 +2339,20 @@ export default function LiveCaddiePage() {
   }
   latestAimOffsetRef.current = (inspectedCandidate ?? viewedBestCandidate)?.aimOffsetYds ?? null
   const armedHere = armPhase === 'armed' && eligibleArmedClub != null && eligibleArmedClub === displayedClub
+  // "Use real course shots", step 1: with a club locked in, how many of the player's full swings
+  // on the course already count toward its number. Shown, never used for the pick.
+  const courseShotsLine = useMemo(() => {
+    if (!armedHere || !displayedClub || isShotStrategy) return null
+    const stock = new Map(evaluations.map((evaluation) => [evaluation.club as string, evaluation.stockCarryYds]))
+    const club = courseClubNumbers(courseRecords, (name) => stock.get(name) ?? null).get(displayedClub)
+    // A wood or hybrid keeps two numbers; this shot counts toward the one for where the ball is.
+    const split = splitsByTee(displayedClub)
+    const number = split && isTeeSurface ? club?.tee : club
+    const where = split ? (isTeeSurface ? ' off the tee' : ' off the ground') : ''
+    const shots = number?.shots ?? 0
+    if (shots >= COURSE_SHOTS_TO_ASK && number?.carryYds != null) return `Your ${displayedClub}${where} on the course: ${number.carryYds}, from ${shots} full swings.`
+    return `Full swings with a club locked in teach Looper your real ${displayedClub}${where}: ${shots} of ${COURSE_SHOTS_TO_ASK} so far.`
+  }, [armedHere, displayedClub, isShotStrategy, isTeeSurface, evaluations, courseRecords])
   /** The armed line, when the club on screen is the armed one. */
   const armedOffsetHere = armedHere ? armedAimOffsetYds : null
   const shownAimOffset = (inspectedCandidate ?? viewedBestCandidate)?.aimOffsetYds ?? null
@@ -2926,13 +2960,39 @@ export default function LiveCaddiePage() {
           <p>Your shots are saved. You'll go to Rounds, where this round is ready to review.</p>
         </LooperNoticeModal>
       ) : null}
+      {/* One pop-up at a time: a course heads-up goes first. */}
+      {whatsNewOpen && !fidelityOpen ? (
+        <LooperNoticeModal title="New in Live Caddie" onClose={closeWhatsNew}>
+          <p>
+            <strong>Your course shots now count.</strong> Looper learns your real distances from full swings on the
+            course, but only when you lock in the club you're hitting. Tap the button under the club before you
+            swing. Your <a href="/bag" target="_blank" rel="noreferrer">Bag</a> shows what each club carries out there.
+          </p>
+          <p>
+            <strong>Simple view.</strong> Just the club, the number to play and the odds. Switch any time with
+            {' '}<strong>Simple | Details</strong> at the top of the shot card.
+          </p>
+          {voiceSupported || previewParam('whatsnew') === '1' ? (
+            <p>
+              <strong>Voice.</strong> Want to control Looper and GSPro by voice? Click <strong>Voice</strong> at the top right.
+              {' '}<a href="/faq#voice" target="_blank" rel="noreferrer">See everything you can say →</a>
+            </p>
+          ) : null}
+          <p>
+            <strong>Faster picks.</strong> Your club now comes up in about 10 seconds, around half what it took a week ago.
+          </p>
+          <p className="looper-notice__aside">
+            Also new: <a href="/game" target="_blank" rel="noreferrer">Your game</a> shows where you lose strokes and your best and worst shots.
+          </p>
+        </LooperNoticeModal>
+      ) : null}
       {fidelityOpen && fidelity === 'basic' ? (
         <LooperNoticeModal tone="basic" title="Basic caddie on this course" onClose={closeFidelity}>
           <p className="looper-notice__why">
             {/\bfictional\b/i.test(selectedCourse?.location ?? '')
-              ? "This course was designed for GSPro and doesn't exist in the real world, "
-              : "This course isn't mapped on OpenStreetMap yet, "}
-            so there's no OpenStreetMap or LiDAR map of its fairways, bunkers, trees or green slopes. The caddie works from what GSPro itself knows.
+              ? "This course was designed for GSPro and doesn't exist in the real world, so there's no real place to map. "
+              : "Nobody has mapped this course yet, so Looper has no map of its fairways, bunkers, trees or green slopes. "}
+            The caddie works from what GSPro itself knows.
           </p>
           <div className="looper-notice__cols">
             <div><strong>What you get</strong><ul>{BASIC_CADDIE_WORKS.map((line) => <li key={line}>{line}</li>)}</ul></div>
@@ -3000,6 +3060,11 @@ export default function LiveCaddiePage() {
                   : 'Say "Looper" or "Caddie", then: "three wood", "arm it", "clear", "aim left five", "reset aim", "club up", "refresh wind", "pitch" or "flop" around the green, "standard" or "flighted" on a part wedge, "flyover", "scorecard", "green grid"'}>
                 {voiceNote ?? voiceLabel}
               </button>
+            ) : null}
+            {/* The list is needed while talking to it, not only in a pop-up seen once. */}
+            {voiceSupported && voiceEnabled ? (
+              <a className="live-diagnostics-toggle live-voice-help" href="/faq#voice" target="_blank" rel="noreferrer"
+                title="Everything you can say (opens the FAQ)">What can I say?</a>
             ) : null}
             {captureRoundId ? (
               <button type="button" className="live-diagnostics-toggle" onClick={() => setConfirmEndRound(true)}
@@ -3670,6 +3735,7 @@ export default function LiveCaddiePage() {
                   {!chipLab && armedHere && aimResult && aimResult.outcome !== 'aimed' ? (
                     <p className={`live-arm-note${aimResult.outcome === 'not-sent' || aimResult.outcome === 'clicked-mismatch' ? ' is-failed' : ''}`}>{aimResult.message}</p>
                   ) : null}
+                  {!chipLab && courseShotsLine ? <p className="live-arm-note live-arm-course">{courseShotsLine}</p> : null}
                   {safePick && !armedHere && !chipLab ? (
                     // One line, two states. Before the tap it offers the safe play; after
                     // the tap the card shows the safe play, so the line offers the way back.

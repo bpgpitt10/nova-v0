@@ -233,6 +233,26 @@ try {
   skipQuickBag()
   assert.equal(needsQuickBagStep([]), false, 'skipped: not asked again')
 
+  // --- saving the bag again keeps the "adjust the rest of your bag?" answer (Jason, 1 Dec: the
+  // pop-up's "edit the numbers yourself" link went to the Quick Bag page, whose save wiped the answer).
+  const store2 = await load('/src/lib/quickBagStore.ts')
+  const answers = { handicap: 1, handed: 'right', clubs, carryOverrides: {},
+    anchors: { Driver: { carryYds: 240, shape: 'draw' }, '7i': { carryYds: 165, shape: 'draw' }, PW: { carryYds: 125, shape: 'neutral' } } }
+  store2.saveQuickBag(answers)
+  store2.saveQuickBagRescale('leave', ['3W'])
+  store2.saveQuickBag({ ...answers, handicap: 2 })
+  assert.deepEqual(store2.loadQuickBagInput().rescale?.clubs, ['3W'], 'the answer survives a re-save')
+  assert.equal(store2.loadQuickBagInput().handicap, 2)
+  store2.saveQuickBag({ ...answers, rescale: null })
+  assert.equal(store2.loadQuickBagInput().rescale, null, 'clearing it on purpose still works')
+  // The lock and the switch notice survive the browser copy (parsed back from storage).
+  const { setKeepNumber } = await load('/src/lib/bagQuestion.ts')
+  store2.saveQuickBagInput(setKeepNumber({ ...store2.loadQuickBagInput(), rescale: { choice: 'adjust', clubs: ['Driver'], at: 'x', switched: [{ club: 'Driver', fromYds: 240, toYds: 222, shots: 18 }] } }, 'Driver', true))
+  assert.deepEqual(store2.loadQuickBagInput().rescale.kept, ['Driver'])
+  assert.deepEqual(store2.loadQuickBagInput().rescale.switched, [{ club: 'Driver', fromYds: 240, toYds: 222, shots: 18 }])
+  store2.saveQuickBagRescale('leave', ['3W'])
+  assert.deepEqual(store2.loadQuickBagInput().rescale.kept, ['Driver'], 'a later answer keeps the lock')
+
   console.log('quick bag: ok')
 } finally {
   if (server) await server.close()

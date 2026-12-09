@@ -22,6 +22,7 @@ import { nativeWorldToHoleLocalYds } from '../courseGeometry/nativeRegistration'
 import { gsproOnlyCourseKey } from '../courseGeometry/gsproOnlyCourse'
 import { loadActiveLiveCaddieRound } from '../liveCaddie/roundRuntime'
 import { surfaceFromGsproRaw } from './gsproSurfaceCodes'
+import { forgetGsproConcededHoles, noteGsproConcededHoles, parseGsproConcededHoles } from './gsproHoleScoreLog'
 import { advanceLogWatch, parseGsproLogConditions, publishGsproLogConditions, type LogWatch } from './gsproLogConditions'
 import { readGsproVersionFromLog } from '../lib/gsproVersion'
 import {
@@ -338,6 +339,10 @@ export const readPlayerLog = async (file: File | null) => {
     const from = Math.max(watch.fromByte, playerLogReadTo - PLAYER_LOG_OVERLAP_BYTES, file.size - OUTPUT_LOG_TAIL_BYTES)
     const text = file.size > from ? await file.slice(from).text() : ''
     learnFromPenaltyLog(text)
+    // Conceded holes: the score GSPro gave them (gsproHoleScoreLog.ts). `from` is in bytes and the
+    // log is plain ASCII, so it also places the text in characters.
+    if (restarted) forgetGsproConcededHoles()
+    noteGsproConcededHoles(parseGsproConcededHoles(text, from))
     const seen = parseGsproLogConditions(text)
     // A settings line past what was read before is a shot hit just now (the overlap only repeats old ones).
     const freshShot = parseGsproLogConditions(text.slice(Math.max(0, playerLogReadTo - from))) != null

@@ -1,8 +1,13 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Club } from '../lib/bagConfig'
 import { formatMiss, type YardageBook, type YardageBookRow } from '../lib/bagYardageBook'
 import { BLEND_RULES, type QuickBagClubPrior, type QuickBagPrior } from '../lib/quickBag'
 import TheReadLadderExportCard, { type ReadLadderExportRow } from '../components/TheReadLadderExportCard'
+import { COURSE_SHOTS_TO_ASK, courseClubNumbers, courseShotCount, splitsByTee, type CourseCarry, type CourseClubNumber } from '../lib/courseClubNumbers'
+import type { RoundShotRecord } from '../lib/roundHistory'
+import BagQuestionCard from '../components/BagQuestionCard'
+import { setKeepNumber } from '../lib/bagQuestion'
+import { loadQuickBagInput, saveQuickBagInput } from '../lib/quickBagStore'
 import './BagYardageBook.css'
 
 type BagYardageBookProps = {
@@ -10,9 +15,14 @@ type BagYardageBookProps = {
   onOpenClub: (club: Club, variantId: string) => void
   /** The Quick Bag: starting numbers shown for clubs that don't have 4 good swings yet. */
   startingBag?: QuickBagPrior | null
+  /** Course numbers to show instead of the player's saved shots (page previews and tests). */
+  courseOverride?: ReadonlyMap<string, CourseClubNumber>
 }
 
 type CarryScale = { min: number; max: number; ticks: number[] }
+
+/** A player's own variant for a wood off a tee ("Tee", "Off the tee", "3W tee"). */
+const isTeeVariant = (name: string) => /\btee\b/i.test(name)
 
 const TICK_STEP = 50
 const MISHIT_FLAG_RATE = 0.12
@@ -56,6 +66,57 @@ function CarryCell({
   )
 }
 
+/** What the player's own locked-in full swings on the course say (course-shots plan, step 1). */
+function CourseCell({ course, keep }: { course?: CourseCarry | null; keep?: { on: boolean; onChange: (on: boolean) => void } | null }) {
+  const count = courseShotCount(course)
+  if (!course || count == null) {
+    return <span className="bagbook-empty" title="No full swings on the course with this club locked in yet">–</span>
+  }
+  return (
+    <span className="bagbook-course-wrap">
+      <span className="bagbook-course">
+        <strong>{course.carryYds}</strong>
+        <span>{count}</span>
+      </span>
+      {keep ? (
+        // "Keep my number" (course-shots plan, step 3): the typed number stands, whatever the course says.
+        <label
+          className="bagbook-keep"
+          title="Looper keeps the number in your starting bag and won't change it from your course shots"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <input type="checkbox" checked={keep.on} onChange={(event) => keep.onChange(event.target.checked)} />
+          Keep my number
+        </label>
+      ) : null}
+    </span>
+  )
+}
+
+/**
+ * A wood or hybrid off the tee, when the player has no range swings for it yet: the row is still
+ * there (Brian, 8 Dec: tee and ground are two shots, each with its own Stock, Course and Pure),
+ * so course tee shots have a home.
+ */
+function EmptyTeeRow({ course }: { course?: CourseCarry | null }) {
+  return (
+    <div className="bagbook-row is-variant" role="row">
+      <div className="bagbook-cell bagbook-club" role="cell">
+        <span className="bagbook-club-open">
+          <span className="bagbook-club-name">↳ Off the tee</span>
+          <span className="bagbook-club-sub">no range swings yet</span>
+        </span>
+      </div>
+      <div className="bagbook-cell" role="cell"><span className="bagbook-empty">–</span></div>
+      <div className="bagbook-cell" role="cell"><CourseCell course={course} /></div>
+      <div className="bagbook-cell" role="cell"><span className="bagbook-empty">–</span></div>
+      <div className="bagbook-cell bagbook-tee-hint" role="cell">
+        Tee shots on the course land here on their own.
+      </div>
+    </div>
+  )
+}
+
 function RangeCell({ row, scale }: { row: YardageBookRow; scale: CarryScale }) {
   const span = scale.max - scale.min || 1
   const at = (value: number) => `${((value - scale.min) / span) * 100}%`
@@ -94,6 +155,9 @@ function DataRow({
   variantToggle,
   onOpen,
   starting,
+  course,
+  note,
+  keep,
 }: {
   row: YardageBookRow
   label: string
@@ -102,6 +166,12 @@ function DataRow({
   variantToggle?: { open: boolean; count: number; onToggle: () => void }
   /** Quick Bag prior for this club, when the row has no measured numbers yet. */
   starting?: QuickBagClubPrior | null
+  /** What the player's own locked-in full swings on the course say this row's shot carries. */
+  course?: CourseCarry | null
+  /** Added to the line under the name ("off the ground" on a wood's main row). */
+  note?: string
+  /** "Keep my number" for a starting-bag club with course shots. */
+  keep?: { on: boolean; onChange: (on: boolean) => void } | null
   onOpen: () => void
 }) {
   const call = row.trust?.call ?? 'Insufficient Data'
@@ -127,7 +197,9 @@ function DataRow({
           <span className="bagbook-club-sub">
             {row.swings} {row.swings === 1 ? 'swing' : 'swings'}
             {row.needsData ? ' · needs data' : ''}
+            {note ? ` · ${note}` : ''}
           </span>
+
         </button>
         {variantToggle ? (
           <button
@@ -147,27 +219,38 @@ function DataRow({
       </div>
 
       {row.needsData ? (
-        <div className="bagbook-cell bagbook-needs-data" role="cell">
-          {starting ? (
-            <>
+        <>
+          <div className="bagbook-cell bagbook-starting-cell" role="cell">
+            {starting ? (
               <span className="bagbook-starting">
                 <strong>{starting.carryYds}</strong> / {starting.totalYds} · ±{Math.round(starting.lateralSigmaYds)} yd
                 {starting.lateralBiasYds !== 0 ? ` · ${formatMiss(starting.lateralBiasYds)}` : ''}
               </span>
-              {' '}
-              Starting bag, from your handicap and carries.{' '}
-              {row.swings > 0
-                ? `Learning: ${row.swings} of ${BLEND_RULES.carry.fullAt} swings toward your own number.`
-                : `Hit ${BLEND_RULES.carry.fullAt} good swings and the range takes over.`}
-            </>
-          ) : (
-            'Not in the yardage book until it has 4 good swings. Hit a few on the range to add it.'
-          )}
-        </div>
+            ) : <span className="bagbook-empty">–</span>}
+          </div>
+          <div className="bagbook-cell" role="cell">
+            <CourseCell course={course} keep={keep} />
+          </div>
+          <div className="bagbook-cell bagbook-needs-data" role="cell">
+            {starting ? (
+              <>
+                Starting bag, from your handicap and carries.{' '}
+                {row.swings > 0
+                  ? `Learning: ${row.swings} of ${BLEND_RULES.carry.fullAt} swings toward your own number.`
+                  : `Hit ${BLEND_RULES.carry.fullAt} good swings and the range takes over.`}
+              </>
+            ) : (
+              'Not in the yardage book until it has 4 good swings. Hit a few on the range to add it.'
+            )}
+          </div>
+        </>
       ) : (
         <>
           <div className="bagbook-cell" role="cell">
             <CarryCell tone="stock" value={row.stock} />
+          </div>
+          <div className="bagbook-cell" role="cell">
+            <CourseCell course={course} />
           </div>
           <div className="bagbook-cell" role="cell">
             <CarryCell tone="pure" value={row.pure} />
@@ -235,7 +318,7 @@ export const ladderExportRows = (book: YardageBook): ReadLadderExportRow[] =>
 
 const pdfDateSlug = (date: Date) => date.toISOString().slice(0, 10)
 
-export default function BagYardageBook({ book, onOpenClub, startingBag = null }: BagYardageBookProps) {
+export default function BagYardageBook({ book, onOpenClub, startingBag = null, courseOverride }: BagYardageBookProps) {
   const [showAllVariants, setShowAllVariants] = useState(false)
   const exportRef = useRef<HTMLDivElement | null>(null)
   const [exportGeneratedAt, setExportGeneratedAt] = useState(() => new Date())
@@ -268,6 +351,31 @@ export default function BagYardageBook({ book, onOpenClub, startingBag = null }:
     }
   }
   const [expanded, setExpanded] = useState<Set<Club>>(() => new Set())
+  // The player's saved course shots, for the "Course:" line on each club (course-shots plan, step 1).
+  const [courseRecords, setCourseRecords] = useState<readonly RoundShotRecord[]>([])
+  useEffect(() => {
+    let active = true
+    void import('../lib/roundHistoryData')
+      .then((data) => data.loadCountedCourseRecords())
+      .then((records) => { if (active) setCourseRecords(records) })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [])
+  const courseNumbers = useMemo(() => {
+    const stock = new Map<string, number>()
+    book.clubs.forEach((entry) => {
+      const carry = entry.row.needsData || !entry.row.stock
+        ? startingBag?.clubs.find((club) => club.club === entry.club)?.carryYds
+        : entry.row.stock.carry
+      if (carry != null) stock.set(entry.club, carry)
+    })
+    return courseOverride ?? courseClubNumbers(courseRecords, (club) => stock.get(club) ?? null)
+  }, [book, courseRecords, startingBag, courseOverride])
+  const keptClubs = new Set(startingBag?.input.rescale?.kept ?? [])
+  const keepNumber = (club: string, on: boolean) => {
+    const input = loadQuickBagInput()
+    if (input) saveQuickBagInput(setKeepNumber(input, club, on))
+  }
   const scale = useMemo(() => buildScale(book), [book])
   const anyVariants = book.clubs.some((entry) => entry.variants.length > 0)
   const span = scale.max - scale.min || 1
@@ -282,6 +390,7 @@ export default function BagYardageBook({ book, onOpenClub, startingBag = null }:
 
   return (
     <section aria-label="Your bag" className="bagbook">
+      {courseOverride ? null : <BagQuestionCard where="bag" />}
       <div className="bagbook-table-wrap">
         <div aria-label="Club yardages" className="bagbook-table" role="table">
           <div className="bagbook-row bagbook-head" role="row">
@@ -299,6 +408,7 @@ export default function BagYardageBook({ book, onOpenClub, startingBag = null }:
               ) : null}
             </span>
             <span role="columnheader">Stock</span>
+            <span role="columnheader" title="Your full swings on the course with the club locked in">Course</span>
             <span role="columnheader">Pure</span>
             <span aria-label="Carry range" className="bagbook-scale" role="columnheader">
               {scale.ticks.map((tick) => (
@@ -314,7 +424,12 @@ export default function BagYardageBook({ book, onOpenClub, startingBag = null }:
 
           {book.clubs.map((entry) => {
             const open = showAllVariants || expanded.has(entry.club)
-            const usableVariants = entry.variants.filter((row) => !row.needsData).length
+            // A wood or hybrid is two shots: off the ground (the main row) and off the tee (always shown).
+            const split = splitsByTee(entry.club)
+            const teeRow = split ? entry.variants.find((row) => isTeeVariant(row.variantName)) ?? null : null
+            const variants = entry.variants.filter((row) => row !== teeRow)
+            const usableVariants = variants.filter((row) => !row.needsData).length
+            const course: CourseClubNumber | null = courseNumbers.get(entry.club) ?? null
             return (
               <div className="bagbook-group" key={entry.club} role="rowgroup">
                 <DataRow
@@ -324,18 +439,33 @@ export default function BagYardageBook({ book, onOpenClub, startingBag = null }:
                   row={entry.row}
                   scale={scale}
                   starting={startingBag?.clubs.find((club) => club.club === entry.club) ?? null}
+                  course={course}
+                  note={split ? 'off the ground' : undefined}
+                  keep={startingBag && (course?.shots ?? 0) >= COURSE_SHOTS_TO_ASK
+                    ? { on: keptClubs.has(entry.club), onChange: (on) => keepNumber(entry.club, on) }
+                    : null}
                   variantToggle={
-                    entry.variants.length > 0
+                    variants.length > 0
                       ? {
                           open,
-                          count: usableVariants || entry.variants.length,
+                          count: usableVariants || variants.length,
                           onToggle: () => toggleClub(entry.club),
                         }
                       : undefined
                   }
                 />
+                {teeRow ? (
+                  <DataRow
+                    isVariant
+                    label="Off the tee"
+                    onOpen={() => onOpenClub(entry.club, teeRow.variantId)}
+                    row={teeRow}
+                    scale={scale}
+                    course={course?.tee ?? null}
+                  />
+                ) : split ? <EmptyTeeRow course={course?.tee ?? null} /> : null}
                 {open
-                  ? entry.variants.map((row) => (
+                  ? variants.map((row) => (
                       <DataRow
                         isVariant
                         key={row.variantId}
@@ -374,6 +504,7 @@ export default function BagYardageBook({ book, onOpenClub, startingBag = null }:
           Pure
         </span>
         <span>Mishits are left out of Stock and Pure. Trust is the Caddie Score.</span>
+        <span>Course = carry from your full swings on the course with the club locked in beside Live Caddie. A wood or hybrid is two shots, off the ground and off the tee, each with its own numbers.</span>
         {exportRows.length > 0 ? (
           <button
             className="bagbook-ladder-pdf"

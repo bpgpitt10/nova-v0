@@ -17,12 +17,14 @@ import { getActiveLocalUserId } from './localUserScope'
 import { isOtherPlayersShot, loadPlayerClaims, notMinePlayerNames } from './gsproPlayers'
 import { loadLiveGsproRoundArchive, removeRoundsFromLiveGsproArchive } from './liveGsproRoundArchive'
 import {
+  buildRounds,
   recordFromArchivedShot,
   recordFromCloudRow,
   type CourseInfo,
   type LiveCourseShotRow,
   type RoundCountChoice,
   type RoundFlags,
+  type RoundHoleScores,
   type RoundShotRecord,
 } from './roundHistory'
 import { isSessionEligibleForAnalysis, loadSavedSessions } from './sessions'
@@ -64,10 +66,12 @@ export type RoundRecordsResult = {
   countStates: ReadonlyMap<number, RoundCountChoice>
   /** Rounds that have a row in the cloud (a delete can update it; others need a tombstone row). */
   cloudRoundIds: ReadonlySet<number>
+  /** Scores GSPro gave conceded holes, by round (`live_course_rounds.hole_scores`). */
+  holeScores: ReadonlyMap<number, RoundHoleScores>
 }
 
 type RoundCountState = RoundCountChoice | 'deleted'
-type CloudRoundRow = { gspro_round_id: number; count_state?: RoundCountState | null }
+type CloudRoundRow = { gspro_round_id: number; count_state?: RoundCountState | null; hole_scores?: Record<string, { score?: unknown; conceded?: unknown }> | null }
 
 let cloudRoundRows: CloudRoundRow[] = []
 // Players this account said are not theirs: their shots, saved before that choice, are left out.
@@ -79,12 +83,15 @@ const loadCloudRecords = async (): Promise<RoundShotRecord[] | null> => {
   if (!user) return null
   const client = await getSupabaseClient()
   otherPlayers = notMinePlayerNames(await loadPlayerClaims(user.id, { fresh: true }).catch(() => new Map()))
-  const rounds = await awaitQuery<CloudRoundRow[]>(
+  const roundRows = (columns: string) => awaitQuery<CloudRoundRow[]>(
     client
       .from<CloudRoundRow[]>('live_course_rounds')
-      .select('gspro_round_id, count_state')
+      .select(columns)
       .eq('user_id', user.id),
   )
+  // hole_scores is a newer column: a database without it yet still loads the rounds.
+  const rounds = await roundRows('gspro_round_id, count_state, hole_scores')
+    .catch(() => roundRows('gspro_round_id, count_state'))
   cloudRoundRows = rounds
   const ids = [...new Set(rounds.filter((row) => row.count_state !== 'deleted').map((row) => row.gspro_round_id))]
   const records: RoundShotRecord[] = []
@@ -125,13 +132,25 @@ export const loadRoundRecords = async (): Promise<RoundRecordsResult> => {
   }
   // After the cloud: it also learns which players are not this account's.
   let local = loadLocalRecords()
-  if (!cloud) return { records: local, source: 'local', cloudError, countStates: new Map(), cloudRoundIds: new Set() }
+  if (!cloud) return { records: local, source: 'local', cloudError, countStates: new Map(), cloudRoundIds: new Set(), holeScores: new Map() }
   const deleted = new Set(cloudRoundRows.filter((row) => row.count_state === 'deleted').map((row) => row.gspro_round_id))
   const countStates = new Map<number, RoundCountChoice>()
   cloudRoundRows.forEach((row) => {
     if (row.count_state === 'counts' || row.count_state === 'excluded') countStates.set(row.gspro_round_id, row.count_state)
   })
   const cloudRoundIds = new Set(cloudRoundRows.map((row) => row.gspro_round_id))
+  const holeScores = new Map<number, RoundHoleScores>()
+  cloudRoundRows.forEach((row) => {
+    const scores: Record<number, { score: number; conceded: boolean }> = {}
+    Object.entries(row.hole_scores ?? {}).forEach(([hole, value]) => {
+      const holeNumber = Number(hole)
+      const score = Number(value?.score)
+      if (Number.isInteger(holeNumber) && holeNumber >= 1 && holeNumber <= 18 && Number.isInteger(score) && score >= 1) {
+        scores[holeNumber] = { score, conceded: value?.conceded === true }
+      }
+    })
+    if (Object.keys(scores).length > 0) holeScores.set(row.gspro_round_id, scores)
+  })
   // A deleted round may still be in this browser's archive: leave it out.
   local = local.filter((record) => !deleted.has(record.roundId))
 
@@ -149,7 +168,7 @@ export const loadRoundRecords = async (): Promise<RoundRecordsResult> => {
     ...cloud.filter((record) => !preferLocal.has(record.roundId)),
     ...local.filter((record) => preferLocal.has(record.roundId)),
   ]
-  return { records: merged, source: preferLocal.size > 0 ? 'cloud+local' : 'cloud', cloudError, countStates, cloudRoundIds }
+  return { records: merged, source: preferLocal.size > 0 ? 'cloud+local' : 'cloud', cloudError, countStates, cloudRoundIds, holeScores }
 }
 
 const signedInClient = async () => {
@@ -581,4 +600,21 @@ export const loadRangeCarries = (): Map<string, RangeClubNumbers> => {
     })
   })
   return out
+}
+
+/**
+ * Shots from rounds that count, for anything that learns from course play (club numbers from course
+ * shots). Leaves out the range, deleted rounds, rounds the player marked as not counting, and rounds
+ * that look like testing or messing around (a hole or two then quit, shots that don't follow on)
+ * unless the player said they count. The same rule as Your game.
+ */
+export const loadCountedCourseRecords = async (): Promise<RoundShotRecord[]> => {
+  const data = await loadRoundRecords()
+  const local = loadRoundFlags()
+  const flags: Record<number, RoundFlags> = {}
+  new Set(data.records.map((record) => record.roundId)).forEach((id) => {
+    flags[id] = { ...local[id], countState: data.countStates.get(id) ?? local[id]?.countState ?? null, holeScores: data.holeScores.get(id) }
+  })
+  const counted = new Set(buildRounds(data.records, {}, flags).filter((round) => round.counts && round.status !== 'range').map((round) => round.roundId))
+  return data.records.filter((record) => counted.has(record.roundId))
 }

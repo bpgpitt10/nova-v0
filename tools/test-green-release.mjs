@@ -166,6 +166,14 @@ try {
   console.log(`wedges ok (${wedges.green.length} on the green: ${mean(wedgeMiss.green).toFixed(2)} yd, worst ${Math.max(...wedgeMiss.green).toFixed(2)}; ${wedges.fairway.length} landing in the fairway ${mean(wedgeMiss.fairway).toFixed(2)})`)
   console.log(`chips ok (${chips.green.length} on the green: ${mean(chipMiss.clean).toFixed(2)} yd; rough ${mean(chipMiss.rough).toFixed(2)}; `
     + `${chips.fairway.length} landing in the fairway ${mean(chipMiss.fairway).toFixed(2)}; approach stimp shots ${mean(stimpMiss).toFixed(2)})`)
+  // Chips under 12 mph roll by speed squared (4.2.1 lab report, 7 Dec 2026: a 12 deg bump rolls
+  // 1.5 and 3.7 yd at 6 and 9 mph, Bermuda, medium green, stimp 10). The straight-line fit said 4 to 5.
+  const shortChip = (speedMph, descentDeg) => greenReleaseFromLanding({ speedMph, descentDeg, spinRpm: 3000 }, { courseType: 'medium', greenFirmness: 'medium', stimp: 10 })
+  for (const [speedMph, descentDeg, his] of [[6, 12, 1.5], [9, 12, 3.7], [6, 22, 1.3], [6, 35, 0.9], [9, 35, 1.4]]) {
+    assert.ok(Math.abs(shortChip(speedMph, descentDeg) - his) < 2, `${speedMph} mph at ${descentDeg} deg: ${shortChip(speedMph, descentDeg)} vs ${his}`)
+  }
+  assert.ok(Math.abs(shortChip(6, 12) / shortChip(12, 12) - 0.25) < 1e-9, 'half the speed, a quarter of the roll')
+  assert.ok(shortChip(11.99, 22) <= shortChip(12, 22) + 1e-6 && shortChip(12, 22) - shortChip(11.99, 22) < 0.05, 'no step at 12 mph')
   console.log(`green release ok (131 landings: ${mean(fromLanding).toFixed(2)} yd from landing numbers, ${mean(fromLaunch).toFixed(2)} yd from launch)`)
 } finally {
   await server?.close()

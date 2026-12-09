@@ -1,3 +1,4 @@
+import BagQuestionCard from '../components/BagQuestionCard'
 import { GSPRO_PLAYER_EVENT } from '../lib/gsproPlayers'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { BagTopBar } from '../components/BagNav'
@@ -34,7 +35,7 @@ import {
 } from '../lib/roundHistoryData'
 import { loadHoleMap, type HoleMapGap } from '../lib/roundHoleMap'
 import { BACKDROP_LABEL, BACKDROPS, isBackdrop, pickBackdrop, type Backdrop } from '../lib/roundBackdrop'
-import type { RoundCountChoice, RoundFlags, RoundShotRecord } from '../lib/roundHistory'
+import type { RoundCountChoice, RoundFlags, RoundHoleScores, RoundShotRecord } from '../lib/roundHistory'
 import './RoundsPage.css'
 import { LooperTagline } from '../components/LooperTagline'
 import { YourGame } from './YourGame'
@@ -214,6 +215,7 @@ type LoadState =
       cloudError: string | null
       countStates: ReadonlyMap<number, RoundCountChoice>
       cloudRoundIds: ReadonlySet<number>
+      holeScores: ReadonlyMap<number, RoundHoleScores>
       courses: Record<string, StoredCourseInfo>
       coursesLoaded: boolean
     }
@@ -276,7 +278,7 @@ export default function RoundsPage({ pathname }: { pathname: string }) {
     const ids = new Set<number>(records.map((record) => record.roundId))
     const merged: Record<number, RoundFlags> = {}
     ids.forEach((id) => {
-      merged[id] = { ...flags[id], countState: id in countChoices ? countChoices[id] : data.countStates.get(id) ?? null }
+      merged[id] = { ...flags[id], countState: id in countChoices ? countChoices[id] : data.countStates.get(id) ?? null, holeScores: data.holeScores.get(id) }
     })
     return buildRounds(records, toCourseInfoMap(data.courses), merged)
   }, [data, flags, countChoices, deletedIds])
@@ -357,6 +359,8 @@ export default function RoundsPage({ pathname }: { pathname: string }) {
           editBagHref={`/bag-setup?returnTo=${encodeURIComponent('/rounds')}`}
           onBag={() => navigate('/bag')}
         />
+        {/* The one question about the starting bag: after a round, on the round list or the round itself. */}
+        {data.status === 'ready' && !isGame && !isPutting ? <BagQuestionCard where="rounds" /> : null}
         {data.status === 'loading' ? <p className="rounds-empty">Loading your rounds…</p> : null}
         {data.status === 'error' ? <p className="rounds-empty">{data.message}</p> : null}
         {data.status === 'ready' && roundIdParam != null && !selected ? (
@@ -1052,7 +1056,7 @@ function RoundDetail({
                 <div>
                   <strong>Hole {hole.holeNumber}{hole.par != null ? ` · Par ${hole.par}` : ''}{hole.shots[0]?.startYds != null ? ` · ${Math.round(hole.shots[0].startYds)} yd` : ''}</strong>
                   <span className="rounds-muted">
-                    {hole.complete ? (hole.sg != null ? <>SG <span className={tone(hole.sg)}>{signed(hole.sg)}</span></> : 'Strokes gained not available') : hole.broken ? 'Shots don’t follow on from each other; not scored' : 'Hole not finished'}
+                    {hole.conceded ? `Conceded: GSPro gave this hole a ${hole.strokes}` : hole.complete ? (hole.sg != null ? <>SG <span className={tone(hole.sg)}>{signed(hole.sg)}</span></> : 'Strokes gained not available') : hole.broken ? 'Shots don’t follow on from each other; not scored' : 'Hole not finished'}
                   </span>
                 </div>
               </div>

@@ -466,6 +466,10 @@ export default function InsightsReadQuiz() {
                     it adds <strong>your own shot shape and how your mishits fly</strong>, then plays the odds against
                     <strong> this hole&rsquo;s hazards</strong> to pick the club and the line that save you the most strokes.
                   </p>
+                  <p className="insights-quiz__looper-links">
+                    <a className="insights-button" href="/?signup=1">Get Looper free</a>
+                    <a href="/tour">See how it works &rarr;</a>
+                  </p>
                 </aside>
               </div>
 
