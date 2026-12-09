@@ -3,7 +3,7 @@ import type { Club } from '../lib/bagConfig'
 import { formatMiss, type YardageBook, type YardageBookRow } from '../lib/bagYardageBook'
 import { BLEND_RULES, type QuickBagClubPrior, type QuickBagPrior } from '../lib/quickBag'
 import TheReadLadderExportCard, { type ReadLadderExportRow } from '../components/TheReadLadderExportCard'
-import { blendMishits, COURSE_SHOTS_TO_ASK, courseClubNumbers, courseShotCount, splitsByTee, type CourseCarry, type CourseClubNumber } from '../lib/courseClubNumbers'
+import { COURSE_SHOTS_TO_ASK, courseClubNumbers, courseShotCount, splitsByTee, type CourseCarry, type CourseClubNumber } from '../lib/courseClubNumbers'
 import type { RoundShotRecord } from '../lib/roundHistory'
 import BagQuestionCard from '../components/BagQuestionCard'
 import { setKeepNumber } from '../lib/bagQuestion'
@@ -176,8 +176,11 @@ function DataRow({
 }) {
   const call = row.trust?.call ?? 'Insufficient Data'
   const callSlug = call.toLowerCase().replace(/\s+/g, '-')
-  // One mishit number from the range and the course together (Brian, 8 Dec).
-  const mishits = blendMishits(row.mishits, course)
+  // One mishit number from the range and the course together (Brian, 8 Dec). Course full swings are
+  // in the row's own numbers now (lib/courseSessions, 9 Dec), so they're counted there, not added again.
+  const mishits = row.mishits
+    ? { ...row.mishits, rangeShots: row.mishits.classifiedShots - (row.mishits.courseShots ?? 0), courseShots: row.mishits.courseShots ?? 0 }
+    : null
   return (
     // The whole row opens the club for mouse users; the name button is the
     // keyboard/screen-reader target, and its click simply bubbles to the row.

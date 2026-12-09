@@ -85,9 +85,10 @@ export const isFullCourseSwing = (
   return before != null && before >= stockCarryYds
 }
 
-export const courseClubNumbers = (
+/** Every full course swing (see isFullCourseSwing), in hole order. `tee`: a wood or hybrid off a tee. */
+export const fullCourseSwings = (
   records: readonly RoundShotRecord[], stockCarryOf: (club: string) => number | null,
-): Map<string, CourseClubNumber> => {
+): { record: RoundShotRecord & { club: string }; tee: boolean }[] => {
   const byHole = new Map<string, RoundShotRecord[]>()
   records.forEach((record) => {
     const key = `${record.roundId}|${record.holeNumber}`
@@ -95,21 +96,31 @@ export const courseClubNumbers = (
     list.push(record)
     byHole.set(key, list)
   })
-  // Key: the club, or `club|tee` for a wood or hybrid off a tee.
-  const full = new Map<string, { carry: number; speed: number }[]>()
+  const swings: { record: RoundShotRecord & { club: string }; tee: boolean }[] = []
   byHole.forEach((list) => {
     const ordered = [...list].sort((a, b) => a.holeShot - b.holeShot || (a.observedAt ?? '').localeCompare(b.observedAt ?? ''))
     ordered.forEach((record, index) => {
       const previous = ordered[index - 1]?.holeShot === record.holeShot - 1 ? ordered[index - 1] : undefined
       if (!record.club || !isFullCourseSwing(record, previous, stockCarryOf(record.club))) return
-      const carry = flatCarryYds(record)
-      const speed = record.rawBallSpeedMph ?? record.ballSpeedMph
-      if (carry == null || speed == null) return
-      const key = record.holeShot === 1 && splitsByTee(record.club) ? `${record.club}|tee` : record.club
-      const shots = full.get(key) ?? []
-      shots.push({ carry, speed })
-      full.set(key, shots)
+      swings.push({ record: record as RoundShotRecord & { club: string }, tee: record.holeShot === 1 && splitsByTee(record.club) })
     })
+  })
+  return swings
+}
+
+export const courseClubNumbers = (
+  records: readonly RoundShotRecord[], stockCarryOf: (club: string) => number | null,
+): Map<string, CourseClubNumber> => {
+  // Key: the club, or `club|tee` for a wood or hybrid off a tee.
+  const full = new Map<string, { carry: number; speed: number }[]>()
+  fullCourseSwings(records, stockCarryOf).forEach(({ record, tee }) => {
+    const carry = flatCarryYds(record)
+    const speed = record.rawBallSpeedMph ?? record.ballSpeedMph
+    if (carry == null || speed == null) return
+    const key = tee ? `${record.club}|tee` : record.club
+    const shots = full.get(key) ?? []
+    shots.push({ carry, speed })
+    full.set(key, shots)
   })
   const summed = (shots: { carry: number; speed: number }[] | undefined): CourseCarry => {
     if (!shots || shots.length === 0) return { carryYds: null, shots: 0, mishits: 0, severe: 0 }

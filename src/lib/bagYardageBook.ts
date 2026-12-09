@@ -33,6 +33,8 @@ export type YardageBookMishits = {
   rate: number
   severeRate: number
   classifiedShots: number
+  /** Of those, full swings from rounds (lib/courseSessions). */
+  courseShots?: number
 }
 
 export type YardageBookRow = {
@@ -155,6 +157,7 @@ const buildMishits = (
   let classified = 0
   let mishit = 0
   let severe = 0
+  let course = 0
   analysisSessions.forEach((session) => {
     shotsForClubVariant(session.shots, club, variantId)
       .filter(isShotSourceIncluded)
@@ -164,6 +167,7 @@ const buildMishits = (
           return
         }
         classified += 1
+        if (shot.source === 'course') course += 1
         if (classification === 'mishit') mishit += 1
         if (classification === 'severe_mishit') severe += 1
       })
@@ -175,6 +179,7 @@ const buildMishits = (
     rate: (mishit + severe) / classified,
     severeRate: severe / classified,
     classifiedShots: classified,
+    ...(course ? { courseShots: course } : {}),
   }
 }
 

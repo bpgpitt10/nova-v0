@@ -62,6 +62,7 @@ import { rerankClubs } from '../liveCaddie/clubRerank'
 import { BasicCaddieChip } from '../components/BasicCaddieChip'
 import { markWhatsNewSeen, shouldShowWhatsNew } from '../lib/whatsNew'
 import { COURSE_SHOTS_TO_ASK, courseClubNumbers, splitsByTee } from '../lib/courseClubNumbers'
+import { stockCarryLookup, withCourseSessions } from '../lib/courseSessions'
 import type { RoundShotRecord } from '../lib/roundHistory'
 import { loadLiveGsproRoundArchive } from '../lib/liveGsproRoundArchive'
 import { LooperNoticeModal } from '../components/LooperNoticeModal'
@@ -493,6 +494,11 @@ export default function LiveCaddiePage() {
       .catch(() => undefined)
     return () => { active = false }
   }, [])
+  // What Looper plans with: range sessions plus course full swings, counted the same way (Brian, 9 Dec).
+  const planningSessions = useMemo(
+    () => withCourseSessions(sessions, courseRecords, stockCarryLookup(sessions, quickBagPrior), quickBagPrior?.input.rescale?.kept ?? []),
+    [sessions, courseRecords, quickBagPrior],
+  )
   const [whatsNewOpen, setWhatsNewOpen] = useState(() => previewParam('whatsnew') === '1' || shouldShowWhatsNew(loadLiveGsproRoundArchive().rounds.length > 0))
   const closeWhatsNew = useCallback(() => {
     markWhatsNewSeen()
@@ -1767,7 +1773,7 @@ export default function LiveCaddiePage() {
     }
     const request = {
       learnedSurfaceFactors: learnedSurfaceFactors(),
-      sessions,
+      sessions: planningSessions,
       hole,
       ball,
       target,
@@ -1814,7 +1820,7 @@ export default function LiveCaddiePage() {
       stopAll()
     }
   }, [
-    sessions,
+    planningSessions,
     hole,
     ball,
     target,
