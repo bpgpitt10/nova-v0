@@ -7,7 +7,7 @@ import {
 } from '../lib/bagConfig'
 import {
   isShotIncludedInAnalysis,
-  sessionHistoricalWeightForClub,
+  shotHistoricalWeightForSession,
 } from '../lib/historicalModel'
 import { getInstalledMishitClassification } from '../lib/mishitPlanningPopulation'
 import { resolveHandedOpenGolfCoachValue } from '../lib/openGolfCoach'
@@ -333,12 +333,7 @@ export default function ClubBehaviorPreview({
         return []
       }
 
-      const sessionWeight = sessionHistoricalWeightForClub(
-        session,
-        club,
-        historicalNowMs,
-      )
-      const shotWeight = sessionWeight / planningShots.length
+      const shotWeight = shotHistoricalWeightForSession(session, historicalNowMs)
       if (!Number.isFinite(shotWeight) || shotWeight <= 0) {
         return []
       }

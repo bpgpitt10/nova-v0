@@ -4,6 +4,7 @@ import { parseGkdLayout } from '../courseGeometry/nativeGkd'
 import { fetchCoursesAndGreens, gkdGreenPoints, matchCourseByGreens, MapServerBusyError, type GeometryMatchResult } from '../courseLoading/courseGeometryMatch'
 import { COURSES_UPDATED_EVENT, courseRegistry, resolveCourseIdFromGsproName, type CourseId } from '../courseGeometry/courseCatalog'
 import { GSPRO_LINKS_UPDATED_EVENT, gsproLinks } from '../courseGeometry/gsproLinks'
+import { addGsproCourseNames } from '../courseGeometry/gsproCourseNames'
 import { isNativePositionsEnabled, loadNativeCourseContext, type NativeCourseStatus } from '../courseGeometry/nativeCourseRuntime'
 import {
   CourseSearchBusyError,
@@ -123,7 +124,7 @@ function PlaysWithoutMap({ fictional }: Readonly<{ fictional: boolean }>) {
           <span>
             {fictional
               ? "This course was designed for GSPro and doesn't exist in the real world, so there's no map or terrain to load."
-              : "Nobody has mapped this course on OpenStreetMap yet, so there's no map to load."}
+              : "Nobody has mapped this course yet, so there's no map to load."}
             {' '}The Looper caddies here from what GSPro itself knows about the course. Just start a round in GSPro.
           </span>
           <span><strong>Works:</strong> {BASIC_CADDIE_WORKS.join(' · ').toLowerCase()}</span>
@@ -351,12 +352,14 @@ export default function LoadCoursePage() {
     void readLooperCompanionCourseLibrary()
       .then((data) => {
         setLibrary(data.courses)
+        addGsproCourseNames(data.courses)
         if (!data.courses.length) setLibraryNote('The Looper Companion found no GSPro courses on this PC.')
         void saveGsproLibrary(data.courses).catch(() => undefined)
       })
       .catch(async () => {
         const saved = await loadSavedGsproLibrary().catch(() => null)
         if (saved?.courses.length) {
+          addGsproCourseNames(saved.courses)
           setLibrary(saved.courses.map((course) => ({ ...course, alternateLayouts: [] })))
           setSavedLibraryAt(saved.seenAt)
           return

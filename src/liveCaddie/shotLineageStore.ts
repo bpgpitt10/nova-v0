@@ -18,7 +18,10 @@ import {
   persistWorkingCacheValueForActiveUser,
 } from '../lib/localUserScope'
 import { loadSavedSessions } from '../lib/sessions'
+import { SITE_BUILD } from '../lib/siteBuild'
+import { loadQuickBagPrior } from '../lib/quickBagStore'
 import { buildLiveCaddieProfileSet } from './profileProvider'
+import { applyQuickBagToProfileSet } from './quickBagProfiles'
 import {
   LIVE_CADDIE_SHOT_STATE_CHANGED_EVENT,
   LIVE_CADDIE_START_ROUND_EVENT,
@@ -112,6 +115,71 @@ export const shotWindBetween = (fromIso: string, toIso: string): LiveShotWind | 
     if (at >= from - 1000 && at <= to + 1000) {
       const { mph, relativeFromDeg, basis } = shotWinds[index]
       return { mph, relativeFromDeg, basis }
+    }
+  }
+  return null
+}
+
+/**
+ * What the pick was calculated from (7 Dec): the pin Looper used and where it came from, the
+ * landing target, the heights, lie and conditions. Bluejack, 6 Dec: lob wedge off three tees, and
+ * the saved round could not say which pin the engine had been given. Saved with the shot that is
+ * hit next, so a bad pick can be replayed exactly. Numbers only: no screenshots, no bag.
+ */
+export type LivePickInputs = Record<string, unknown>
+const pickInputs: { inputs: LivePickInputs; notedAt: string }[] = []
+
+const trimNumbers = (value: unknown): unknown => {
+  if (typeof value === 'number') return Number.isFinite(value) ? Math.round(value * 10) / 10 : null
+  if (Array.isArray(value)) return value.map(trimNumbers)
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, trimNumbers(inner)]))
+  }
+  return value ?? null
+}
+
+export const noteLivePickInputs = (inputs: LivePickInputs, notedAt = new Date().toISOString()) => {
+  pickInputs.push({ inputs: trimNumbers(inputs) as LivePickInputs, notedAt })
+  if (pickInputs.length > 24) pickInputs.splice(0, pickInputs.length - 24)
+}
+
+/** The latest one: the inputs behind the pick that was on screen when the shot was hit. */
+export const pickInputsBetween = (fromIso: string, toIso: string): LivePickInputs | null => {
+  const from = Date.parse(fromIso), to = Date.parse(toIso)
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null
+  for (let index = pickInputs.length - 1; index >= 0; index -= 1) {
+    const at = Date.parse(pickInputs[index].notedAt)
+    if (at >= from - 1000 && at <= to + 1000) return pickInputs[index].inputs
+  }
+  return null
+}
+
+/**
+ * Test mode (Brian, 5 Dec): a putt's rise or fall, ball to hole, in inches, from both sources:
+ * the green map (what the card shows first) and GSPro's own files. Saved with the putt so the two
+ * can be compared with what GSPro's records show once the ball is holed, before the order changes.
+ */
+export type LivePuttRise = { mapIn: number | null; gsproIn: number | null; shown: 'green map' | 'GSPro' | null; lengthFt: number | null }
+const puttRises: (LivePuttRise & { notedAt: string })[] = []
+const tenth = (value: number | null) => (value == null || !Number.isFinite(value) ? null : Math.round(value * 10) / 10)
+
+export const noteLivePuttRise = (rise: LivePuttRise, notedAt = new Date().toISOString()) => {
+  const next = { mapIn: tenth(rise.mapIn), gsproIn: tenth(rise.gsproIn), shown: rise.shown, lengthFt: tenth(rise.lengthFt), notedAt }
+  const last = puttRises[puttRises.length - 1]
+  if (last && last.mapIn === next.mapIn && last.gsproIn === next.gsproIn && last.shown === next.shown && last.lengthFt === next.lengthFt) return
+  puttRises.push(next)
+  if (puttRises.length > 48) puttRises.splice(0, puttRises.length - 48)
+}
+
+/** The latest rise Live Caddie had for the putt between the ball stopping (`fromIso`) and the putt (`toIso`). */
+export const puttRiseBetween = (fromIso: string, toIso: string): LivePuttRise | null => {
+  const from = Date.parse(fromIso), to = Date.parse(toIso)
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null
+  for (let index = puttRises.length - 1; index >= 0; index -= 1) {
+    const at = Date.parse(puttRises[index].notedAt)
+    if (at >= from - 1000 && at <= to + 1000) {
+      const { mapIn, gsproIn, shown, lengthFt } = puttRises[index]
+      return { mapIn, gsproIn, shown, lengthFt }
     }
   }
   return null
@@ -364,14 +432,33 @@ const syncRecordsToCloud = async (records: readonly LiveCaddieLineageRecord[]) =
   if (result.error) throw new Error(result.error.message)
 }
 
+/** The cloud already has an attempt for this GSPro shot (saved under another id, e.g. before a reload). */
+export const isDuplicateShotAttemptError = (error: unknown) =>
+  /live_caddie_lineage_attempt_gspro_shot_unique/.test(error instanceof Error ? error.message : String(error))
+
 const flushCloud = () => {
   cloudTimer = null
   const batch = [...pendingCloud.values()]
   if (batch.length === 0) return
   void syncRecordsToCloud(batch)
     .then(() => batch.forEach((record) => pendingCloud.delete(record.id)))
-    .catch((error) => {
-      console.warn('[Live Caddie lineage] cloud sync failed; local lineage retained.', error)
+    .catch(async (error) => {
+      // One duplicate shot attempt used to fail the whole batch, every 5 s, for the
+      // rest of the page: nothing else reached the cloud (Brian, 5 Dec). Send the
+      // batch one record at a time and drop only the duplicates, which the cloud has.
+      if (isDuplicateShotAttemptError(error)) {
+        for (const record of batch) {
+          try {
+            await syncRecordsToCloud([record])
+            pendingCloud.delete(record.id)
+          } catch (single) {
+            if (isDuplicateShotAttemptError(single)) pendingCloud.delete(record.id)
+          }
+        }
+        if (pendingCloud.size === 0) return
+      } else {
+        console.warn('[Live Caddie lineage] cloud sync failed; local lineage retained.', error)
+      }
       if (cloudTimer == null && typeof window !== 'undefined') {
         cloudTimer = window.setTimeout(flushCloud, 5000)
       }
@@ -385,12 +472,19 @@ const queueCloudRecord = (record: LiveCaddieLineageRecord) => {
   }
 }
 
+const STAMPED_RECORDS = new Set<string>(['decision', 'shot_spec', 'shot_attempt'])
+
 const appendRecord = (
   store: LiveCaddieLineageStore,
   input: Omit<LiveCaddieLineageRecord, 'id'> & { id?: string },
 ) => {
   const record: LiveCaddieLineageRecord = {
     ...input,
+    // Picks and locked-in shots carry the site build that made them, so a change to the
+    // caddie can be judged by the shots hit before and after it.
+    ...(STAMPED_RECORDS.has(input.recordType)
+      ? { payload: { ...input.payload, siteBuild: SITE_BUILD } }
+      : {}),
     id: input.id ?? uuid(),
   }
   store.records.push(record)
@@ -428,6 +522,15 @@ const createRound = (
     },
   })
   return lineageRoundId
+}
+
+/** The active record round is the manual start begun at `startedAt`. */
+const isActiveManualStart = (store: LiveCaddieLineageStore, startedAt: string) => {
+  if (!store.activeRoundId) return false
+  const round = store.records.find((record) => (
+    record.id === store.activeRoundId && record.recordType === 'round'
+  ))
+  return round?.payload.source === 'manual-start' && round.payload.startedAt === startedAt
 }
 
 const ensureActiveRound = (store: LiveCaddieLineageStore, createdAt = new Date().toISOString()) =>
@@ -468,11 +571,20 @@ const readUiAimOffset = () => {
   return match[2].toLowerCase() === 'left' ? -yards : yards
 }
 
+/**
+ * The club's stock carry as Live Caddie's engine sees it: range shots with the Quick Bag
+ * underneath (aimOptimization does the same). Overnight fix, 6 Dec 2026: without the Quick Bag,
+ * clubs the player hasn't hit on the range had no stock carry, so 168 of 212 locked-in picks of
+ * starting-bag clubs in 10 days saved none (Woodhaven HD hole 2 tee, 6 Dec: Driver locked in
+ * with 240 yd on the card, saved with no stock carry).
+ */
 const profileStockCarry = (club: string | null) => {
   if (!club) return null
-  const profile = buildLiveCaddieProfileSet(loadSavedSessions(), Date.now()).clubs.find(
-    (candidate) => candidate.club === club,
-  )
+  const nowMs = Date.now()
+  const profile = applyQuickBagToProfileSet(
+    buildLiveCaddieProfileSet(loadSavedSessions(), nowMs),
+    loadQuickBagPrior(),
+  ).clubs.find((candidate) => candidate.club === club)
   return profile && finite(profile.stock_carry_yds) ? profile.stock_carry_yds : null
 }
 
@@ -504,7 +616,13 @@ const handleArmedClubChanged = () => {
 
     const modeledSurface = readUiSurface()
     if (modeledSurface === 'green') return
-    const recommendedStockCarryYds = profileStockCarry(armed.recommendedClub)
+    // The card's numbers are for the club locked in (#301); when that is Looper's pick, its
+    // stock carry is the pick's, exactly as shown.
+    const recommendedStockCarryYds = armed.recommendedClub != null
+      && armed.club === armed.recommendedClub
+      && finite(armed.intent?.stockCarryYds)
+      ? armed.intent.stockCarryYds
+      : profileStockCarry(armed.recommendedClub)
     // Caddie vs you: the engine's expected strokes for its pick and the
     // alternatives, so a club change can be priced later, not just named.
     const options = armed.intent?.options ?? null
@@ -993,8 +1111,11 @@ const processPhysicalShot = (store: LiveCaddieLineageStore, shot: ArchivedGsproC
       // How long the pick for this shot took to appear, split into the wait for wind and lie and the
       // math (1 Dec). Null: no pick was ready before the shot (or the shot wasn't played beside Live Caddie).
       pickTiming: isPutt ? null : pickTimingBetween(preState.createdAt, shot.observedAt),
+      // What that pick was calculated from: pin and its source, target, heights, lie (7 Dec).
+      pickInputs: isPutt ? null : pickInputsBetween(preState.createdAt, shot.observedAt),
       wind: isPutt ? null : shotWindBetween(preState.createdAt, shot.observedAt),
       autoAim: isPutt ? null : autoAimBetween(preState.createdAt, shot.observedAt),
+      puttRise: isPutt ? puttRiseBetween(preState.createdAt, shot.observedAt) : null,
       modeledSurface: isPutt ? 'green' : spec?.payload.modeledSurface ?? preState.payload.surface ?? null,
       modeledSurfaceSource: isPutt
         ? 'gspro-starting-surface'
@@ -1081,6 +1202,12 @@ export const startLiveCaddieShotLineage = () => {
   const onStartRound = (event: Event) => {
     const detail = (event as CustomEvent<LiveCaddieStartRoundDetail>).detail
     const store = loadLiveCaddieLineageStore()
+    // The same round announced again: Live Caddie re-announces an armed round 0.6, 1.6 and 3 s
+    // after it opens (main.tsx, LiveCaddieRoundBootstrap). Each announcement used to start a new
+    // record round, so the hole 1 tee spot, saved in between, was left in an earlier one: the first
+    // tee shot never found it, got a rebuilt spot at the distance where the ball finished, and lost
+    // its pick (overnight fix, 5 Dec 2026: 34 of 34 first tee shots after Start in 30 days).
+    if (detail?.startedAt && isActiveManualStart(store, detail.startedAt)) return
     const baseline = archivePhysicalKeys()
     baselinePhysicalKeys.clear()
     baseline.forEach((key) => baselinePhysicalKeys.add(key))

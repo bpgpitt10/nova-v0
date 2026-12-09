@@ -32,7 +32,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_enriched_package import (  # noqa: E402
-    assemble_rings, build_terrain, clip_to_box, in_box, localize_polygon, osm_features, point_in_ring, rdp, ring_area,
+    assemble_rings, build_terrain, canopy_height_yds, clip_to_box, in_box, localize_polygon, osm_features, point_in_ring, rdp,
+    ring_area,
     ring_ok, to_local,
 )
 from grid_io import load_grid  # noqa: E402
@@ -170,16 +171,23 @@ def main() -> int:
     lidar_woods = False
     if woods_path.exists():
         rings = []
+        heights = []
         for f in json.loads(woods_path.read_text())['features']:
             g = f['geometry']
+            height_yds = canopy_height_yds(f.get('properties'))
             for poly in ([g['coordinates']] if g['type'] == 'Polygon' else g['coordinates']):
                 outer = [(lat, lon) for lon, lat in poly[0]]
                 inners = [[(lat, lon) for lon, lat in hole] for hole in poly[1:]]
                 ring = fit_ring(localize_polygon(frame, outer, inners, eps=1.5), box, CONTEXT_RING_MAX_POINTS)
                 if ring is not None:
                     rings.append(ring)
+                    heights.append(height_yds)
         if rings:
             context['woods'] = rings
+            # One canopy height per woods ring (yards, null when unknown). Sites
+            # from before 5 Dec ignore this key and keep their single tree height.
+            if any(h is not None for h in heights):
+                context['woods-heights'] = heights
             lidar_woods = True
 
     if not greens:

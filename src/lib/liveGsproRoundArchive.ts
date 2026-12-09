@@ -21,6 +21,7 @@ import type { ModelBasis } from './quickBag'
 import { syncPuttDetailsToCloud } from './livePuttDetails'
 import { myPartOfRound } from './gsproPlayers'
 import { syncRoundSettingsToCloud } from './roundSettings'
+import { syncConcededHolesToCloud } from './concededHoles'
 import type { Club } from './bagConfig'
 import { loadSavedSessions } from './sessions'
 import { loadQuickBagPrior } from './quickBagStore'
@@ -78,6 +79,8 @@ export type LiveGsproRoundArchiveState = {
 }
 
 const MAX_ARCHIVED_ROUNDS = 20
+/** Rounds kept on this PC when browser storage is full. */
+const QUOTA_FALLBACK_ROUNDS = 3
 const ARCHIVE_POLL_INTERVAL_MS = 3000
 const ARMED_CLUB_MAX_AGE_MS = 30 * 60 * 1000
 
@@ -186,7 +189,17 @@ const saveLiveGsproRoundArchive = (state: LiveGsproRoundArchiveState) => {
   } catch (error) {
     // The cloud archive is authoritative long-term. A browser quota failure must
     // not prevent the current round from continuing to sync to Supabase.
-    console.warn('[GSPro course archive] local safety cache could not be updated.', error)
+    // Keep a smaller copy (newest rounds first) instead of leaving the old, full
+    // one in place: a full archive is what filled Brian's storage (5 Dec).
+    try {
+      const smaller = JSON.stringify({ ...state, rounds: state.rounds.slice(0, QUOTA_FALLBACK_ROUNDS) })
+      window.localStorage.removeItem(LIVE_GSPRO_ROUND_ARCHIVE_STORAGE_KEY)
+      persistWorkingCacheValueForActiveUser(LIVE_GSPRO_ROUND_ARCHIVE_STORAGE_KEY, null)
+      window.localStorage.setItem(LIVE_GSPRO_ROUND_ARCHIVE_STORAGE_KEY, smaller)
+      persistWorkingCacheValueForActiveUser(LIVE_GSPRO_ROUND_ARCHIVE_STORAGE_KEY, smaller)
+    } catch {
+      console.warn('[GSPro course archive] local safety cache could not be updated.', error)
+    }
   }
 }
 
@@ -310,6 +323,18 @@ const isFreshArmedSelection = (armedAt: string, observedAt: string) => {
   return observedMs >= armedMs && observedMs - armedMs <= ARMED_CLUB_MAX_AGE_MS
 }
 
+/** Distance to the pin where `shot` was hit from: the previous stroke's finish on the same hole, when Looper has it. */
+export const startDistanceYds = (
+  shots: readonly BrowserGsproCourseArchiveShot[],
+  shot: BrowserGsproCourseArchiveShot,
+): number | null => {
+  if (shot.holeShot == null || shot.holeShot <= 1) return null
+  const previous = shots.find((other) => other.holeNumber === shot.holeNumber
+    && other.holeShot === (shot.holeShot as number) - 1
+    && other.player?.key === shot.player?.key)
+  return finiteOrNull(previous?.distanceToPinYds)
+}
+
 const annotateNewShots = ({
   round,
   newShots,
@@ -352,8 +377,12 @@ const annotateNewShots = ({
       ? shownRecommendationBefore(observedAt)
       : null
     // The chip or wedge card, whether or not a club was armed: what it expected this shot to do.
+    // Not the card for where this shot finished, which may already be up when GSPro's record arrives.
     const shownCard = allowArm && archived.startingSurfaceRaw !== 5 && archived.shownCard == null
-      ? shownShortGameCardBefore(observedAt)
+      ? shownShortGameCardBefore(observedAt, null, undefined, {
+        landedDistanceYds: archived.distanceToPinYds,
+        startDistanceYds: startDistanceYds(round.shots, archived),
+      })
       : null
 
     const next: ArchivedGsproCourseShot = {
@@ -551,6 +580,15 @@ export const captureAndPersistLiveGsproCourseRound = async (
   // without one, what GSPro's own log says for the round being played.
   await syncRoundSettingsToCloud(finalRound.roundId, finalRound.firstObservedAt, finalRound.lastObservedAt).catch((error) => {
     console.warn('[GSPro course archive] round settings not saved yet; will retry.', error)
+  })
+  // Conceded holes: the score GSPro's log gave them, so the round can count as a full one.
+  await syncConcededHolesToCloud({
+    roundId: finalRound.roundId,
+    firstObservedAt: finalRound.firstObservedAt,
+    lastObservedAt: finalRound.lastObservedAt,
+    holes: [...new Set(finalRound.shots.map((shot) => shot.holeNumber).filter((hole): hole is number => typeof hole === 'number'))],
+  }).catch((error) => {
+    console.warn('[GSPro course archive] conceded holes not saved yet; will retry.', error)
   })
 
   return finalRound

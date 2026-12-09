@@ -4,7 +4,8 @@ A grid is two files:
   <name>.json      header (CRS, origin, pixel size, scale, nodata, provenance)
   <name>.i16.gz    gzip of little-endian int16 rows, top row first
 
-Values are stored as round(value / scale). Only numpy is needed to read it,
+Values are stored as round((value - offset) / scale), offset being the middle of the
+grid's range (0 for older grids), so a 1 cm DEM fits int16 at any altitude. Only numpy is needed to read it,
 so the grid can be inspected anywhere without GDAL.
 """
 from __future__ import annotations
@@ -32,12 +33,23 @@ def save_grid(
     provenance: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     arr = np.asarray(values, dtype=np.float64)
-    q = np.round(arr / scale)
     bad = ~np.isfinite(arr)
     if nodata_mask is not None:
         bad |= nodata_mask
-    q = np.clip(q, -32767, 32767)
-    q[bad] = NODATA_I16
+    # Stored relative to the grid's lowest value, so heights far above sea level fit int16
+    # (before Dec 2026 a 1 cm DEM capped at 327.67 m and flattened Wynn, Trosper and 14 more).
+    # Centred on the middle of the grid's range, so int16 holds +-327 m at 1 cm either side: a
+    # 1 cm DEM spanning up to 655 m (Oak Quarry's box spans 377 m).
+    good = ~bad
+    offset = float(np.floor((np.min(arr[good]) + np.max(arr[good])) / 2)) if good.any() else 0.0
+    if not np.isfinite(offset):
+        offset = 0.0
+    q = np.round((arr - offset) / scale)
+    over = good & ((q < -32767) | (q > 32767))
+    if over.any():
+        span = float(np.max(arr[good]) - np.min(arr[good]))
+        raise ValueError(f'{out_stem.name}: values span {span:.2f}, more than int16 holds at scale {scale}')
+    q = np.where(bad, NODATA_I16, q)
     q = q.astype('<i2')
     out_stem.parent.mkdir(parents=True, exist_ok=True)
     data_path = out_stem.with_suffix('.i16.gz')
@@ -53,6 +65,7 @@ def save_grid(
         'width': int(q.shape[1]),
         'height': int(q.shape[0]),
         'scale': float(scale),
+        'offset': offset,
         'nodata': NODATA_I16,
         'encoding': 'int16-le-gzip-rows-top-first',
         'dataFile': data_path.name,
@@ -70,7 +83,7 @@ def load_grid(header_path: Path) -> tuple[dict[str, Any], np.ndarray]:
         raw = np.frombuffer(fh.read(), dtype='<i2')
     q = raw.reshape(header['height'], header['width']).astype(np.float64)
     q[q == header['nodata']] = np.nan
-    return header, q * header['scale']
+    return header, q * header['scale'] + float(header.get('offset') or 0.0)
 
 
 def sample_bilinear(header: dict[str, Any], grid: np.ndarray, x: float, y: float) -> float:

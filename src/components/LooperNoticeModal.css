@@ -82,3 +82,6 @@
 /* A quiet way out of a notice to somewhere else in Looper ("Or edit the numbers yourself"). */
 .looper-notice__link { color: inherit; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; opacity: 0.85; }
 .looper-notice__link:hover, .looper-notice__link:focus-visible { opacity: 1; }
+
+.looper-notice__aside { color: #a9b6a8; font-size: 13px; }
+.looper-notice__body a { color: #8fd3a6; }

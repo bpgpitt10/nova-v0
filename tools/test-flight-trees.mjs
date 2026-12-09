@@ -57,6 +57,49 @@ try {
   const open = { ...boxedIn, contextLayers: [] }
   assert.equal(flightBlockedAt(open, [0, 0], [0, 240], 38), null)
 
+  // Trees of known height (LiDAR canopy, 5 Dec). Cape Kidnappers' 4-yd scrub was flown into as if
+  // it were 27-yd pines.
+  const heightLayer = (polygons, canopyYds) => ({ ...woodsLayer(polygons), canopyYds })
+  const standAt = (from, to, canopyYds) => ({ ...boxedIn, contextLayers: [heightLayer([[[-60, from], [60, from], [60, to], [-60, to]]], canopyYds)] })
+  // The same 50-90 yd stand: 27-yd pines still stop a Driver, 4-yd scrub doesn't.
+  assert.equal(flightBlockedAt(standAt(50, 90, 27), [0, 0], [0, 240], 38, 30)?.tag, 'trees-mid')
+  assert.equal(flightBlockedAt(standAt(50, 90, 4), [0, 0], [0, 240], 38, 30), null)
+  // Low scrub right in front of the tee still catches a topped shot (peak 6 yd), not a normal one.
+  assert.equal(flightBlockedAt(standAt(15, 45, 4), [0, 0], [0, 240], 38, 30), null)
+  assert.equal(flightBlockedAt(standAt(15, 45, 4), [0, 0], [0, 240], 38, 6)?.tag, 'trees-early')
+  // Scrub just short of a wedge's landing: 4-yd scrub 8 and 16 yd back at a 50° descent is cleared (8 yd up at 8 yd back).
+  assert.equal(flightBlockedAt(standAt(120, 135, 4), [0, 0], [0, 140], 50), null)
+  // Unknown height on the same spot: as before.
+  assert.equal(flightBlockedAt(shortTrees, [0, 0], [0, 140], 50)?.tag, 'trees-late')
+
+  // Ground under the flight. A terrain grid (1-yd cells) where the middle of the hole drops into a
+  // 20-yd-deep valley: a Driver over 27-yd pines in the valley clears them; on flat ground it doesn't.
+  const grid = (heightFt) => {
+    const width = 121, height = 301
+    const values = new Int32Array(width * height)
+    for (let r = 0; r < height; r += 1) for (let c = 0; c < width; c += 1) values[r * width + c] = Math.round(heightFt(c - 60, r) * 10)
+    return { minX: -60, minY: 0, width, height, runtimeSpacingYds: 1, elevationOffsetFt: 0, nodata: -999999, values }
+  }
+  const valley = grid((x, y) => (y > 40 && y < 110 ? -60 : 0))
+  assert.equal(flightBlockedAt({ ...stand(50, 90), terrain: grid(() => 0) }, [0, 0], [0, 240], 38, 30)?.tag, 'trees-mid')
+  assert.equal(flightBlockedAt({ ...stand(50, 90), terrain: valley }, [0, 0], [0, 240], 38, 30), null)
+  // A rise between: low pines on a 60-ft hump are in the way of a flight that clears them on flat ground.
+  const hump = grid((x, y) => (y > 110 && y < 160 ? 60 : 0))
+  assert.equal(flightBlockedAt({ ...standAt(115, 150, 10), terrain: grid(() => 0) }, [0, 0], [0, 240], 38, 30), null)
+  assert.equal(flightBlockedAt({ ...standAt(115, 150, 10), terrain: hump }, [0, 0], [0, 240], 38, 30)?.tag, 'trees-mid')
+
+  // Packages carry one canopy height per woods ring ('woods-heights', yards): grouped into a layer per height.
+  const { parseContextLayers } = await load('/src/courseGeometry/routePackagedCourseLoader.ts')
+  const sq = (x) => [[x, 0], [x + 5, 0], [x + 5, 5], [x, 5]]
+  const layers = parseContextLayers('c', 1, { woods: [sq(0), sq(10), sq(20), sq(30)], 'woods-heights': [4.2, 26.8, 3.9, null] })
+  const byCanopy = Object.fromEntries(layers.map((layer) => [String(layer.canopyYds ?? 'unknown'), layer.polygons.length]))
+  assert.deepEqual(byCanopy, { 4: 2, 27: 1, unknown: 1 })
+  assert.equal(new Set(layers.map((layer) => layer.id)).size, layers.length)
+  // No heights (older packages): one woods layer, no canopy, as before.
+  const plain = parseContextLayers('c', 1, { woods: [sq(0), sq(10)] })
+  assert.equal(plain.length, 1)
+  assert.equal(plain[0].canopyYds, undefined)
+
   // Through the sampler: the boxed-in Driver is nearly all trees; an open line isn't.
   const sample = (hole) => sampleModeledAimDistribution({ hole, ball: [0, 0], aimPoint: [0, 240], carryMeanYds: 240,
     totalMeanYds: 258, lateralMeanYds: 0, carrySigmaYds: 8, lateralSigmaYds: 10, pinLocalYds: [0, 420],

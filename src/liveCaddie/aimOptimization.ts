@@ -48,6 +48,10 @@ import { redirectCourseGreenRollout } from './greenTargeting'
 import { buildLiveCaddieProfileSet } from './profileProvider'
 import { modelShotContext } from './shotContextModel'
 
+/** Quick look at every aim line: 1 shot in 8 (256 of 2,048). */
+export const AIM_SCREEN_KEEP_ONE_IN = 8
+/** How many of the quick look's best lines get the full cloud (plus the line either side of each). */
+export const AIM_SCREEN_FULL_LINES = 2
 const PLAYABLE_LIES = new Set(['tee', 'fairway', 'rough', 'semi-rough', 'first cut', 'fringe', 'sand', 'bunker'])
 
 export const AIM_OFFSETS_YDS = [-15, -12, -9, -6, -3, 0, 3, 6, 9, 12, 15] as const
@@ -133,6 +137,8 @@ export type AimLabEnvironment = {
   layupPin?: CoursePointYds | null
   /** Evaluate only these clubs (parallel workers each take a share of the bag). */
   onlyClubs?: readonly string[]
+  /** False plays every aim line in full (the old single pass); used to prove the two passes agree. */
+  aimScreening?: boolean
 }
 
 export type { AimSurfaceDistribution } from './aimOutcomeSampling'
@@ -146,6 +152,8 @@ export type AimPureFinish = {
 }
 
 export type AimCandidateEvaluation = {
+  /** True when this line only had the quick look (1 shot in AIM_SCREEN_KEEP_ONE_IN): never the pick. */
+  screenedOnly?: boolean
   aimOffsetYds: number
   aimPoint: CoursePointYds
   /** Resting/final expected center after historical rollout. */
@@ -718,9 +726,15 @@ export const evaluateAimLab = (
     }
 
     // GSPro's own word for the lie: when it says the ball is on a playable lie, mapped trees at that spot are the map's mistake.
-    const ballOnPlayableLie = PLAYABLE_LIES.has((environment.surfaceOverride ?? '').trim().toLowerCase())
-    const ballOnFairway = (environment.surfaceOverride ?? '').trim().toLowerCase() === 'fairway'
-    const candidates = aimOffsetsYds.map((aimOffsetYds): AimCandidateEvaluation => {
+    // When GSPro gives no lie at all (about 1 shot in 13 off the tee and green, Dec 2026), the map's own
+    // read of the spot stands in. With nothing, trees beside the hole counted in full even from the
+    // middle of a fairway, and the clubs that reach lost about 0.4 strokes to a layup.
+    // Ground the map can't name either is treated as rough here, as it already is when a shot lands on it.
+    const mapLie = ballSurface.trim().toLowerCase()
+    const lieForTrees = !environment.surfaceOverride?.trim() && mapLie === 'unknown' ? 'rough' : mapLie
+    const ballOnPlayableLie = PLAYABLE_LIES.has(lieForTrees)
+    const ballOnFairway = lieForTrees === 'fairway'
+    const evaluateLine = (aimOffsetYds: number, keepOneIn?: number): AimCandidateEvaluation => {
       const aimPoint = aimPointAtOffset(ball, planningTarget, aimOffsetYds)
       const empiricalAllShots = evaluateEmpiricalAimDistribution(
         hole,
@@ -744,6 +758,7 @@ export const evaluateAimLab = (
         landingTransform: greenLandingTransform,
         flightCheck: { descentDeg: typeof descentDeg === 'number' && Number.isFinite(descentDeg) ? descentDeg : null, peakHeightYds: profile.launch_profile?.peak_height_yds ?? null, ballOnPlayableLie, ballOnFairway },
         shotDraws: shotCore?.draws ?? null,
+        keepOneIn,
       })
       const pureFinish = pureCarryYds != null
         ? pureFinishOnLine({
@@ -807,9 +822,34 @@ export const evaluateAimLab = (
         withinCatastropheGuardrail: null,
         decisionReason: null,
       }
-    })
+    }
 
-    const rankedCandidates = rankRiskAwareAimCandidates(candidates)
+    // Two passes (30 Nov): every line gets a quick look (1 shot in AIM_SCREEN_KEEP_ONE_IN), then
+    // the full cloud goes only to the lines that could still be the pick: the quick look's best
+    // AIM_SCREEN_FULL_LINES and the line either side of each. The pick and its numbers always
+    // come from the full cloud. `environment.aimScreening === false` plays every line in full.
+    const screening = environment.aimScreening !== false && aimOffsetsYds.length > AIM_SCREEN_FULL_LINES + 2
+    let candidates: AimCandidateEvaluation[]
+    if (!screening) {
+      candidates = aimOffsetsYds.map((aimOffsetYds) => evaluateLine(aimOffsetYds))
+    } else {
+      const quick = aimOffsetsYds.map((aimOffsetYds) => evaluateLine(aimOffsetYds, AIM_SCREEN_KEEP_ONE_IN))
+      const keep = new Set<number>()
+      rankRiskAwareAimCandidates(quick).slice(0, AIM_SCREEN_FULL_LINES).forEach((ranked) => {
+        const index = quick.indexOf(ranked.candidate)
+        for (const near of [index - 1, index, index + 1]) if (near >= 0 && near < quick.length) keep.add(near)
+      })
+      // A club with no usable cloud ranks nothing: nothing to refine.
+      candidates = quick.map((line, index) => (keep.has(index) ? evaluateLine(line.aimOffsetYds) : { ...line, screenedOnly: true }))
+    }
+
+    const fullLines = candidates.filter((candidate) => !candidate.screenedOnly)
+    const rankedCandidates = [
+      ...rankRiskAwareAimCandidates(fullLines),
+      // Lines that only had the quick look follow, in their own order: shown, never the pick.
+      ...rankRiskAwareAimCandidates(candidates.filter((candidate) => candidate.screenedOnly))
+        .map((ranked) => ({ ...ranked, rank: ranked.rank + fullLines.length })),
+    ]
     rankedCandidates.forEach((ranked) => {
       ranked.candidate.decisionRank = ranked.rank
       ranked.candidate.withinCatastropheGuardrail = ranked.withinCatastropheGuardrail

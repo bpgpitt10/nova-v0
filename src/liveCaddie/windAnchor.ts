@@ -24,11 +24,21 @@ export type ShotWind = Readonly<{ key: string; wind: WindObservation | null; bas
 export type HoleWind = Readonly<{ holeKey: string; wind: WindObservation; readMs: number }>
 export type WindMemory = Readonly<{ shot: ShotWind | null; hole: HoleWind | null }>
 
+/**
+ * A READY read this shot's pick can use: true compass, or GSPro 4's arrow measured from the
+ * aim line ('shot-relative'). The shot-relative read was dropped from 2 Dec (#305) to 5 Dec:
+ * on GSPro 4 no wind reached any pick while following GSPro (Brian, Cape Kidnappers: "3 mph,
+ * Looper uses none"; Cape and Grey Wolf: read on 87 shots, used on 0).
+ */
 const usable = (wind: WindObservation | null | undefined): wind is WindObservation =>
-  wind != null && wind.status === 'READY' && wind.referenceFrame === 'compass'
+  wind != null && wind.status === 'READY'
+  && (wind.referenceFrame === 'compass' || wind.referenceFrame === 'shot-relative')
   && typeof wind.speedMph === 'number' && Number.isFinite(wind.speedMph)
   && typeof wind.directionDegrees === 'number' && Number.isFinite(wind.directionDegrees)
   && wind.convention != null
+
+/** Only a compass read can start the next shot on the hole: a shot-relative one follows this aim line. */
+const anchorable = (wind: WindObservation) => wind.referenceFrame === 'compass'
 
 /**
  * The wind this shot's pick should use, after the page sees a (possibly unchanged) read.
@@ -44,7 +54,7 @@ export const nextWindMemory = (
   let hole = memory.hole?.holeKey === holeKey && nowMs - memory.hole.readMs <= ANCHOR_MAX_AGE_MS ? memory.hole : null
   if (usable(fresh)) {
     const parsed = Date.parse(fresh.observedAt)
-    if (canAnchor && hole?.wind !== fresh) hole = { holeKey, wind: fresh, readMs: Number.isFinite(parsed) ? Math.min(parsed, nowMs) : nowMs }
+    if (canAnchor && anchorable(fresh) && hole?.wind !== fresh) hole = { holeKey, wind: fresh, readMs: Number.isFinite(parsed) ? Math.min(parsed, nowMs) : nowMs }
     const next = shot.wind === fresh && shot.basis === 'read' ? shot : { ...shot, wind: fresh, basis: 'read' as const }
     return next === memory.shot && hole === memory.hole ? memory : { shot: next, hole }
   }

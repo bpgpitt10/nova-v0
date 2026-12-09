@@ -37,6 +37,19 @@ const parseRescale = (value: unknown): QuickBagInput['rescale'] => {
     choice: v.choice,
     clubs: Array.isArray(v.clubs) ? v.clubs.filter((c): c is string => typeof c === 'string') : [],
     at: typeof v.at === 'string' ? v.at : new Date(0).toISOString(),
+    ...(v.before && typeof v.before === 'object'
+      ? { before: Object.fromEntries(Object.entries(v.before as Record<string, unknown>)
+          .filter(([, carry]) => carry === null || (typeof carry === 'number' && Number.isFinite(carry)))) as Record<string, number | null> }
+      : {}),
+    ...(Array.isArray(v.kept) ? { kept: v.kept.filter((c): c is string => typeof c === 'string') } : {}),
+    ...(Array.isArray(v.switched)
+      ? { switched: v.switched.flatMap((row) => {
+          const r = row as Record<string, unknown>
+          return typeof r?.club === 'string' && [r.fromYds, r.toYds, r.shots].every((n) => typeof n === 'number' && Number.isFinite(n))
+            ? [{ club: r.club, fromYds: r.fromYds as number, toYds: r.toYds as number, shots: r.shots as number }]
+            : []
+        }) }
+      : {}),
   }
 }
 
@@ -214,7 +227,10 @@ export const syncQuickBagToCloud = async (input: QuickBagInput): Promise<QuickBa
 
 /** Save the player's answers locally and to the account. */
 export const saveQuickBag = (input: Omit<QuickBagInput, 'version' | 'savedAt'>): QuickBagInput => {
-  const full: QuickBagInput = { ...input, version: 1, savedAt: new Date().toISOString() }
+  // The Quick Bag page doesn't know about the "adjust the rest of your bag?" answer: keep it, or saving
+  // the bag (the pop-up's own "edit the numbers yourself" link) wipes it and the question comes back.
+  const rescale = input.rescale !== undefined ? input.rescale : loadQuickBagInput()?.rescale ?? null
+  const full: QuickBagInput = { ...input, rescale, version: 1, savedAt: new Date().toISOString() }
   writeLocal(full)
   void syncQuickBagToCloud(full).then((result) => {
     if (result.status === 'failed') console.warn('[Quick Bag] cloud save failed; local copy kept', result.error)
@@ -229,7 +245,18 @@ export const saveQuickBag = (input: Omit<QuickBagInput, 'version' | 'savedAt'>):
 export const saveQuickBagRescale = (choice: 'adjust' | 'leave', clubs: readonly string[]): QuickBagInput | null => {
   const input = loadQuickBagInput()
   if (!input) return null
-  const full: QuickBagInput = { ...input, rescale: { choice, clubs: [...clubs], at: new Date().toISOString() }, savedAt: new Date().toISOString() }
+  const kept = input.rescale?.kept
+  const full: QuickBagInput = { ...input, rescale: { choice, clubs: [...clubs], at: new Date().toISOString(), ...(kept ? { kept } : {}) }, savedAt: new Date().toISOString() }
+  writeLocal(full)
+  void syncQuickBagToCloud(full).then((result) => {
+    if (result.status === 'failed') console.warn('[Quick Bag] cloud save failed; local copy kept', result.error)
+  })
+  return full
+}
+
+/** Save a whole new bag input (the bag question's answer, or putting it back), locally and to the account. */
+export const saveQuickBagInput = (input: QuickBagInput): QuickBagInput => {
+  const full: QuickBagInput = { ...input, savedAt: new Date().toISOString() }
   writeLocal(full)
   void syncQuickBagToCloud(full).then((result) => {
     if (result.status === 'failed') console.warn('[Quick Bag] cloud save failed; local copy kept', result.error)

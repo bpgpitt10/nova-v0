@@ -35,7 +35,7 @@ import PuttReadPreviewPage from './dev/PuttReadPreviewPage.tsx'
 import ChipLabPreviewPage from './dev/ChipLabPreviewPage.tsx'
 import BrowserGsproSetupGate from './components/BrowserGsproSetupGate.tsx'
 import LooperAuthGate from './components/LooperAuthGate.tsx'
-import BagRescalePrompt, { BagRescalePreview } from './components/BagRescalePrompt.tsx'
+import { BagRescalePreview } from './components/BagRescalePrompt.tsx'
 import GsproPlayerQuestion from './components/GsproPlayerQuestion.tsx'
 import { signOutLooper } from './cloud/supabaseClient.ts'
 import {
@@ -47,7 +47,7 @@ import { deactivateLocalUserScope } from './lib/localUserScope.ts'
 import { clearActiveSessionDraft, loadActiveSessionDraft } from './lib/sessions.ts'
 import { startLiveGsproCourseRoundArchiver } from './lib/liveGsproRoundArchive.ts'
 import { startLiveCaddieShotLineage } from './liveCaddie/shotLineageStore.ts'
-import { refreshGsproLinks, refreshLoadedCourses } from './courseLoading/courseLoads.ts'
+import { refreshGsproCourseNames, refreshGsproLinks, refreshLoadedCourses } from './courseLoading/courseLoads.ts'
 import { refreshGsproOnlyCourses } from './courseGeometry/gsproOnlyCourses.ts'
 import { startLiveCaddieRoundTeeValidator } from './liveCaddie/roundTeeValidator.ts'
 import {
@@ -160,6 +160,9 @@ function LiveGsproRoundArchiveBridge() {
     // GSPro → Looper course links made on the Load page ("DPC Pebble" is
     // Pebble Beach). A cached copy is used until this arrives.
     void refreshGsproLinks().catch(() => undefined)
+    // GSPro's own course names ("BondHeadNorth" is "The Club at Bond Head - North"), so a
+    // course whose folder key matches no loaded course still finds the map by its name.
+    void refreshGsproCourseNames().catch(() => undefined)
     // Courses loaded since this build (published at run time, not in the code).
     void refreshLoadedCourses().catch(() => undefined)
     // Every course installed in GSPro on this PC plays from its course file
@@ -443,8 +446,7 @@ function RootRouter() {
     <LooperAuthGate>
       <LiveGsproRoundArchiveBridge />
       <GsproPlayerQuestion />
-      {/* Never mid-round: the question waits until the player is off Live Caddie. */}
-      <BagRescalePrompt paused={showLiveCaddie || showDevPage || pathname === '/quick-bag'} />
+      {/* The starting-bag question lives on the Bag and Rounds pages now (BagQuestionCard), not here. */}
       {(showDevPage || showFaq) && !showLiveCaddie
         ? view
         : <BrowserGsproSetupGate>{normalContent}</BrowserGsproSetupGate>}

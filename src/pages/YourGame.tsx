@@ -1,5 +1,5 @@
-import { buildYourGame, FIRM_SHOTS, GIMME_CIRCLE_FT, SHOTS_PER_DOT, type LadderRung, type Segment } from '../lib/yourGame'
-import { useMemo } from 'react'
+import { buildYourGame, FIRM_SHOTS, GIMME_CIRCLE_FT, SHOTS_PER_DOT, type LadderRung, type Moment, type MomentBucket, type Segment, type StackColumn } from '../lib/yourGame'
+import { useMemo, useState } from 'react'
 import type { RoundSummary } from '../lib/roundHistory'
 import { describeRoundWindow, EARLY_READ_ROUNDS, roundsInWindow, type RoundWindow } from '../lib/roundWindow'
 
@@ -51,6 +51,189 @@ function Dots({ shots }: { shots: number }) {
   )
 }
 
+/** Height of the stacked chart's plot, px. */
+const STACK_HEIGHT = 240
+/** Room each part's name needs, px. */
+const STACK_ROW_PX = 22
+/** Width of the lines tying names to their parts, px. */
+const STACK_TIE_PX = 18
+
+/**
+ * Every area of the game as one slim column, split into its parts (Brian, 7 Dec: the spider idea
+ * as stacked bars). Each area is one shape, so the four compare at a glance; its parts are tints
+ * of one colour, named beside the bar, and only compare with each other. Below the line is
+ * strokes lost per round, above it strokes gained, on one scale for all four.
+ */
+function GameStack({ columns }: { columns: readonly StackColumn[] }) {
+  const down = (column: StackColumn) => column.slices.reduce((sum, s) => sum + Math.max(0, -s.perRound), 0)
+  const up = (column: StackColumn) => column.slices.reduce((sum, s) => sum + Math.max(0, s.perRound), 0)
+  const maxDown = Math.max(0.2, ...columns.map(down))
+  const maxUp = Math.max(0.2, ...columns.map(up))
+  const perStroke = STACK_HEIGHT / (maxDown + maxUp)
+  const zero = maxUp * perStroke
+  return (
+    <div className="yourgame-stack" role="group" aria-label="Strokes gained per round by area, split into parts">
+      {columns.map((column) => {
+        // The biggest part of each side is the strongest tint; smaller parts fade.
+        const gains = column.slices.filter((s) => s.perRound > 0)
+        const losses = column.slices.filter((s) => s.perRound <= 0)
+        const tintOf = new Map<string, number>()
+        for (const side of [losses, gains]) {
+          [...side].sort((x, y) => Math.abs(y.perRound) - Math.abs(x.perRound))
+            .forEach((s, rank) => tintOf.set(s.label, Math.max(0.24, 0.6 - rank * 0.12)))
+        }
+        const kind = (s: StackColumn['slices'][number]) => (s.label === 'Length vs tour' ? 'is-given' : s.perRound > 0 ? 'is-gain-part' : 'is-loss-part')
+        // Where each part sits: gains stack up from the zero line, losses down from it.
+        const placed: { slice: StackColumn['slices'][number]; top: number; height: number }[] = []
+        let cursor = zero - gains.reduce((sum, s) => sum + s.perRound, 0) * perStroke
+        for (const s of gains) { const height = s.perRound * perStroke; placed.push({ slice: s, top: cursor, height }); cursor += height }
+        cursor = zero
+        for (const s of losses) { const height = -s.perRound * perStroke; placed.push({ slice: s, top: cursor, height }); cursor += height }
+        // Each name sits level with its part; where parts are thin the names spread out and a line ties them back.
+        const labelY = placed.map((p) => p.top + p.height / 2)
+        for (let i = 1; i < labelY.length; i += 1) labelY[i] = Math.max(labelY[i], labelY[i - 1] + STACK_ROW_PX)
+        const floor = Math.max(STACK_HEIGHT, labelY.length * STACK_ROW_PX) - STACK_ROW_PX / 2
+        if (labelY.length && labelY[labelY.length - 1] > floor) {
+          labelY[labelY.length - 1] = floor
+          for (let i = labelY.length - 2; i >= 0; i -= 1) labelY[i] = Math.min(labelY[i], labelY[i + 1] - STACK_ROW_PX)
+        }
+        const height = Math.max(STACK_HEIGHT, (labelY[labelY.length - 1] ?? 0) + STACK_ROW_PX / 2)
+        const head = (
+          <>
+            <span>{column.label}</span>
+            <strong className={tone(column.total)}>{column.total == null ? '–' : signed(column.total)}</strong>
+          </>
+        )
+        return (
+          <div className="yourgame-stack-col" key={column.id}>
+            {column.href
+              ? <a className="yourgame-stack-head" href={column.href}>{head}</a>
+              : <div className="yourgame-stack-head">{head}</div>}
+            <div className="yourgame-stack-body" style={{ height: `${height}px` }}>
+              <span className="yourgame-stack-zero" style={{ top: `${zero}px` }} />
+              {placed.map((p) => (
+                <span
+                  aria-hidden="true"
+                  className={`yourgame-stack-part ${kind(p.slice)}`}
+                  key={p.slice.label}
+                  style={{ top: `${p.top}px`, height: `${Math.max(1, p.height - 1)}px`, opacity: tintOf.get(p.slice.label) }}
+                  title={`${p.slice.label}: ${signed(p.slice.perRound)} a round, ${p.slice.shots} shots`}
+                />
+              ))}
+              <svg aria-hidden="true" className="yourgame-stack-ties" height={height} width={STACK_TIE_PX}>
+                {placed.map((p, i) => (
+                  <line key={p.slice.label} x1={0} x2={STACK_TIE_PX} y1={p.top + p.height / 2} y2={labelY[i]} />
+                ))}
+              </svg>
+              <ul className="yourgame-stack-key">
+                {placed.map((p, i) => (
+                  <li key={p.slice.label} style={{ top: `${labelY[i]}px` }}>
+                    <i className={kind(p.slice)} style={{ opacity: Math.min(1, (tintOf.get(p.slice.label) ?? 0.5) + 0.25) }} />
+                    <span>{p.slice.label}</span>
+                    <span className={`yourgame-stack-num ${p.slice.label === 'Length vs tour' ? '' : tone(p.slice.perRound)}`}>{signed(p.slice.perRound, 1)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Shots per area on show; "Show more" opens each area to five. */
+const MOMENTS_SHOWN = 3
+
+const LIE_WORDS: Record<string, string> = { rough: 'rough', 'deep-rough': 'deep rough', sand: 'sand', fringe: 'fringe' }
+
+const AREA_WORDS: Record<string, string> = { 'off-the-tee': 'Tee', approach: 'Approach', 'around-green': 'Around green', putting: 'Putting' }
+
+/**
+ * The shot in a line. The club is named only when the player locked it in beside Live Caddie:
+ * otherwise it is GSPro's guess from the bag mapping, which most players never set (Brian, 7 Dec),
+ * so the shot goes by its number on the hole.
+ */
+const momentLine = ({ shot }: Moment) => {
+  const feet = (yards: number) => `${Math.max(1, Math.round(yards * 3))} ft`
+  const who = shot.clubSource === 'armed' && shot.club ? shot.club : `Shot ${shot.number}`
+  if (shot.isPutt) {
+    const from = shot.startYds != null ? `${feet(shot.startYds)} putt` : 'putt'
+    return `${who} · ${from}, ${shot.holed ? 'holed' : `left ${feet(shot.endYds)}`}`
+  }
+  const lie = LIE_WORDS[shot.startLie] ? ` in ${LIE_WORDS[shot.startLie]}` : ''
+  const result = shot.penalty === 're-hit' ? 'out of bounds'
+    : shot.penalty === 'drop' ? 'penalty drop'
+      : shot.holed ? 'holed'
+        : shot.endLie === 'green' ? `to ${feet(shot.endYds)}`
+          : `${Math.round(shot.endYds)} yd left${LIE_WORDS[shot.endLie] ? ` in ${LIE_WORDS[shot.endLie]}` : ''}`
+  if (shot.category === 'off-the-tee') {
+    // How far it went, when GSPro's positions are there to measure it.
+    const yards = shot.start && shot.end && !shot.penalty ? Math.round(Math.hypot(shot.end.x - shot.start.x, shot.end.z - shot.start.z) * 1.0936133) : null
+    const where = shot.penalty ? result : shot.endLie === 'fairway' ? 'fairway' : LIE_WORDS[shot.endLie] ?? null
+    return `${who} · ${yards != null ? `${yards} yd` : 'tee shot'}${where ? `, ${where}` : ''}${shot.penalty ? '' : `, ${Math.round(shot.endYds)} yd left`}`
+  }
+  return `${who} · ${shot.startYds != null ? `from ${Math.round(shot.startYds)} yd${lie}` : 'shot'}, ${result}`
+}
+
+const momentDay = (playedAt: string | null) => {
+  if (!playedAt) return ''
+  const date = new Date(playedAt)
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+/** Hero shots or Carnage, by area: one label on the left for the area's few shots. Each row opens its round. */
+function Moments({ title, kind, buckets, all }: { title: string; kind: 'is-hero' | 'is-carnage'; buckets: readonly MomentBucket[]; all: boolean }) {
+  const filled = buckets.filter((bucket) => bucket.moments.length > 0)
+  return (
+    <div className="yourgame-moments-col">
+      <h2 className={kind}>
+        <svg aria-hidden="true" className="yourgame-moment-icon" fill="none" height="18" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.7" viewBox="0 0 24 24" width="18">
+          {kind === 'is-hero'
+            ? <path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z" />
+            : <path d="M13.5 2.5L5 13.5h6l-1.5 8L19 10.5h-6z" />}
+        </svg>
+        <span>{title}</span>
+      </h2>
+      {filled.length === 0 ? <p className="rounds-muted">None yet in these rounds.</p> : filled.map((bucket) => (
+        <div className="yourgame-moment-area" key={bucket.category}>
+          <span className="yourgame-moment-tag">{AREA_WORDS[bucket.category]}</span>
+          <ol>
+            {(all ? bucket.moments : bucket.moments.slice(0, MOMENTS_SHOWN)).map((moment) => (
+              <li key={`${moment.roundId}-${moment.shot.holeNumber}-${moment.shot.number}`}>
+                <a href={`/rounds/${moment.roundId}?hole=${moment.shot.holeNumber}`}>
+                  <strong className={tone(moment.shot.sg)}>{signed(moment.shot.sg as number)}</strong>
+                  <span>
+                    <span>{momentLine(moment)}</span>
+                    <span className="rounds-muted" title={momentDay(moment.playedAt)}>{moment.courseName} · hole {moment.shot.holeNumber}</span>
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** Both lists side by side; one "Show more" opens every area in both, so the columns stay level. */
+function MomentsSection({ heroes, carnage }: { heroes: readonly MomentBucket[]; carnage: readonly MomentBucket[] }) {
+  const [all, setAll] = useState(false)
+  const more = [...heroes, ...carnage].some((bucket) => bucket.moments.length > MOMENTS_SHOWN)
+  return (
+    <section className="rounds-section yourgame-moments" aria-label="Best and worst shots by area">
+      <Moments all={all} buckets={heroes} kind="is-hero" title="Hero shots" />
+      <Moments all={all} buckets={carnage} kind="is-carnage" title="Carnage" />
+      {more ? (
+        <button className="round-window-all yourgame-moments-more" onClick={() => setAll((value) => !value)} type="button">
+          {all ? 'Show fewer' : 'Show more'}
+        </button>
+      ) : null}
+    </section>
+  )
+}
+
 function SegmentCell({ segment }: { segment: Segment }) {
   return (
     <div className="yourgame-leak">
@@ -97,19 +280,23 @@ export function YourGame({ rounds, roundWindow, onRoundWindow }: {
       <header className="yourgame-header">
         <div className="yourgame-intro">
           <span className="rounds-eyebrow">Your game</span>
-          <h1 className="rounds-display-title">Where you lose strokes</h1>
-          <p className="rounds-muted">
-            Strokes gained against the tour benchmark, per round. Each part of your game is weighted by how often it
-            comes up, so a small leak you face five times a round outranks a big one you face once a month.
-          </p>
+          <div className="putting-title">
+            <h1 className="rounds-display-title">Where you lose strokes</h1>
+            <details className="putting-info">
+              <summary aria-label="Why the tour benchmark"><span aria-hidden="true">i</span></summary>
+              <div>
+                <p><b>Why the tour.</b> Every number here is strokes gained against the PGA Tour average: how many strokes a tour player takes to hole out from the same spot, compared with what you took.</p>
+                <p><b>Why not your handicap.</b> The tour is the only level with reliable, shot-by-shot numbers from every distance and lie. There is nothing as solid and widely usable for a 5, a 15 or a 25 handicap, so a handicap benchmark would be a guess.</p>
+                <p><b>How to read it.</b> Nearly everyone is minus against the tour, so the total matters less than the shape: the tallest bar is where your strokes go, and its biggest part is where to start.</p>
+              </div>
+            </details>
+          </div>
+          <p className="rounds-muted">Strokes per round against the tour: lost below the line, gained above.</p>
         </div>
         <div className="yourgame-data">
           <span className="rounds-label">Data behind this page</span>
           <strong>{game.holes} holes</strong>
           <div className="rounds-progress" aria-hidden="true"><div style={{ width: `${progress}%` }} /></div>
-          <span className="rounds-muted">
-            {game.courses.length ? `${game.courses.join(', ')}. ` : ''}Test sessions left out. Firm calls start around 5 rounds.
-          </span>
           <span className="rounds-muted">
             From {describeRoundWindow(roundWindow, inWindow.length)}.
             {thinWindow ? (
@@ -126,34 +313,7 @@ export function YourGame({ rounds, roundWindow, onRoundWindow }: {
       ) : (
         <>
           <section className="rounds-catstrip yourgame-catstrip">
-            <div className="rounds-catstrip-row" role="group" aria-label="Strokes gained per round by category">
-              {game.categories.map((category) => {
-                const width = category.perRound == null ? 0 : (Math.min(Math.abs(category.perRound), 3) / 3) * 100
-                const inner = (
-                  <>
-                    <span className="rounds-catcell-top">
-                      <span>{category.label}</span>
-                      <strong className={tone(category.perRound)}>{category.perRound == null ? '–' : signed(category.perRound)}</strong>
-                    </span>
-                    <span className="rounds-diverge" aria-hidden="true">
-                      <span className="rounds-diverge-half is-left">
-                        {category.perRound != null && category.perRound < 0 ? <span className="is-loss-bar" style={{ width: `${width}%` }} /> : null}
-                      </span>
-                      <span className="rounds-diverge-axis" />
-                      <span className="rounds-diverge-half">
-                        {category.perRound != null && category.perRound > 0 ? <span className="is-gain-bar" style={{ width: `${width}%` }} /> : null}
-                      </span>
-                    </span>
-                  </>
-                )
-                return category.href
-                  ? <a className="rounds-catcell yourgame-catcell" href={category.href} key={category.id}>{inner}</a>
-                  : <div className="rounds-catcell yourgame-catcell is-static" key={category.id}>{inner}</div>
-              })}
-            </div>
-            <p className="rounds-catstrip-foot rounds-muted">
-              Strokes gained per round against the tour. Putting counts the putts you stroked yourself; gimmes are left out.
-            </p>
+            <GameStack columns={game.stack} />
           </section>
 
           <section className="rounds-section">
@@ -308,6 +468,10 @@ export function YourGame({ rounds, roundWindow, onRoundWindow }: {
               </p>
             </section>
           </div>
+
+          {[...game.heroes, ...game.carnage].some((bucket) => bucket.moments.length > 0) ? (
+            <MomentsSection carnage={game.carnage} heroes={game.heroes} />
+          ) : null}
 
           <section className="yourgame-how rounds-muted">
             <strong>How this is worked out.</strong> Every number is strokes gained against the PGA Tour baseline. A leak is

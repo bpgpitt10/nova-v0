@@ -203,10 +203,16 @@ def cmd_dem(args: argparse.Namespace) -> int:
     return 0
 
 
-# 1 m LiDAR published as tiled COGs (DTM + DSM): NRCan HRDEM (Canada), LINZ (New Zealand).
+# 1 m LiDAR published in blocks (DTM + DSM): NRCan HRDEM (Canada), LINZ (New
+# Zealand), the Environment Agency (England; a coverage service, downloaded per block).
 TILED_1M = {
     'nrcan-hrdem': ('hrdem', 'NRCan HRDEM', 'Open Government Licence - Canada'),
     'linz-1m': ('linz', 'LINZ 1 m LiDAR', 'CC BY 4.0, Toitū Te Whenua Land Information New Zealand'),
+    'ea-1m': ('england', 'Environment Agency 1 m LiDAR composite',
+              'Open Government Licence v3.0, (c) Environment Agency copyright and/or database right'),
+    'ign-1m': ('france', 'IGN 1 m terrain', 'Etalab Open Licence 2.0, IGN'),
+    'srsp-1m': ('scotland', 'Scottish Public Sector LiDAR',
+                'Open Government Licence v3.0, Crown copyright Scottish Government'),
 }
 
 
@@ -223,11 +229,24 @@ def _hrdem_grid(source: dict, kind: str, crs: str, minx: float, maxy: float, wid
     found, _, _ = _tiled(source)
     hrefs = [i[kind] for i in found.get('items') or [] if i.get(kind)]
     transform = Affine(1.0, 0.0, float(minx), 0.0, -1.0, float(maxy))
-    return nrcan_hrdem.read_to_grid(hrefs, crs, transform, width, height), transform, hrefs
+    paths = hrefs
+    if source.get('demProvider') == 'ea-1m':
+        # A coverage service streams each block fresh: read local copies.
+        import england_lidar  # noqa: E402
+        paths = [england_lidar.local_copy(h) for h in hrefs]
+    elif source.get('demProvider') == 'ign-1m':
+        import france_ign  # noqa: E402
+        paths = [france_ign.local_copy(h) for h in hrefs]
+    valid_range = None
+    if source.get('demProvider') == 'srsp-1m':
+        # Several surveys, newest first; drop any fill values before they're blended.
+        import scotland_lidar  # noqa: E402
+        valid_range = scotland_lidar.VALID_RANGE
+    return nrcan_hrdem.read_to_grid(paths, crs, transform, width, height, valid_range=valid_range), transform, hrefs
 
 
 def _dem_from_hrdem(args, source: dict, crs: str, minx: float, maxy: float, width: int, height: int) -> int:
-    """Canada / New Zealand: the bare-earth 1 m DEM from the tiled LiDAR DTM (find stage chose it)."""
+    """Canada / New Zealand / England: the bare-earth 1 m DEM from the tiled LiDAR DTM (find stage chose it)."""
     import numpy as np
     from grid_io import save_grid
 

@@ -1,4 +1,5 @@
 import { CHIP_LABEL, CHIP_NOTE, WEDGE_NOTE, chipClubHint, chipLieRead, defaultChip, familyOf, type ChipOption, type ChipType, type LandingSurface, type WedgeType } from '../liveCaddie/chipOptions'
+import { useState } from 'react'
 import './ChipOptionsCard.css'
 
 /**
@@ -80,6 +81,8 @@ export default function ChipOptionsCard({
 }: Props) {
   // Four flights from 40 yd to the shortest full club, in place of the four chips (23 Nov).
   const wedge = options.length > 0 && familyOf(options[0].type) === 'wedge'
+  // The model's ball data, folded to one line; the info button opens the rest (Brian, 2 Dec: nobody reads it all).
+  const [ballInfoOpen, setBallInfoOpen] = useState(false)
   const word = wedge ? 'shot' : 'chip'
   const windFt = wedge ? windAimLeftFt ?? 0 : 0
   const riseText = riseFt == null ? null
@@ -119,13 +122,12 @@ export default function ChipOptionsCard({
   // under the number says why. Same name and colour either way (Brian, 23 Nov).
   const swingDiffers = !wedge && current != null && (current.swingLikeYds != null || heightCounts)
   const playsDelta = current && wedge ? playsFor(current) - current.flight.carryYds : 0
-  const comfortable = options.filter((o) => (o.verdict === 'fine' && !o.rarelyHit) || o.verdict === 'good').length >= 2
   // Which flights are the player's own (from their rounds) and which are still GSPro's test shots.
   const own = options.filter((o) => o.ownFlight)
   const listNames = (names: string[]) => (names.length <= 1 ? names.join('')
     : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`)
   const sourceNote = own.length === 0
-    ? wedge ? 'New: flights and run are modeled from GSPro test shots, not your own swings yet.' : ''
+    ? 'From GSPro test shots, not your own swings yet.'
     : `${listNames(own.map((o) => CHIP_LABEL[o.type]))} ${own.length === 1 ? 'uses' : 'use'} your own launch and spin, from your rounds.`
       + (own.length < options.length ? ' The rest are GSPro test shots.' : '')
   const lieOnly = current ? chipLieRead(current, distanceYds, lieLeftRightDeg, lieUpDownDeg) : null
@@ -206,10 +208,6 @@ export default function ChipOptionsCard({
         </div>
         {/* One line, and only what the rows, the tags, the big number and the table don't already say. */}
         {onlyLine ? <p className="chip-options__reason">{onlyLine}</p> : null}
-        <p className="chip-options__note">
-          {comfortable ? 'More than one lands on the green: pick the one you’re most comfortable with.' : ''}
-          {sourceNote ? `${comfortable ? ' ' : ''}${sourceNote}` : ''}
-        </p>
       </section>
 
       {onAim && current ? (
@@ -307,24 +305,33 @@ export default function ChipOptionsCard({
             <ul className="chip-conditions__notes">{pinNotes.map((note) => <li key={note}>{note}</li>)}</ul>
           </div>
         ) : null}
-        {/* The model's assumption, not a measurement: faded, and said so. */}
+        {/* The model's assumption, not a measurement: faded, and said so. One line; the info button opens the rest. */}
         <div className="chip-conditions__row is-modeled">
-          <span>Modeled ball data</span>
-          <b>{current ? `${Math.round(current.launchDeg + (lie?.launchDeltaDeg ?? 0))}° launch` : '—'}</b>
-          <em>{current ? `${Math.round(current.swingFlight.ballSpeedMph)} mph · ${Math.round(current.swingFlight.spinRpm / 50) * 50} rpm` : '—'}</em>
-          {/* Only when mapped trees are within a few yards of this flight: one quiet line. */}
+          <span className="chip-conditions__ball-label">
+            Ball data
+            <button
+              type="button"
+              className="chip-conditions__info"
+              aria-expanded={ballInfoOpen}
+              aria-label={ballInfoOpen ? 'Hide more about the ball data' : 'More about the ball data'}
+              onClick={() => setBallInfoOpen((open) => !open)}
+            >i</button>
+          </span>
+          <b>{current ? `${Math.round(current.swingFlight.ballSpeedMph)} mph · ${Math.round(current.swingFlight.spinRpm / 50) * 50} rpm · ${Math.round(current.launchDeg + (lie?.launchDeltaDeg ?? 0))}°` : '—'}</b>
+          {/* Only when mapped trees are within a few yards of this flight: one quiet line, always shown. */}
           {current?.treesClose && current.verdict !== 'avoid' ? (
             <em>Trees close on {current.treesClose === 'both' ? 'both sides' : `the ${current.treesClose}`} of this line.</em>
           ) : null}
-          {/* In the same faded text: what the flight is, and why it is or isn't the shot here. */}
-          {wedge && current ? (
-            <em>{WEDGE_NOTE[current.type as WedgeType].what} · usually {WEDGE_NOTE[current.type as WedgeType].usually}</em>
-          ) : null}
-          {!wedge && current ? (
-            <em>{CHIP_NOTE[current.type as keyof typeof CHIP_NOTE]} · usually a {chipClubHint(current.launchDeg + (lie?.launchDeltaDeg ?? 0))}</em>
-          ) : null}
-          {current && current.reason && (current.verdict === 'not-needed' || current.verdict === 'short' || current.verdict === 'good') ? (
-            <em>{current.reason}</em>
+          {ballInfoOpen && current ? (
+            <>
+              <em>{wedge
+                ? `${WEDGE_NOTE[current.type as WedgeType].what} · usually ${WEDGE_NOTE[current.type as WedgeType].usually}`
+                : `${CHIP_NOTE[current.type as keyof typeof CHIP_NOTE]} · usually a ${chipClubHint(current.launchDeg + (lie?.launchDeltaDeg ?? 0))}`}</em>
+              {current.reason && (current.verdict === 'not-needed' || current.verdict === 'short' || current.verdict === 'good') ? (
+                <em>{current.reason}</em>
+              ) : null}
+              <em>{sourceNote}</em>
+            </>
           ) : null}
         </div>
       </aside>

@@ -152,7 +152,9 @@ export function tacticalKindNear(hole: CourseHoleGeometry, point: CoursePointYds
 // area, not trees, so rings over half the hole's box are left out here.
 const MAX_TREE_RING_SHARE = 0.5
 const quantizedWoods = new WeakMap<CourseHoleGeometry, Map<number, boolean>>()
-const treeRings = new WeakMap<CourseHoleGeometry, (readonly (readonly CoursePointYds[])[])[]>()
+const quantizedCanopy = new WeakMap<CourseHoleGeometry, Map<number, number>>()
+type TreeLayer = Readonly<{ rings: (readonly (readonly CoursePointYds[])[]); canopyYds: number | null }>
+const treeRings = new WeakMap<CourseHoleGeometry, TreeLayer[]>()
 
 const ringArea = (ring: readonly CoursePointYds[]) => {
   let twice = 0
@@ -171,8 +173,11 @@ const usableTreeRings = (hole: CourseHoleGeometry) => {
   const boxArea = b ? Math.max(1, (b.maxX - b.minX) * (b.maxY - b.minY)) : Infinity
   found = (hole.contextLayers ?? [])
     .filter((layer) => layer.kind === 'woods' || layer.kind === 'scrub')
-    .map((layer) => layer.polygons.filter((ring) => ringArea(ring) <= MAX_TREE_RING_SHARE * boxArea))
-    .filter((rings) => rings.length > 0)
+    .map((layer): TreeLayer => ({
+      rings: layer.polygons.filter((ring) => ringArea(ring) <= MAX_TREE_RING_SHARE * boxArea),
+      canopyYds: typeof layer.canopyYds === 'number' && layer.canopyYds > 0 ? layer.canopyYds : null,
+    }))
+    .filter((layer) => layer.rings.length > 0)
   treeRings.set(hole, found)
   return found
 }
@@ -194,7 +199,37 @@ export function woodsNear(hole: CourseHoleGeometry, point: CoursePointYds): bool
   // of fairway inside one), so it doesn't count there.
   const surface = classifyPoint(hole, [qx, qy]).kind
   const inside = surface !== 'fairway' && surface !== 'green' && surface !== 'tee'
-    && layers.some((rings) => insideContextLayer(rings, [qx, qy]))
+    && layers.some((layer) => insideContextLayer(layer.rings, [qx, qy]))
   cache.set(key, inside)
   return inside
+}
+
+/**
+ * How tall the trees are at a point, in yards, at 1-yd resolution: 0 when there are none (or the
+ * point is on mapped short grass, as woodsNear), the LiDAR canopy height where the package has it,
+ * and Infinity for trees of unknown height (the caddie then assumes tall trees, as before).
+ * Brian, 5 Dec: Cape Kidnappers' 4 m coastal scrub was flown into as if it were 80 ft pines.
+ */
+export function canopyNear(hole: CourseHoleGeometry, point: CoursePointYds): number {
+  const layers = usableTreeRings(hole)
+  if (!layers.length) return 0
+  let cache = quantizedCanopy.get(hole)
+  if (!cache) {
+    cache = new Map()
+    quantizedCanopy.set(hole, cache)
+  }
+  const qx = Math.round(point[0]), qy = Math.round(point[1])
+  const key = (qx + 4096) * 8192 + (qy + 4096)
+  const hit = cache.get(key)
+  if (hit !== undefined) return hit
+  let tallest = 0
+  if (woodsNear(hole, [qx, qy])) {
+    for (const layer of layers) {
+      if (!insideContextLayer(layer.rings, [qx, qy])) continue
+      tallest = Math.max(tallest, layer.canopyYds ?? Infinity)
+      if (tallest === Infinity) break
+    }
+  }
+  cache.set(key, tallest)
+  return tallest
 }

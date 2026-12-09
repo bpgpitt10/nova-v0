@@ -247,6 +247,19 @@ def osm_woods(osm: dict) -> list:
     return rings
 
 
+YDS_PER_M = 1.0936133
+
+
+def canopy_height_yds(props) -> float | None:
+    """A woods outline's canopy height in yards (from build_trees' height_m), or None."""
+    h = (props or {}).get('height_m')
+    try:
+        h = float(h)
+    except (TypeError, ValueError):
+        return None
+    return round(h * YDS_PER_M, 1) if h > 0 else None
+
+
 def ring_area(ring: list) -> float:
     return sum(ring[i - 1][0] * ring[i][1] - ring[i][0] * ring[i - 1][1] for i in range(len(ring))) / 2
 
@@ -298,8 +311,33 @@ def dem_source(dem_h: dict) -> tuple[str, float, str]:
     return ('global-dem' if res >= COARSE_DEM_METERS else 'lidar-dem'), res, dataset
 
 
-def build_terrain(frame, view: dict, dem_h: dict, dem: np.ndarray, spacing: float, min_coverage: float = 0.95) -> dict:
+def sample_dem(dem: np.ndarray, rows: np.ndarray, cols: np.ndarray) -> np.ndarray:
+    """Bilinear heights at fractional (row, col) positions, leaving cells with
+    no height (sea, survey gaps) out of the blend instead of mixing them in.
+
+    The old sampler filled gaps with -1e4 and dropped results below -1e3, so a
+    point within 10% of a gap blended a -10,000 m neighbour in: -3,000 ft
+    spikes along Birkdale's and Lytham's shoreline (England 1 m dry run, 3
+    Dec). Where every neighbour has a height the result is exactly as before;
+    where some don't, the real neighbours are reweighted, and where less than
+    half the weight is real ground the cell stays empty."""
     from scipy.ndimage import map_coordinates
+
+    valid = np.isfinite(dem)
+    num = map_coordinates(np.where(valid, dem, 0.0), [rows, cols], order=1, mode='constant', cval=0.0)
+    if valid.all():
+        weight = map_coordinates(np.ones(dem.shape), [rows, cols], order=1, mode='constant', cval=0.0)
+    else:
+        weight = map_coordinates(valid.astype('float64'), [rows, cols], order=1, mode='constant', cval=0.0)
+    out = np.full(num.shape, np.nan)
+    whole = weight > 1 - 1e-9
+    out[whole] = num[whole]
+    part = ~whole & (weight >= 0.5)
+    out[part] = num[part] / weight[part]
+    return out
+
+
+def build_terrain(frame, view: dict, dem_h: dict, dem: np.ndarray, spacing: float, min_coverage: float = 0.95) -> dict:
     min_x = math.floor(view['minX'] / spacing) * spacing
     min_y = math.floor(view['minY'] / spacing) * spacing
     max_x = math.ceil(view['maxX'] / spacing) * spacing
@@ -313,8 +351,7 @@ def build_terrain(frame, view: dict, dem_h: dict, dem: np.ndarray, spacing: floa
     px = dem_h['pixelSize']
     cols = (en[:, 0] - dem_h['originX']) / px - 0.5
     rows = (dem_h['originY'] - en[:, 1]) / px - 0.5
-    z = map_coordinates(np.nan_to_num(dem, nan=-1e4), [rows, cols], order=1, mode='constant', cval=-1e4)
-    z = np.where(z < -1e3, np.nan, z).reshape(xx.shape) * FT
+    z = sample_dem(dem, rows, cols).reshape(xx.shape) * FT
     valid = np.isfinite(z)
     if valid.mean() < min_coverage:
         raise RuntimeError(f'DEM coverage {valid.mean():.1%} < {min_coverage:.0%}')
@@ -352,15 +389,19 @@ def main() -> int:
     # LiDAR tree canopy when the course model has a point cloud (or NRCan
     # DSM); otherwise the map's own woods (USGS bare earth only: Pinehurst).
     lidar_trees = (md / 'woods.geojson').exists()
+    woods_heights: list = []
     if lidar_trees:
         for f in json.loads((md / 'woods.geojson').read_text())['features']:
             g = f['geometry']
+            height_yds = canopy_height_yds(f.get('properties'))
             polys = [g['coordinates']] if g['type'] == 'Polygon' else g['coordinates']
             for poly in polys:
                 woods_rings.append(([(lat, lon) for lon, lat in poly[0]],
                                     [[(lat, lon) for lon, lat in hole] for hole in poly[1:]]))
+                woods_heights.append(height_yds)
     else:
         woods_rings = osm_woods(osm)
+        woods_heights = [None] * len(woods_rings)
 
     out = json.loads(json.dumps(pkg))
     report = {}
@@ -370,9 +411,21 @@ def main() -> int:
         box = (v['minX'] - MARGIN_YDS, v['minY'] - MARGIN_YDS, v['maxX'] + MARGIN_YDS, v['maxY'] + MARGIN_YDS)
         ctx = dict(hole.get('context') or {})
         ctx.pop('landcover-woods', None)
-        wood_polys = [c for c in (clip_to_box(r, box) for r in (localize_polygon(frame, outer, holes, eps=1.5)
-                      for outer, holes in woods_rings) if in_box(r, box)) if ring_ok(c)]
+        wood_polys, wood_heights = [], []
+        for (outer, holes), height_yds in zip(woods_rings, woods_heights):
+            r = localize_polygon(frame, outer, holes, eps=1.5)
+            if not in_box(r, box):
+                continue
+            c = clip_to_box(r, box)
+            if ring_ok(c):
+                wood_polys.append(c)
+                wood_heights.append(height_yds)
         ctx['woods'] = wood_polys
+        # One canopy height per woods ring (yards, null when unknown); older sites ignore it.
+        if any(h is not None for h in wood_heights):
+            ctx['woods-heights'] = wood_heights
+        else:
+            ctx.pop('woods-heights', None)
         hole['context'] = ctx
         surfaces = dict(hole.get('surfaces') or {})
         before = {k: len(surfaces.get(k, [])) for k in ('bunker', 'water')}

@@ -186,6 +186,32 @@ export const parseSurfaces = (
   })
 }
 
+/** Woods rings grouped by canopy height (whole yards); rings with no height keep the old tall-tree default. */
+const woodsLayersByHeight = (
+  id: string,
+  rings: readonly unknown[],
+  heights: readonly unknown[],
+  provenance: CourseContextLayer['provenance'],
+): CourseContextLayer[] => {
+  const byHeight = new Map<number | null, CoursePolygonYds[]>()
+  rings.forEach((ring, index) => {
+    const polygon = parsePolygon(ring)
+    if (!polygon) return
+    const raw = heights[index]
+    const yds = typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.max(1, Math.round(raw)) : null
+    const list = byHeight.get(yds) ?? []
+    list.push(polygon)
+    byHeight.set(yds, list)
+  })
+  return [...byHeight.entries()].map(([yds, polygons]) => ({
+    id: yds == null ? id : `${id}-c${yds}`,
+    kind: 'woods' as const,
+    polygons,
+    provenance,
+    ...(yds == null ? {} : { canopyYds: yds }),
+  }))
+}
+
 export const parseContextLayers = (
   courseId: CourseId,
   holeNumber: number,
@@ -193,22 +219,24 @@ export const parseContextLayers = (
 ): CourseContextLayer[] => {
   const raw = parseRecord(value)
   return CONTEXT_KINDS.flatMap((kind): CourseContextLayer[] => {
+    const id = `${courseId}-h${String(holeNumber).padStart(2, '0')}-${kind}`
+    const isWorldCover = kind.startsWith('landcover-')
+    const provenance = {
+      source: isWorldCover ? 'other' as const : 'osm' as const,
+      sourceFeature: isWorldCover ? `ESA WorldCover 2021 ${kind.replace('landcover-', '')}` : `cached OSM ${kind} context`,
+      confidence: isWorldCover ? 'medium' as const : 'high' as const,
+      note: isWorldCover
+        ? '10 m WorldCover context used only where explicit OSM golf/context geometry is absent; not promoted to a tactical surface.'
+        : 'Compiled from the cached OSM golf=hole route package.',
+    }
+    // LiDAR woods with a canopy height per ring (packages from 5 Dec): one layer per height.
+    const heights = kind === 'woods' ? raw['woods-heights'] : undefined
+    if (Array.isArray(heights) && Array.isArray(raw[kind]) && heights.length === (raw[kind] as unknown[]).length) {
+      return woodsLayersByHeight(id, raw[kind] as unknown[], heights, provenance)
+    }
     const polygons = parsePolygons(raw[kind])
     if (!polygons.length) return []
-    const isWorldCover = kind.startsWith('landcover-')
-    return [{
-      id: `${courseId}-h${String(holeNumber).padStart(2, '0')}-${kind}`,
-      kind,
-      polygons,
-      provenance: {
-        source: isWorldCover ? 'other' : 'osm',
-        sourceFeature: isWorldCover ? `ESA WorldCover 2021 ${kind.replace('landcover-', '')}` : `cached OSM ${kind} context`,
-        confidence: isWorldCover ? 'medium' : 'high',
-        note: isWorldCover
-          ? '10 m WorldCover context used only where explicit OSM golf/context geometry is absent; not promoted to a tactical surface.'
-          : 'Compiled from the cached OSM golf=hole route package.',
-      },
-    }]
+    return [{ id, kind, polygons, provenance }]
   })
 }
 
@@ -359,8 +387,10 @@ const fetchEnrichedPackage = async (courseId: CourseId, url: string): Promise<Ra
     const response = await fetch(url.replace(/course-v1\.json$/, 'course-v1-lidar.json'), { cache: 'no-cache' })
     if (!response.ok) return null
     const payload = await response.json() as RawPackage
-    return payload.schemaVersion === 'looper-static-course-package-v1' && payload.courseId === courseId
-      ? payload : null
+    if (payload.schemaVersion !== 'looper-static-course-package-v1' || payload.courseId !== courseId) return null
+    // A height map flattened by the old loader cap: the base package instead (terrainSanity.ts).
+    const { packageTerrainLooksFlat } = await import('./terrainSanity')
+    return await packageTerrainLooksFlat(payload) ? null : payload
   } catch {
     return null
   }
