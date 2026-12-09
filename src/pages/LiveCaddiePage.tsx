@@ -2839,6 +2839,31 @@ export default function LiveCaddiePage() {
     H: holeNumber,
   })
 
+  // Players and whose turn: on the shot card and on the putt card alike (Brian, 9 Dec: the putt card
+  // showed his putt while Miranda was up in the sand).
+  const turnUi = (
+    <>
+      {multiplayer ? (
+        <PlayersStack players={turnPlayers} upId={askWhichPlayer ? null : upPlayer?.id ?? null} ask={askWhichPlayer}
+          onPick={(id) => (askWhichPlayer ? void claimRoundPlayer(id) : setUpOverride({ id, turnKey }))} />
+      ) : null}
+      {/* Someone else is up at your sim: just their name. Your next shot is worked out behind it
+          and shows the moment it's your turn (Brian, 9 Dec). */}
+      {someoneElseUp || turnPending ? (
+        <div className="live-turn-screen" role="status">
+          {turnPending && !someoneElseUp
+            ? <span className="live-turn-screen__note">Checking whose turn&hellip;</span>
+            : multiplayer ? null : <span className="live-turn-screen__pill">{waitingName} is up</span>}
+          <button type="button" className="live-turn-me" onClick={() => {
+            if (upPlayer?.kind === 'guest' && askWhichPlayer) void claimRoundPlayer(upPlayer.id)
+            else if (hostPlayer) setUpOverride({ id: hostPlayer.id, turnKey })
+            else setBoxMeKey(turnKey)
+          }}>It&apos;s me</button>
+        </div>
+      ) : null}
+    </>
+  )
+
   return (
     <main className="live-caddie-page">
       <div className="live-caddie-backdrop" />
@@ -3301,12 +3326,15 @@ export default function LiveCaddiePage() {
             {loadError ? <ScreenOnlyCaddie companionConnected={companionStatus?.gspro.status === 'connected'} /> : null}
           </section>
         ) : isGreenSurface ? (
-          <PuttReadCard
-            distanceFt={puttDistanceFt}
-            riseIn={puttRiseIn}
-            stimp={greenConditions?.stimp ?? null}
-            elevationSource={puttElevationSource}
-          />
+          <div className="live-putt-wrap">
+            {turnUi}
+            <PuttReadCard
+              distanceFt={puttDistanceFt}
+              riseIn={puttRiseIn}
+              stimp={greenConditions?.stimp ?? null}
+              elevationSource={puttElevationSource}
+            />
+          </div>
         ) : holdFirstTeeRecommendation ? (
           <section className="live-empty-state" data-recommendation-gate="first-tee-capture">
             <span className="live-kicker">PROVISIONAL TEE · NOT YET MEASURED</span>
@@ -3402,24 +3430,7 @@ export default function LiveCaddiePage() {
                     ) : null}
                   </div>
 
-                  {multiplayer ? (
-                    <PlayersStack players={turnPlayers} upId={askWhichPlayer ? null : upPlayer?.id ?? null} ask={askWhichPlayer}
-                      onPick={(id) => (askWhichPlayer ? void claimRoundPlayer(id) : setUpOverride({ id, turnKey }))} />
-                  ) : null}
-                  {/* Someone else is up at your sim: just their name. Your next shot is worked out behind it
-                      and shows the moment it's your turn (Brian, 9 Dec). */}
-                  {someoneElseUp || turnPending ? (
-                    <div className="live-turn-screen" role="status">
-                      {turnPending && !someoneElseUp
-                        ? <span className="live-turn-screen__note">Checking whose turn&hellip;</span>
-                        : multiplayer ? null : <span className="live-turn-screen__pill">{waitingName} is up</span>}
-                      <button type="button" className="live-turn-me" onClick={() => {
-                        if (upPlayer?.kind === 'guest' && askWhichPlayer) void claimRoundPlayer(upPlayer.id)
-                        else if (hostPlayer) setUpOverride({ id: hostPlayer.id, turnKey })
-                        else setBoxMeKey(turnKey)
-                      }}>It&apos;s me</button>
-                    </div>
-                  ) : null}
+                  {turnUi}
 
                   {/* Around the green the chip options take the shot card's place; the map and the club rail stay. */}
                   {chipLab && chipDistanceYds != null ? (

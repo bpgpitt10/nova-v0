@@ -114,6 +114,15 @@
   visibility: hidden;
 }
 
+/* On the green the same: the putt read hides while someone else is up. */
+.live-putt-wrap {
+  position: relative;
+}
+
+.live-caddie-shell.guest-up .live-putt-wrap > :not(.live-players-stack):not(.live-turn-screen) {
+  visibility: hidden;
+}
+
 .live-turn-screen {
   position: absolute;
   inset: 0;

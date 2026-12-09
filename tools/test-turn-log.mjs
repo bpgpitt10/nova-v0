@@ -49,7 +49,7 @@ try {
   assert.equal(upAfter(7), 1, 'Same player: putting out')
   assert.equal(upAfter(8), 0, 'player 1 holed: player 0')
   assert.equal(upAfter(9, (hole) => (hole === 2 ? [0, 1] : null)), 0, 'all holed: honors on hole 2')
-  assert.equal(upAfter(9), null, 'without honors it can’t say')
+  assert.equal(upAfter(9), 0, "honors from the log itself: player 0's 4 beats 5")
   // Right after a ball stops, before "Next Player" is written: not yet.
   assert.equal(log.logTurnUp([...parsed.slice(0, 3), { ...parsed[3], next: null }], [0, 1], honorsNone), null)
 
@@ -84,6 +84,36 @@ try {
   // A log from another round (no distance matches this round's records): the file's view stands.
   const other = parsed.slice(0, 3).map((s) => ({ ...s, distanceM: s.distanceM + 7 }))
   assert.equal(core.withLogTurn(view, records, other), view)
+  // Gimmes (Pebble 1, 9 Dec, second round): inside GSPro's gimme distance the ball is in, and a
+  // second ActivePlayer line with no shot fired adds the stroke. Miranda (1) had honors on 2; Looper
+  // had said Brian.
+  const g = (player, prev, tdist, nexts = 1) => [
+    ' * ------- Shot Fired! ------- *', 'ResetFriction',
+    `ActivePlayer: ${player}  currentHole: 0  strokes: 1  Previous Score: ${prev}`,
+    `Selecting shot for player: ${player}`, `Logging tdist: ${tdist} and ActiveGameGimmieDistance: 1.525`,
+    ...Array(nexts).fill('Next Player'),
+  ].join('\r\n')
+  const award = (player, prev) => `ActivePlayer: ${player}  currentHole: 0  strokes: 1  Previous Score: ${prev}`
+  const round2 = [
+    g(0, 0, 126.8058), g(1, 0, 136.4778, 2), g(1, 1, 17.48654), g(0, 1, 93.01562), g(0, 2, 20.07425),
+    g(0, 3, 5.880898, 2), g(1, 2, 6.914068, 2), g(1, 3, 0.2190794, 0), award(1, 4), 'Next Player',
+    g(0, 4, 1.363293, 0), award(0, 5),
+  ]
+  const gp = log.parseTurnLog(round2.join('\r\n'))
+  assert.equal(gp.length, 9, 'the added strokes are not shots')
+  assert.deepEqual(gp.slice(-2).map((s) => [s.player, s.holed, s.score]), [[1, true, 5], [0, true, 6]])
+  const seq = [1, 1, 0, 0, 0, 1, 1, 0]
+  seq.forEach((up, i) => assert.equal(log.logTurnUp(gp.slice(0, i + 1), [0, 1], honorsNone), up, `after shot ${i + 1}`))
+  assert.equal(log.logTurnUp(gp, [0, 1], honorsNone), 1, 'Miranda 5, Brian 6: Miranda has honors on 2')
+  assert.deepEqual(log.logHonors(gp, [0, 1], 2), [1, 0])
+  // The added stroke read apart from its shot.
+  log.__resetTurnLogForTests()
+  const whole = round2.join('\r\n')
+  const at = whole.lastIndexOf('ActivePlayer: 0  currentHole: 0  strokes: 1  Previous Score: 5')
+  log.noteTurnLogText(whole.slice(0, at))
+  log.noteTurnLogText(whole.slice(at))
+  assert.equal(log.turnLogShots().length, 9)
+  assert.equal(log.turnLogShots().at(-1).score, 6)
   console.log('turn log: ok')
 } finally {
   await server.close()
