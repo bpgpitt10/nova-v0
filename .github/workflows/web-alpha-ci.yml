@@ -100,6 +100,9 @@ jobs:
       - name: Live Caddie records survive a full browser
         run: node tools/test-lineage-durable.mjs
 
+      - name: GSPro / Muni / both on Rounds and Your game
+        run: node tools/test-round-sim-filter.mjs
+
       - name: Admin course installs (most-installed courses to load)
         run: node tools/test-course-installs.mjs
 

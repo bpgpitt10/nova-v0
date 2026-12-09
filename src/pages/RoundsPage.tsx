@@ -42,7 +42,8 @@ import { YourGame } from './YourGame'
 import { PuttingPage } from './PuttingPage'
 import { defaultRoundWindow, ROUND_WINDOWS, roundsInWindow, type RoundWindow } from '../lib/roundWindow'
 import { buildYourGame } from '../lib/yourGame'
-import { RoundWindowPills } from '../components/RoundWindowPills'
+import { RoundWindowPills, SimFilterPills } from '../components/RoundWindowPills'
+import { playsBothSims, roundsForSim, SIM_FILTERS, type SimFilter } from '../lib/roundSim'
 import { isMuniCourseKey } from '../muni/muniRounds'
 
 const FULL_ROUNDS_FOR_TRENDS = 5
@@ -253,6 +254,16 @@ function useRoundData() {
   return state
 }
 
+const SIM_FILTER_KEY = 'looper.simFilter'
+const storedSimFilter = (): SimFilter => {
+  try {
+    const value = window.sessionStorage.getItem(SIM_FILTER_KEY)
+    return SIM_FILTERS.some(([id]) => id === value) ? value as SimFilter : 'all'
+  } catch {
+    return 'all'
+  }
+}
+
 const ROUND_WINDOW_KEY = 'looper.roundWindow'
 /** The window picked earlier this visit, so it carries between Your game and Putting. */
 const storedRoundWindow = (): RoundWindow | null => {
@@ -272,7 +283,7 @@ export default function RoundsPage({ pathname }: { pathname: string }) {
   const [countChoices, setCountChoices] = useState<Record<number, RoundCountChoice | null>>({})
   const [deletedIds, setDeletedIds] = useState<ReadonlySet<number>>(() => new Set())
   const [manageError, setManageError] = useState<string | null>(null)
-  const rounds = useMemo(() => {
+  const allRounds = useMemo(() => {
     if (data.status !== 'ready') return []
     const records = data.records.filter((record) => !deletedIds.has(record.roundId))
     const ids = new Set<number>(records.map((record) => record.roundId))
@@ -282,6 +293,16 @@ export default function RoundsPage({ pathname }: { pathname: string }) {
     })
     return buildRounds(records, toCourseInfoMap(data.courses), merged)
   }, [data, flags, countChoices, deletedIds])
+  // GSPro / Muni / both, for players with rounds in both sims (Brian, 8 Dec). One choice for the round
+  // list, Your game and Putting; a round opened by its link shows whatever its sim.
+  const [pickedSim, setPickedSim] = useState<SimFilter>(() => storedSimFilter())
+  const bothSims = useMemo(() => playsBothSims(allRounds), [allRounds])
+  const simFilter: SimFilter = bothSims ? pickedSim : 'all'
+  const rounds = useMemo(() => roundsForSim(allRounds, simFilter), [allRounds, simFilter])
+  const chooseSim = useCallback((next: SimFilter) => {
+    setPickedSim(next)
+    try { window.sessionStorage.setItem(SIM_FILTER_KEY, next) } catch { /* private window: the choice lasts for this page */ }
+  }, [])
   // Your game and Putting share one choice of rounds; it opens on the last six months (or All, with nothing that recent).
   const roundWindow = useMemo(() => pickedWindow ?? defaultRoundWindow(rounds), [pickedWindow, rounds])
   // The shots on Your game's Hero shots and Carnage lists, so a round's own shot list can tag them.
@@ -302,7 +323,7 @@ export default function RoundsPage({ pathname }: { pathname: string }) {
   const isPutting = pathname === '/game/putting' || pathname === '/rounds/putting'
   const isGame = pathname === '/game' || pathname.startsWith('/game/') || pathname === '/rounds/game' || isPutting
   const roundIdParam = !isGame && pathname.startsWith('/rounds/') ? Number(pathname.slice('/rounds/'.length)) : null
-  const selected = roundIdParam != null ? rounds.find((round) => round.roundId === roundIdParam) ?? null : null
+  const selected = roundIdParam != null ? allRounds.find((round) => round.roundId === roundIdParam) ?? null : null
 
   // Backdrop choices made on this visit (saved to the account in the background).
   const [backdropChoices, setBackdropChoices] = useState<Record<string, Backdrop | null>>({})
@@ -355,7 +376,12 @@ export default function RoundsPage({ pathname }: { pathname: string }) {
         <BagTopBar
           active={isPutting ? 'putting' : isGame ? 'game' : 'rounds'}
           showGamePages={isGame}
-          clubSwitcher={isGame && data.status === 'ready' ? <RoundWindowPills onChange={chooseRoundWindow} value={roundWindow} /> : undefined}
+          clubSwitcher={data.status !== 'ready' || (!isGame && (!bothSims || selected)) ? undefined : (
+            <>
+              {bothSims && !selected ? <SimFilterPills onChange={chooseSim} value={simFilter} /> : null}
+              {isGame ? <RoundWindowPills onChange={chooseRoundWindow} value={roundWindow} /> : null}
+            </>
+          )}
           editBagHref={`/bag-setup?returnTo=${encodeURIComponent('/rounds')}`}
           onBag={() => navigate('/bag')}
         />
