@@ -2172,3 +2172,12 @@ button.rounds-count-chip:focus-visible {
 .rounds-caddie-jump { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.3); text-underline-offset: 3px; }
 .rounds-caddie-jump:hover { text-decoration-color: currentColor; }
 .rounds-hole-caddie { margin: 10px 0 0; font-size: 0.9rem; color: var(--rounds-muted); }
+
+/* How far each shot went, under the club (Brian, 8 Dec). */
+.rounds-shot-length {
+  display: block;
+  margin-top: 2px;
+  color: var(--rounds-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
