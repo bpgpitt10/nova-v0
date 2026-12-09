@@ -39,7 +39,7 @@ export const WHATS_NEW: Readonly<{ updated: string; items: readonly WhatsNewItem
   items: [
     {
       title: 'Talk to your caddie',
-      body: 'Say “Looper, three wood” and the club is armed and GSPro is aimed for you. Around the green say “Looper, pitch” or “arm the flop”; on a part wedge say “standard”, “flighted”, “runner” or “high”. “Looper, retry” aims again.',
+      body: 'Say “Looper, lock the seven iron” and the club is armed and GSPro is aimed for you. Around the green say “Looper, pitch” or “arm the flop”; on a part wedge say “standard”, “flighted”, “runner” or “high”. “Looper, retry” aims again.',
       needs: 'Companion 1.2.1',
       link: { href: '#voice', label: 'Everything you can say' },
     },
@@ -229,7 +229,7 @@ export const FAQ_SECTIONS: readonly FaqSection[] = [
   {
     id: 'voice',
     title: 'Voice commands',
-    note: 'Experimental. Turn on Voice at the top of Live Caddie, then say a wake word followed by a command. You can also say the wake word, pause, and give the command within five seconds.',
+    note: 'Experimental. Turn on Voice at the top of Live Caddie, then say a wake word followed by a command. You can also say the wake word, pause, and give the command within five seconds. The Voice button turns light green when it hears the wake word.',
     items: [
       {
         q: 'What are the wake words?',
@@ -242,9 +242,9 @@ export const FAQ_SECTIONS: readonly FaqSection[] = [
         table: {
           head: ['Say', 'Also works'],
           rows: [
-            ['Looper, three wood', 'arm three wood · give me the three wood · switch to three wood. Any club in your bag; also pitching wedge, sand wedge, lob wedge, gap wedge.'],
-            ['Looper, arm it', 'arm that · lock it in · send it. Arms the club and line on screen.'],
-            ['Looper, your call', 'your pick · the play. Arms Looper\u2019s recommended club.'],
+            ['Looper, lock seven', 'lock the seven iron · lock in the seven iron · three wood · arm three wood. Any club in your bag. A number alone works when only one club in your bag has it. Lock and arm do the same thing.'],
+            ['Looper, lock it in', 'lock it · lock · arm it · send it. Arms the club and line on screen.'],
+            ['Looper, lock your pick', 'your call · your pick · the play. Arms Looper\u2019s recommended club.'],
             ['Looper, clear', 'cancel · disarm · never mind · stop'],
             ['Looper, retry', 'try again · aim again. Aims GSPro again for what is on screen.'],
             ['Looper, pitch', 'bump and run · chip · flop · show me the pitch shot. Inside 40 yards: shows that chip. “Arm the pitch” aims it.'],
@@ -257,7 +257,10 @@ export const FAQ_SECTIONS: readonly FaqSection[] = [
             ['Looper, club up', 'more club · one more club · up a club'],
             ['Looper, club down', 'less club · down a club'],
             ['Looper, refresh wind', 'update wind · new wind · fix the wind · check the wind'],
-            ['Looper, details', 'show details · hide details'],
+            ['Looper, show details', 'detailed view · full view. The full card.'],
+            ['Looper, simple', 'simple view · hide details. Just the club, the number and the odds.'],
+            ['Looper, practice shots', 'ninety five · risk tail. Turns that layer on the shot map on or off.'],
+            ['Looper, diagnostics', 'The Details panel at the top of the page.'],
           ],
         },
       },
@@ -276,7 +279,13 @@ export const FAQ_SECTIONS: readonly FaqSection[] = [
             ['Looper, pin', 'flag · pin indicator'],
             ['Looper, putt mode', 'putting mode'],
             ['Looper, hide', 'hide screen'],
+            ['Looper, tee left', 'tee right. Moves the ball on the tee box.'],
+            ['Looper, rangefinder', 'range finder'],
+            ['Looper, green dots', 'dots'],
+            ['Looper, aim camera', 'aim view · camera. Each time: aim point, hole, ball.'],
+            ['Looper, ball camera', 'camera ball'],
             ['Looper, mulligan', 'Then say “Looper, confirm” (or yes · do it).'],
+            ['Looper, next hole', 'previous hole · last hole · go to ball. On Course Practice only. Next and previous hole need “Looper, confirm”.'],
           ],
         },
       },

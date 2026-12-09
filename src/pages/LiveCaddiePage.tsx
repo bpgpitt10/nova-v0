@@ -62,6 +62,7 @@ import { rerankClubs } from '../liveCaddie/clubRerank'
 import { BasicCaddieChip } from '../components/BasicCaddieChip'
 import { markWhatsNewSeen, shouldShowWhatsNew } from '../lib/whatsNew'
 import { COURSE_SHOTS_TO_ASK, courseClubNumbers, splitsByTee } from '../lib/courseClubNumbers'
+import { stockCarryLookup, withCourseSessions } from '../lib/courseSessions'
 import type { RoundShotRecord } from '../lib/roundHistory'
 import { loadLiveGsproRoundArchive } from '../lib/liveGsproRoundArchive'
 import { LooperNoticeModal } from '../components/LooperNoticeModal'
@@ -154,6 +155,7 @@ import LiveDecisionDetails from './LiveDecisionDetails'
 import {
   loadVoiceEnabled,
   saveVoiceEnabled,
+  clubForNumber,
   startVoiceCommands,
   voiceReasonText,
   GSPRO_KEYS_NEEDING_CONFIRM,
@@ -497,6 +499,11 @@ export default function LiveCaddiePage() {
       .catch(() => undefined)
     return () => { active = false }
   }, [])
+  // What Looper plans with: range sessions plus course full swings, counted the same way (Brian, 9 Dec).
+  const planningSessions = useMemo(
+    () => withCourseSessions(sessions, courseRecords, stockCarryLookup(sessions, quickBagPrior), quickBagPrior?.input.rescale?.kept ?? []),
+    [sessions, courseRecords, quickBagPrior],
+  )
   const [whatsNewOpen, setWhatsNewOpen] = useState(() => previewParam('whatsnew') === '1' || shouldShowWhatsNew(loadLiveGsproRoundArchive().rounds.length > 0))
   const closeWhatsNew = useCallback(() => {
     markWhatsNewSeen()
@@ -1872,7 +1879,7 @@ export default function LiveCaddiePage() {
     }
     const request = {
       learnedSurfaceFactors: learnedSurfaceFactors(),
-      sessions,
+      sessions: planningSessions,
       hole,
       ball,
       target,
@@ -1919,7 +1926,7 @@ export default function LiveCaddiePage() {
       stopAll()
     }
   }, [
-    sessions,
+    planningSessions,
     hole,
     ball,
     target,
@@ -2338,7 +2345,7 @@ export default function LiveCaddiePage() {
     const fy = (trustedLivePin[1] - ball[1]) / chipDistanceYds
     const rightYds = -read.aimLeftFt / 3
     const target: CoursePointYds = [trustedLivePin[0] + fy * rightYds, trustedLivePin[1] - fx * rightYds]
-    setChipAim({ shot: chipShotKey, type, state: 'aiming', message: 'Aiming in GSPro…' })
+    setChipAim({ shot: chipShotKey, type, state: 'aiming', message: 'Aiming on the minimap…' })
     void aimInGspro({
       courseId, courseKey: liveSnapshot?.courseKey ?? null, holeNumber,
       ball, pin: trustedLivePin, target,
@@ -2413,7 +2420,21 @@ export default function LiveCaddiePage() {
       voiceMissed("Didn't catch that", heard)
       return
     }
-    if (command.action === 'details') { toggleDiagnostics(); voiceDid('Details'); return }
+    // The card's Simple / Details switch. An older companion only says "details": a toggle.
+    if (command.action === 'view' || command.action === 'details') {
+      const simple = command.action === 'view' ? command.view === 'simple' : !simpleView
+      chooseSimpleView(simple)
+      voiceDid(simple ? 'Simple view' : 'Details view')
+      return
+    }
+    if (command.action === 'diagnostics') { toggleDiagnostics(); voiceDid(showDiagnostics ? 'Hide details' : 'Details'); return }
+    if (command.action === 'map') {
+      if (command.layer === '95') { setShow95((value) => !value); voiceDid(show95 ? '95% off' : '95% on'); return }
+      if (command.layer === 'practice') { setShowPracticeShots((value) => !value); voiceDid(showPracticeShots ? 'Practice shots off' : 'Practice shots on'); return }
+      if (command.layer === 'risk') { setShowRiskTail((value) => !value); voiceDid(showRiskTail ? 'Risk tail off' : 'Risk tail on'); return }
+      voiceMissed("Didn't catch that", heard)
+      return
+    }
     if (command.action === 'wind') {
       if (companionStatus?.gspro.status !== 'connected') { voiceMissed('GSPro is not connected', heard); return }
       refreshWind()
@@ -2482,6 +2503,14 @@ export default function LiveCaddiePage() {
       setVoiceArmRequest({ club: pick, id: command.seq })
       voiceDid(`Arm ${pick} (Looper's pick)`)
       return
+    }
+    if (command.action === 'arm' && !command.club && typeof command.number === 'number') {
+      const { club, choices } = clubForNumber(bagClubs as string[], command.number)
+      if (!club) {
+        voiceMissed(choices.length ? `Say which: ${choices.join(' or ')}` : `No ${command.number} in your bag`, heard)
+        return
+      }
+      command = { ...command, club }
     }
     if (command.action === 'arm' && command.club) {
       if (!(bagClubs as string[]).includes(command.club)) {
@@ -2577,7 +2606,7 @@ export default function LiveCaddiePage() {
       if (previous.state === 'listening' && next.state === 'listening') {
         const sameLevel = !voiceDetailsOpenRef.current
           || Math.round(previous.level * 20) === Math.round(next.level * 20)
-        return previous.device === next.device && sameLevel
+        return previous.device === next.device && sameLevel && previous.awake === next.awake
           && (previous.lastHeard?.at ?? null) === (next.lastHeard?.at ?? null) ? previous : next
       }
       return previous
@@ -2608,8 +2637,13 @@ export default function LiveCaddiePage() {
       return !current
     })
   }
+  // Light green while it is taking a command: from the wake word to the end of the sentence, or
+  // the few seconds after "Looper" alone (an older companion only knows the second). Brian, 9 Dec.
+  const voiceAwake = voiceEnabled && voiceStatus.state === 'listening'
+    && (voiceStatus.awake || voiceNote === 'Go ahead…') && !voiceMiss
   const voiceLabel = !voiceEnabled ? 'Voice off'
-    : voiceStatus.state === 'listening' ? 'Listening'
+    : voiceAwake ? 'I\u2019m listening'
+    : voiceStatus.state === 'listening' ? 'Voice on'
       : voiceStatus.state === 'unavailable' ? 'Voice unavailable'
         : 'Voice starting'
 
@@ -2909,10 +2943,11 @@ export default function LiveCaddiePage() {
               <button type="button" className="live-diagnostics-toggle" onClick={toggleVoice}
                 aria-pressed={voiceEnabled} data-voice-state={voiceEnabled ? voiceStatus.state : 'off'}
                 data-voice-miss={voiceEnabled && voiceMiss ? 'true' : undefined}
+                data-voice-awake={voiceAwake ? 'true' : undefined}
                 title={voiceEnabled && voiceStatus.state === 'unavailable'
                   ? voiceReasonText(voiceStatus.reason)
-                  : 'Say "Looper" or "Caddie", then: "three wood", "arm it", "clear", "aim left five", "reset aim", "club up", "refresh wind", "pitch" or "flop" around the green, "standard" or "flighted" on a part wedge, "flyover", "scorecard", "green grid"'}>
-                {voiceNote ?? voiceLabel}
+                  : 'Say "Looper" or "Caddie", then: "lock seven", "lock it in", "three wood", "clear", "aim left five", "reset aim", "club up", "refresh wind", "pitch" or "flop" around the green, "standard" or "flighted" on a part wedge, "details" or "simple", "flyover", "scorecard", "green grid"'}>
+                {voiceAwake ? voiceLabel : voiceNote ?? voiceLabel}
               </button>
             ) : null}
             {/* The list is needed while talking to it, not only in a pop-up seen once. */}
@@ -3580,7 +3615,7 @@ export default function LiveCaddiePage() {
                         : armPhase === 'filling'
                           ? `ARMING ${displayedClub}… TAP TO CANCEL`
                           : armPhase === 'aiming'
-                            ? `${displayedClub} ARMED · AIMING IN GSPRO…`
+                            ? `${displayedClub} ARMED · AIMING ON THE MINIMAP…`
                             : aimChanged
                               ? `${displayedClub} ARMED · AIM CHANGED, TAP TO RE-AIM`
                               : armedHere && inTrees
@@ -3602,7 +3637,7 @@ export default function LiveCaddiePage() {
                   {!chipLab && armedHere && aimResult && aimResult.outcome !== 'aimed' ? (
                     <p className={`live-arm-note${aimResult.outcome === 'not-sent' || aimResult.outcome === 'clicked-mismatch' ? ' is-failed' : ''}`}>{aimResult.message}</p>
                   ) : null}
-                  {/* One note at a time: both sit in the card's note slot (Muni, 8 Dec: they overlapped). */}
+                  {/* One note at a time: both sit in the card's note slot (Brian, 8 and 9 Dec: they overlapped). */}
                   {!chipLab && courseShotsLine && !(armedHere && aimResult && aimResult.outcome !== 'aimed')
                     ? <p className="live-arm-note live-arm-course">{courseShotsLine}</p> : null}
                   {safePick && !armedHere && !chipLab ? (

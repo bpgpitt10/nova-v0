@@ -608,5 +608,7 @@ export const loadCountedCourseRecords = async (): Promise<RoundShotRecord[]> => 
     flags[id] = { ...local[id], countState: data.countStates.get(id) ?? local[id]?.countState ?? null, holeScores: data.holeScores.get(id) }
   })
   const counted = new Set(buildRounds(data.records, {}, flags).filter((round) => round.counts && round.status !== 'range').map((round) => round.roundId))
-  return data.records.filter((record) => counted.has(record.roundId))
+  // GSPro shots only, for now (Brian, 8 Dec): Muni's flight differs from GSPro's by about 5% either
+  // way with spin, so its shots stay saved and tagged but don't move the Bag's course numbers.
+  return data.records.filter((record) => counted.has(record.roundId) && record.sim !== 'muni')
 }

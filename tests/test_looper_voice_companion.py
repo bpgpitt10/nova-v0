@@ -55,7 +55,36 @@ class ParseCommandTest(unittest.TestCase):
         self.assertEqual(voice.parse_command("looper club up"), {"action": "club-step", "direction": "up"})
         self.assertEqual(voice.parse_command("caddie club down"), {"action": "club-step", "direction": "down"})
         self.assertEqual(voice.parse_command("looper refresh wind"), {"action": "wind"})
-        self.assertEqual(voice.parse_command("looper details"), {"action": "details"})
+        self.assertEqual(voice.parse_command("looper details"), {"action": "view", "view": "details"})
+        self.assertEqual(voice.parse_command("looper diagnostics"), {"action": "diagnostics"})
+
+    def test_lock_is_arm(self):
+        # Brian, 9 Dec: "looper lock seven", "lock in the seven iron", "lock the seven iron".
+        for wording in ("lock seven iron", "lock the seven iron", "lock in the seven iron", "lock in seven iron",
+                        "lock me in the seven iron"):
+            self.assertEqual(voice.parse_command(f"looper {wording}"), {"action": "arm", "club": "7i"}, wording)
+        for wording in ("lock", "lock it", "lock it in", "lock in", "lock that"):
+            self.assertEqual(voice.parse_command(f"looper {wording}"), {"action": "arm-shown"}, wording)
+        self.assertEqual(voice.parse_command("looper lock your pick"), {"action": "arm-recommended"})
+        self.assertEqual(voice.parse_command("looper lock the flop"), {"action": "chip", "shot": "flop", "arm": True})
+        self.assertEqual(voice.parse_command("looper lock in safest"), {"action": "aim-line", "line": "safest", "arm": True})
+        self.assertIsNone(voice.parse_command("looper seven iron in"))
+        self.assertIsNone(voice.parse_command("looper in"))
+
+    def test_a_number_alone_needs_arm_or_lock(self):
+        self.assertEqual(voice.parse_command("looper lock seven"), {"action": "arm", "club": None, "number": 7})
+        self.assertEqual(voice.parse_command("looper lock in the nine"), {"action": "arm", "club": None, "number": 9})
+        self.assertEqual(voice.parse_command("looper arm three"), {"action": "arm", "club": None, "number": 3})
+        self.assertIsNone(voice.parse_command("looper seven"))
+        self.assertIsNone(voice.parse_command("looper lock twenty"))
+
+    def test_card_views_and_map_layers(self):
+        for wording, view in (("show details", "details"), ("show detailed view", "details"), ("detailed view", "details"),
+                              ("full view", "details"), ("simple", "simple"), ("simple view", "simple"),
+                              ("hide details", "simple")):
+            self.assertEqual(voice.parse_command(f"looper {wording}"), {"action": "view", "view": view}, wording)
+        for wording, layer in (("ninety five", "95"), ("show practice shots", "practice"), ("risk tail", "risk")):
+            self.assertEqual(voice.parse_command(f"looper {wording}"), {"action": "map", "layer": layer}, wording)
 
     def test_natural_wordings(self):
         same = {
@@ -65,7 +94,6 @@ class ParseCommandTest(unittest.TestCase):
             "clear": ["never mind", "stop", "cancel"],
             "aim-reset": ["reset aim", "center it", "aim center"],
             "confirm": ["yes", "do it", "confirm"],
-            "details": ["show details", "hide details"],
         }
         for action, wordings in same.items():
             for wording in wordings:
@@ -157,6 +185,12 @@ class ParseCommandTest(unittest.TestCase):
         self.assertEqual(voice.parse_command("looper cancel"), {"action": "clear"})
         self.assertEqual(voice.parse_command("caddie scorecard"), {"action": "gspro", "key": "scorecard"})
         self.assertEqual(voice.parse_command("looper heat map"), {"action": "gspro", "key": "heatmap"})
+        for wording, key in (("tee left", "teeleft"), ("tee right", "teeright"), ("rangefinder", "rangefinder"),
+                             ("green dots", "dots"), ("aim camera", "aimcam"), ("ball camera", "ballcam"),
+                             ("go to ball", "gotoball"), ("next hole", "nexthole"), ("last hole", "prevhole")):
+            self.assertEqual(voice.parse_command(f"looper {wording}"), {"action": "gspro", "key": key}, wording)
+        # "tee left" is GSPro's tee box, not an aim move.
+        self.assertEqual(voice.parse_command("looper left"), {"action": "aim", "direction": "left", "yards": voice.DEFAULT_AIM_YARDS})
 
     def test_nothing_without_a_wake_word(self):
         self.assertIsNone(voice.parse_command("arm three wood"))
@@ -237,6 +271,21 @@ class ListenerBookkeepingTest(unittest.TestCase):
         self.assertEqual((event["action"], event["direction"], event["yards"]), ("aim", "left", 5))
         # The window closes once it is used.
         self.assertIsNone(listener.handle_text("three wood"))
+
+    def test_awake_from_the_wake_word_until_the_sentence_ends(self):
+        listener = voice.VoiceListener()
+        self.assertFalse(listener.awake())
+        listener.handle_partial("three wood")
+        self.assertFalse(listener.awake(), "no wake word")
+        listener.handle_partial("looper lock")
+        self.assertTrue(listener.awake(), "mid-sentence")
+        listener.handle_text("looper lock seven iron")
+        self.assertFalse(listener.awake(), "the command finished it")
+        listener.handle_partial("looper")
+        listener.handle_text("looper")
+        self.assertTrue(listener.awake(), "Looper alone: still waiting for the command")
+        listener.handle_text("lock seven iron")
+        self.assertFalse(listener.awake())
 
     def test_wake_word_with_a_bad_command_is_a_miss_not_a_window(self):
         listener = voice.VoiceListener()

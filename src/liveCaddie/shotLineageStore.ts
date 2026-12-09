@@ -9,6 +9,7 @@ import { decisionBasis, paperCostStrokes } from './decisionOptions'
 import {
   loadArmedLiveClub,
   LIVE_CADDIE_ARMED_CLUB_UPDATED_EVENT,
+  noteArmedLiveSpot,
   shownRecommendationBefore,
 } from '../lib/liveClubAttribution'
 import { loadLiveGsproRoundArchive, type ArchivedGsproCourseShot } from '../lib/liveGsproRoundArchive'
@@ -616,6 +617,16 @@ const handleArmedClubChanged = () => {
 
     const modeledSurface = readUiSurface()
     if (modeledSurface === 'green') return
+    // Which spot the club is for, so the round archive puts it only on a shot from that hole
+    // (overnight fix, 9 Dec). Not for a spot on a green: Live Caddie may still be showing the last
+    // putt while the player locks in a club for the next tee.
+    if (currentState.payload.surface !== 'green') {
+      noteArmedLiveSpot(armed.armedAt, {
+        holeNumber: finite(currentState.payload.holeNumber) ? currentState.payload.holeNumber : null,
+        nextShotNumber: finite(currentState.payload.nextShotNumber) ? currentState.payload.nextShotNumber : null,
+        roundId: finite(currentState.payload.roundId) ? currentState.payload.roundId : null,
+      })
+    }
     // The card's numbers are for the club locked in (#301); when that is Looper's pick, its
     // stock carry is the pick's, exactly as shown.
     const recommendedStockCarryYds = armed.recommendedClub != null

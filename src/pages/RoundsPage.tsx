@@ -12,6 +12,8 @@ import {
   median,
   onCourseCarriesByClub,
   scoredShots,
+  sgPer18Holes,
+  shotLengthYds,
   type RoundHole,
   type RoundShot,
   type RoundStatus,
@@ -495,7 +497,8 @@ function RoundsList({
   const scoringAverage = mean(fullRounds.map((round) => round.strokes))
   // GSPro's auto putt makes putt counts meaningless.
   const puttsPerRound = mean(fullRounds.filter((round) => !round.autoPutt).map((round) => round.putts))
-  const sgAverage = mean(fullRounds.flatMap((round) => (round.sg.total != null ? [round.sg.total] : [])))
+  // Every finished hole in rounds that count, partial rounds too, scaled to 18 holes.
+  const sgPer18 = sgPer18Holes(onCourse)
 
   return (
     <main className="rounds-main">
@@ -595,8 +598,9 @@ function RoundsList({
         <div className="rounds-tile"><span>Scoring average</span><strong>{scoringAverage != null ? scoringAverage.toFixed(1) : '–'}</strong></div>
         <div className="rounds-tile"><span>Putts per round</span><strong>{puttsPerRound != null ? puttsPerRound.toFixed(1) : '–'}</strong></div>
         <div className="rounds-tile">
-          <span>SG vs tour, per round</span>
-          <strong className={tone(sgAverage)}>{sgAverage != null ? signed(sgAverage) : '–'}</strong>
+          <span>SG vs tour, per 18 holes</span>
+          <strong className={tone(sgPer18.perRound)}>{sgPer18.perRound != null ? signed(sgPer18.perRound) : '–'}</strong>
+          {sgPer18.holes > 0 ? <span className="rounds-tile-sub">From {sgPer18.holes} hole{sgPer18.holes === 1 ? '' : 's'} in {sgPer18.rounds} round{sgPer18.rounds === 1 ? '' : 's'}</span> : null}
         </div>
         <div className="rounds-tile is-progress">
           <span>{fullRounds.length >= FULL_ROUNDS_FOR_TRENDS ? `${fullRounds.length} full rounds` : `Trends unlock at ${FULL_ROUNDS_FOR_TRENDS} full rounds`}</span>
@@ -1071,6 +1075,11 @@ function RoundDetail({
                             {shot.clubSource === 'inferred' && shot.clubConfidence != null && shot.clubConfidence < 0.6 ? (
                               <span className="rounds-muted rounds-small"> guess</span>
                             ) : null}
+                            {(() => {
+                              // How far it went (Brian, 8 Dec): feet on the green, yards elsewhere.
+                              const length = shotLengthYds(shot)
+                              return length != null ? <span className="rounds-shot-length">{distance(length, shot.startLie)}</span> : null
+                            })()}
                           </td>
                           <td className="rounds-muted">{shot.category ? CATEGORY_LABEL[shot.category] : '—'}</td>
                           <td>{shotFrom(shot)} → {shotTo(shot)}{shot.provisional ? <span className="rounds-muted"> *</span> : null}</td>
