@@ -152,6 +152,8 @@ jobs:
         run: node tools/test-whats-new.mjs
       - name: Course shots count toward club numbers
         run: node tools/test-course-club-numbers.mjs
+      - name: Player.log kept for the admin account
+        run: node tools/test-player-log-capture.mjs
       - name: One starting-bag question, range and course shots
         run: node tools/test-bag-question.mjs
       - name: Conceded holes take GSPro's score
