@@ -759,6 +759,7 @@ export const connectToBrowserGsproCourseState = ({
           count: snapshot.multiplayer.players.length,
           turn: snapshot.multiplayer.turn,
           knowsYou: !snapshot.multiplayer.askWhichPlayer,
+          fromLog: snapshot.multiplayer.turnSource === 'log',
         } : null,
       })
 

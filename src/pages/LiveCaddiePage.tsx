@@ -1072,7 +1072,9 @@ export default function LiveCaddiePage() {
     && Number.isFinite(boxAt) && Date.now() - boxAt < 45_000 && boxAt > lastShotSeen.current.at + 4_000
     ? boxRead.distanceToPinYds : null
   const ownBallYds = liveMatchesHole && liveSnapshot?.nextShotNumber !== 1 ? liveSnapshot?.distanceToPinYds ?? null : null
-  const boxTurn = boxYds != null ? turnFromPlayerBox(roundPlayers, boxYds, holeNumber, ownBallYds) : null
+  // GSPro's Player.log already said whose turn it is (exact, the moment the ball stopped): the box is only a backup.
+  const turnFromLog = roundPlayers?.turnSource === 'log'
+  const boxTurn = boxYds != null && !turnFromLog ? turnFromPlayerBox(roundPlayers, boxYds, holeNumber, ownBallYds) : null
   // Everyone on the same tee, nobody hit yet: the box's distance is the same for all, so honors says
   // who's first (lowest score on the hole before; a tie keeps the order from that tee). Brian, 9 Dec.
   const boxUpKey = boxTurn?.kind === 'player' ? boxTurn.key

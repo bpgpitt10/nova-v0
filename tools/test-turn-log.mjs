@@ -1,0 +1,90 @@
+// Whose turn from GSPro 4's Player.log (Brian and Miranda, Pebble 1-2, 9 Dec 2026): the lines below
+// are that round's, in order (noise lines dropped). GSPro played golf's order every time.
+import assert from 'node:assert/strict'
+import { createServer } from 'vite'
+const server = await createServer({ appType: 'custom', logLevel: 'silent', server: { middlewareMode: true } })
+try {
+  const log = await server.ssrLoadModule('/src/adapters/gsproTurnLog.ts')
+  const core = await server.ssrLoadModule('/src/adapters/browserGsproCourseStateCore.ts')
+  const { multiplayerView } = await server.ssrLoadModule('/src/liveCaddie/roundPlayers.ts')
+
+  const shot = (player, hole, prev, x, z, tdist, next, holed = false) => [
+    ' * ------- Shot Fired! ------- *',
+    'LaunchExt Vars: sp 100, el 20, az 0, ts 5000, sa 0, cy 100, id 1',
+    ...(holed ? ['Distance to cup = 30mm, time:313.0999', 'Hole out !!!', 'Distance to cup = 30mm, time:313.1199', 'Hole out !!!'] : []),
+    'ResetFriction',
+    `ActivePlayer: ${player}  currentHole: ${hole}  strokes: 1  Previous Score: ${prev}`,
+    ...(holed ? [] : [`Selecting shot for player: ${player}`, `Data for selected player: X ${x} Y 25 Z ${z}`, `Logging tdist: ${tdist} and ActiveGameGimmieDistance: 1.525`, 'SelectShotCopyScoreToTeammates = true']),
+    ...(next ? ['Putt Out Mode', next] : []),
+  ].join('\r\n')
+  const hole1 = [
+    shot(0, 0, 0, 1857.735, 845.3, 94.23734, 'Next Player'),
+    shot(1, 0, 0, 1867.573, 864.6293, 104.0982, 'Next Player'),
+    shot(1, 0, 1, 1770.313, 843.1257, 13.28613, 'Next Player'),
+    shot(0, 0, 1, 1787.429, 851.6688, 23.66461, 'Next Player'),
+    shot(0, 0, 2, 1765.371, 856.6821, 2.34426, 'Next Player'),
+    shot(1, 0, 2, 1761.768, 858.3093, 4.15424, 'Next Player'),
+    shot(1, 0, 3, 1765.06, 853.591, 1.628429, 'Same player'),
+    shot(1, 0, 4, 0, 0, 0, 'Next Player', true),
+    shot(0, 0, 3, 0, 0, 0, 'Next Player', true),
+  ]
+  const parsed = log.parseTurnLog(hole1.join('\r\n'))
+  assert.equal(parsed.length, 9)
+  assert.deepEqual(parsed.map((s) => [s.player, s.hole, s.previousScore, s.next, s.holed]), [
+    [0, 1, 0, 'next', false], [1, 1, 0, 'next', false], [1, 1, 1, 'next', false], [0, 1, 1, 'next', false],
+    [0, 1, 2, 'next', false], [1, 1, 2, 'next', false], [1, 1, 3, 'same', false], [1, 1, 4, 'next', true], [0, 1, 3, 'next', true],
+  ])
+  assert.equal(parsed[0].distanceM, 94.23734)
+  assert.equal(parsed[7].distanceM, null, 'a holed ball has no distance')
+
+  // golf's order, checked against who actually hit next in the round
+  const honorsNone = () => null
+  const upAfter = (n, honors = honorsNone) => log.logTurnUp(parsed.slice(0, n), [0, 1], honors)
+  assert.equal(upAfter(1), 1, 'player 1 still on the tee')
+  assert.equal(upAfter(2), 1, '104 m out is farther than 94')
+  assert.equal(upAfter(3), 0, '94 against 13')
+  assert.equal(upAfter(4), 0, '23.7 against 13.3: player 0 again')
+  assert.equal(upAfter(5), 1, '2.3 against 13.3')
+  assert.equal(upAfter(6), 1, '2.3 against 4.2')
+  assert.equal(upAfter(7), 1, 'Same player: putting out')
+  assert.equal(upAfter(8), 0, 'player 1 holed: player 0')
+  assert.equal(upAfter(9, (hole) => (hole === 2 ? [0, 1] : null)), 0, 'all holed: honors on hole 2')
+  assert.equal(upAfter(9), null, 'without honors it can’t say')
+  // Right after a ball stops, before "Next Player" is written: not yet.
+  assert.equal(log.logTurnUp([...parsed.slice(0, 3), { ...parsed[3], next: null }], [0, 1], honorsNone), null)
+
+  // Read in pieces with overlap, and "Next Player" arriving in the read after its shot.
+  log.__resetTurnLogForTests()
+  const text = hole1.slice(0, 3).join('\r\n')
+  const cut = text.lastIndexOf('Putt Out Mode')
+  log.noteTurnLogText(text.slice(0, cut))
+  assert.equal(log.turnLogShots().at(-1).next, null)
+  const v = log.turnLogVersion()
+  log.noteTurnLogText(text.slice(Math.max(0, cut - 200)))      // the reader re-reads a little
+  assert.equal(log.turnLogShots().length, 3, 'no shot twice')
+  assert.equal(log.turnLogShots().at(-1).next, 'next')
+  assert.ok(log.turnLogVersion() > v)
+  log.noteTurnLogText('Putt Out Mode\r\nNext Player\r\n')     // only the tail: nothing changes, nothing breaks
+  assert.equal(log.turnLogShots().length, 3)
+
+  // Player numbers get names from the round file: DistanceToPin is the same metres as tdist.
+  const B = 'a1b2c3d4-0000-4000-8000-000000000001'
+  const M = 'a1b2c3d4-0000-4000-8000-000000000003'
+  const rec = (guid, name, hole, holeShot, metres) => ({ UserGuid: guid, PlayerName: name, Hole: hole, HoleShot: holeShot, GlobalShotNumber: holeShot, DistanceToPin: metres, RoundID: 357 })
+  const records = [rec(B, 'Brian', 0, 1, 94.2373352), rec(M, 'Miranda', 0, 1, 104.0982), rec(M, 'Miranda', 0, 2, 13.28613)]
+  const claims = new Map([[B, { verdict: 'mine', name: 'Brian' }]])
+  const view = multiplayerView(records, null, claims)
+  assert.equal(view.turn, 'unknown', 'the file alone never knows')
+  const withLog = core.withLogTurn(view, records, parsed.slice(0, 3))
+  assert.equal(withLog.turnSource, 'log')
+  assert.equal(withLog.upKey, B)
+  assert.equal(withLog.turn, 'host', "Brian's 94 m is farther than Miranda's 13")
+  assert.equal(core.withLogTurn(view, records, parsed.slice(0, 2)).upKey, M)
+  assert.equal(core.withLogTurn(view, records, parsed.slice(0, 2)).turn, 'other')
+  // A log from another round (no distance matches this round's records): the file's view stands.
+  const other = parsed.slice(0, 3).map((s) => ({ ...s, distanceM: s.distanceM + 7 }))
+  assert.equal(core.withLogTurn(view, records, other), view)
+  console.log('turn log: ok')
+} finally {
+  await server.close()
+}

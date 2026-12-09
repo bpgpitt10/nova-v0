@@ -22,7 +22,8 @@ import {
 import { nativeWorldToHoleLocalYds } from '../courseGeometry/nativeRegistration'
 import { gsproOnlyCourseKey } from '../courseGeometry/gsproOnlyCourse'
 import { loadActiveLiveCaddieRound } from '../liveCaddie/roundRuntime'
-import { hostRecords, multiplayerView, playerKeyOf, type MultiplayerView } from '../liveCaddie/roundPlayers'
+import { honorsOrder, hostRecords, multiplayerView, playerKeyOf, type MultiplayerView } from '../liveCaddie/roundPlayers'
+import { logTurnUp, noteTurnLogText, turnLogShots, turnLogVersion, type LogShot } from './gsproTurnLog'
 import { cachedPlayerClaims, GSPRO_PLAYER_EVENT } from '../lib/gsproPlayers'
 import { surfaceFromGsproRaw } from './gsproSurfaceCodes'
 import { forgetGsproConcededHoles, noteGsproConcededHoles, parseGsproConcededHoles } from './gsproHoleScoreLog'
@@ -355,6 +356,8 @@ export const readPlayerLog = async (file: File | null) => {
     // log is plain ASCII, so it also places the text in characters.
     if (restarted) forgetGsproConcededHoles()
     noteGsproConcededHoles(parseGsproConcededHoles(text, from))
+    // Whose turn (multiplayer): GSPro logs who hit and "Next Player" the moment the ball stops.
+    noteTurnLogText(text, restarted)
     const seen = parseGsproLogConditions(text)
     // A settings line past what was read before is a shot hit just now (the overlap only repeats old ones).
     const freshShot = parseGsproLogConditions(text.slice(Math.max(0, playerLogReadTo - from))) != null
@@ -671,7 +674,46 @@ export const multiplayerForRound = (roundText: string): MultiplayerView | null =
   const roundId = asNumber(current?.RoundID)
     ?? asNumber([...records].sort((a, b) => recordSortValue(a) - recordSortValue(b)).at(-1)?.RoundID)
   const inRound = roundId == null ? records : records.filter((record) => asNumber(record.RoundID) === roundId)
-  return multiplayerView(inRound, current, cachedPlayerClaims(activeLocalUserId()))
+  const view = multiplayerView(inRound, current, cachedPlayerClaims(activeLocalUserId()))
+  return view ? withLogTurn(view, inRound, turnLogShots()) : view
+}
+
+/**
+ * Whose turn by GSPro's Player.log (gsproTurnLog): exact and immediate, where the round file never
+ * says (its CurrentShot names nobody). The log numbers players; a number gets its name when one of
+ * its shots stops at the distance a shot record of this round finished at.
+ */
+export const withLogTurn = (view: MultiplayerView, records: readonly RoundShotRecord[], logShots: readonly LogShot[]): MultiplayerView => {
+  const keyByNumber = new Map<number, string>()
+  let firstOfRound = -1
+  logShots.forEach((shot, index) => {
+    if (shot.distanceM == null) return
+    const match = records.find((record) => {
+      const metres = asNumber(record.DistanceToPin)
+      return metres != null && Math.abs(metres - shot.distanceM!) < 0.05
+    })
+    if (!match) return
+    const key = playerKeyOf(match).key
+    if (key === 'unknown') return
+    keyByNumber.set(shot.player, key)
+    if (firstOfRound < 0) firstOfRound = index
+  })
+  if (firstOfRound < 0 || keyByNumber.size !== view.players.length) return view
+  const numberByKey = new Map([...keyByNumber.entries()].map(([number, key]) => [key, number]))
+  const shots = logShots.slice(firstOfRound)
+  const up = logTurnUp(shots, [...keyByNumber.keys()], (hole) => {
+    const order = honorsOrder(view, hole)
+    return order ? order.map((key) => numberByKey.get(key)).filter((n): n is number => n != null) : null
+  })
+  const upKey = up == null ? null : keyByNumber.get(up) ?? null
+  if (upKey == null) return view
+  return {
+    ...view,
+    upKey,
+    turn: view.hostKeys.size === 0 ? 'unknown' : view.hostKeys.has(upKey) ? 'host' : 'other',
+    turnSource: 'log',
+    players: view.players.map((player) => ({ ...player, up: player.key === upKey })),
+  }
 }
 
 const buildSnapshot = async (
@@ -971,6 +1013,7 @@ export const connectToBrowserGsproCourseState = ({
   let errorReported = false
   let lastRoundSignature = ''
   let lastLogSignature = ''
+  let lastTurnVersion = -1
   let lastGoodLogTail = ''
   let logHoleBoundary: LogHoleBoundary | null = null
 
@@ -992,7 +1035,8 @@ export const connectToBrowserGsproCourseState = ({
     const logFile = await readOptionalFile(handle, OUTPUT_LOG_FILE)
     const roundSignature = `${roundFile.size}:${roundFile.lastModified}`
     const logSignature = logFile ? `${logFile.size}:${logFile.lastModified}` : 'missing'
-    if (roundSignature === lastRoundSignature && logSignature === lastLogSignature) return
+    const turnVersion = turnLogVersion()
+    if (roundSignature === lastRoundSignature && logSignature === lastLogSignature && turnVersion === lastTurnVersion) return
 
     const roundTextPromise = roundFile.text()
     const logTailPromise = logFile
@@ -1015,6 +1059,7 @@ export const connectToBrowserGsproCourseState = ({
 
     lastRoundSignature = roundSignature
     lastLogSignature = logSignature
+    lastTurnVersion = turnVersion
     consecutiveFailures = 0
     errorReported = false
     onStatusChange?.('received-state')

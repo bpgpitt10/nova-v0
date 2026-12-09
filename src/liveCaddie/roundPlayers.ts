@@ -80,6 +80,8 @@ export type MultiplayerView = Readonly<{
   upKey: string | null
   /** Nobody in the round is known to be this account: ask "Which one is you?". */
   askWhichPlayer: boolean
+  /** 'log': whose turn came from GSPro's Player.log (exact). */
+  turnSource?: 'log'
 }>
 
 const SAME_SPOT_M = 0.75
@@ -260,8 +262,15 @@ export const turnFromPlayerBox = (
  */
 export const honorsUp = (view: MultiplayerView | null, holeNumber: number): string | null => {
   if (!view || view.players.length < 2) return null
+  if (view.players.some((player) => player.teeOrder?.[holeNumber] != null)) return null
+  if (holeNumber <= 1) return null
+  return honorsOrder(view, holeNumber)?.[0] ?? null
+}
+
+/** Player keys in the order they tee off on `holeNumber` (honors, ties by the order on the hole before), or null. */
+export const honorsOrder = (view: MultiplayerView | null, holeNumber: number): string[] | null => {
+  if (!view || view.players.length < 2) return null
   const players = view.players
-  if (players.some((player) => player.teeOrder?.[holeNumber] != null)) return null
   if (holeNumber > 1 && players.some((player) => player.holeScores?.[holeNumber - 1] == null)) return null
   const orderOn = (hole: number): string[] => {
     if (hole <= 1) {
@@ -276,6 +285,6 @@ export const honorsUp = (view: MultiplayerView | null, holeNumber: number): stri
       .sort((a, b) => a.holeScores![hole - 1] - b.holeScores![hole - 1] || before.indexOf(a.key) - before.indexOf(b.key))
       .map((player) => player.key)
   }
-  if (holeNumber <= 1) return null
-  return orderOn(holeNumber)[0] ?? null
+  const order = orderOn(holeNumber)
+  return order.length === players.length ? order : null
 }
