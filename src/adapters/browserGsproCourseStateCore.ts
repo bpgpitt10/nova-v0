@@ -340,7 +340,7 @@ export const readPlayerLog = async (file: File | null) => {
     const from = Math.max(watch.fromByte, playerLogReadTo - PLAYER_LOG_OVERLAP_BYTES, file.size - OUTPUT_LOG_TAIL_BYTES)
     const text = file.size > from ? await file.slice(from).text() : ''
     // A copy for study after GSPro closes (admin account only; lib/playerLogCapture).
-    capturePlayerLogText(text, from, restarted)
+    try { capturePlayerLogText(text, from, restarted) } catch { /* a copy only: never in the round's way */ }
     learnFromPenaltyLog(text)
     // Conceded holes: the score GSPro gave them (gsproHoleScoreLog.ts). `from` is in bytes and the
     // log is plain ASCII, so it also places the text in characters.

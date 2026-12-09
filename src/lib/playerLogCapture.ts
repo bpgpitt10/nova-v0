@@ -100,7 +100,7 @@ export const capturePlayerLogText = (text: string, from: number, restarted = fal
 
 let listening = false
 const listenForPageHide = () => {
-  if (listening || typeof window === 'undefined') return
+  if (listening || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
   listening = true
   window.addEventListener('pagehide', () => { void flush() })
 }
