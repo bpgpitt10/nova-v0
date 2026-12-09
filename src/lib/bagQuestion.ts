@@ -195,8 +195,8 @@ const clubWords = (club: string) => {
 }
 
 /** "Your 3 wood is carrying 211 on the course, not the 223 in your starting bag." */
-export const bagQuestionTitle = (question: BagQuestion): string => {
+export const bagQuestionTitle = (question: BagQuestion, whereFor?: (club: string) => string | null): string => {
   const lead = question.off[0]
-  const where = lead.source === 'course' ? 'on the course' : 'on the range'
+  const where = whereFor?.(lead.club) ?? (lead.source === 'course' ? 'on the course' : 'on the range')
   return `Your ${clubWords(lead.club)} is carrying ${Math.round(lead.measuredYds)} ${where}, not the ${Math.round(lead.expectedYds)} in your starting bag.`
 }

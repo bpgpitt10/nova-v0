@@ -1058,6 +1058,13 @@ td {
   letter-spacing: 0.02em;
 }
 
+.club-detail-source-legend text {
+  fill: #f8edc9;
+  font-size: 12px;
+  dominant-baseline: middle;
+  letter-spacing: 0.02em;
+}
+
 .club-detail-side-card {
   display: grid;
   gap: 12px;
