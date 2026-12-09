@@ -119,9 +119,15 @@
   border-color: rgba(234, 179, 8, 0.55);
 }
 
-/* Someone else is up: one plain line at the top of the card. */
+/* Someone else is up: one plain line across the top of the card, above the view switch. */
+.live-decision-label-row:has(.live-turn-wait) {
+  flex-wrap: wrap;
+}
+
 .live-turn-wait {
-  margin: 0 0 10px;
+  order: -1;
+  flex-basis: 100%;
+  margin: 0 0 4px;
   color: #cfd8cd;
   font: 500 15px/1.35 Inter, system-ui, sans-serif;
 }

@@ -3255,6 +3255,12 @@ export default function LiveCaddiePage() {
                   style={upPlayer ? { '--players-stack-space': `${playersStackHeight(turnPlayers.length)}px` } as CSSProperties : undefined}
                 >
                   <div className={`live-decision-label-row${!inTrees && !chipLab && !evaluationPending && !isShotStrategy && !spatialPositionProvisional && !isAlternateClub ? ' is-plain' : ''}`}>
+                    {someoneElseUp && upPlayer ? (
+                      <p className="live-turn-wait" role="status">
+                        <b>{upPlayer.name}</b> is up. Your next shot is ready below.
+                        {' '}<button type="button" className="live-turn-me" onClick={() => void claimRoundPlayer(upPlayer.id)}>That&apos;s me</button>
+                      </p>
+                    ) : null}
                     {/* The view switch sits on the card, above the club, where the eye already is, and is a
                         two-part toggle so it reads as something to press (Brian, 7 Dec). */}
                     {!isShotStrategy ? (
@@ -3298,12 +3304,6 @@ export default function LiveCaddiePage() {
                   {multiplayer ? (
                     <PlayersStack players={turnPlayers} upId={askWhichPlayer ? null : upPlayer?.id ?? null} ask={askWhichPlayer}
                       onPick={(id) => (askWhichPlayer ? void claimRoundPlayer(id) : setUpOverride({ id, turnKey }))} />
-                  ) : null}
-                  {someoneElseUp && upPlayer ? (
-                    <p className="live-turn-wait" role="status">
-                      <b>{upPlayer.name}</b> is up. Your next shot is below; Auto Aim waits for your turn.
-                      {' '}<button type="button" className="live-turn-me" onClick={() => void claimRoundPlayer(upPlayer.id)}>That&apos;s me</button>
-                    </p>
                   ) : null}
 
                   {/* Around the green the chip options take the shot card's place; the map and the club rail stay. */}
