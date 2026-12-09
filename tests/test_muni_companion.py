@@ -365,6 +365,39 @@ class MuniScreenTest(unittest.TestCase):
         self.assertIsNotNone(found)
         self.assertLess(abs(found[0][0] - 40), 12)
 
+    def test_green_yards(self):
+        import numpy as np
+        import muni_aim
+        class Spot:
+            def __init__(self, yards): self.yards = yards
+            def footer(self, *_a): return None, self.yards
+        frame = np.zeros((10, 10, 3), np.uint8)
+        self.assertEqual(muni_aim.green_yards(frame, None, None, Spot({"front": 142, "pin": 150, "back": 161})),
+                         {"status": "READY", "frontYds": 142, "pinYds": 150, "backYds": 161})
+        self.assertEqual(muni_aim.green_yards(frame, None, None, Spot({"front": 142, "pin": 150}))["status"], "not-read")
+        self.assertEqual(muni_aim.green_yards(frame, None, None, Spot({"front": 170, "back": 161}))["status"], "not-read")
+
+    def test_footer_numbers_read_once_per_picture(self):
+        import numpy as np
+        import muni_aim
+        footer = muni_aim.Footer(front=(30.0, 10.0, 6.0), pin=(60.0, 10.0, 6.0), back=(90.0, 10.0, 6.0))
+        frame = np.zeros((60, 120, 3), np.uint8)
+        frame[20:28, 25:35] = 255
+        calls = []
+        saved = muni_aim._read_yards
+        try:
+            muni_aim._read_yards = lambda ink, ocr: calls.append(1) or "123"
+            ocr = lambda *_a: ""
+            first = muni_aim.read_footer_yards(frame, footer, ocr)
+            n = len(calls)
+            self.assertEqual(muni_aim.read_footer_yards(frame, footer, ocr), first)
+            self.assertEqual(len(calls), n, "same picture: not read again")
+            frame[20:28, 55:65] = 255
+            muni_aim.read_footer_yards(frame, footer, ocr)
+            self.assertGreater(len(calls), n, "the numbers changed: read again")
+        finally:
+            muni_aim._read_yards = saved
+
     def test_aim_click_after_slow_map_read(self):
         """Reading the map takes seconds; the click goes on a fresh picture of the same map."""
         import numpy as np

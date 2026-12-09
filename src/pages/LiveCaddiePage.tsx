@@ -164,7 +164,7 @@ import LiveFollowDetails from './LiveFollowDetails'
 import './LiveCaddiePage.css'
 import { connectToMuniCourseState, muniRawLieForNextShot, type MuniCourseState } from '../muni/muniLiveState'
 import { muniConditions, muniLieFactors, type MuniConditions } from '../muni/muniConditions'
-import { muniLieObservation, muniScreenMissWords, muniScreenShowsLie, muniWindNow, type MuniScreenRead } from '../muni/muniScreen'
+import { muniGreenYards, muniLieObservation, muniScreenMissWords, muniScreenShowsLie, muniWindNow, type MuniScreenRead, type SimGreenYards } from '../muni/muniScreen'
 import { noteMuniPick } from '../muni/muniPickLog'
 import { mapLieSlope } from '../liveCaddie/mapLieSlope'
 import { SIM_LABEL, loadSimChoice, resolveSim, saveSimChoice, type SimChoice } from '../muni/simChoice'
@@ -417,6 +417,8 @@ export default function LiveCaddiePage() {
   const [muniScreenLie, setMuniScreenLie] = useState<{ shot: string; lie: GsproLieObservation } | null>(null)
   // Why Muni's lie box gave no slope for this shot, in plain words (shown on the Lie row and saved with the pick).
   const [muniScreenMiss, setMuniScreenMiss] = useState<{ shot: string; why: string } | null>(null)
+  // Muni's FRONT / BACK under its minimap for this ball (tee shots too).
+  const [muniScreenGreen, setMuniScreenGreen] = useState<{ shot: string; green: SimGreenYards } | null>(null)
   const muniPickRef = useRef<{ key: string; detail: Record<string, unknown> } | null>(null)
   // Beside Muni the round's settings are Muni's own (green speed, firmness, altitude). Muni has no grass
   // type; Bermuda stands in. Beside GSPro: its log, or what was picked at Start a Round.
@@ -1283,29 +1285,43 @@ export default function LiveCaddiePage() {
   // Beside Muni the slope under the ball is on its screen only (the lie panel). The save lands before
   // the camera reaches the ball, so the first read waits, the panel must name the lie Muni saved, and
   // a second read confirms. Tee and green take none. Beside GSPro: its own lie read, as before.
-  const muniShot = sim === 'muni' && liveMatchesHole && liveSnapshot?.nextShotNumber != null
-    && !['tee', 'green'].includes((liveSnapshot.surface ?? '').trim().toLowerCase())
+  const muniPinYdsRef = useRef<number | null>(null)
+  muniPinYdsRef.current = liveMatchesHole ? liveSnapshot?.distanceToPinYds ?? (pinEstimate ? pointDistance(ball, pinEstimate) : null) : null
+  const muniSurface = (liveSnapshot?.surface ?? '').trim().toLowerCase()
+  const muniBallKey = sim === 'muni' && liveMatchesHole && liveSnapshot?.nextShotNumber != null && muniSurface !== 'green'
     ? `${holeNumber}|${liveSnapshot.nextShotNumber}|${Math.round(ball[0])}|${Math.round(ball[1])}` : null
+  const muniShot = muniBallKey && muniSurface !== 'tee' ? muniBallKey : null
   const muniSavedLie = muniNow?.rawLie ?? null
   useEffect(() => {
-    if (!muniShot) return
+    if (!muniBallKey) return
+    const wantsLie = muniShot === muniBallKey
     let active = true
     let timer = 0
     let good = 0
+    let greenRead = false
     const read = (attempt: number) => {
       void readLooperCompanionMuniScreen(false)
         .catch(() => null)
         .then((data) => {
           if (!active) return
           const screen = data as MuniScreenRead | null
-          const lie = muniScreenShowsLie(screen, muniSavedLie) ? muniLieObservation(screen, muniConditionsRef.current) : null
-          if (!lie) setMuniScreenMiss({ shot: muniShot, why: muniScreenMissWords(screen, muniSavedLie) })
-          if (lie) {
-            good += 1
-            setMuniScreenLie((held) => (held && held.shot === muniShot && held.lie.upDownDegrees === lie.upDownDegrees
-              && held.lie.leftRightDegrees === lie.leftRightDegrees ? held : { shot: muniShot, lie }))
+          const green = muniGreenYards(screen, muniPinYdsRef.current)
+          if (green) {
+            greenRead = true
+            setMuniScreenGreen((held) => (held && held.shot === muniBallKey && held.green.frontYds === green.frontYds
+              && held.green.backYds === green.backYds ? held : { shot: muniBallKey, green }))
           }
-          if (good < 2 && attempt < 6) timer = window.setTimeout(() => read(attempt + 1), 4000)
+          if (wantsLie) {
+            const lie = muniScreenShowsLie(screen, muniSavedLie) ? muniLieObservation(screen, muniConditionsRef.current) : null
+            if (!lie) setMuniScreenMiss({ shot: muniBallKey, why: muniScreenMissWords(screen, muniSavedLie) })
+            if (lie) {
+              good += 1
+              setMuniScreenLie((held) => (held && held.shot === muniBallKey && held.lie.upDownDegrees === lie.upDownDegrees
+                && held.lie.leftRightDegrees === lie.leftRightDegrees ? held : { shot: muniBallKey, lie }))
+            }
+          }
+          const done = (!wantsLie || good >= 2) && greenRead
+          if (!done && attempt < 6) timer = window.setTimeout(() => read(attempt + 1), 4000)
         })
     }
     timer = window.setTimeout(() => read(1), 2500)
@@ -1313,7 +1329,8 @@ export default function LiveCaddiePage() {
       active = false
       window.clearTimeout(timer)
     }
-  }, [muniShot, muniSavedLie])
+  }, [muniBallKey, muniShot, muniSavedLie])
+  const simGreenYards = muniBallKey && muniScreenGreen?.shot === muniBallKey ? muniScreenGreen.green : null
   // A wind read off the screen belongs to one shot: the next starts from the middle of the round's range again.
   const muniWindShot = sim === 'muni' && liveMatchesHole ? `${holeNumber}|${liveSnapshot?.nextShotNumber ?? ''}` : null
   useEffect(() => {
@@ -1723,7 +1740,7 @@ export default function LiveCaddiePage() {
         key: `${holeNumber}|${liveSnapshot.nextShotNumber}|${Math.round(ball[0])}|${Math.round(ball[1])}`,
         detail: {
           shot: liveSnapshot.nextShotNumber, toPinYds: muniToPinYds, savedLie: muniNow?.rawLie ?? null,
-          lieKeeps: muniLie, lieBoxMiss: muniLieMiss, slopeFromMap: muniMapLie != null,
+          lieKeeps: muniLie, lieBoxMiss: muniLieMiss, slopeFromMap: muniMapLie != null, greenYards: simGreenYards,
           settings: muniNow?.conditions ? {
             stimp: muniNow.conditions.stimp, altitudeFt: muniNow.conditions.altitudeFt, lieStrength: muniNow.conditions.lieAngleStrength,
             penaltiesOn: muniNow.conditions.liePenaltiesOn, sandYds: [muniNow.conditions.bunkerGreensideYds, muniNow.conditions.bunkerFairwayYds],
@@ -3872,6 +3889,7 @@ export default function LiveCaddiePage() {
                   showPracticeShots={showPracticeShots}
                   provisionalTeeRadiusYds={provisionalPositionRadiusYds ?? provisionalTeeRadiusYds}
                   greenRead={shownGreenRead}
+                  simGreenYards={simGreenYards}
                   overlay={aimLineOptions.length > 1 ? (
                     <div className="live-aim-lines" role="group" aria-label="Aim lines for this club">
                       <span className="live-aim-lines-title">AIM LINE</span>

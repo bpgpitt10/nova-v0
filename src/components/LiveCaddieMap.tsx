@@ -138,6 +138,7 @@ export default function LiveCaddieMap({
   greenRead = null,
   overlay = null,
   landingPoint = null,
+  simGreenYards = null,
 }: {
   hole: CourseHoleGeometry
   ball: CoursePointYds
@@ -155,6 +156,8 @@ export default function LiveCaddieMap({
   overlay?: ReactNode
   /** An armed chip's landing spot: "fly it to here". */
   landingPoint?: CoursePointYds | null
+  /** The sim's own front and back of the green (Muni's minimap), shown in place of the map's. */
+  simGreenYards?: Readonly<{ frontYds: number; backYds: number }> | null
 }) {
   const viewSize = 100
   const pad = 4
@@ -253,11 +256,15 @@ export default function LiveCaddieMap({
       minReachYds: finish - carry - 40,
     })
     const pinDistance = pinEstimate ? Math.hypot(...toView(pinEstimate)) : Number.POSITIVE_INFINITY
-    const green = pinDistance <= 300
-      ? greenYardage(viewHole.surfaces.filter((s) => s.kind === 'green').flatMap((s) => s.polygons))
-      : null
+    const green = pinDistance > 300 ? null
+      : simGreenYards ? {
+        frontYds: Math.round(simGreenYards.frontYds),
+        middleYds: Math.round((simGreenYards.frontYds + simGreenYards.backYds) / 2),
+        backYds: Math.round(simGreenYards.backYds),
+      }
+      : greenYardage(viewHole.surfaces.filter((s) => s.kind === 'green').flatMap((s) => s.polygons))
     return { labels, green }
-  }, [toView, viewHole, candidate, strategyAimPoint, target, pinEstimate])
+  }, [toView, viewHole, candidate, strategyAimPoint, target, pinEstimate, simGreenYards])
 
   const placedYardages: { x: number; y: number }[] = []
   const yardageLabels = yardages.labels.flatMap((label) => {

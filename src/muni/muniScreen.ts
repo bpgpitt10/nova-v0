@@ -10,7 +10,20 @@ export type MuniScreenRead = Readonly<{
   /** box: where the companion read the lie box (remembered, default, found) or that it wasn't on screen (not-found). */
   lie?: Readonly<{ status?: string; lie?: string | null; sidehillDegrees?: number | null; slopeDegrees?: number | null; box?: string }>
   wind?: Readonly<{ status?: string; speedMph?: number | null; cardinal?: string | null }>
+  /** FRONT / PIN / BACK under Muni's minimap. */
+  green?: Readonly<{ status?: string; frontYds?: number | null; pinYds?: number | null; backYds?: number | null }>
 }>
+
+export type SimGreenYards = Readonly<{ frontYds: number; backYds: number; pinYds: number | null }>
+
+/** Muni's own front and back of the green (Looper's map edges were about 2 yd off, 8 Dec). */
+export const muniGreenYards = (read: MuniScreenRead | null | undefined, looperPinYds?: number | null): SimGreenYards | null => {
+  const green = read?.status === 'ok' && read.green?.status === 'READY' ? read.green : null
+  if (!green || !finite(green.frontYds) || !finite(green.backYds) || green.backYds < green.frontYds) return null
+  // A read from before the camera reached this ball: Muni's PIN must agree with Looper's (as Auto Aim).
+  if (finite(looperPinYds) && finite(green.pinYds) && Math.abs(green.pinYds - looperPinYds) > Math.max(3, 0.02 * looperPinYds)) return null
+  return { frontYds: green.frontYds, backYds: green.backYds, pinYds: finite(green.pinYds) ? green.pinYds : null }
+}
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const letters = (name: string | null | undefined) => (name ?? '').toLowerCase().replace(/[^a-z]/g, '')

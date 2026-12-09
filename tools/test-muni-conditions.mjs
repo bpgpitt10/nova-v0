@@ -93,6 +93,15 @@ try {
   assert.ok(sandPitch.swingLikeYds > sandPitch.flight.carryYds * 1.5, `greenside sand keeps 70%: a much bigger swing (${sandPitch.swingLikeYds} for ${sandPitch.flight.carryYds})`)
   // The screen (30 Nov): the slope under the ball and the wind right now, off Muni's own window.
   const { muniLieObservation, muniScreenMissWords, muniScreenShowsLie, muniWindNow } = await server.ssrLoadModule('/src/muni/muniScreen.ts')
+  {
+    const { muniGreenYards } = await server.ssrLoadModule('/src/muni/muniScreen.ts')
+    const read = (green) => ({ status: 'ok', green })
+    assert.deepEqual(muniGreenYards(read({ status: 'READY', frontYds: 142, pinYds: 150, backYds: 161 }), 151),
+      { frontYds: 142, backYds: 161, pinYds: 150 })
+    assert.equal(muniGreenYards(read({ status: 'READY', frontYds: 142, pinYds: 150, backYds: 161 }), 180), null, 'the last ball')
+    assert.equal(muniGreenYards(read({ status: 'not-read' }), 150), null)
+    assert.equal(muniGreenYards(read({ status: 'READY', frontYds: 170, backYds: 161 }), null), null, 'out of order')
+  }
   const screen = { status: 'ok', lie: { status: 'READY', lie: 'semi-rough', sidehillDegrees: 1.7, slopeDegrees: 1.1 }, wind: { status: 'READY', speedMph: 9, cardinal: 'N' } }
   assert.equal(c.lieAngleStrength, 1)
   const slope = muniLieObservation(screen, c)

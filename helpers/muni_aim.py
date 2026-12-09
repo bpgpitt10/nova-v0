@@ -17,6 +17,7 @@ so it can sit anywhere and be any size (Round Layout).
 """
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 import time
@@ -131,19 +132,41 @@ def map_box(frame: np.ndarray, footer: Footer) -> tuple[int, int, int, int]:
     return x1, y1, x2, max(y1 + 1, y2)
 
 
+# The last numbers read and the pictures they were read from: the live read asks every few seconds
+# and the numbers only change when the ball moves.
+_LAST_YARDS: tuple[Any, dict[str, int]] | None = None
+
+
 def read_footer_yards(frame: np.ndarray, footer: Footer, ocr: muni_screen.Ocr) -> dict[str, int]:
     """The yards under FRONT, PIN and BACK (big white numbers)."""
-    out = {}
+    global _LAST_YARDS
+    boxes = {}
     for name, (cx, y, h) in (("front", footer.front), ("pin", footer.pin), ("back", footer.back)):
         x1, y1, x2, y2 = NUMBER_UNDER_LABEL
         box = frame[max(0, round(y + y1 * h)):round(y + y2 * h), max(0, round(cx + x1 * h)):round(cx + x2 * h)]
-        if box.size == 0:
-            continue
+        if box.size:
+            boxes[name] = box
+    key = (id(ocr), footer, tuple((name, box.shape, hashlib.blake2b(box.tobytes(), digest_size=8).digest()) for name, box in boxes.items()))
+    if _LAST_YARDS is not None and _LAST_YARDS[0] == key:
+        return dict(_LAST_YARDS[1])
+    out = {}
+    for name, box in boxes.items():
         ink = muni_screen._ink(cv2.cvtColor(box, cv2.COLOR_BGR2GRAY), values_only=False)
         text = _read_yards(ink, ocr)
         if text and text.isdigit() and 1 <= int(text) <= 700:
             out[name] = int(text)
+    _LAST_YARDS = (key, dict(out))
     return out
+
+
+def green_yards(frame: np.ndarray, ocr: muni_screen.Ocr, words: muni_screen.Words, spot: MapSpot | None = None) -> dict[str, Any]:
+    """Muni's own FRONT / PIN / BACK yards for the live card (8 Dec: Looper's map edges were ~2 yd off).
+    READY only when FRONT and BACK were both read and are in order."""
+    _, yards = (spot or MAP_SPOT).footer(frame, ocr, words)
+    front, back = yards.get("front"), yards.get("back")
+    if front is None or back is None or back < front:
+        return {"status": "not-read"}
+    return {"status": "READY", "frontYds": front, "pinYds": yards.get("pin"), "backYds": back}
 
 
 def _digits(ink: np.ndarray) -> list[np.ndarray]:

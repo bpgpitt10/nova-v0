@@ -500,4 +500,10 @@ def read_muni_screen(*, wind: bool = True) -> dict[str, Any]:
     frame = capture_window(window)
     if frame is None:
         return {"status": "unavailable", "reason": "capture"}
-    return {"status": "ok", **read_muni_frame(frame, _ocr, wind=wind, words=_words)}
+    out = {"status": "ok", **read_muni_frame(frame, _ocr, wind=wind, words=_words)}
+    try:
+        import muni_aim
+        out["green"] = muni_aim.green_yards(frame, _ocr, _words)
+    except Exception as error:   # the lie and wind still go back
+        out["green"] = {"status": "not-read", "reason": str(error)[:120]}
+    return out
