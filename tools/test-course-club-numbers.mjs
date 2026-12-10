@@ -40,6 +40,19 @@ try {
   const far = { start: { x: 0, y: 0, z: 0 }, end: { x: 0, y: 0, z: 137 }, distanceToPinYds: 10 }
   assert.equal(isFullCourseSwing(shot({ ...seven, ...far }), undefined, 155), true)
   assert.equal(isFullCourseSwing(shot({ ...seven, ...far, end: { x: 0, y: 0, z: 110 } }), undefined, 155), false)
+  // A locked-in club that wasn't the one swung (American Dunes 2, 10 Dec): LW locked in on a 420 yd
+  // tee, then a 143 mph drive carrying 240. Not a LW swing, so it can't move the LW's number.
+  const wrongLw = { club: 'LW', recommendedClub: 'LW', ballSpeedMph: 143.2, rawBallSpeedMph: 143.2, launchDeg: 12, spinRpm: 2700, ...far, end: { x: 0, y: 0, z: 250 } }
+  assert.equal(isFullCourseSwing(shot(wrongLw), undefined, 80), false, 'a 240 yd LW')
+  assert.equal(courseClubNumbers([shot(wrongLw)], () => 80).size, 0)
+  // ...the same check off a tee with a Driver locked in and a pitch-length bag number (never in practice, but no free pass).
+  assert.equal(isFullCourseSwing(shot({}), undefined, 120), false)
+  // A typed number that is just short still learns: a 150 yd 6i that really carries about 186 (1 Dec, fixes-handoff §8).
+  const six = { club: '6i', recommendedClub: '6i', holeShot: 2, ballSpeedMph: 124, rawBallSpeedMph: 124, launchDeg: 15, spinRpm: 5600 }
+  const sixCarry = courseClubNumbers([shot(six)], () => 150)
+  assert.equal(isFullCourseSwing(shot(six), shot({ distanceToPinYds: 190 }), 150), true, `6i carry ${JSON.stringify([...sixCarry.values()])}`)
+  // And every real Driver from section 1 still counts against a 240 yd number.
+  real.forEach(([speed, launch, spin]) => assert.equal(isFullCourseSwing(shot({ ballSpeedMph: speed, rawBallSpeedMph: speed, launchDeg: launch, spinRpm: spin }), undefined, 240), true))
 
   // 3. Mishits are dropped, and the number is the median of the rest.
   const drives = [147, 146, 148, 145, 149].map((speed, hole) => shot({ holeNumber: hole + 1, ballSpeedMph: speed, rawBallSpeedMph: speed }))

@@ -70,6 +70,15 @@ const yardsBefore = (record: RoundShotRecord, previous: RoundShotRecord | undefi
   return travelled + record.distanceToPinYds
 }
 
+/**
+ * Farthest a club's swing can carry, flat and calm, and still be that club: 40 yd or 35% past the
+ * bag's number, whichever is more. Past that the locked-in club wasn't the one swung (American Dunes,
+ * 10 Dec: LW locked in, then a 143 mph, 240 yd drive), and one such swing would drag the club's
+ * number a third of the way toward it. Typed numbers that are merely short (a 150 yd 6i that
+ * carries 186) stay well inside.
+ */
+export const wrongClubCarryYds = (stockCarryYds: number) => stockCarryYds + Math.max(40, stockCarryYds * 0.35)
+
 /** Was this a full swing with a locked-in club from a clean lie? `stockCarryYds`: the bag's number for the club. */
 export const isFullCourseSwing = (
   record: RoundShotRecord, previous: RoundShotRecord | undefined, stockCarryYds: number | null,
@@ -79,6 +88,10 @@ export const isFullCourseSwing = (
   if (record.sim === 'muni') return false
   if (record.gsproClubIndex === GSPRO_PUTTER_CLUB_INDEX || record.roundId < 0) return false
   if (!cleanLie(record)) return false
+  if (stockCarryYds != null) {
+    const carry = flatCarryYds(record)
+    if (carry != null && carry > wrongClubCarryYds(stockCarryYds)) return false
+  }
   if (record.holeShot === 1 && TEE_WOODS.has(record.club)) return true
   if (record.recommendedClub !== record.club || stockCarryYds == null) return false
   const before = yardsBefore(record, previous)
