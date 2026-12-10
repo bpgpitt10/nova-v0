@@ -94,6 +94,9 @@ export default function RoundLineupPicker({ value, onChange }: Readonly<{
           <button type="button" disabled={!guest.trim()} onClick={addGuest}>+ Guest</button>
         </span>
       </div>
+      {guest.trim() && !knownNames.some((name) => name.toLowerCase() === guest.trim().toLowerCase()) ? (
+        <p className="round-lineup__hint is-warn">This sim hasn&apos;t seen that name. It must match the name in GSPro exactly, or Looper can&apos;t follow the turns on the first tee.</p>
+      ) : null}
       {adding ? <AddPlayerPanel roundPlayers={[]} onClose={() => setAdding(false)} /> : null}
     </section>
   )

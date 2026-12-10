@@ -20,3 +20,4 @@
   padding: 5px 10px; border-radius: 999px; border: 1px solid rgba(232, 224, 200, 0.3);
   background: rgba(0, 0, 0, 0.25); color: inherit; font: inherit; font-size: 13px; width: 170px;
 }
+.round-lineup__hint.is-warn { color: #e8c74a; opacity: 1; }

@@ -86,6 +86,8 @@ export type MultiplayerView = Readonly<{
   turnSource?: 'log'
   /** A linked player is up (phase 2): Looper caddies their ball, from their bag. Null: the host's ball. */
   followKey?: string | null
+  /** GSPro players the Start a Round lineup doesn't have (a name that doesn't match): the lineup is off. */
+  lineupStrays?: readonly string[]
 }>
 
 const SAME_SPOT_M = 0.75
@@ -381,7 +383,8 @@ export const withLineup = (
         : `name:${entry.name.trim().toLowerCase()}`
     return { key, name: entry.kind === 'you' ? null : entry.name, host: entry.kind === 'you', up: false, shots: 0, lastHole: null, distanceYds: null }
   })
-  if (filePlayers.some((player) => !used.has(player.key))) return view
+  const strays = filePlayers.filter((player) => !used.has(player.key))
+  if (strays.length > 0) return view ? { ...view, lineupStrays: strays.map((player) => player.name ?? 'A player') } : view
   const holes = new Set(records.map((record) => num(record.Hole)).filter((hole) => hole != null))
   const teeing = holes.size <= 1 && lined.every((player) => player.shots <= 1) && lined.some((player) => player.shots === 0)
   if (!teeing) return view

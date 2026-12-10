@@ -78,6 +78,8 @@ try {
   // Someone in GSPro the lineup doesn't know: the lineup is left out.
   const stray = [rec('a1b2c3d4-0000-4000-8000-0000000000ff', 'Nada', 0, 1, 99)]
   assert.equal(rp.withLineup(null, stray, lineup, claims), null)
+  const strayRound = [...records, ...stray]
+  assert.deepEqual(rp.withLineup(rp.multiplayerView(strayRound, null, claims), strayRound, lineup, claims).lineupStrays, ['Nada'], 'and Live Caddie says who')
   // A solo lineup changes nothing.
   assert.equal(rp.withLineup(null, [], [{ kind: 'you', name: 'You' }], claims), null)
   const lu = await server.ssrLoadModule('/src/liveCaddie/roundLineup.ts')

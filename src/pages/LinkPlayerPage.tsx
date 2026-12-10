@@ -19,6 +19,7 @@ export default function LinkPlayerPage({ code }: Readonly<{ code: string | null 
   const [choice, setChoice] = useState<string | null>(null)
   // Their GSPro name, typed: for a player who hasn't hit in the host's round yet (or no round is on).
   const [typedName, setTypedName] = useState('')
+  const [typing, setTyping] = useState(false)
 
   const [state, setState] = useState<'idle' | 'saving' | 'done' | 'declined'>('idle')
   const [error, setError] = useState<string | null>(null)
@@ -86,21 +87,27 @@ export default function LinkPlayerPage({ code }: Readonly<{ code: string | null 
                 <div className="link-player__choices">
                   {view.players.map((player) => (
                     <label key={player.id} className={choice === player.id ? 'is-picked' : ''}>
-                      <input type="radio" name="gspro-player" checked={choice === player.id} onChange={() => { setChoice(player.id); setTypedName('') }} />
+                      <input type="radio" name="gspro-player" checked={choice === player.id} onChange={() => { setChoice(player.id); setTypedName(''); setTyping(false) }} />
                       {player.name}
                     </label>
                   ))}
                 </div>
               ) : null}
-              <label className="link-player__typed">
-                {view.players.length > 0 ? 'Not listed? Type your GSPro player name' : 'Type your GSPro player name, exactly as it shows in GSPro'}
-                <input type="text" value={typedName} maxLength={60} autoCapitalize="words"
-                  onChange={(event) => { setTypedName(event.target.value); if (event.target.value.trim()) setChoice(null) }} />
-              </label>
+              {view.players.length > 0 && !typing ? (
+                <button type="button" className="link-player__escape" onClick={() => { setTyping(true); setChoice(null) }}>My name isn&apos;t listed</button>
+              ) : (
+                <div className="link-player__warn">
+                  <strong>Type your GSPro player name exactly.</strong>
+                  <span>It has to be the same name GSPro shows in its player box on that sim, letter for letter. If it&apos;s different, Looper can&apos;t tell which shots are yours: you get no picks and your shots aren&apos;t saved.</span>
+                  <input type="text" value={typedName} maxLength={60} autoCapitalize="words" placeholder="Name in GSPro"
+                    onChange={(event) => { setTypedName(event.target.value); if (event.target.value.trim()) setChoice(null) }} />
+                  <span>Tip: play one shot on that sim first and your name will be in the list.</span>
+                </div>
+              )}
               <div className="link-player__actions">
                 <button type="button" className="is-quiet" onClick={() => setState('declined')}>Not now</button>
                 <button type="button" disabled={(!choice && !typedName.trim()) || state === 'saving'} onClick={() => void allow()}>
-                  {state === 'saving' ? 'Allowing…' : 'Allow'}
+                  {state === 'saving' ? 'Allowing…' : !choice && typedName.trim() ? `Allow as “${typedName.trim()}”` : 'Allow'}
                 </button>
               </div>
             </>

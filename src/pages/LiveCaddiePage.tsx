@@ -2878,6 +2878,13 @@ export default function LiveCaddiePage() {
         <PlayersStack players={turnPlayers} upId={askWhichPlayer ? null : upPlayer?.id ?? null} ask={askWhichPlayer}
           onPick={(id) => (askWhichPlayer ? void claimRoundPlayer(id) : setUpOverride({ id, turnKey }))} />
       ) : null}
+      {/* A GSPro name the lineup doesn't have: say so, plainly (Brian, 9 Dec). */}
+      {roundPlayers?.lineupStrays?.length ? (
+        <div className="live-lineup-warn" role="status">
+          GSPro has <strong>{roundPlayers.lineupStrays.join(', ')}</strong>, but your Start a Round lineup doesn&apos;t.
+          Names must match GSPro exactly. Looper is following GSPro&apos;s turns without the lineup this round.
+        </div>
+      ) : null}
       {/* A linked player is up: this pick is from their bag, and their shot goes to their account. */}
       {followedLinkedId && upPlayer?.kind === 'linked' ? (
         <div className="live-linked-bag" style={{ color: upPlayer.color }}>

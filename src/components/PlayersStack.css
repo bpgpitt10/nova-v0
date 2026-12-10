@@ -219,3 +219,8 @@
   align-self: flex-end;
 }
 .live-add-player:hover { color: #e8c74a; }
+
+.live-lineup-warn {
+  margin: 6px 0; padding: 8px 12px; font-size: 13px; max-width: 320px;
+  border: 1px solid #e8c74a; border-radius: 10px; background: rgba(232, 199, 74, 0.1); color: #f2e6b8;
+}
