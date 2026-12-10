@@ -63,6 +63,12 @@ try {
   assert.equal(woodShots.find((s) => s.id.endsWith('-2-2')).shotVariantId, undefined)
   assert.equal(sessions[1].shots[0].shotVariantId, undefined)
 
+  // 4b. A locked-in club that wasn't the one swung (LW locked in, a 143 mph drive hit) adds no LW swing,
+  // so a starting-bag LW of 80 isn't pulled toward 233 (it was about 131 after one such swing).
+  const wrongLw = shot({ club: 'LW', recommendedClub: 'LW', ballSpeedMph: 143.2, rawBallSpeedMph: 143.2, launchDeg: 12, spinRpm: 2700,
+    start: { x: 0, y: 0, z: 0 }, end: { x: 0, y: 0, z: 220 }, distanceToPinYds: 226 })
+  assert.equal(courseSessionsFromRecords([wrongLw], (club) => (club === 'LW' ? 80 : 240)).length, 0)
+
   // 5. "Keep my number": a pinned club's course swings stay out.
   assert.equal(courseSessionsFromRecords(day1, stock, ['Driver']).length, 0)
 
