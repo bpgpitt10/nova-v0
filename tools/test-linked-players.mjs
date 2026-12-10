@@ -53,6 +53,10 @@ try {
   const byNameMap = new Map([['name:miranda', { userId: 'user-miranda', name: 'Miranda', linkId: 'l1' }]])
   assert.equal(links.linkedPlayerFor(byNameMap, { key: M, name: 'Miranda ' }).userId, 'user-miranda')
   assert.equal(links.linkedPlayerFor(byNameMap, { key: G, name: 'Guest' }), null)
+  // Linked by name: lock it to her GSPro profile once GSPro names it; not again once locked.
+  assert.deepEqual(links.profileToBind(byNameMap, { key: M, name: 'Miranda' }), { link: byNameMap.get('name:miranda'), gsproPlayerId: M })
+  assert.equal(links.profileToBind(new Map([[M, { userId: 'user-miranda', name: 'Miranda', linkId: 'l1' }]]), { key: M, name: 'Miranda' }), null)
+  assert.equal(links.profileToBind(byNameMap, { key: 'name:miranda', name: 'Miranda' }), null, 'GSPro gave no id: nothing to lock to')
 
   // The lineup from Start a Round settles the first tee (GSPro names nobody until they have hit).
   const lineup = [

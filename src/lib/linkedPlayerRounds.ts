@@ -1,5 +1,5 @@
 import type { BrowserGsproCourseArchiveRound } from '../adapters/browserGsproCourseArchive'
-import { cachedLinkedPlayers, linkedPlayerFor, loadPlayerLinks } from '../cloud/playerLinks'
+import { bindPlayerLink, cachedLinkedPlayers, linkedPlayerFor, loadPlayerLinks, profileToBind } from '../cloud/playerLinks'
 import { puttDetailRow } from './livePuttDetails'
 import { getCurrentLooperUser, getSupabaseClient, isSupabaseConfigured } from '../cloud/supabaseClient'
 import { loadPlayerKit } from '../liveCaddie/playerKit'
@@ -33,6 +33,7 @@ import {
 const sent = new Map<string, Set<string>>()
 const roundStart = new Map<string, string>()
 const sentPutts = new Set<string>()
+const bindTried = new Set<string>()
 let linksLoadedAt = 0
 
 /** `allowArm` false for shots read after the fact (the companion's backlog): no locked-in club applies. */
@@ -58,6 +59,12 @@ const syncOnce = async (whole: BrowserGsproCourseArchiveRound, observedAt: strin
   for (const player of whole.players) {
     const link = linkedPlayerFor(linked, player)
     if (!link) continue
+    // Linked by typed name: lock the link to this GSPro profile now that GSPro has named it.
+    const bind = profileToBind(linked, player)
+    if (bind && !bindTried.has(bind.link.linkId)) {
+      bindTried.add(bind.link.linkId)
+      await bindPlayerLink(bind.link.linkId, bind.gsproPlayerId).catch(() => false)
+    }
     const part = roundForPlayers(whole, new Set([player.key]))
     if (part.shots.length === 0) continue
     const memoryKey = `${link.userId}:${whole.roundId}`
@@ -159,4 +166,4 @@ const saveLinkedRound = async (round: ArchivedGsproRound, userId: string, shotCo
 }
 
 /** Tests only. */
-export const __resetLinkedRoundsForTests = () => { sent.clear(); roundStart.clear(); sentPutts.clear(); linksLoadedAt = 0 }
+export const __resetLinkedRoundsForTests = () => { bindTried.clear(); sent.clear(); roundStart.clear(); sentPutts.clear(); linksLoadedAt = 0 }

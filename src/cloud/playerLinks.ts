@@ -141,6 +141,29 @@ export const claimPlayerLink = async (code: string, player: { id: string; name: 
   await loadPlayerLinks().catch(() => undefined)
 }
 
+/**
+ * A link made from a typed GSPro name, locked to the GSPro profile the first time that name plays on
+ * the sim (its id from GSPro's round file). False when it can't be (already bound, or that profile is
+ * another link's).
+ */
+export const bindPlayerLink = async (linkId: string, gsproPlayerId: string) => {
+  const client = await getSupabaseClient()
+  const result = await client.rpc<boolean>('bind_player_link', { p_link_id: linkId, p_gspro_player_id: gsproPlayerId })
+  if (result.error) throw new Error(result.error.message)
+  if (result.data) await loadPlayerLinks().catch(() => undefined)
+  return result.data === true
+}
+
+/** A link found by its typed name whose GSPro profile is now known: the id to lock it to. */
+export const profileToBind = (
+  linked: ReadonlyMap<string, LinkedPlayer>,
+  player: Readonly<{ key: string; name: string | null }>,
+): { link: LinkedPlayer; gsproPlayerId: string } | null => {
+  if (player.key.startsWith('name:') || player.key === 'unknown' || linked.has(player.key)) return null
+  const link = linkedPlayerFor(linked, player)
+  return link ? { link, gsproPlayerId: player.key } : null
+}
+
 export const endPlayerLink = async (linkId: string) => {
   const client = await getSupabaseClient()
   const result = await client.rpc<null>('end_player_link', { p_link_id: linkId })
