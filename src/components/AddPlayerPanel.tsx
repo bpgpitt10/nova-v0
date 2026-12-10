@@ -8,7 +8,7 @@ import {
   PLAYER_LINKS_EVENT,
   type PlayerLink,
 } from '../cloud/playerLinks'
-import { myGsproPlayerNames } from '../lib/gsproPlayers'
+import { myGsproPlayerNames, otherPlayersOnThisSim } from '../lib/gsproPlayers'
 import { LooperNoticeModal } from './LooperNoticeModal'
 import './AddPlayerPanel.css'
 
@@ -35,7 +35,11 @@ export default function AddPlayerPanel({ roundPlayers, onClose }: Readonly<{
     void (async () => {
       try {
         const hostName = (await myGsproPlayerNames().catch(() => []))[0] ?? 'Your host'
-        const made = await createPlayerLinkCode(hostName, offered)
+        // Their phone lists the GSPro profiles this sim knows (this round's, or everyone who has played
+        // here), so they tap their own instead of typing it. Not ones already linked.
+        const known = offered.length > 0 ? offered : await otherPlayersOnThisSim().catch(() => [])
+        const taken = new Set((await loadPlayerLinks().catch(() => [])).filter((link) => link.role === 'host').map((link) => link.gsproPlayerId))
+        const made = await createPlayerLinkCode(hostName, known.filter((player) => !taken.has(player.id)).slice(0, 30))
         if (alive) setCode(made)
       } catch (reason) {
         if (alive) setError(reason instanceof Error ? reason.message : 'Could not make a code.')

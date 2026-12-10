@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { loadPlayerLinks, PLAYER_LINKS_EVENT, type PlayerLink } from '../cloud/playerLinks'
 import { lastLineup, type LineupPlayer } from '../liveCaddie/roundLineup'
+import { otherPlayersOnThisSim } from '../lib/gsproPlayers'
 import AddPlayerPanel from './AddPlayerPanel'
 import './RoundLineupPicker.css'
 
@@ -19,6 +20,13 @@ export default function RoundLineupPicker({ value, onChange }: Readonly<{
   const [links, setLinks] = useState<PlayerLink[]>([])
   const [guest, setGuest] = useState('')
   const [adding, setAdding] = useState(false)
+  // GSPro profiles this sim has seen: suggestions for a guest's name, so it matches GSPro's.
+  const [knownNames, setKnownNames] = useState<string[]>([])
+  useEffect(() => {
+    let alive = true
+    void otherPlayersOnThisSim().then((all) => { if (alive) setKnownNames([...new Set(all.map((player) => player.name))]) }).catch(() => undefined)
+    return () => { alive = false }
+  }, [])
 
   useEffect(() => {
     let alive = true
@@ -79,7 +87,8 @@ export default function RoundLineupPicker({ value, onChange }: Readonly<{
         ))}
         <button type="button" onClick={() => setAdding(true)}>+ New Looper player</button>
         <span className="round-lineup__guest">
-          <input type="text" placeholder="Guest's GSPro name" value={guest} maxLength={60}
+          <datalist id="round-lineup-known">{knownNames.map((name) => <option key={name} value={name} />)}</datalist>
+          <input type="text" list="round-lineup-known" placeholder="Guest's GSPro name" value={guest} maxLength={60}
             onChange={(event) => setGuest(event.target.value)}
             onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addGuest() } }} />
           <button type="button" disabled={!guest.trim()} onClick={addGuest}>+ Guest</button>

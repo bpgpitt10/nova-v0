@@ -342,3 +342,15 @@ export const chooseMyGsproPlayer = async (playerKey: string) => {
     verdict: player.key === playerKey ? 'mine' as const : 'not-mine' as const,
   })))
 }
+
+/** Everyone else who has played on this account's sim (GSPro's own profiles, as its rounds named them). */
+export const otherPlayersOnThisSim = async (): Promise<Array<{ id: string; name: string }>> => {
+  if (!isSupabaseConfigured()) return []
+  const user = await getCurrentLooperUser()
+  if (!user) return []
+  const claims = await loadPlayerClaims(user.id)
+  return [...claims.entries()]
+    .filter(([key, claim]) => claim.verdict !== 'mine' && claim.name && key !== UNKNOWN)
+    .map(([key, claim]) => ({ id: key, name: claim.name as string }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+}
