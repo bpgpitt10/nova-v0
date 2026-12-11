@@ -5,6 +5,8 @@ import {
   type CourseId,
 } from '../courseGeometry/courseCatalog'
 import { capturePlayerLogText } from '../lib/playerLogCapture'
+import { latestLogPin, noteLogPinText } from './gsproLogPin'
+import { isMulliganTaken, lastMulligan, mulliganVersion } from './gsproMulligan'
 import { loadLastSelectedCourseId } from '../courseGeometry/courseSelection'
 import { advanceLogHoleBoundary, logHoleMarkerIsFresh, type LogHoleBoundary } from './gsproLogHoleFreshness'
 import { loadCourseHoleGeometry } from '../courseGeometry/courseProvider'
@@ -346,6 +348,14 @@ export const readPlayerLog = async (file: File | null) => {
     // log is plain ASCII, so it also places the text in characters.
     if (restarted) forgetGsproConcededHoles()
     noteGsproConcededHoles(parseGsproConcededHoles(text, from))
+    // The pin in play, written when a hole loads (gsproLogPin). Conditions are only read from the
+    // page opening on, so on the first read look back for the last pin: the hole was loaded before
+    // (Pebble 1, 9 Dec: the page opened on the tee, no pin until hole 2). Another hole's or course's
+    // pin is turned away by the green check.
+    if (playerLogWatch == null && !restarted && from >= file.size) {
+      noteLogPinText(await file.slice(Math.max(0, file.size - OUTPUT_LOG_TAIL_BYTES)).text())
+    }
+    noteLogPinText(text, restarted)
     const seen = parseGsproLogConditions(text)
     // A settings line past what was read before is a shot hit just now (the overlap only repeats old ones).
     const freshShot = parseGsproLogConditions(text.slice(Math.max(0, playerLogReadTo - from))) != null
@@ -654,7 +664,21 @@ const buildSnapshot = async (
       + `${lastPenalty.typeCode != null ? ` (code ${lastPenalty.typeCode})` : ''}`
       + ` · speed ${pct(lastPenalty.speed)} · spin ${pct(lastPenalty.spin)} · VLA ${pct(lastPenalty.vla)}.`)
   }
-  const currentPreShot = parseCurrentShotRecord(roundText)
+  const rawPreShot = parseCurrentShotRecord(roundText)
+  const allRecords = parseRoundRecords(roundText)
+  // GSPro's pre-shot record still points past a shot taken back with a mulligan: ignore it until the
+  // replay is in the round file.
+  const mulligan = lastMulligan(asNumber(rawPreShot?.RoundID))
+  const replayed = mulligan != null && allRecords.some((record) => !isMulliganTaken(asString(record.ShotID))
+    && asNumber(record.RoundID) === mulligan.roundId && asNumber(record.Hole) === mulligan.hole
+    && (asNumber(record.HoleShot) ?? 0) >= mulligan.holeShot)
+  const preShotPast = (record: typeof rawPreShot) => {
+    const hole = asNumber(record?.Hole)
+    const shot = asNumber(record?.HoleShot)
+    return mulligan != null && !replayed && hole != null && shot != null
+      && (hole > mulligan.hole || (hole === mulligan.hole && shot > mulligan.holeShot))
+  }
+  const currentPreShot = preShotPast(rawPreShot) ? null : rawPreShot
   const preShotRoundId = asNumber(currentPreShot?.RoundID)
   const preShotCourseKey = asString(currentPreShot?.CourseKey)
   const rawPreShotHole = asNumber(currentPreShot?.Hole)
@@ -665,7 +689,8 @@ const buildSnapshot = async (
   const preShotDistanceYds = preShotDistanceMeters == null
     ? null
     : preShotDistanceMeters * METERS_TO_YARDS
-  const records = parseRoundRecords(roundText)
+  // A shot taken back with a mulligan isn't there until GSPro's replay replaces it (gsproMulligan).
+  const records = allRecords.filter((record) => !isMulliganTaken(asString(record.ShotID)))
   // A hole marker left in the log by an earlier round says nothing about this one.
   const logState = logHoleIsFresh === false ? NO_LOG_HOLE : parseOutputLogHoleState(logTail)
 
@@ -896,6 +921,8 @@ export const connectToBrowserGsproCourseState = ({
   let errorReported = false
   let lastRoundSignature = ''
   let lastLogSignature = ''
+  let lastPinSeq = 0
+  let lastMulligans = 0
   let lastGoodLogTail = ''
   let logHoleBoundary: LogHoleBoundary | null = null
 
@@ -917,7 +944,11 @@ export const connectToBrowserGsproCourseState = ({
     const logFile = await readOptionalFile(handle, OUTPUT_LOG_FILE)
     const roundSignature = `${roundFile.size}:${roundFile.lastModified}`
     const logSignature = logFile ? `${logFile.size}:${logFile.lastModified}` : 'missing'
-    if (roundSignature === lastRoundSignature && logSignature === lastLogSignature) return
+    // A newly logged pin reads the round again, so the pin is in place before the tee shot.
+    const pinSeq = latestLogPin()?.seq ?? 0
+    const mulligans = mulliganVersion()
+    if (roundSignature === lastRoundSignature && logSignature === lastLogSignature && pinSeq === lastPinSeq
+      && mulligans === lastMulligans) return
 
     const roundTextPromise = roundFile.text()
     const logTailPromise = logFile
@@ -940,6 +971,8 @@ export const connectToBrowserGsproCourseState = ({
 
     lastRoundSignature = roundSignature
     lastLogSignature = logSignature
+    lastPinSeq = pinSeq
+    lastMulligans = mulligans
     consecutiveFailures = 0
     errorReported = false
     onStatusChange?.('received-state')
@@ -977,3 +1010,6 @@ export const connectToBrowserGsproCourseState = ({
     },
   }
 }
+
+/** Tests only. */
+export const __buildSnapshotForTests = buildSnapshot

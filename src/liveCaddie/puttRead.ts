@@ -11,6 +11,8 @@
  */
 
 const G_FT_S2 = 32.174
+/** GSPro's ball positions are its centre: this far above the green. */
+export const GSPRO_BALL_RADIUS_M = 0.021335
 const SPEED_TERM = 0.00504
 /** GSPro applies about 68% of real gravity along a slope. */
 const SLOPE_GRAVITY = 0.68

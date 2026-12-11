@@ -3,10 +3,12 @@ import {
   NATIVE_METERS_TO_YARDS,
   nativeHole,
   nativePinForDay,
+  normalizePinDay,
   nativeStraightDistanceM,
   resolveNativePinSlot,
   resolveNativeTee,
   type GsproPinDay,
+  type NativePin,
   type NativeXYZ,
 } from '../courseGeometry/nativeGkd'
 import type { NativeCourseContext } from '../courseGeometry/nativeCourseRuntime'
@@ -14,6 +16,7 @@ import { nativeWorldToHoleLocalYds, type NativeRegistration } from '../courseGeo
 import type { CoursePointYds } from '../courseGeometry/types'
 import type { BrowserGsproCourseSnapshot } from './browserGsproCourseState'
 import type { GsproStartingPositionObservation } from './gsproStartingPosition'
+import { LOG_PIN_GREEN_M } from './gsproLogPin'
 
 /**
  * Native positions (beta): overlay GKD tee, ball and pin onto a snapshot that
@@ -47,10 +50,16 @@ export type NativeSnapshotInputs = Readonly<{
   /** The pin day the player picked in GSPro's round setup: names the pin on
    * every hole before any shot. GSPro's own shot evidence still wins. */
   pinDay?: GsproPinDay | null
+  /** The pin GSPro last wrote to Player.log (gsproLogPin): exact, before the tee shot. Used only
+   * when it sits on this hole's green. */
+  logPin?: NativeXYZ | null
 }>
 
 // GKD pin slots on one green sit metres apart; allow for cup vs flag base.
 const LAYOUT_PIN_MATCH_M = 2
+// GSPro logs the pin at the bottom of the cup: the green is this far above it (1,555 holed putts:
+// the ball's centre crosses the hole a median 0.169 m above the cup point, less the ball's radius).
+const LOG_PIN_CUP_DEPTH_M = 0.148
 
 
 const LEGACY_TEE_MATCH_YDS = 10
@@ -62,6 +71,8 @@ export type NativeSnapshotResult = Readonly<{
   /** Tee and pin both confirmed by GSPro's own shot evidence on this hole:
    * worth sharing (confirmedPositions). Null when either was inferred. */
   confirmed?: Readonly<{ teeName: string | null; teeWorld: NativeXYZ; pinSlot: number; pinLabel: string | null; pinWorld: NativeXYZ }> | null
+  /** When GSPro's log named this hole's pin: the pin days whose pin sits there (empty: none). */
+  logPinDays?: readonly GsproPinDay[] | null
 }>
 
 const NATIVE_NOTE = "Tee, ball and pin placed from GSPro's coordinates using the course's map match."
@@ -79,6 +90,7 @@ export const applyNativeCourseSnapshot = ({
   legacyTeeLocal = null,
   roundLayout = null,
   pinDay = null,
+  logPin = null,
 }: NativeSnapshotInputs): NativeSnapshotResult => {
   const hole = nativeHole(context.layout, holeNumber)
   if (!hole) return { snapshot: base, pinSlot: rememberedPinSlot }
@@ -124,7 +136,31 @@ export const applyNativeCourseSnapshot = ({
     pinNote = `GSPro's shots put this pin at the ${inPlay?.label ?? `slot ${pinSlot}`} position, not ${pinDay}: `
       + 'check the pin day picked in GSPro.'
   }
-  const pin = pinSlot != null ? hole.pins.find((p) => p.slot === pinSlot) ?? null : null
+  // 0. GSPro's own log names the pin exactly, before any shot (Brian, 9 Dec). It wins; what the old
+  //    layers would have picked is kept in a note, to see what they missed.
+  const flat = (a: Readonly<{ x: number; z: number }>, b: Readonly<{ x: number; z: number }>) => Math.hypot(a.x - b.x, a.z - b.z)
+  const logOnHole = logPin && (hole.greenCenter
+    ? flat(logPin, hole.greenCenter) <= LOG_PIN_GREEN_M
+    : hole.pins.some((p) => flat(p, logPin) <= LOG_PIN_GREEN_M))
+    ? logPin : null
+  let logPinWorld: NativePin | null = null
+  let logPinDays: GsproPinDay[] | null = null
+  if (logOnHole) {
+    const slots = hole.pins.filter((p) => flat(p, logOnHole) <= LAYOUT_PIN_MATCH_M)
+    logPinDays = [...new Set(slots.map((p) => normalizePinDay(p.label)).filter((d): d is GsproPinDay => d != null))]
+    const before = pinSlot != null ? hole.pins.find((p) => p.slot === pinSlot) ?? null : null
+    // The course file's pin is on the green; the log's is the bottom of the cup.
+    logPinWorld = slots.length === 1 ? slots[0] : { ...logOnHole, y: logOnHole.y + LOG_PIN_CUP_DEPTH_M, slot: -1, label: null }
+    const offYds = before ? yards(flat(before, logOnHole)) : null
+    pinNote = offYds == null
+      ? 'Pin from GSPro\'s log (exact).'
+      : offYds < 1
+        ? 'Pin from GSPro\'s log (exact); the old way agreed.'
+        : `Pin from GSPro's log (exact); the old way had the ${before?.label ?? `slot ${before?.slot}`} position, ${Math.round(offYds)} yd away.`
+    pinSlot = logPinWorld.slot >= 0 ? logPinWorld.slot : null
+    if (!observed) pinErrorYds = null
+  }
+  const pin = logPinWorld ?? (pinSlot != null ? hole.pins.find((p) => p.slot === pinSlot) ?? null : null)
   const pinLocal = pin ? toLocal(pin) : null
   const withPin: BrowserGsproCourseSnapshot = pinLocal
     ? { ...base, pinLocalYds: pinLocal, pinSource: 'native-gkd', pinDistanceValidationErrorYds: pinErrorYds,
@@ -141,13 +177,13 @@ export const applyNativeCourseSnapshot = ({
     ? latest.startWorld : null
   const confirmTeeWorld = shotOneStart ?? preShotStart?.world ?? null
   const confirmTee = confirmTeeWorld ? resolveNativeTee(hole, confirmTeeWorld) : null
-  const confirmed = observed && pin && confirmTee && confirmTee.status !== 'no-match' && confirmTeeWorld
+  const confirmed = (observed || logPinWorld) && pin && pin.slot >= 0 && confirmTee && confirmTee.status !== 'no-match' && confirmTeeWorld
     ? { teeName: confirmTee.status === 'matched' ? confirmTee.tee.name : null, teeWorld: confirmTeeWorld,
         pinSlot: pin.slot, pinLabel: pin.label, pinWorld: { x: pin.x, y: pin.y, z: pin.z } }
     : null
 
   if (!teeContext) {
-    return { snapshot: withPin, pinSlot, confirmed }
+    return { snapshot: withPin, pinSlot, confirmed, logPinDays }
   }
 
   const nearestGkdTeeTo = (local: CoursePointYds | null): NativeXYZ | null => {
@@ -172,7 +208,7 @@ export const applyNativeCourseSnapshot = ({
     ?? (context.layoutConfirmed ? gkdTeeForTeeSet(hole, normalizedTeeSet) : null)
     ?? nearestGkdTeeTo(legacyTeeLocal)
   const ball = teeWorld ? toLocal(teeWorld) : null
-  if (!teeWorld || !ball) return { snapshot: withPin, pinSlot }
+  if (!teeWorld || !ball) return { snapshot: withPin, pinSlot, logPinDays }
 
   const distanceToPinYds = pin
     ? yards(nativeStraightDistanceM(teeWorld, pin))
@@ -182,6 +218,7 @@ export const applyNativeCourseSnapshot = ({
   return {
     pinSlot,
     confirmed,
+    logPinDays,
     snapshot: {
       ...withPin,
       holeNumber,
