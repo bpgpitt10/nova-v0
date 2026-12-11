@@ -39,8 +39,13 @@ try {
     clubs: ['Driver', '3W', '4H', '5i', '6i', '7i', '8i', '9i', 'PW', 'GW', 'SW', 'LW'] })
   const C = 'calusa-pines-golf-club-naples-florida-usa'
   // hole, ball (hole-local yards from the decision's state), live pick
+  const bag2 = buildQuickBagPrior({ version: 1, handicap: 12, handed: 'right', savedAt: '2026-12-10T00:00:00Z',
+    anchors: { Driver: { carryYds: 219, shape: 'neutral' }, '7i': { carryYds: 172, shape: 'neutral' }, PW: { carryYds: 117, shape: 'neutral' } },
+    clubs: ['Driver', '3W', '4H', '5i', '6i', '7i', '8i', '9i', 'PW', 'GW', 'SW', 'LW'] })
   const spots = [
-    [16, [-4.67, -0.81], 'GW (6i/7i/8i at 50-73% disaster)'],
+    [16, [-4.67, -0.81], 'GW (6i/7i/8i at 50-73% disaster)', 165, bag2],
+    [16, [-4.67, -0.81], 'GW, pin moved to 165', 165],
+    [16, [-4.67, -0.81], 'map pin'],
     [4, [-3.77, 8.55], '5i (Driver 17% disaster)'],
     [10, [6.36, 36.20], '5i (Driver 16%)'],
     [17, [2.66, 20.25], '5i (Driver 10%)'],
@@ -49,9 +54,23 @@ try {
   ]
   const NOW = Date.parse('2026-12-11T12:00:00Z')
   const pct = (n, of) => `${Math.round((n / Math.max(1, of)) * 100)}%`
-  for (const [holeNumber, ball, picked] of spots) {
+  for (const [holeNumber, ball, picked, pinYds, bagOverride] of spots) {
     const hole = await loadCourseHoleGeometry(C, holeNumber)
-    const pin = hole.markers.pin
+    const mapPin = hole.markers.pin
+    const md = Math.hypot(mapPin[0] - ball[0], mapPin[1] - ball[1])
+    const pin = pinYds ? [ball[0] + (mapPin[0] - ball[0]) * pinYds / md, ball[1] + (mapPin[1] - ball[1]) * pinYds / md] : mapPin
+    const useBag = bagOverride ?? bag
+    if (pinYds) {
+      // what lies along the line, every 3 yd from 140 to 200
+      const { classifyPoint: classifyCoursePoint } = await vite.ssrLoadModule("/src/courseGeometry/geometry.ts")
+      const line = []
+      for (let y = 140; y <= 200; y += 3) {
+        const pt = [ball[0] + (mapPin[0] - ball[0]) * y / md, ball[1] + (mapPin[1] - ball[1]) * y / md]
+        const k = classifyCoursePoint ? classifyCoursePoint(hole, pt) : null
+        line.push(`${y}:${k?.kind ?? k ?? '?'}`)
+      }
+      console.log(`    along the line: ${line.join(' ')}`)
+    }
     const fwd = [(pin[0] - ball[0]), (pin[1] - ball[1])]
     const toPin = Math.hypot(...fwd)
     const u = [fwd[0] / toPin, fwd[1] / toPin]
@@ -60,7 +79,7 @@ try {
     console.log(`\n=== Calusa ${holeNumber}, tee, ${Math.round(toPin)} yd to the map's pin. Live pick ${picked}`)
     console.log(`    surfaces ${JSON.stringify(kinds)} availability ${JSON.stringify(hole.availability)}`)
     const evals = evaluateAimLab([], hole, ball, liveTarget(hole, ball, pin), {
-      windMph: 0, windRelativeDeg: 0, surfaceOverride: 'tee', shotOrigin: 'tee', exactPinLocalYds: pin, quickBag: bag,
+      windMph: 0, windRelativeDeg: 0, surfaceOverride: 'tee', shotOrigin: 'tee', exactPinLocalYds: pin, quickBag: useBag,
     }, NOW)
     for (const e of [...evals].sort((a, b) => (a.decisionRank ?? 99) - (b.decisionRank ?? 99))) {
       const best = e.bestCandidate
@@ -81,7 +100,7 @@ try {
       const land = Object.entries(lands).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${pct(n, total)}`).join(', ')
       const risk = best.riskProfile
       const badText = bad.w > 0 ? `  disaster lands avg ${Math.round(bad.along / bad.w)} yd out, ${Math.round(bad.side / bad.w)} yd ${bad.side > 0 ? 'right' : 'left'}` : ''
-      console.log(`    #${String(e.decisionRank ?? '-').padStart(2)} ${e.club.padEnd(6)} ${nextStateValueForAimCandidate(best)?.expectedFutureStrokes?.toFixed(3)} carry ${Math.round(e.modeledCarryYds)} side-sigma ${e.lateralSigmaYds?.toFixed(1)} carry-sigma ${e.carrySigmaYds?.toFixed(1)} aim ${best.aimOffsetYds} disaster ${risk ? pct(risk.catastrophe, 1) : '?'} | ${land}${badText}`)
+      console.log(`    #${String(e.decisionRank ?? '-').padStart(2)} ${e.club.padEnd(6)} ${nextStateValueForAimCandidate(best)?.expectedFutureStrokes?.toFixed(3)} carry ${Math.round(e.modeledCarryYds)} total ${Math.round(e.expectedTotalYds ?? NaN)} rel ${e.greenRelease ? JSON.stringify(e.greenRelease).slice(0,80) : '-'} side-sigma ${e.lateralSigmaYds?.toFixed(1)} carry-sigma ${e.carrySigmaYds?.toFixed(1)} aim ${best.aimOffsetYds} disaster ${risk ? pct(risk.catastrophe, 1) : '?'} | ${land}${badText}`)
     }
   }
 } finally {
