@@ -1,0 +1,138 @@
+import { useCallback, useEffect, useState } from 'react'
+import { getSupabaseClient } from '../cloud/supabaseClient'
+import looperLogoWhite from '../assets/LooperLogo.webp'
+import './FaqPage.css'
+import './YourDataPage.css'
+
+/**
+ * Your data, live (11 Dec 2026). A player makes a personal key here and gives it to their own AI
+ * assistant (as a connector) or their own page (the web API). The key reads their data only and
+ * can't change anything (supabase/migrations/20261211_data_api.sql).
+ */
+type KeyRow = { id: string; key_hint: string; label: string | null; created_at: string; last_used_at: string | null; revoked_at: string | null }
+
+const ASK = [
+  'Where am I losing the most strokes?',
+  'How far do I really hit each club on the course, against my range numbers?',
+  'When I ignore the caddie off the tee, how do I score?',
+  'Chart my putts by length: how many do I make?',
+]
+
+export default function YourDataPage() {
+  const [keys, setKeys] = useState<KeyRow[] | null>(null)
+  const [fresh, setFresh] = useState<string | null>(null)
+  const [label, setLabel] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const [copied, setCopied] = useState<string | null>(null)
+  const origin = typeof window === 'undefined' ? 'https://thelooper.golf' : window.location.origin
+
+  const load = useCallback(async () => {
+    try {
+      const client = await getSupabaseClient()
+      const { data, error } = await client.from<KeyRow>('data_api_keys')
+        .select('id,key_hint,label,created_at,last_used_at,revoked_at')
+        .order('created_at', { ascending: false })
+      if (error) throw new Error(error.message)
+      setKeys(((data ?? []) as KeyRow[]).filter((row) => !row.revoked_at))
+    } catch {
+      setKeys([])
+      setNote('Could not load your keys. Try again in a moment.')
+    }
+  }, [])
+  useEffect(() => { void load() }, [load])
+
+  const create = async () => {
+    setBusy(true); setNote(null)
+    try {
+      const client = await getSupabaseClient()
+      const { data, error } = await client.rpc<{ id: string; key: string }>('create_data_api_key', { p_label: label })
+      if (error || !data?.key) throw new Error(error?.message ?? 'No key came back.')
+      setFresh(data.key); setLabel('')
+      await load()
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : 'Could not make a key.')
+    } finally { setBusy(false) }
+  }
+  const turnOff = async (id: string) => {
+    setBusy(true); setNote(null)
+    try {
+      const client = await getSupabaseClient()
+      const { error } = await client.rpc('revoke_data_api_key', { p_id: id })
+      if (error) throw new Error(error.message)
+      await load()
+    } catch { setNote('Could not turn that key off. Try again.') } finally { setBusy(false) }
+  }
+  const copy = (what: string, text: string) => {
+    void navigator.clipboard?.writeText(text).then(() => { setCopied(what); window.setTimeout(() => setCopied(null), 1800) })
+  }
+  const connectorUrl = fresh ? `${origin}/api/mcp?key=${fresh}` : null
+
+  return (
+    <main className="faq-page">
+      <div className="faq-shell your-data">
+        <header className="faq-header">
+          <a aria-label="Go to Looper home" href="/looper"><img alt="The Looper" src={looperLogoWhite} /></a>
+          <div>
+            <h1>Your data</h1>
+            <p>Every swing, round, putt and caddie pick, live, for your own AI assistant or your own charts.</p>
+          </div>
+        </header>
+
+        <section className="your-data-card">
+          <h2>1. Make a key</h2>
+          <p>A key reads your data only. It can&rsquo;t change anything, and you can turn it off any time.</p>
+          <div className="your-data-row">
+            <input aria-label="Name for this key" maxLength={60} onChange={(event) => setLabel(event.target.value)} placeholder="Name it (optional): Claude, my dashboard…" value={label} />
+            <button disabled={busy} onClick={() => void create()} type="button">Make a key</button>
+          </div>
+          {note ? <p className="your-data-note">{note}</p> : null}
+          {fresh ? (
+            <div className="your-data-fresh">
+              <p><strong>Copy this now.</strong> It is shown once. Treat it like a password.</p>
+              <code>{fresh}</code>
+              <button onClick={() => copy('key', fresh)} type="button">{copied === 'key' ? 'Copied' : 'Copy key'}</button>
+            </div>
+          ) : null}
+        </section>
+
+        <section className="your-data-card">
+          <h2>2. Ask your AI about your game</h2>
+          <p>In Claude (web or desktop): Settings, Connectors, Add custom connector. Name it The Looper and paste this address:</p>
+          {connectorUrl ? (
+            <div className="your-data-fresh">
+              <code>{connectorUrl}</code>
+              <button onClick={() => copy('url', connectorUrl)} type="button">{copied === 'url' ? 'Copied' : 'Copy address'}</button>
+            </div>
+          ) : <p className="your-data-dim"><code>{origin}/api/mcp?key=YOUR-KEY</code> (make a key above and the full address appears here)</p>}
+          <p>Then just ask. A few to start with:</p>
+          <ul>{ASK.map((line) => <li key={line}>{line}</li>)}</ul>
+          <p className="your-data-dim">Any assistant that can add a custom connector (MCP) works the same way.</p>
+        </section>
+
+        <section className="your-data-card">
+          <h2>3. Or build on it</h2>
+          <p>A plain web API with the same data, for a chart, a spreadsheet or your own page:</p>
+          <pre>{`GET ${origin}/api/data?kind=course_shots&since=2026-12-01
+Authorization: Bearer YOUR-KEY`}</pre>
+          <p>Kinds: summary, bag, range_sessions, range_shots, rounds, course_shots, putts, caddie_records. <a className="faq-link" href="/api/data">What each one holds →</a></p>
+        </section>
+
+        <section className="your-data-card">
+          <h2>Your keys</h2>
+          {keys == null ? <p className="your-data-dim">Loading…</p> : keys.length === 0 ? <p className="your-data-dim">No keys yet.</p> : (
+            <ul className="your-data-keys">
+              {keys.map((row) => (
+                <li key={row.id}>
+                  <span><strong>{row.label ?? 'Key'}</strong> ending {row.key_hint}</span>
+                  <span className="your-data-dim">made {new Date(row.created_at).toLocaleDateString()}{row.last_used_at ? `, last used ${new Date(row.last_used_at).toLocaleDateString()}` : ', never used'}</span>
+                  <button disabled={busy} onClick={() => void turnOff(row.id)} type="button">Turn off</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+    </main>
+  )
+}
