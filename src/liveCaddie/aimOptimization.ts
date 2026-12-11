@@ -16,6 +16,7 @@ import { clubEligibleForShot, clubRecommendableFromLie, resolveShotOriginEligibi
 import {
   rankRiskAwareAimCandidates,
   rankRiskAwareClubChoices,
+  type ClubShotContext,
 } from './aimDecisionRanking'
 import type { QuickBagPrior } from '../lib/quickBag'
 import { applyQuickBagToPlayers, applyQuickBagToProfileSet, type StartingBagMark } from './quickBagProfiles'
@@ -49,6 +50,9 @@ import { buildLiveCaddieProfileSet } from './profileProvider'
 import { modelShotContext } from './shotContextModel'
 
 /** Quick look at every aim line: 1 shot in 8 (256 of 2,048). */
+/** With no par on the map, a tee shot this short or shorter is taken as a par 3. */
+const PAR3_UNKNOWN_MAX_YDS = 230
+
 export const AIM_SCREEN_KEEP_ONE_IN = 8
 /** How many of the quick look's best lines get the full cloud (plus the line either side of each). */
 export const AIM_SCREEN_FULL_LINES = 2
@@ -196,6 +200,8 @@ export type ClubAimEvaluation = {
   /** False for a wood from sand or deep rough: evaluated (an armed wood keeps its numbers) but never ranked. */
   recommendable?: boolean
   club: string
+  /** Yards to the pin and whether this is a par 3 tee shot, for the lay-up rules (layUpPick). */
+  shotContext?: ClubShotContext | null
   variant: 'Stock'
   stockCarryYds: number
   stockTotalYds: number
@@ -926,6 +932,14 @@ export const evaluateAimLab = (
       recommendable: clubRecommendableFromLie(profile.club, ballSurface),
     }
   })
+
+  const toPinYds = exactPinLocalYds ? Math.hypot(exactPinLocalYds[0] - ball[0], exactPinLocalYds[1] - ball[1]) : null
+  const shotContext: ClubShotContext = {
+    toPinYds,
+    par3Tee: shotOrigin === 'tee' && (hole.par != null ? hole.par === 3 : toPinYds != null && toPinYds <= PAR3_UNKNOWN_MAX_YDS),
+    lie: shotOrigin === 'tee' ? 'tee' : ballSurface,
+  }
+  evaluations.forEach((evaluation) => { evaluation.shotContext = shotContext })
 
   // Woods from sand or deep rough are never ranked (Brian, 25 Nov), so they can't be the pick.
   const unranked = evaluations.filter((evaluation) => evaluation.recommendable === false)
