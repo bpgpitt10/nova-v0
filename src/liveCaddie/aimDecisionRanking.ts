@@ -172,8 +172,22 @@ export const rankRiskAwareAimCandidates = <T extends RiskRankableAim>(
   return [...rankedUsable, ...unavailableRows]
 }
 
+/**
+ * Where the shot is played from, for the lay-up rules (layUpPick below). Every club's evaluation
+ * carries the same context, so a ranking merged from several workers sees it too.
+ */
+export type ClubShotContext = {
+  /** Yards from the ball to the pin. */
+  toPinYds: number | null
+  /** A tee shot on a par 3 (the hole's par, or a tee shot of 230 yd or less when the par isn't known). */
+  par3Tee: boolean
+  /** The lie, as the ranking's caller knows it (GSPro's when there is one): 'tee', 'fairway', 'rough', ... */
+  lie?: string | null
+}
+
 export type ClubAimChoice<T extends RiskRankableAim> = {
   club: string
+  shotContext?: ClubShotContext | null
   /** Retained for diagnostics; no longer a strategic ranking gate. */
   modeledCarryYds: number
   /** Retained for diagnostics; no longer a strategic ranking gate. */
@@ -317,6 +331,70 @@ const confidenceAwareSafeOrder = <
 })
 
 /**
+ * A lay-up needs a real reason (Brian, 11 Dec 2026: "The layups stuff is a real issue").
+ *
+ * Expected strokes from the sim are close for many clubs off a tee or from long range, and the
+ * lowest number used to win by a few hundredths. In players' own rounds the long club is worth
+ * more than the model gives it: the same players finished 0.32 strokes better with a wood off par
+ * 4 and 5 tees than with an iron or hybrid (432 against 52 tee shots, 14 players, to 11 Dec; not
+ * adjusted for how hard each hole was).
+ *
+ * Two rules, applied only when the best club would stop well short of the pin (a lay-up):
+ * - Par 3 tee: play to the green. The best club that gets there is the pick, when one does.
+ * - Off a tee or the fairway, a close call goes long. A longer club within
+ *   LAYUP_CLOSE_CALL_STROKES of the pick, with no more than LAYUP_EXTRA_DISASTER more water or
+ *   out of bounds, is the pick (the longest such club that doesn't fly the pin by more than
+ *   PAR3_REACH_LONG_YDS). From the rough the same, but never a wood
+ *   (3W from the rough at 227 yd went fat twice at Big Met; that lay-up stays). From deep rough,
+ *   sand or trees a chip-out stays a chip-out.
+ */
+export const LAYUP_SHORT_OF_PIN_YDS = 25
+export const PAR3_REACH_SHORT_YDS = 20
+export const PAR3_REACH_LONG_YDS = 25
+export const LAYUP_CLOSE_CALL_STROKES = 0.08
+export const LAYUP_EXTRA_DISASTER = 0.02
+
+const isWood = (club: string) => /^(driver|mini driver|\d+w)$/i.test(club.trim())
+
+type LayUpRow = {
+  evaluation: { club: string; modeledCarryYds: number; shotContext?: ClubShotContext | null }
+  stateValue: { expectedFutureStrokes: number }
+  risk: { catastrophe: number }
+}
+
+export type LayUpPick<R> = { row: R; rule: 'par3-to-green' | 'close-call-goes-long'; from: R }
+
+/** The row that should be the pick instead of `winner` (rows in ranked order), or null. */
+export const layUpPick = <R extends LayUpRow>(winner: R | null, ranked: readonly R[]): LayUpPick<R> | null => {
+  if (!winner) return null
+  const context = ranked.find((row) => row.evaluation.shotContext)?.evaluation.shotContext ?? null
+  const toPin = context?.toPinYds
+  if (toPin == null || !Number.isFinite(toPin)) return null
+  const carry = (row: R) => row.evaluation.modeledCarryYds
+  if (!Number.isFinite(carry(winner)) || carry(winner) >= toPin - LAYUP_SHORT_OF_PIN_YDS) return null
+
+  if (context?.par3Tee) {
+    // ranked is already in the ranking's own order, so the first club that reaches is its best.
+    const toGreen = ranked.find((row) => row !== winner
+      && carry(row) >= toPin - PAR3_REACH_SHORT_YDS && carry(row) <= toPin + PAR3_REACH_LONG_YDS)
+    if (toGreen) return { row: toGreen, rule: 'par3-to-green', from: winner }
+  }
+
+  const lie = (context?.lie ?? '').toLowerCase()
+  const fromRough = lie === 'rough'
+  if (!['tee', 'fairway', 'rough'].includes(lie)) return null
+  const longer = ranked
+    .filter((row) => row !== winner
+      && !(fromRough && isWood(row.evaluation.club))
+      && carry(row) > carry(winner) + 5
+      && carry(row) <= toPin + PAR3_REACH_LONG_YDS
+      && row.stateValue.expectedFutureStrokes <= winner.stateValue.expectedFutureStrokes + LAYUP_CLOSE_CALL_STROKES + 1e-9
+      && row.risk.catastrophe <= winner.risk.catastrophe + LAYUP_EXTRA_DISASTER + 1e-9)
+    .sort((a, b) => carry(b) - carry(a))[0]
+  return longer ? { row: longer, rule: 'close-call-goes-long', from: winner } : null
+}
+
+/**
  * Rank club + aim recommendations on the value of where the full shot
  * distribution leaves the player next.
  *
@@ -325,6 +403,8 @@ const confidenceAwareSafeOrder = <
  * 3) Inside the safe set, calculate exact raw EV for every club.
  * 4) Add the graduated model-confidence uncertainty penalty and rank on the
  *    resulting confidence-adjusted strokes. The raw EV is never overwritten.
+ * 5) A lay-up needs a real reason (layUpPick): on a par 3 tee the pick plays to the
+ *    green, and elsewhere a close call goes to the longer club.
  *
  * There is intentionally no carry-gap/target-fit gate here. A Driver leaving
  * 175 yards and a 3W leaving 200 yards must be allowed to compete directly;
@@ -407,7 +487,9 @@ export const rankRiskAwareClubChoices = <
     return ordered[0] === a ? -1 : 1
   })
 
-  const rankedUsable = [...safe, ...catastropheRejected, ...coldStart]
+  const layUp = layUpPick(safe[0] ?? null, safe)
+  const safeOrdered = layUp ? [layUp.row, ...safe.filter((row) => row !== layUp.row)] : safe
+  const rankedUsable = [...safeOrdered, ...catastropheRejected, ...coldStart]
   const winner = rankedUsable[0] ?? null
   const rawBestValue = rawBestSafe?.stateValue.expectedFutureStrokes ?? null
 
@@ -425,7 +507,11 @@ export const rankRiskAwareClubChoices = <
 
   const winnerStrength: ClubDecisionStrength = !winner
     ? 'provisional'
-    : safeIndifferencePeers.length > 0
+    : layUp?.rule === 'close-call-goes-long'
+      ? 'toss-up'
+      : layUp?.rule === 'par3-to-green'
+        ? 'lean'
+        : safeIndifferencePeers.length > 0
       ? 'toss-up'
       : winner.modelConfidence < 0.55
         ? 'lean'
@@ -462,7 +548,16 @@ export const rankRiskAwareClubChoices = <
     let decisionReason: string
     let decisionStrength: ClubDecisionStrength = index === 0 ? winnerStrength : 'clear'
 
-    if (index === 0 && rawBestSafe && row !== rawBestSafe) {
+    if (index === 0 && layUp) {
+      const gap = row.stateValue.expectedFutureStrokes - layUp.from.stateValue.expectedFutureStrokes
+      const fromClub = layUp.from.evaluation.club
+      decisionReason = layUp.rule === 'par3-to-green'
+        ? `Par 3: plays to the green. ${row.evaluation.club} is the best club that gets there; ` +
+          `the ${fromClub} lay-up rated ${(-gap).toFixed(3)} strokes better.`
+        : `Close call goes long: ${row.evaluation.club} is within ${gap.toFixed(3)} strokes of the ${fromClub} lay-up ` +
+          `with no more water or out of bounds.`
+      decisionStrength = winnerStrength
+    } else if (index === 0 && rawBestSafe && row !== rawBestSafe) {
       const rawGap = row.stateValue.expectedFutureStrokes - rawBestSafe.stateValue.expectedFutureStrokes
       const threshold = indifferenceThresholdAgainstRawBest(rawBestSafe, row, policy)
       decisionReason =
