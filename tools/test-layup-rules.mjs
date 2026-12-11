@@ -72,7 +72,7 @@ try {
     club('7i', 172, 3.197, 0.5755, p3),
   ])
   assert.ok(['8i', '7i'].includes(top.evaluation.club), `Calusa 16 plays to the green (got ${top.evaluation.club})`)
-  assert.match(top.decisionReason, /Par 3: plays to the green/)
+  assert.match(top.decisionReason, /Par 3: plays to the green, never a lay-up/)
   // ...but never a club that flies the green by more than 25 yd.
   top = pick([club('PW', 120, 2.9, 0, tee(150, true)), club('Driver', 230, 2.95, 0, tee(150, true))])
   assert.equal(top.evaluation.club, 'PW', 'never a club that flies a par 3 green by 80 yd')
@@ -83,6 +83,26 @@ try {
     club('PW', 155, 2.8, 0, tee(240, true)), club('GW', 135, 2.906, 0, tee(240, true)), club('Driver', 260, 3.257, 0, tee(240, true)),
   ])
   assert.equal(top.evaluation.club, 'Driver', 'Woodhaven 6: Driver to the green, not PW short')
+
+  // Never a lay-up on a par 3 (Brian, 11 Dec): nothing reaches, so the club that gets closest.
+  const p240 = tee(240, true)
+  top = pick([club('PW', 140, 2.7, 0, p240), club('7i', 165, 2.85, 0, p240), club('Driver', 210, 3.1, 0.05, p240)])
+  assert.equal(top.evaluation.club, 'Driver', 'par 3 out of reach: the longest club, not a wedge')
+  assert.match(top.decisionReason, /Nothing reaches; Driver gets closest/)
+  // ...even when the only club that reaches has few shots behind it.
+  top = pick([club('GW', 100, 2.9, 0, tee(160, true)), club('PW', 115, 2.95, 0, tee(160, true)), club('8i', 150, 3.2, 0, tee(160, true), 2, 1)])
+  assert.equal(top.evaluation.club, '8i', 'a thin-data club that reaches beats a lay-up')
+  // Short of a back pin is fine: 18 yd short counts as reaching.
+  top = pick([club('9i', 147, 2.6, 0, tee(165, true)), club('7i', 172, 2.7, 0, tee(165, true))])
+  assert.equal(top.evaluation.club, '9i', 'landing short of a back pin is not a lay-up')
+  // The other clubs on a par 3: the ones that reach come before any lay-up.
+  const order = rankRiskAwareClubChoices([
+    club('GW', 111, 3.0, 0, p3, 24, 3), club('SW', 93, 3.01, 0, p3, 24, 3), club('8i', 158, 3.3, 0.3, p3), club('7i', 172, 3.2, 0.5, p3),
+  ]).map((row) => row.evaluation.club)
+  assert.deepEqual(order.slice(0, 2), ['7i', '8i'], `reaching clubs rank first: ${order}`)
+  const { par3TeeFit } = await load('/src/liveCaddie/aimDecisionRanking.ts')
+  assert.equal(par3TeeFit({ modeledCarryYds: 111, shotContext: p3 }), 'short', 'GW on 16 is a lay-up (safe play and close call skip it)')
+  assert.equal(par3TeeFit({ modeledCarryYds: 111, shotContext: tee(300) }), null, 'not a par 3')
 
   // A pick that reaches is left alone (approach from 150, 8i).
   const fw = (toPinYds) => ({ toPinYds, par3Tee: false, lie: 'fairway' })
