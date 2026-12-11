@@ -1,0 +1,201 @@
+/* Whose turn (multiplayer, Dec 2026): top-right of the pick card, above the adjustments table.
+   Fixed order; the player hitting is big and filled in their color, everyone else small and grey. */
+.live-players-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.live-player-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(11, 24, 16, 0.55);
+  color: #8e9b90;
+  font: 500 13px/1 Inter, system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.live-player-pill:hover,
+.live-player-pill:focus-visible {
+  border-color: var(--player-color);
+  color: #cfd8cd;
+  outline: none;
+}
+
+.live-player-pill i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--player-color);
+  opacity: 0.7;
+}
+
+.live-player-pill.up {
+  height: 56px;
+  gap: 10px;
+  padding: 0 22px;
+  border: 2px solid var(--player-color);
+  background: var(--player-color);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+  color: #0e1710;
+  font-size: 21px;
+  font-weight: 700;
+}
+
+.live-player-pill.up i {
+  width: 10px;
+  height: 10px;
+  background: #0e1710;
+  opacity: 1;
+}
+
+/* Wide two-column card: in the table's column, from the top; the table keeps to the bottom and
+   never runs up into the stack (the card grows instead, as the labs already do). */
+@media (min-width: 1260px) {
+  .live-decision-card > .live-players-stack {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    align-self: start;
+    justify-self: end;
+  }
+
+  .live-decision-card.has-players .live-conditions-panel,
+  .live-decision-card.has-players > .chip-conditions {
+    margin-top: calc(var(--players-stack-space, 0px) + 12px);
+  }
+}
+
+@media (max-width: 1259px) {
+  .live-decision-card > .live-players-stack {
+    margin: 10px 0 4px;
+  }
+}
+
+/* The hitter's color down the left edge and on the club rail. */
+.live-caddie-shell.multiplayer::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 5;
+  width: 24px;
+  background: var(--turn-color);
+  pointer-events: none;
+}
+
+.live-caddie-shell.multiplayer .live-club-strip button.recommended {
+  border-color: var(--turn-color) !important;
+}
+
+.live-caddie-shell.multiplayer .live-club-strip button.armed {
+  border-color: var(--turn-color) !important;
+  background: color-mix(in srgb, var(--turn-color) 18%, transparent) !important;
+}
+
+/* Someone else is up at your sim (Brian, 9 Dec): only the players' pills show. Your next shot is
+   worked out behind it and comes back the moment it's your turn. */
+.live-caddie-shell.guest-up .live-club-strip button {
+  visibility: hidden;
+}
+
+.live-caddie-shell.guest-up .live-decision-card {
+  position: relative;
+}
+
+.live-caddie-shell.guest-up .live-decision-card > :not(.live-players-stack):not(.live-turn-screen) {
+  visibility: hidden;
+}
+
+/* On the green the same: the putt read hides while someone else is up. */
+.live-putt-wrap {
+  position: relative;
+}
+
+.live-caddie-shell.guest-up .live-putt-wrap > :not(.live-players-stack):not(.live-turn-screen) {
+  visibility: hidden;
+}
+
+.live-turn-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  pointer-events: none;
+}
+
+.live-turn-screen > * {
+  pointer-events: auto;
+}
+
+.live-turn-screen__pill {
+  padding: 16px 30px;
+  border-radius: 999px;
+  background: #8e9b90;
+  color: #0e1710;
+  font: 700 28px/1 Inter, system-ui, sans-serif;
+}
+
+.live-turn-screen__note {
+  color: #cfd8cd;
+  font: 500 22px/1.2 Inter, system-ui, sans-serif;
+}
+
+.live-turn-screen .live-turn-me {
+  border: 0;
+  background: none;
+  color: #8e9b90;
+  font: 500 14px/1 Inter, system-ui, sans-serif;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* "Which one is you?": every name a button of the same size until one is picked. */
+.live-players-ask {
+  color: #eab308;
+  font: 600 13px/1.2 Inter, system-ui, sans-serif;
+}
+
+.live-players-stack.is-asking .live-player-pill {
+  color: #cfd8cd;
+  border-color: rgba(234, 179, 8, 0.55);
+}
+
+/* Someone else is up: one plain line across the top of the card, above the view switch. */
+.live-decision-label-row:has(.live-turn-wait) {
+  flex-wrap: wrap;
+}
+
+.live-turn-wait {
+  order: -1;
+  flex-basis: 100%;
+  margin: 0 0 4px;
+  color: #cfd8cd;
+  font: 500 15px/1.35 Inter, system-ui, sans-serif;
+}
+
+.live-turn-wait b {
+  color: var(--turn-color, #9aa79c);
+}
+
+.live-turn-me {
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #8ec5ff;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}

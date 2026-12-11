@@ -103,6 +103,11 @@ jobs:
       - name: Live Caddie records survive a full browser
         run: node tools/test-lineage-durable.mjs
 
+      - name: Multiplayer - follow your own ball, whose turn it is
+        run: node tools/test-multiplayer-turn.mjs
+      - name: Whose turn from GSPro's Player.log
+        run: node tools/test-turn-log.mjs
+
       - name: Admin course installs (most-installed courses to load)
         run: node tools/test-course-installs.mjs
 
