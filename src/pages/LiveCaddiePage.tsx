@@ -1313,8 +1313,9 @@ export default function LiveCaddiePage() {
   useEffect(() => {
     setWindMemory((memory) => nextWindMemory(memory, {
       shotKey: windShotKey, holeKey: windHoleKey, fresh: freshTrueWind, isTee: windIsTee, canAnchor: windCanAnchor, nowMs: Date.now(),
+      shotBearingDegTrue: currentShotCompassBearingDeg,
     }))
-  }, [windShotKey, windHoleKey, freshTrueWind, windIsTee, windCanAnchor])
+  }, [windShotKey, windHoleKey, freshTrueWind, windIsTee, windCanAnchor, currentShotCompassBearingDeg])
   const shotWind = windMemory.shot?.key === windShotKey ? windMemory.shot : null
   const windFromLastShot = shotWind?.basis === 'same-hole'
   // Following GSPro: only the wind kept for this shot. Not following: the read as it is (as before).
