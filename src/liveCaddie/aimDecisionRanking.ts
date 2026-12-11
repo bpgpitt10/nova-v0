@@ -343,7 +343,7 @@ const confidenceAwareSafeOrder = <
  * should NEVER do that."): see par3TeeOrder. Everywhere else, when the best club would stop well
  * short of the pin (a lay-up):
  * - Off a tee or the fairway, a close call goes long. A longer club within
- *   LAYUP_CLOSE_CALL_STROKES of the pick, with no more than LAYUP_EXTRA_DISASTER more water or
+ *   LAYUP_CLOSE_CALL_STROKES (0.15) of the pick, with no more than LAYUP_EXTRA_DISASTER (5 points) more water or
  *   out of bounds, is the pick (the longest such club that doesn't fly the pin by more than
  *   PAR3_REACH_LONG_YDS). From the rough the same, but never a wood
  *   (3W from the rough at 227 yd went fat twice at Big Met; that lay-up stays). From deep rough,
@@ -352,8 +352,8 @@ const confidenceAwareSafeOrder = <
 export const LAYUP_SHORT_OF_PIN_YDS = 25
 export const PAR3_REACH_SHORT_YDS = 20
 export const PAR3_REACH_LONG_YDS = 25
-export const LAYUP_CLOSE_CALL_STROKES = 0.08
-export const LAYUP_EXTRA_DISASTER = 0.02
+export const LAYUP_CLOSE_CALL_STROKES = 0.15
+export const LAYUP_EXTRA_DISASTER = 0.05
 
 const isWood = (club: string) => /^(driver|mini driver|\d+w)$/i.test(club.trim())
 

@@ -47,9 +47,16 @@ try {
   ])
   assert.equal(top.evaluation.club, '3W', 'Calusa 13: 3W, not 8i')
 
-  // Close is close: Driver 0.12 behind stays behind.
-  top = pick([club('5i', 176, 3.20, 0, tee(380)), club('Driver', 219, 3.32, 0, tee(380))])
-  assert.equal(top.evaluation.club, '5i', 'Driver 0.12 strokes worse is not a close call')
+  // Close is close (0.15 strokes, Brian 11 Dec: "go looser"): Driver 0.14 behind goes, 0.20 behind stays.
+  top = pick([club('5i', 176, 3.20, 0, tee(380)), club('Driver', 219, 3.34, 0, tee(380))])
+  assert.equal(top.evaluation.club, 'Driver', 'Driver 0.14 strokes worse is a close call')
+  top = pick([club('5i', 176, 3.20, 0, tee(380)), club('Driver', 219, 3.40, 0, tee(380))])
+  assert.equal(top.evaluation.club, '5i', 'Driver 0.20 strokes worse is not a close call')
+  // Water: up to 5 more points is fine, more than that is not.
+  top = pick([club('5i', 176, 3.20, 0.01, tee(380)), club('Driver', 219, 3.25, 0.055, tee(380))])
+  assert.equal(top.evaluation.club, 'Driver', '4.5 more points of water is within the cap')
+  top = pick([club('5i', 176, 3.20, 0.01, tee(380)), club('Driver', 219, 3.25, 0.07, tee(380))])
+  assert.equal(top.evaluation.club, '5i', '6 more points of water is not')
 
   // Real trouble still decides: Driver 17% water (Calusa 4) stays out even when close.
   top = pick([club('5i', 177, 3.206, 0.0256, tee(363)), club('Driver', 219, 3.25, 0.1715, tee(363))])
