@@ -1,5 +1,5 @@
 import type { AimCandidateEvaluation, ClubAimEvaluation } from './aimOptimization'
-import { nextStateValueForAimCandidate } from './aimDecisionRanking'
+import { nextStateValueForAimCandidate, par3TeeFit } from './aimDecisionRanking'
 
 /**
  * The safe play: a second option next to the lowest-expected-strokes pick,
@@ -134,7 +134,10 @@ export const pickSafeAlternative = (
     const total = row.evaluation.expectedTotalYds ?? row.evaluation.modeledTotalYds
     return !Number.isFinite(total) || total >= mathEvaluation.targetDistanceYds - policy.troubleCutMustReachWithinYds
   }
-  const eligible = all.filter((row) => row !== math && differsEnough(row) && materiallySafer(row) && affordable(row) && reaches(row))
+  // A par 3 never lays up, the safe play included (Brian, 11 Dec): it has to reach the green too.
+  const notAPar3LayUp = (row: Scored) => par3TeeFit(row.evaluation) !== 'short'
+  const eligible = all.filter((row) => row !== math && differsEnough(row) && materiallySafer(row) && affordable(row) && reaches(row)
+    && notAPar3LayUp(row))
   const pool = eligible.filter(strict).length > 0 ? eligible.filter(strict) : eligible.filter(relaxed)
   if (pool.length === 0) return null
   // Lowest expected strokes among the safe ones; ties to the smaller aim change.
