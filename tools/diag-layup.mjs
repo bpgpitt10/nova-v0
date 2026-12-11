@@ -44,7 +44,9 @@ try {
     clubs: ['Driver', '3W', '4H', '5i', '6i', '7i', '8i', '9i', 'PW', 'GW', 'SW', 'LW'] })
   const spots = [
     [16, [-4.67, -0.81], 'GW (6i/7i/8i at 50-73% disaster)', 165, bag2],
-    [16, [-4.67, -0.81], 'GW, pin moved to 165', 165],
+    [16, [-4.67, -0.81], 'pin 165, 40 ft downhill', 165, bag, { elevationDeltaFt: -40 }],
+    [16, [-4.67, -0.81], 'pin 165, 10 mph behind', 165, bag, { windMph: 10, windRelativeDeg: 0 }],
+    [16, [-4.67, -0.81], 'pin 165, 10 mph into', 165, bag, { windMph: 10, windRelativeDeg: 180 }],
     [16, [-4.67, -0.81], 'map pin'],
     [4, [-3.77, 8.55], '5i (Driver 17% disaster)'],
     [10, [6.36, 36.20], '5i (Driver 16%)'],
@@ -54,7 +56,7 @@ try {
   ]
   const NOW = Date.parse('2026-12-11T12:00:00Z')
   const pct = (n, of) => `${Math.round((n / Math.max(1, of)) * 100)}%`
-  for (const [holeNumber, ball, picked, pinYds, bagOverride] of spots) {
+  for (const [holeNumber, ball, picked, pinYds, bagOverride, envExtra] of spots) {
     const hole = await loadCourseHoleGeometry(C, holeNumber)
     const mapPin = hole.markers.pin
     const md = Math.hypot(mapPin[0] - ball[0], mapPin[1] - ball[1])
@@ -79,7 +81,7 @@ try {
     console.log(`\n=== Calusa ${holeNumber}, tee, ${Math.round(toPin)} yd to the map's pin. Live pick ${picked}`)
     console.log(`    surfaces ${JSON.stringify(kinds)} availability ${JSON.stringify(hole.availability)}`)
     const evals = evaluateAimLab([], hole, ball, liveTarget(hole, ball, pin), {
-      windMph: 0, windRelativeDeg: 0, surfaceOverride: 'tee', shotOrigin: 'tee', exactPinLocalYds: pin, quickBag: useBag,
+      windMph: 0, windRelativeDeg: 0, surfaceOverride: 'tee', shotOrigin: 'tee', exactPinLocalYds: pin, quickBag: useBag, ...(envExtra ?? {}),
     }, NOW)
     for (const e of [...evals].sort((a, b) => (a.decisionRank ?? 99) - (b.decisionRank ?? 99))) {
       const best = e.bestCandidate
