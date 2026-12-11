@@ -1,5 +1,5 @@
 import type { AimCandidateEvaluation, ClubAimEvaluation } from './aimOptimization'
-import { nextStateValueForAimCandidate } from './aimDecisionRanking'
+import { nextStateValueForAimCandidate, par3TeeFit } from './aimDecisionRanking'
 import { oneIn, type SafeAlternative } from './safeAlternative'
 
 /**
@@ -69,6 +69,8 @@ export const pickCloseCall = (
   if (otherEvaluation.recommendable === false) return null
   if (otherEvaluation.decisionReason?.includes('not eligible') || otherEvaluation.decisionReason?.includes('cold-start')) return null
   if (safe && safe.club === otherEvaluation.club) return null
+  // Never offer a lay-up on a par 3, not even as the other choice (Brian, 11 Dec).
+  if (par3TeeFit(otherEvaluation) === 'short') return null
   const pick = side(pickEvaluation)
   const other = side(otherEvaluation)
   if (!pick || !other) return null
