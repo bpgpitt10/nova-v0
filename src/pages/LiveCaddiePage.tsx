@@ -1,6 +1,6 @@
 import { noteLiveAutoAim, noteLivePickInputs, noteLivePickTiming, noteLivePuttRise, noteLiveShotWind } from '../liveCaddie/shotLineageStore'
 import { nextWindMemory, type WindMemory } from '../liveCaddie/windAnchor'
-import { GIVE_UP_AFTER_MS, afterWindRead, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait } from '../liveCaddie/windWait'
+import { GIVE_UP_AFTER_MS, afterWindRead, windReadFailed, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait } from '../liveCaddie/windWait'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
 import {
@@ -1313,8 +1313,9 @@ export default function LiveCaddiePage() {
   useEffect(() => {
     setWindMemory((memory) => nextWindMemory(memory, {
       shotKey: windShotKey, holeKey: windHoleKey, fresh: freshTrueWind, isTee: windIsTee, canAnchor: windCanAnchor, nowMs: Date.now(),
+      shotBearingDegTrue: currentShotCompassBearingDeg,
     }))
-  }, [windShotKey, windHoleKey, freshTrueWind, windIsTee, windCanAnchor])
+  }, [windShotKey, windHoleKey, freshTrueWind, windIsTee, windCanAnchor, currentShotCompassBearingDeg])
   const shotWind = windMemory.shot?.key === windShotKey ? windMemory.shot : null
   const windFromLastShot = shotWind?.basis === 'same-hole'
   // Following GSPro: only the wind kept for this shot. Not following: the read as it is (as before).
@@ -1570,6 +1571,7 @@ export default function LiveCaddiePage() {
     const timer = window.setTimeout(() => setWindMinWaitKey(shotConditionsKey), GIVE_UP_AFTER_MS)
     return () => window.clearTimeout(timer)
   }, [shotConditionsKey, captureRoundId])
+  const windMissLogRef = useRef<{ count: number; seen: Set<string> }>({ count: 0, seen: new Set() })
   useEffect(() => {
     if (!nativeObservations || !shotConditionsKey) return
     // A read taken before this shot became current says nothing about this shot's wind.
@@ -1579,6 +1581,28 @@ export default function LiveCaddiePage() {
     if (read) noteRoundWindRead(captureRoundId ?? null, shotConditionsKey, read)
     if (read?.status === 'READY' && Number.isFinite(read.speedMph)) setWindReadReadyKey(shotConditionsKey)
     setWindWait((current) => afterWindRead(current, shotConditionsKey, read))
+    // Why a wind read failed (11 Dec): the companion's own words for it (what the text read as,
+    // whether the arrow was found), never pixels. Once per shot and wording, 40 a visit at most.
+    if (read && windReadFailed(read) && windMissLogRef.current.count < 40) {
+      const extra = read as Record<string, unknown>
+      const logKey = `${shotConditionsKey}|${read.rawText ?? ''}|${read.note ?? ''}`
+      if (!windMissLogRef.current.seen.has(logKey)) {
+        windMissLogRef.current.seen.add(logKey)
+        windMissLogRef.current.count += 1
+        void import('../cloud/cloudPersistence')
+          .then((cloud) => cloud.writeDiagnosticEventToCloud({
+            component: 'wind-read',
+            modelVersion: 'wind-miss-v1',
+            result: String(read.status ?? 'UNKNOWN'),
+            reason: String(read.note ?? '').slice(0, 300),
+            metadata: {
+              rawText: read.rawText ?? null, hudLayout: extra.hudLayout ?? null, speedMph: read.speedMph ?? null,
+              arrowScreenDegrees: extra.arrowScreenDegrees ?? null, capture: extra.capture ?? null, shot: shotConditionsKey,
+            },
+          }))
+          .catch(() => undefined)
+      }
+    }
   }, [nativeObservations, shotConditionsKey, captureRoundId])
   const calmRound = windWait.key === shotConditionsKey && windWait.calmRound
   // The wind was read but Looper can't use it for this shot: waiting longer won't change
