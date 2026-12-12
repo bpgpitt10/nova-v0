@@ -88,6 +88,9 @@ jobs:
       - name: Lay-up rules (par 3s play to the green; close calls go long)
         run: node tools/test-layup-rules.mjs
 
+      - name: Your data API (connector and web API)
+        run: node tools/test-data-api.mjs
+
       - name: Shot shape from your own shots (flushed and thin at their real frequency)
         run: node tools/test-empirical-shot-shape.mjs
 
