@@ -29,6 +29,7 @@ import {
   saveCourseBackdrop,
   saveRoundFlags,
   saveRoundCountState,
+  noteLooperCounts,
   deleteRounds,
   toCourseInfoMap,
   unresolvedCourseKeys,
@@ -295,6 +296,8 @@ export default function RoundsPage({ pathname }: { pathname: string }) {
     })
     return buildRounds(records, toCourseInfoMap(data.courses), merged)
   }, [data, flags, countChoices, deletedIds])
+  // Looper's own call on each round is saved with it, for the player's data outside Looper (Your data).
+  useEffect(() => { if (allRounds.length > 0) void noteLooperCounts(allRounds) }, [allRounds])
   // GSPro / Muni / both, for players with rounds in both sims (Brian, 8 Dec). One choice for the round
   // list, Your game and Putting; a round opened by its link shows whatever its sim.
   const [pickedSim, setPickedSim] = useState<SimFilter>(() => storedSimFilter())
