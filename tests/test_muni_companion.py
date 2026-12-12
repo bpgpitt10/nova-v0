@@ -268,6 +268,7 @@ class MuniScreenTest(unittest.TestCase):
             muni_screen.read_lie_at = real_read
 
     def test_a_missed_lie_box_is_kept_on_this_pc(self):
+        import muni_screen
         import numpy as np
         import tempfile
         from pathlib import Path
