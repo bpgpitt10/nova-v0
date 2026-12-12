@@ -11,6 +11,38 @@ import './YourDataPage.css'
  */
 type KeyRow = { id: string; key_hint: string; label: string | null; created_at: string; last_used_at: string | null; revoked_at: string | null }
 
+/**
+ * The all-in-one prompt (Brian, 11 Dec): paste it into any AI assistant and it can work out the
+ * rest, including telling the player how to get a key or add a connector if it needs one.
+ */
+const assistantPrompt = (origin: string, key: string | null) => {
+  const k = key ?? 'YOUR-KEY'
+  return `You are helping me analyze my own golf simulator data from The Looper (thelooper.golf), a caddie app for GSPro. Everything below is read-only access to my data only.
+
+MY KEY: ${key ?? 'I have not pasted one yet. If you need it, tell me to: 1) sign in at ' + origin + '/data, 2) press "Make a key", 3) copy the key and paste it to you. It is shown once.'}
+Treat the key like a password: never repeat it back in full, and never put it anywhere public.
+
+HOW TO REACH THE DATA (use the first one you can do)
+1. Connector (MCP). If you support custom connectors / MCP servers, the address is:
+   ${origin}/api/mcp?key=${k}
+   If I have to add it myself, walk me through it for the app I'm using (in Claude: Settings, Connectors, Add custom connector, paste the address). Tools: looper_guide, looper_summary, looper_bag, looper_data.
+2. Web requests. If you can fetch URLs or run code, use plain GET requests that return JSON:
+   ${origin}/api/data?kind=summary&key=${k}
+   (or send the key as a header instead: "Authorization: Bearer ${k}")
+   kind is one of: summary, bag, range_sessions, range_shots, rounds, course_shots, putts, caddie_records.
+   Filters: since, until (ISO times), round, course, club, type, limit (up to 2000, default 500), offset.
+   Lists return { rows, total, limit, offset, more }, newest first. Keep paging with offset while more is true.
+3. Neither. Tell me plainly you can't reach the web from here, and give me the exact links to open so I can paste the results back to you, starting with the summary link above.
+
+BEFORE YOU ANALYZE
+- Read the guide first: ${origin}/api/data (no key needed), or the looper_guide tool. It explains the columns and the traps. The big ones: distance_to_pin_yards is the distance left AFTER the shot; a hole's score is its highest hole_shot; a gimme is its own row and counts as a stroke; use actual_club, else inferred_club; gspro_round_id -1 is the practice range, not a round.
+- Then get the summary so you know how much data there is and which courses.
+- Pull only what a question needs, and say how many shots or rounds an answer is based on. Small samples should be called small.
+
+WHAT I WANT
+Start by reading the guide and my summary, then tell me in a few plain sentences what you can see (how many rounds, range swings, which courses, date range) and suggest three things worth looking at. After that, answer my questions. If I ask for a chart or dashboard, build it from the live data so it can be refreshed.`
+}
+
 const ASK = [
   'Where am I losing the most strokes?',
   'How far do I really hit each club on the course, against my range numbers?',
@@ -97,7 +129,17 @@ export default function YourDataPage() {
         </section>
 
         <section className="your-data-card">
-          <h2>2. Ask your AI about your game</h2>
+          <h2>2. The easy way: hand this to your AI</h2>
+          <p>Copy this and paste it into Claude, ChatGPT or whatever you use. It tells the assistant what your data is, how to reach it, and how to walk you through anything it needs from you.{fresh ? ' Your new key is already in it.' : ' Make a key first and it is filled in for you.'}</p>
+          <button onClick={() => copy('prompt', assistantPrompt(origin, fresh))} type="button">{copied === 'prompt' ? 'Copied' : 'Copy the instructions'}</button>
+          <details className="your-data-prompt">
+            <summary>See what it says</summary>
+            <pre>{assistantPrompt(origin, fresh ? `${fresh.slice(0, 11)}…(your key)` : null)}</pre>
+          </details>
+        </section>
+
+        <section className="your-data-card">
+          <h2>3. Or connect it yourself</h2>
           <p>In Claude (web or desktop): Settings, Connectors, Add custom connector. Name it The Looper and paste this address:</p>
           {connectorUrl ? (
             <div className="your-data-fresh">
@@ -111,10 +153,12 @@ export default function YourDataPage() {
         </section>
 
         <section className="your-data-card">
-          <h2>3. Or build on it</h2>
+          <h2>4. Or build on it</h2>
           <p>A plain web API with the same data, for a chart, a spreadsheet or your own page:</p>
           <pre>{`GET ${origin}/api/data?kind=course_shots&since=2026-12-01
-Authorization: Bearer YOUR-KEY`}</pre>
+Authorization: Bearer YOUR-KEY
+
+(or add &key=YOUR-KEY to the address)`}</pre>
           <p>Kinds: summary, bag, range_sessions, range_shots, rounds, course_shots, putts, caddie_records. <a className="faq-link" href="/api/data">What each one holds →</a></p>
         </section>
 

@@ -16,3 +16,6 @@
 .your-data-keys { list-style: none; padding: 0 !important; }
 .your-data-keys li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 0; border-top: 1px solid rgba(49, 66, 51, 0.6); }
 .your-data-keys li button { margin-left: auto; background: transparent; color: #f0a36b; border: 1px solid rgba(240, 163, 107, 0.5); padding: 5px 10px; }
+.your-data-prompt { margin-top: 10px; }
+.your-data-prompt summary { cursor: pointer; color: #9fb09f; font-size: 13px; }
+.your-data-prompt pre { max-height: 320px; overflow: auto; color: #cfd8cd; }
