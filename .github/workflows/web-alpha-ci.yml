@@ -323,5 +323,8 @@ jobs:
       - name: Bag is range data only
         run: node tools/test-range-only-bag.mjs
 
+      - name: Courses that can't load aren't loaded again
+        run: node tools/test-cannot-load-log.mjs
+
       - name: Build web app
         run: npm run build
