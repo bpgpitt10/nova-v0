@@ -22,10 +22,10 @@ try {
   assert.equal(entry.label, 'Not fully on OpenStreetMap')
   assert.ok(cannotLoadFor(log, { slug: 'kenai' }), 'and by slug')
   const msg = cannotLoadMessage(entry)
-  assert.match(msg, /Kenai Golf Course has been tried before \(3 times, most recently Dec 11\)/)
-  assert.match(msg, /16 of this course's 18 greens/)
-  assert.match(msg, /after Feb 9/)
-  assert.doesNotMatch(msg, /validate|FAIL|holes_not_mapped/)
+  assert.match(msg, /^Kenai Golf Course can't be loaded\. OpenStreetMap only has 16 of this course's 18 greens/)
+  assert.match(msg, /basic caddie/)
+  // Brian, 12 Dec: a state, not a history: no count of tries, no dates.
+  assert.doesNotMatch(msg, /tried|times|twice|once|Dec|Feb|validate|FAIL|holes_not_mapped/)
 
   // Busy servers and Looper-side failures are worth a retry: not in the log.
   const busy = { created_at: '2026-12-10T11:14:00Z', course_name: 'Lost Farm', slug: 'lost-farm', osm_id: 194005454, status: 'failed', error: 'find failed: RuntimeError: overpass failed on every server: overpass-api.de: HTTP Error 502: Bad Gateway', error_code: null }

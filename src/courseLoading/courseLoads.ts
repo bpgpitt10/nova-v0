@@ -190,14 +190,12 @@ export const buildCannotLoadLog = (rows: readonly LogRow[], nowMs = Date.now()):
 export const cannotLoadFor = (log: CannotLoadLog, course: Readonly<{ osmId?: number | null; slug?: string | null }>): CannotLoadEntry | null =>
   (course.osmId ? log.get(`osm:${course.osmId}`) : undefined) ?? (course.slug ? log.get(`slug:${course.slug}`) : undefined) ?? null
 
-/** What the player reads when they try to load a course in the log. */
-export const cannotLoadMessage = (entry: CannotLoadEntry): string => {
-  const day = (ms: number) => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-  const last = Date.parse(entry.lastTriedAt)
-  const times = entry.tries === 1 ? 'once' : entry.tries === 2 ? 'twice' : `${entry.tries} times`
-  return `${entry.courseName} has been tried before (${times}, most recently ${day(last)}), so it isn't being loaded again. ${entry.detail} `
-    + `It can be tried again after ${day(last + CANNOT_LOAD_RECHECK_DAYS * 86_400_000)}, in case the map has been filled in.`
-}
+/**
+ * What the player reads when they try to load a course in the log: a plain state and the reason
+ * (Brian, 12 Dec: no count of tries, no dates; "this is not able to be loaded").
+ */
+export const cannotLoadMessage = (entry: CannotLoadEntry): string =>
+  `${entry.courseName} can't be loaded. ${entry.detail}`.trim()
 
 /** Every load's outcome, for the log. The table is small; the newest 1,000 are plenty. */
 export const listCannotLoadLog = async (nowMs = Date.now()): Promise<CannotLoadLog> => {
