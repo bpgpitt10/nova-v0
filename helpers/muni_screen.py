@@ -265,7 +265,9 @@ def read_lie_at(frame: np.ndarray, labels: Labels, ocr: Ocr) -> dict[str, Any]:
     sidehill = _read_degrees(_box(frame, side, VALUE_UNDER_LABEL), ocr)
     up = _read_degrees(_box(frame, slope, VALUE_UNDER_LABEL), ocr)
     # The speed and spin the lie keeps are on the box too, but Muni saves those with the round.
-    return parse_lie_panel(f"{name} | {sidehill} | {up}")
+    text = f"{name} | {sidehill} | {up}"
+    # "read" is what each line came back as, so a miss says which line failed (12 Dec).
+    return {**parse_lie_panel(text), "read": text[:80]}
 
 
 def default_lie_labels(width: int, height: int) -> Labels:
@@ -500,6 +502,51 @@ def muni_game_window(words: Words | None = None) -> dict | None:
     return windows[0]
 
 
+LIE_MISS_EVERY_S = 30.0
+LIE_MISS_KEEP = 6
+_lie_miss_at: float | None = None
+
+
+def lie_miss_crop(frame: np.ndarray, labels: Labels | None = None) -> np.ndarray:
+    """The strip of Muni's window the lie box was looked for in: around where it was last read
+    (or Muni's default spot). Muni's own panel only: lie name, two labels, two angles."""
+    height, width = frame.shape[:2]
+    x, y, h = (labels or LIE_BOX.labels.get((width, height)) or default_lie_labels(width, height))[0]
+    x1, y1 = max(0, round(x - 3 * h)), max(0, round(y - 6 * h))
+    x2, y2 = min(width, round(x + 24 * h)), min(height, round(y + 6 * h))
+    return frame[y1:y2, x1:x2]
+
+
+def save_lie_miss(frame: np.ndarray, folder: Any = None, clock: Callable[[], float] = time.monotonic) -> str | None:
+    """When the lie box isn't read, keep that strip on this PC so the miss can be looked at
+    (nothing is sent anywhere). At most one every 30 s; the newest six are kept."""
+    global _lie_miss_at
+    now = clock()
+    if _lie_miss_at is not None and now - _lie_miss_at < LIE_MISS_EVERY_S:
+        return None
+    try:
+        if folder is None:
+            import gspro_native_wind_ocr
+            folder = gspro_native_wind_ocr._diagnostics_dir()
+        if folder is None:
+            return None
+        crop = lie_miss_crop(frame)
+        if crop.size == 0:
+            return None
+        ok, encoded = cv2.imencode(".png", crop)
+        if not ok:
+            return None
+        folder.mkdir(parents=True, exist_ok=True)
+        name = time.strftime("muni-lie-%Y%m%d-%H%M%S.png")
+        (folder / name).write_bytes(encoded.tobytes())
+        _lie_miss_at = now
+        for old in sorted(folder.glob("muni-lie-*.png"))[:-LIE_MISS_KEEP]:
+            old.unlink(missing_ok=True)
+        return name
+    except Exception:
+        return None
+
+
 def read_muni_screen(*, wind: bool = True) -> dict[str, Any]:
     """Status: ok, not-running, or unavailable (minimized, covered by nothing readable, not Windows)."""
     window = muni_game_window()
@@ -509,6 +556,10 @@ def read_muni_screen(*, wind: bool = True) -> dict[str, Any]:
     if frame is None:
         return {"status": "unavailable", "reason": "capture"}
     out = {"status": "ok", **read_muni_frame(frame, _ocr, wind=wind, words=_words)}
+    if out.get("lie", {}).get("status") != "READY":
+        saved = save_lie_miss(frame)
+        if saved:
+            out["lie"] = {**out["lie"], "diagnosticFile": saved}
     try:
         import muni_aim
         out["green"] = muni_aim.green_yards(frame, _ocr, _words)

@@ -267,6 +267,29 @@ class MuniScreenTest(unittest.TestCase):
         finally:
             muni_screen.read_lie_at = real_read
 
+    def test_a_missed_lie_box_is_kept_on_this_pc(self):
+        import numpy as np
+        import tempfile
+        from pathlib import Path
+        frame = np.zeros((2160, 3840, 3), np.uint8)
+        frame[1600:1700, 30:500] = 200
+        crop = muni_screen.lie_miss_crop(frame)
+        self.assertTrue(0 < crop.shape[0] <= 300 and 0 < crop.shape[1] <= 700)   # the panel, not the screen
+        self.assertGreater(int(crop.max()), 0)
+        now = [100.0]
+        muni_screen._lie_miss_at = None
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            first = muni_screen.save_lie_miss(frame, folder, lambda: now[0])
+            self.assertTrue(first and (folder / first).exists())
+            self.assertIsNone(muni_screen.save_lie_miss(frame, folder, lambda: now[0] + 5))   # not every poll
+            for index in range(8):   # only the newest six stay
+                (folder / f"muni-lie-2026010{index}-000000.png").write_bytes(b"x")
+            now[0] += 60
+            self.assertTrue(muni_screen.save_lie_miss(frame, folder, lambda: now[0]))
+            self.assertEqual(len(list(folder.glob("muni-lie-*.png"))), 6)
+        muni_screen._lie_miss_at = None
+
     def test_tesseract_tsv_words(self):
         import muni_screen
         tsv = ("level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
