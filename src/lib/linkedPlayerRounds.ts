@@ -18,6 +18,7 @@ import {
   type ArchivedGsproCourseShot,
   type ArchivedGsproRound,
 } from './liveGsproRoundArchive'
+import { linkedRoundId } from './linkedRoundId'
 
 /**
  * Linked players' shots, saved to their own accounts (multiplayer phase 2). The host's browser reads
@@ -67,10 +68,12 @@ const syncOnce = async (whole: BrowserGsproCourseArchiveRound, observedAt: strin
     }
     const part = roundForPlayers(whole, new Set([player.key]))
     if (part.shots.length === 0) continue
-    const memoryKey = `${link.userId}:${whole.roundId}`
+    // Their account's own number for this round (never the host sim's: see linkedRoundId).
+    const theirRoundId = linkedRoundId(user.id, whole.roundId)
+    const memoryKey = `${link.userId}:${theirRoundId}`
     let known = sent.get(memoryKey)
     if (!known) {
-      const cloud = await cloudRound(link.userId, whole.roundId)
+      const cloud = await cloudRound(link.userId, theirRoundId)
       if (!cloud) continue // a round they deleted stays deleted
       known = cloud.shotIds
       sent.set(memoryKey, known)
@@ -106,15 +109,15 @@ const syncOnce = async (whole: BrowserGsproCourseArchiveRound, observedAt: strin
         }
       })
       const round: ArchivedGsproRound = {
-        id: `gspro-course-round-${whole.roundId}`,
-        roundId: whole.roundId,
+        id: `gspro-course-round-${theirRoundId}`,
+        roundId: theirRoundId,
         courseKey: whole.courseKey,
         firstObservedAt: roundStart.get(memoryKey) ?? observedAt,
         lastObservedAt: observedAt,
         shots,
         schemaVersion: 1,
       }
-      await saveLinkedRound(round, link.userId, known.size + shots.length)
+      await saveLinkedRound(round, link.userId, known.size + shots.length, whole.roundId)
       shots.forEach((shot) => known.add(shot.shotId))
       if (armUsed) clearArmedLiveClub()
     }
@@ -124,7 +127,7 @@ const syncOnce = async (whole: BrowserGsproCourseArchiveRound, observedAt: strin
       const client = await getSupabaseClient()
       const now = new Date().toISOString()
       const result = await client.from<unknown>('live_putt_details').upsert(
-        putts.map((putt) => puttDetailRow(putt, link.userId, now)),
+        putts.map((putt) => puttDetailRow({ ...putt, roundId: theirRoundId }, link.userId, now)),
         { onConflict: 'user_id,gspro_round_id,shot_id', ignoreDuplicates: true },
       )
       if (result.error) throw new Error(result.error.message)
@@ -146,7 +149,7 @@ const cloudRound = async (userId: string, roundId: number): Promise<{ shotIds: S
   return { shotIds: new Set((shots.data ?? []).map((row) => row.shot_id)), firstObservedAt: round.data?.[0]?.first_observed_at ?? null }
 }
 
-const saveLinkedRound = async (round: ArchivedGsproRound, userId: string, shotCount: number) => {
+const saveLinkedRound = async (round: ArchivedGsproRound, userId: string, shotCount: number, hostRoundId: number) => {
   const client = await getSupabaseClient()
   const roundResult = await client.from<unknown>('live_course_rounds').upsert({
     user_id: userId,
@@ -156,6 +159,7 @@ const saveLinkedRound = async (round: ArchivedGsproRound, userId: string, shotCo
     last_observed_at: round.lastObservedAt,
     shot_count: shotCount,
     schema_version: round.schemaVersion,
+    source_round_id: String(hostRoundId),
     updated_at: new Date().toISOString(),
   }, { onConflict: 'user_id,gspro_round_id' })
   if (roundResult.error) throw new Error(roundResult.error.message)

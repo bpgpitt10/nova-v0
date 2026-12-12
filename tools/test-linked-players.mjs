@@ -102,6 +102,21 @@ try {
   const batches = archive.shotUploadBatches(round, 'user-miranda')
   assert.equal(batches.flat()[0].user_id, 'user-miranda')
   assert.equal(batches.flat()[0].actual_club, '3H', 'the club locked in for her')
+  // Her account's number for a round on Brian's sim is never the sim's own number (12 Dec): her
+  // own round 360 at home must stay a separate round.
+  const { linkedRoundId, isLinkedRoundId, LINKED_ROUND_ID_BASE } = await server.ssrLoadModule('/src/lib/linkedRoundId.ts')
+  const hers = linkedRoundId('host-brian', 360)
+  assert.ok(hers >= LINKED_ROUND_ID_BASE && hers < 8_000_000_000_000_000 && Number.isSafeInteger(hers), `in its own range: ${hers}`)
+  assert.equal(linkedRoundId('host-brian', 360), hers, 'the same every time, so nothing is saved twice')
+  assert.notEqual(linkedRoundId('host-brian', 361), hers)
+  assert.notEqual(linkedRoundId('host-danny', 360), hers, 'another host\'s round 360 is another round')
+  assert.equal((hers - LINKED_ROUND_ID_BASE) % 2 ** 31, 360, 'the host\'s number can be read back')
+  assert.ok(isLinkedRoundId(hers) && !isLinkedRoundId(360) && !isLinkedRoundId(8_100_000_000_000_000))
+  assert.equal(linkedRoundId('host-brian', -1), -1, 'the range is left alone')
+  assert.equal(linkedRoundId('host-brian', hers), hers, 'never moved twice')
+  // The biggest possible number still fits below Muni's range.
+  assert.ok(LINKED_ROUND_ID_BASE + (2 ** 20 - 1) * 2 ** 31 + (2 ** 31 - 1) < 8_000_000_000_000_000)
+  assert.equal(archive.shotUploadBatches({ ...round, roundId: hers }, 'user-miranda').flat()[0].gspro_round_id, hers)
   console.log('linked players: ok')
 } finally {
   await server.close()

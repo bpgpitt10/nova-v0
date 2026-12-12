@@ -29,6 +29,7 @@ import {
   type LiveCaddieShotStateChangedDetail,
   type LiveCaddieStartRoundDetail,
 } from './roundRuntime'
+import { linkedRoundId } from '../lib/linkedRoundId'
 
 /**
  * How long each pick took to appear (1 Dec). Live Caddie reports it when a shot's first
@@ -429,7 +430,10 @@ const syncRecordsToCloud = async (records: readonly LiveCaddieLineageRecord[]) =
     shot_spec_id: record.shotSpecId,
     attempt_id: record.attemptId,
     outcome_id: record.outcomeId,
-    gspro_round_id: record.gsproRoundId,
+    // A linked player's records carry their account's number for the round, as their shots do.
+    gspro_round_id: record.ownerUserId && record.ownerUserId !== user.id && typeof record.gsproRoundId === 'number'
+      ? linkedRoundId(user.id, record.gsproRoundId)
+      : record.gsproRoundId,
     gspro_shot_id: record.gsproShotId,
     payload: record.payload,
   })
