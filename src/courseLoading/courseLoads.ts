@@ -126,6 +126,91 @@ export const loadOutcome = (row: Pick<CourseLoadRow, 'status' | 'error' | 'mode'
   return explainLoadFailure(row.error, row.error_code)
 }
 
+/**
+ * The "can't load" log (Brian, 12 Dec: "keep a log of courses that fail so we don't keep trying.
+ * Kenai just won't work for us."). Kenai was tried 3 times by 3 players (24 Nov, 25 Nov, 11 Dec),
+ * Mountain Valley 4 times in one evening, all failing the same way, because the page only knew the
+ * latest 40 loads. Every past load is the log: a course whose latest load failed for a reason that
+ * won't change by trying again (the map data isn't there, or the outline holds several courses)
+ * isn't loaded again. Busy servers and failures on Looper's side don't count: those are worth a retry.
+ * After CANNOT_LOAD_RECHECK_DAYS one new try is allowed, in case OpenStreetMap has been filled in.
+ */
+export const CANNOT_LOAD_RECHECK_DAYS = 60
+
+export type CannotLoadEntry = Readonly<{
+  courseName: string
+  /** Short chip text, e.g. "Not fully on OpenStreetMap". */
+  label: string
+  /** The plain-words reason, as the failed load gave it. */
+  detail: string
+  /** How many loads of it failed for that reason. */
+  tries: number
+  lastTriedAt: string
+}>
+
+export type CannotLoadLog = ReadonlyMap<string, CannotLoadEntry>
+
+type LogRow = Pick<CourseLoadRow, 'created_at' | 'course_name' | 'slug' | 'osm_id' | 'status' | 'error' | 'error_code'>
+
+/** A failure that trying again won't fix. */
+export const isLastingLoadFailure = (row: Pick<CourseLoadRow, 'status' | 'error' | 'error_code'>): boolean => {
+  if (row.status !== 'failed') return false
+  if (row.error_code === 'multiple_courses') return true
+  return explainLoadFailure(row.error, row.error_code).basicCaddie
+}
+
+const logKeys = (row: Pick<CourseLoadRow, 'slug' | 'osm_id'>): string[] => [
+  ...(row.osm_id ? [`osm:${row.osm_id}`] : []),
+  ...(row.slug ? [`slug:${row.slug}`] : []),
+]
+
+/** Builds the log from load rows (any order). A later ready or running load clears a course. */
+export const buildCannotLoadLog = (rows: readonly LogRow[], nowMs = Date.now()): CannotLoadLog => {
+  const byKey = new Map<string, LogRow[]>()
+  for (const row of rows) for (const key of logKeys(row)) byKey.set(key, [...(byKey.get(key) ?? []), row])
+  const log = new Map<string, CannotLoadEntry>()
+  const recheckMs = CANNOT_LOAD_RECHECK_DAYS * 86_400_000
+  for (const [key, list] of byKey) {
+    const sorted = [...list].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+    const latest = sorted[0]
+    if (!latest || !isLastingLoadFailure(latest)) continue
+    if (nowMs - Date.parse(latest.created_at) > recheckMs) continue
+    // Count the run of lasting failures since the last load that wasn't one.
+    let tries = 0
+    for (const row of sorted) { if (!isLastingLoadFailure(row)) break; tries += 1 }
+    const outcome = latest.error_code === 'multiple_courses'
+      ? loadOutcome(latest)
+      : explainLoadFailure(latest.error, latest.error_code)
+    log.set(key, { courseName: latest.course_name, label: outcome.label, detail: outcome.detail ?? '', tries, lastTriedAt: latest.created_at })
+  }
+  return log
+}
+
+/** The log entry for a course about to be loaded, by its OpenStreetMap id or its slug. */
+export const cannotLoadFor = (log: CannotLoadLog, course: Readonly<{ osmId?: number | null; slug?: string | null }>): CannotLoadEntry | null =>
+  (course.osmId ? log.get(`osm:${course.osmId}`) : undefined) ?? (course.slug ? log.get(`slug:${course.slug}`) : undefined) ?? null
+
+/** What the player reads when they try to load a course in the log. */
+export const cannotLoadMessage = (entry: CannotLoadEntry): string => {
+  const day = (ms: number) => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  const last = Date.parse(entry.lastTriedAt)
+  const times = entry.tries === 1 ? 'once' : entry.tries === 2 ? 'twice' : `${entry.tries} times`
+  return `${entry.courseName} has been tried before (${times}, most recently ${day(last)}), so it isn't being loaded again. ${entry.detail} `
+    + `It can be tried again after ${day(last + CANNOT_LOAD_RECHECK_DAYS * 86_400_000)}, in case the map has been filled in.`
+}
+
+/** Every load's outcome, for the log. The table is small; the newest 1,000 are plenty. */
+export const listCannotLoadLog = async (nowMs = Date.now()): Promise<CannotLoadLog> => {
+  const client = await getSupabaseClient()
+  const { data, error } = await client
+    .from<LogRow[]>('course_load_requests')
+    .select('created_at, course_name, slug, osm_id, status, error, error_code:report->>errorCode')
+    .order('created_at', { ascending: false })
+    .limit(1000)
+  if (error) throw new Error(error.message)
+  return buildCannotLoadLog(data ?? [], nowMs)
+}
+
 export type GolfCourseSearchResult = Readonly<{
   name: string
   location: string
