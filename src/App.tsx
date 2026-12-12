@@ -28,6 +28,9 @@ import { GSPRO_SESSION_BASELINE_PARAM } from './adapters/browserGsproLive'
 import looperLogoWhite from './assets/LooperLogo.webp'
 import BagYardageBook from './pages/BagYardageBook'
 import { useQuickBagPrior } from './lib/useQuickBag'
+import { courseSessionsFromRecords, isCourseShot, stockCarryLookup } from './lib/courseSessions'
+import type { RoundShotRecord } from './lib/roundHistory'
+import { installMishitPlanningState } from './lib/mishitPlanningPopulation'
 import { LooperTagline } from './components/LooperTagline'
 import { BagTopBar, ClubSwitcher } from './components/BagNav'
 import { buildYardageBook, findMishitPressurePoint } from './lib/bagYardageBook'
@@ -1729,17 +1732,46 @@ function App({
     }
   }, [routeGsproBaselineRowId, selectedSessionSource, sessionState])
 
+  const quickBagPrior = useQuickBagPrior()
+  // Course full swings count the same as range swings in the bag (Brian, 9 Dec): carry, spread and
+  // mishits, on the Bag page and each club's page. Built here, never saved (lib/courseSessions).
+  const [courseRecords, setCourseRecords] = useState<readonly RoundShotRecord[]>([])
+  useEffect(() => {
+    let active = true
+    void import('./lib/roundHistoryData')
+      .then((data) => data.loadCountedCourseRecords())
+      .then((records) => { if (active) setCourseRecords(records) })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [])
+  const courseSessions = useMemo(() => {
+    if (courseRecords.length === 0) return []
+    const course = courseSessionsFromRecords(
+      courseRecords, stockCarryLookup(savedSessions, quickBagPrior), quickBagPrior?.input.rescale?.kept ?? [],
+    )
+    // The mishit classifier sorts course swings with the club's range swings.
+    if (course.length) installMishitPlanningState([...savedSessions, ...course])
+    return course
+  }, [courseRecords, savedSessions, quickBagPrior])
+  const profileSessions = useMemo(() => {
+    const course = courseSessions.filter((session) => isSessionEligibleForAnalysis(session, historicalModelNowMs))
+    if (course.length === 0) return analysisSessions
+    return [...analysisSessions, ...course].sort(
+      (left, right) => new Date(right.endedAt).getTime() - new Date(left.endedAt).getTime(),
+    )
+  }, [analysisSessions, courseSessions, historicalModelNowMs])
+
   const dashboardShots = useMemo(
-    () => analysisSessions.flatMap((savedSession) => savedSession.shots),
-    [analysisSessions],
+    () => profileSessions.flatMap((savedSession) => savedSession.shots),
+    [profileSessions],
   )
 
   const dashboardSummaries: ReviewClubSummary[] = useMemo(
     () =>
       activeBagClubIds
-        .map((club) => summarizeReviewClub(club, dashboardShots, analysisSessions, null))
+        .map((club) => summarizeReviewClub(club, dashboardShots, profileSessions, null))
         .filter((summary): summary is ReviewClubSummary => summary !== null),
-    [analysisSessions, dashboardShots],
+    [profileSessions, dashboardShots],
   )
 
   const rankedDashboardSummaries = useMemo(
@@ -1754,13 +1786,12 @@ function App({
     [dashboardSummaries],
   )
 
-  const quickBagPrior = useQuickBagPrior()
   const yardageBook = useMemo(
     () =>
       useBagYardageBook && sessionState === 'review'
-        ? buildYardageBook(analysisSessions, activeBagClubIds)
+        ? buildYardageBook(profileSessions, activeBagClubIds)
         : null,
-    [analysisSessions, sessionState, useBagYardageBook],
+    [profileSessions, sessionState, useBagYardageBook],
   )
 
   const mishitPressurePoint = useMemo(
@@ -2405,7 +2436,7 @@ function App({
 
   const selectedDetailVariantSessions = useMemo(
     () =>
-      analysisSessions.map((session) => ({
+      profileSessions.map((session) => ({
         ...session,
         shots: shotsForClubVariant(
           session.shots,
@@ -2413,7 +2444,7 @@ function App({
           selectedDetailShotVariantId,
         ).filter(isShotIncludedInAnalysis),
       })),
-    [analysisSessions, selectedDetailClub, selectedDetailShotVariantId],
+    [profileSessions, selectedDetailClub, selectedDetailShotVariantId],
   )
   const selectedDetailVariantShots = useMemo(
     () => selectedDetailVariantSessions.flatMap((session) => session.shots),
@@ -2430,7 +2461,7 @@ function App({
       : dashboardSummariesByClub.get(selectedDetailClub) ?? null
   const selectedClubHistoricalShots = useMemo(
     () =>
-      analysisSessions
+      profileSessions
         .flatMap((session) =>
           forceSessionIntelligenceRoute
             ? shotsForClubVariant(session.shots, sharedProfileClub, selectedShotVariantId)
@@ -2438,7 +2469,7 @@ function App({
         )
         .filter(isShotIncludedInAnalysis),
     [
-      analysisSessions,
+      profileSessions,
       forceSessionIntelligenceRoute,
       selectedDetailShotVariantId,
       selectedShotVariantId,
@@ -2448,7 +2479,7 @@ function App({
 
   const selectedClubHistoricalShotWeights = useMemo(() => {
     const map = new Map<string, number>()
-    analysisSessions.forEach((session) => {
+    profileSessions.forEach((session) => {
       const identityShots = forceSessionIntelligenceRoute
         ? shotsForClubVariant(session.shots, sharedProfileClub, selectedShotVariantId)
         : shotsForClubVariant(session.shots, sharedProfileClub, selectedDetailShotVariantId)
@@ -2462,7 +2493,7 @@ function App({
     })
     return map
   }, [
-    analysisSessions,
+    profileSessions,
     forceSessionIntelligenceRoute,
     historicalModelNowMs,
     selectedDetailShotVariantId,
@@ -2910,7 +2941,7 @@ function App({
           return []
         }
 
-        return [{ id: shot.id, carry, offline, included: shot.included }]
+        return [{ id: shot.id, carry, offline, included: shot.included, ...(isCourseShot(shot) ? { course: true } : {}) }]
       }),
     [selectedClubHistoricalShots],
   )
@@ -6313,7 +6344,13 @@ type DispersionPoint = {
   offline: number
   included: boolean
   feltPerfect?: boolean
+  /** A full swing from a round (lib/courseSessions): drawn blue, range swings yellow. */
+  course?: boolean
 }
+
+/** Course swings on the dispersion plot (range swings are #eab308). */
+const COURSE_SHOT_FILL = '#38bdf8'
+const COURSE_SHOT_FILL_EXCLUDED = '#7aa7bd'
 
 type DispersionProfileOverlay = {
   label: 'Stock' | 'Pure'
@@ -6601,8 +6638,8 @@ function ClubDispersionPlot({
                 : isHighlightedLatest
                   ? '#f8edc9'
                   : point.included
-                    ? '#eab308'
-                    : '#c1b06d'
+                    ? point.course ? COURSE_SHOT_FILL : '#eab308'
+                    : point.course ? COURSE_SHOT_FILL_EXCLUDED : '#c1b06d'
             }
             fillOpacity={isHighlightedLatest ? 1 : point.included ? 0.88 : 0.4}
             key={point.id}
@@ -6618,6 +6655,14 @@ function ClubDispersionPlot({
           />
         )
       })}
+      {points.some((point) => point.course) ? (
+        <g aria-hidden="true" className="club-detail-source-legend">
+          <circle cx={padding.left + 14} cy={padding.top + 13} r="5" fill="#eab308" stroke="#0e1710" />
+          <text x={padding.left + 24} y={padding.top + 13}>Range</text>
+          <circle cx={padding.left + 82} cy={padding.top + 13} r="5" fill={COURSE_SHOT_FILL} stroke="#0e1710" />
+          <text x={padding.left + 92} y={padding.top + 13}>Course</text>
+        </g>
+      ) : null}
       {highlightLatestShot && activeLastShotId ? (
         <g aria-hidden="true" className="club-detail-latest-shot-legend">
           <circle cx={width - padding.right - 88} cy={padding.top + 13} r="5" />

@@ -53,6 +53,8 @@ export type RoundShotRecord = {
   pickExpectedStrokes?: number | null
   /** 'starting-bag' | 'learning' | 'measured': what the recommendation rested on. */
   modelBasis?: string | null
+  /** The sim the shot was played in ('muni' when its raw numbers say so, else GSPro). */
+  sim?: 'gspro' | 'muni'
   /** Launch monitor ball speed, mph. */
   ballSpeedMph?: number | null
   /** Ball speed off the club, before any lie penalty, mph. Equal to ballSpeedMph from a clean lie. */
@@ -726,6 +728,42 @@ export const buildRounds = (
 export const scoredShots = (round: RoundSummary) =>
   round.holes.filter((hole) => hole.complete).flatMap((hole) => hole.shots)
 
+/**
+ * Strokes gained vs the tour per 18 holes, from every finished hole in rounds that count, partial
+ * rounds included (Brian, 8 Dec: "shouldn't it just include the counted holes?"). Conceded holes
+ * and holes with no scored shot are left out of the hole count as well.
+ */
+export const sgPer18Holes = (rounds: readonly RoundSummary[]) => {
+  let sg = 0
+  let holes = 0
+  let counted = 0
+  for (const round of rounds) {
+    if (!round.counts || round.status === 'range') continue
+    let roundHoles = 0
+    for (const hole of round.holes) {
+      if (!hole.complete || hole.conceded) continue
+      const scored = hole.shots.filter((shot) => shot.sg != null && shot.category != null)
+      if (scored.length === 0) continue
+      sg += scored.reduce((sum, shot) => sum + (shot.sg as number), 0)
+      roundHoles += 1
+    }
+    holes += roundHoles
+    if (roundHoles > 0) counted += 1
+  }
+  return { perRound: holes > 0 ? (sg / holes) * 18 : null, holes, rounds: counted }
+}
+
+/**
+ * How far the ball went, flat, in yards: where it was hit from to where it stopped (to the cup when
+ * holed). Null without both spots, and after a penalty (the next spot isn't where the ball went).
+ */
+export const shotLengthYds = (shot: Pick<RoundShot, 'start' | 'end' | 'penalty' | 'holed' | 'startYds'>): number | null => {
+  if (shot.penalty) return null
+  if (shot.holed && shot.startYds != null) return shot.startYds
+  if (!shot.start || !shot.end) return null
+  return horizontalMeters(shot.start, shot.end) * METERS_TO_YARDS
+}
+
 /** Largest per-shot gains and the largest loss: "the round in three shots". */
 export const keyShots = (round: RoundSummary, gains = 2, losses = 1) => {
   const shots = scoredShots(round).filter((shot) => shot.sg != null)
@@ -812,6 +850,7 @@ const bool = (value: unknown) => value === true || value === 'true'
 const launchFromRaw = (raw: Record<string, unknown> | null | undefined) => {
   const putt = raw?.putt && typeof raw.putt === 'object' ? raw.putt as Record<string, unknown> : null
   return {
+    sim: raw?.sim === 'muni' ? 'muni' as const : 'gspro' as const,
     ballSpeedMph: num(raw?.lmfSP) ?? num(raw?.ballSpeedRaw),
     rawBallSpeedMph: num(raw?.ballSpeedRaw),
     launchDeg: num(raw?.lmfEL),

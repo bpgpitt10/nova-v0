@@ -69,7 +69,8 @@ export type Shot = {
   feltPerfect?: boolean
   feltPerfectTaggedAt?: string
   feltPerfectSource?: 'session_intelligence' | 'data_management'
-  source: 'nova' | 'mock' | 'simread'
+  /** 'course': a full swing from a round, built on the fly from the player's course shots (lib/courseSessions). */
+  source: 'nova' | 'mock' | 'simread' | 'course'
 }
 
 export type IncomingNovaShot = {
@@ -156,6 +157,8 @@ export type SessionMetadata = {
   feedMode?: 'mock' | 'real'
   includeInAnalysis?: boolean
   measurementProfile?: string
+  /** 'course': built from course full swings (lib/courseSessions), never saved. */
+  origin?: 'course'
 }
 
 export type SavedSession = {

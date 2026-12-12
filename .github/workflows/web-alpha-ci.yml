@@ -85,6 +85,12 @@ jobs:
       - name: Carry-aware hazards (touchdown or roll-in counts as water / bunker)
         run: node tools/test-carry-aware-landing.mjs
 
+      - name: Lay-up rules (par 3s play to the green; close calls go long)
+        run: node tools/test-layup-rules.mjs
+
+      - name: Your data API (connector and web API)
+        run: node tools/test-data-api.mjs
+
       - name: Shot shape from your own shots (flushed and thin at their real frequency)
         run: node tools/test-empirical-shot-shape.mjs
 
@@ -165,6 +171,10 @@ jobs:
         run: node tools/test-whats-new.mjs
       - name: Course shots count toward club numbers
         run: node tools/test-course-club-numbers.mjs
+      - name: Course full swings count in the bag like range swings
+        run: node tools/test-course-sessions.mjs
+      - name: Player.log kept for the admin account
+        run: node tools/test-player-log-capture.mjs
       - name: One starting-bag question, range and course shots
         run: node tools/test-bag-question.mjs
       - name: Conceded holes take GSPro's score
@@ -195,6 +205,8 @@ jobs:
         run: node tools/test-companion-presence.mjs
       - name: Auto Aim with an estimated pin
         run: node tools/test-aim-estimated-pin.mjs
+      - name: Voice "lock seven" picks the club from the bag
+        run: node tools/test-voice-lock-number.mjs
       - name: Caddie vs you decision options
         run: node tools/test-decision-options.mjs
       - name: Quick Bag prior, gapping and blending
@@ -323,6 +335,9 @@ jobs:
 
       - name: Bag is range data only
         run: node tools/test-range-only-bag.mjs
+
+      - name: Courses that can't load aren't loaded again
+        run: node tools/test-cannot-load-log.mjs
 
       - name: Build web app
         run: npm run build

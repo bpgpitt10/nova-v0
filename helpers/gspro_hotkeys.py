@@ -34,6 +34,17 @@ HOTKEYS: dict[str, tuple[int, bool]] = {
     "putt": (0x55, False),       # U  putt toggle
     "hideui": (0x48, False),     # H
     "mulligan": (0x4D, True),    # Ctrl+M (mulligans must be enabled in GSPro)
+    # Added 9 Dec from GSPro's own list (gspro.gitbook.io keyboard-shortcuts).
+    "teeleft": (0x43, False),    # C  ball further left on the tee box
+    "teeright": (0x56, False),   # V  ball further right on the tee box
+    "rangefinder": (0x52, False),  # R
+    "dots": (0x44, False),       # D  vertical dots on the green
+    "aimcam": (0x72, False),     # F3 camera: aim point, hole, ball in turn
+    "ballcam": (0x35, False),    # 5  camera back on the ball
+    # On Course Practice only; nothing happens in a normal round.
+    "gotoball": (0x38, False),   # 8  play the next shot from where the ball finished
+    "prevhole": (0x39, False),   # 9
+    "nexthole": (0x30, False),   # 0
 }
 
 

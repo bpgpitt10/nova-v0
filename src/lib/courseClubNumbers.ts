@@ -17,6 +17,8 @@ import { GSPRO_PUTTER_CLUB_INDEX, median, type RoundShotRecord } from './roundHi
 export const COURSE_SHOTS_TO_ASK = 5
 /** A ball this much slower than the club's usual course speed is a mishit. */
 export const MISHIT_SPEED_SHARE = 0.92
+/** ...and this much slower, a severe one (about a quarter of the carry gone, as on the range). */
+export const SEVERE_SPEED_SHARE = 0.85
 const FAIRWAY_CODE = 2
 const TEE_WOODS = new Set(['Driver', '3W'])
 const METRES_TO_YARDS = 1.0936133
@@ -28,6 +30,8 @@ export type CourseCarry = Readonly<{
   shots: number
   /** Full swings left out as mishits. */
   mishits: number
+  /** Of those, severe ones. */
+  severe?: number
 }>
 
 /**
@@ -71,6 +75,8 @@ export const isFullCourseSwing = (
   record: RoundShotRecord, previous: RoundShotRecord | undefined, stockCarryYds: number | null,
 ): boolean => {
   if (record.clubSource !== 'armed' || !record.club || record.club === 'Putter') return false
+  // GSPro only for now: Muni shots are saved and tagged, not counted (see loadCountedCourseRecords).
+  if (record.sim === 'muni') return false
   if (record.gsproClubIndex === GSPRO_PUTTER_CLUB_INDEX || record.roundId < 0) return false
   if (!cleanLie(record)) return false
   if (record.holeShot === 1 && TEE_WOODS.has(record.club)) return true
@@ -79,9 +85,10 @@ export const isFullCourseSwing = (
   return before != null && before >= stockCarryYds
 }
 
-export const courseClubNumbers = (
+/** Every full course swing (see isFullCourseSwing), in hole order. `tee`: a wood or hybrid off a tee. */
+export const fullCourseSwings = (
   records: readonly RoundShotRecord[], stockCarryOf: (club: string) => number | null,
-): Map<string, CourseClubNumber> => {
+): { record: RoundShotRecord & { club: string }; tee: boolean }[] => {
   const byHole = new Map<string, RoundShotRecord[]>()
   records.forEach((record) => {
     const key = `${record.roundId}|${record.holeNumber}`
@@ -89,28 +96,39 @@ export const courseClubNumbers = (
     list.push(record)
     byHole.set(key, list)
   })
-  // Key: the club, or `club|tee` for a wood or hybrid off a tee.
-  const full = new Map<string, { carry: number; speed: number }[]>()
+  const swings: { record: RoundShotRecord & { club: string }; tee: boolean }[] = []
   byHole.forEach((list) => {
     const ordered = [...list].sort((a, b) => a.holeShot - b.holeShot || (a.observedAt ?? '').localeCompare(b.observedAt ?? ''))
     ordered.forEach((record, index) => {
       const previous = ordered[index - 1]?.holeShot === record.holeShot - 1 ? ordered[index - 1] : undefined
       if (!record.club || !isFullCourseSwing(record, previous, stockCarryOf(record.club))) return
-      const carry = flatCarryYds(record)
-      const speed = record.rawBallSpeedMph ?? record.ballSpeedMph
-      if (carry == null || speed == null) return
-      const key = record.holeShot === 1 && splitsByTee(record.club) ? `${record.club}|tee` : record.club
-      const shots = full.get(key) ?? []
-      shots.push({ carry, speed })
-      full.set(key, shots)
+      swings.push({ record: record as RoundShotRecord & { club: string }, tee: record.holeShot === 1 && splitsByTee(record.club) })
     })
   })
+  return swings
+}
+
+export const courseClubNumbers = (
+  records: readonly RoundShotRecord[], stockCarryOf: (club: string) => number | null,
+): Map<string, CourseClubNumber> => {
+  // Key: the club, or `club|tee` for a wood or hybrid off a tee.
+  const full = new Map<string, { carry: number; speed: number }[]>()
+  fullCourseSwings(records, stockCarryOf).forEach(({ record, tee }) => {
+    const carry = flatCarryYds(record)
+    const speed = record.rawBallSpeedMph ?? record.ballSpeedMph
+    if (carry == null || speed == null) return
+    const key = tee ? `${record.club}|tee` : record.club
+    const shots = full.get(key) ?? []
+    shots.push({ carry, speed })
+    full.set(key, shots)
+  })
   const summed = (shots: { carry: number; speed: number }[] | undefined): CourseCarry => {
-    if (!shots || shots.length === 0) return { carryYds: null, shots: 0, mishits: 0 }
+    if (!shots || shots.length === 0) return { carryYds: null, shots: 0, mishits: 0, severe: 0 }
     const usual = shots.length >= 3 ? median(shots.map((shot) => shot.speed)) : null
     const kept = usual == null ? shots : shots.filter((shot) => shot.speed >= usual * MISHIT_SPEED_SHARE)
+    const severe = usual == null ? 0 : shots.filter((shot) => shot.speed < usual * SEVERE_SPEED_SHARE).length
     const carry = median(kept.map((shot) => shot.carry))
-    return { carryYds: carry == null ? null : Math.round(carry), shots: kept.length, mishits: shots.length - kept.length }
+    return { carryYds: carry == null ? null : Math.round(carry), shots: kept.length, mishits: shots.length - kept.length, severe }
   }
   const out = new Map<string, CourseClubNumber>()
   new Set([...full.keys()].map((key) => key.split('|')[0])).forEach((club) => {
@@ -140,3 +158,32 @@ export const courseNumberLines = (number: CourseClubNumber | null | undefined): 
 export const courseShotCount = (carry: CourseCarry | null | undefined): string | null =>
   !carry || carry.shots === 0 || carry.carryYds == null ? null
     : `${carry.shots} ${carry.shots === 1 ? 'shot' : 'shots'}`
+
+export type BlendedMishits = Readonly<{ rate: number; severeRate: number; classifiedShots: number; rangeShots: number; courseShots: number }>
+
+/**
+ * One mishit number per Bag row from the range and the course together (Brian, 8 Dec), shot for
+ * shot like the carries. Course full swings only count once the club has three (before that there
+ * is no usual speed to call one a mishit).
+ */
+export const blendMishits = (
+  range: Readonly<{ rate: number; severeRate: number; classifiedShots: number }> | null | undefined,
+  course: CourseCarry | null | undefined,
+): BlendedMishits | null => {
+  const rangeShots = range?.classifiedShots ?? 0
+  const courseShots = course ? course.shots + course.mishits : 0
+  const judged = courseShots >= 3 ? courseShots : 0
+  const total = rangeShots + judged
+  if (total === 0) return null
+  const rangeMishits = range ? range.rate * rangeShots : 0
+  const rangeSevere = range ? range.severeRate * rangeShots : 0
+  const courseMishits = judged ? course?.mishits ?? 0 : 0
+  const courseSevere = judged ? course?.severe ?? 0 : 0
+  return {
+    rate: (rangeMishits + courseMishits) / total,
+    severeRate: (rangeSevere + courseSevere) / total,
+    classifiedShots: total,
+    rangeShots,
+    courseShots: judged,
+  }
+}

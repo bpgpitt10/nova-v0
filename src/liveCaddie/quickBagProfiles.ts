@@ -9,6 +9,7 @@ import {
 import type { DecisionPlayerClubModel, DecisionPlayerSample } from './decisionEngine'
 import type { LiveCaddieClubProfile, LiveCaddieProfileSet } from './types'
 import { bagEvidence, rescaleApplies, rescaleQuickBagPrior, type MeasuredClub } from '../lib/quickBagRescale'
+import { bagOrderFlags, outOfOrderClubs } from '../lib/bagOrderCheck'
 
 /**
  * Lays the Quick Bag prior under the player's range data for the engine.
@@ -37,6 +38,11 @@ export type StartingBagMark = Readonly<{
   carryShiftYds?: number
   /** The starting-bag carry was multiplied by this to follow the player's measured clubs. */
   rescaleRatio?: number
+  /**
+   * The club's range number is out of loft order (lib/bagOrderCheck) and the player hasn't
+   * answered yet: its range shots are left out and the starting bag stands in.
+   */
+  heldBack?: true
 }>
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
@@ -200,10 +206,22 @@ export const applyQuickBagToProfileSet = (
 ): QuickBagProfileSet => {
   const marks: Record<string, StartingBagMark> = {}
   if (!prior) return { ...profileSet, starting_bag: marks }
+  // A range number out of loft order (a sand wedge shorter than the lob wedge) waits for the
+  // player's answer: until then the club is on its starting bag, and it moves nothing else.
+  const heldBack = new Set(bagOrderFlags(prior, measuredClubsOf(profileSet)).map((flag) => flag.club))
+  if (heldBack.size > 0) {
+    profileSet = {
+      ...profileSet,
+      clubs: profileSet.clubs.filter((profile) => !heldBack.has(profile.club)),
+      club_support: profileSet.club_support.filter((item) => !heldBack.has(item.club)),
+    }
+  }
   // The clubs the player hasn't hit follow the ones they have, once they've agreed or three clubs
   // say the same thing (lib/quickBagRescale). `given` is the bag as typed at signup.
   const given = prior
-  const evidence = bagEvidence(given, measuredClubsOf(profileSet))
+  // A club kept out of order is the player's own number for that club, not evidence for the rest.
+  const outOfOrder = outOfOrderClubs(given, measuredClubsOf(profileSet))
+  const evidence = bagEvidence(given, measuredClubsOf(profileSet).filter((club) => !outOfOrder.has(club.club)))
   const rescaled = rescaleApplies(evidence, given.input.rescale) ? rescaleQuickBagPrior(given, evidence) : null
   prior = rescaled?.prior ?? given
   const clubs: LiveCaddieClubProfile[] = profileSet.clubs.map((profile) => ({ ...profile }))
@@ -217,6 +235,7 @@ export const applyQuickBagToProfileSet = (
       shots,
       carryWeight: rangeWeight(shots, BLEND_RULES.carry),
       ...(rescaled?.ratios[clubPrior.club] != null ? { rescaleRatio: rescaled.ratios[clubPrior.club] } : {}),
+      ...(heldBack.has(clubPrior.club) ? { heldBack: true as const } : {}),
     }
     if (index >= 0) {
       clubs[index] = blendProfile(clubs[index], clubPrior, shots)
@@ -356,7 +375,8 @@ export const applyQuickBagToPlayers = (
     const profile = profileSet.clubs.find((p) => p.club === clubPrior.club)
     const support = profileSet.club_support.find((s) => s.club === clubPrior.club)
     const index = out.findIndex((player) => player.club === clubPrior.club)
-    const existing = index >= 0 ? out[index] : null
+    // A held-back club replays the starting bag only, not the range swings that were out of order.
+    const existing = index >= 0 && !mark.heldBack ? out[index] : null
     const realWeight = existing ? existing.samples.reduce((sum, s) => sum + Math.max(0, s.weight), 0) : 0
     // A starting-bag club moved to keep the bag in order replays its shots from where it now sits.
     const shift = mark.carryShiftYds ?? 0

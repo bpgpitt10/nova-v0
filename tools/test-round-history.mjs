@@ -309,5 +309,27 @@ assert.ok(history.tourExpectedStrokes('tee', 400) < history.tourExpectedStrokes(
   assert.equal(nearer.holes[0].complete, false)
 }
 
+// SG per 18 holes: every finished hole in rounds that count, partial rounds too (Brian, 8 Dec).
+{
+  const per18 = history.sgPer18Holes([oldGame])
+  assert.equal(per18.holes, 18)
+  assert.ok(Math.abs(per18.perRound - oldGame.sg.total) < 1e-9, 'one full round: its own total')
+  const nine = { ...oldGame, roundId: 1, status: 'partial', holes: oldGame.holes.slice(0, 9) }
+  const nineSg = nine.holes.flatMap((h) => h.shots).filter((s) => s.sg != null && s.category != null).reduce((a, s) => a + s.sg, 0)
+  const both = history.sgPer18Holes([oldGame, nine])
+  assert.equal(both.holes, 27)
+  assert.equal(both.rounds, 2)
+  assert.ok(Math.abs(both.perRound - (oldGame.sg.total + nineSg) / 27 * 18) < 1e-9, 'nine holes count as half a round')
+  assert.equal(history.sgPer18Holes([{ ...nine, counts: false }]).perRound, null, "a round that doesn't count is left out")
+  // How far each shot went.
+  const drive = oldGame.holes[0].shots[0]
+  const length = history.shotLengthYds(drive)
+  assert.ok(length > 150 && length < 350, `first drive ${length}`)
+  assert.ok(Math.abs(length - (drive.startYds - drive.endYds)) < 40, 'about the yards it took off')
+  const holed = oldGame.holes.flatMap((h) => h.shots).find((s) => s.holed)
+  assert.equal(history.shotLengthYds(holed), holed.startYds, 'a holed putt: its length')
+  assert.equal(history.shotLengthYds({ ...drive, penalty: 'drop' }), null)
+}
+
 console.log(`round history ok: Old Game ${oldGame.strokes} (${oldGame.putts} putts, SG ${oldGame.sg.total.toFixed(2)}), FarmLinks test session excluded`)
 await server?.close()

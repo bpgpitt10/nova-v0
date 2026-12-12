@@ -25,6 +25,7 @@ try {
   assert.equal(isFullCourseSwing(shot({}), undefined, 240), true)
   assert.equal(isFullCourseSwing(shot({ clubSource: 'inferred' }), undefined, 240), false, 'only a locked-in club')
   assert.equal(isFullCourseSwing(shot({ roundId: -1 }), undefined, 240), false, 'not the range')
+  assert.equal(isFullCourseSwing(shot({ sim: 'muni' }), undefined, 240), false, 'GSPro only for now: Muni shots are saved, not counted')
   assert.equal(isFullCourseSwing(shot({ club: 'Putter', recommendedClub: 'Putter' }), undefined, 10), false)
   // From rough, or with speed taken off by the lie: no.
   assert.equal(isFullCourseSwing(shot({ holeShot: 2, startSurface: 1 }), shot({ distanceToPinYds: 260 }), 240), false, 'rough')
@@ -84,6 +85,35 @@ try {
   assert.equal(courseShotCount({ carryYds: 202, shots: 1, mishits: 0 }), '1 shot')
   assert.equal(courseShotCount({ carryYds: 221, shots: 18, mishits: 0 }), '18 shots')
   assert.equal(courseShotCount(teeOnly), null, 'no ground shots: nothing to show on the main row')
+  // Mishits: one number from the range and the course together (Brian, 8 Dec).
+  const { blendMishits } = await server.ssrLoadModule('/src/lib/courseClubNumbers.ts')
+  const range = { rate: 0.1, severeRate: 0.05, classifiedShots: 40 }
+  assert.deepEqual(blendMishits(range, null), { rate: 0.1, severeRate: 0.05, classifiedShots: 40, rangeShots: 40, courseShots: 0 })
+  const both = blendMishits(range, { carryYds: 160, shots: 8, mishits: 2, severe: 1 })
+  assert.equal(both.classifiedShots, 50)
+  assert.ok(Math.abs(both.rate - 6 / 50) < 1e-9, 'four range mishits and two on the course, of fifty')
+  assert.ok(Math.abs(both.severeRate - 3 / 50) < 1e-9)
+  assert.equal(blendMishits(range, { carryYds: 160, shots: 2, mishits: 0 }).courseShots, 0, 'under three course swings: not judged yet')
+  assert.equal(blendMishits(null, { carryYds: 160, shots: 1, mishits: 0 }), null)
+  assert.equal(blendMishits(null, { carryYds: 160, shots: 4, mishits: 1, severe: 0 }).rate, 0.2)
+  // A built-in "Off the tee" on the range for every fairway wood and hybrid, not the Driver or irons.
+  const { getShotVariantsForClub, TEE_SHOT_VARIANT_ID } = await server.ssrLoadModule('/src/lib/shotVariants.ts')
+  assert.deepEqual(getShotVariantsForClub('3W').map((v) => v.name), ['Full', 'Off the tee'])
+  assert.deepEqual(getShotVariantsForClub('4H').map((v) => v.id), ['stock', TEE_SHOT_VARIANT_ID])
+  assert.deepEqual(getShotVariantsForClub('Driver').map((v) => v.name), ['Full'])
+  assert.deepEqual(getShotVariantsForClub('7i').map((v) => v.name), ['Full'])
+  {
+    // A player's own tee variant for the club, made before this existed, is kept instead.
+    const { SHOT_VARIANTS_STORAGE_KEY } = await server.ssrLoadModule('/src/lib/localUserScope.ts')
+    const stored = { [SHOT_VARIANTS_STORAGE_KEY]: JSON.stringify([{ id: 'v1', name: 'Off Tee', club: '3W' }, { id: 'v2', name: 'Knockdown' }]) }
+    globalThis.window = { localStorage: { getItem: (k) => stored[k] ?? null, setItem() {}, removeItem() {} } }
+    try {
+      assert.deepEqual(getShotVariantsForClub('3W').map((v) => v.name), ['Full', 'Off Tee', 'Knockdown'])
+      assert.deepEqual(getShotVariantsForClub('5W').map((v) => v.name), ['Full', 'Off the tee', 'Knockdown'])
+    } finally {
+      delete globalThis.window
+    }
+  }
   console.log('course club numbers ok')
 } finally {
   await server.close()

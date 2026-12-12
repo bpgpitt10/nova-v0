@@ -7,6 +7,7 @@ import {
 import { isShotIncludedInAnalysis } from '../lib/historicalModel'
 import { summarizeReviewClub } from '../lib/scoring'
 import { loadSavedSessions } from '../lib/sessions'
+import BagQuestionCard from '../components/BagQuestionCard'
 import type { ReviewClubSummary, SavedSession, Shot } from '../types'
 import './SessionSummaryPage.css'
 import golfScene from '../assets/Backgrounds/golfscene2.png'
@@ -537,6 +538,8 @@ function SessionSummaryPage() {
               ))}
             </ul>
           )}
+          {/* Right after the session: a club whose new number doesn't fit the bag, while the swings are fresh. */}
+          <BagQuestionCard where="session" />
           <a className="session-summary-button" href="/bag">
             Continue to Dashboard
           </a>

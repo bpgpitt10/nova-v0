@@ -1,0 +1,21 @@
+.your-data { max-width: 760px; }
+.your-data-card { margin-top: 22px; padding: 18px 20px; border: 1px solid rgba(49, 66, 51, 0.78); border-radius: 14px; background: rgba(16, 26, 19, 0.7); }
+.your-data-card h2 { margin: 0 0 6px; font-size: 17px; font-weight: 600; }
+.your-data-card p, .your-data-card li { color: #cfd8cd; font-size: 14px; line-height: 1.5; }
+.your-data-card ul { margin: 6px 0; padding-left: 20px; }
+.your-data-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.your-data-row input { flex: 1 1 220px; padding: 9px 12px; border-radius: 9px; border: 1px solid rgba(49, 66, 51, 0.9); background: #0d1510; color: #dceadd; font-size: 14px; }
+.your-data button { padding: 9px 14px; border-radius: 9px; border: 0; background: #9be7a8; color: #0d1510; font-weight: 600; font-size: 13px; cursor: pointer; }
+.your-data button:disabled { opacity: 0.5; cursor: default; }
+.your-data code, .your-data pre { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; color: #f4d15d; overflow-wrap: anywhere; }
+.your-data pre { margin: 8px 0; padding: 10px 12px; border-radius: 9px; background: #0d1510; white-space: pre-wrap; }
+.your-data-fresh { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 10px; padding: 12px; border-radius: 10px; background: #0d1510; border: 1px solid rgba(234, 179, 8, 0.45); }
+.your-data-fresh p { margin: 0; }
+.your-data-note { color: #f0a36b !important; }
+.your-data-dim { color: #9fb09f !important; font-size: 13px !important; }
+.your-data-keys { list-style: none; padding: 0 !important; }
+.your-data-keys li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 0; border-top: 1px solid rgba(49, 66, 51, 0.6); }
+.your-data-keys li button { margin-left: auto; background: transparent; color: #f0a36b; border: 1px solid rgba(240, 163, 107, 0.5); padding: 5px 10px; }
+.your-data-prompt { margin-top: 10px; }
+.your-data-prompt summary { cursor: pointer; color: #9fb09f; font-size: 13px; }
+.your-data-prompt pre { max-height: 320px; overflow: auto; color: #cfd8cd; }

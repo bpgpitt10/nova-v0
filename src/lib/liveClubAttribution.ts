@@ -33,11 +33,23 @@ export type ArmedLiveShotIntent = {
   options?: DecisionOption[] | null
 }
 
+/**
+ * The Live Caddie spot a club was locked in on, noted just after the lock (shotLineageStore).
+ * Null fields: not known; the club then goes on the next shot as before.
+ */
+export type ArmedLiveSpot = {
+  holeNumber: number | null
+  nextShotNumber: number | null
+  /** GSPro's round id; null for a spot from Start a Round before GSPro's first record. */
+  roundId: number | null
+}
+
 export type ArmedLiveClub = {
   club: Club
   armedAt: string
   recommendedClub: Club | null
   intent: ArmedLiveShotIntent | null
+  spot?: ArmedLiveSpot | null
 }
 
 export type ClubInferenceAlternative = {
@@ -111,10 +123,65 @@ export const loadArmedLiveClub = (): ArmedLiveClub | null => {
       armedAt: parsed.armedAt,
       recommendedClub: isClub(parsed.recommendedClub) ? parsed.recommendedClub : null,
       intent: parseIntent(parsed.intent),
+      spot: parseSpot(parsed.spot),
     }
   } catch {
     return null
   }
+}
+
+const parseSpot = (value: unknown): ArmedLiveSpot | null => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const candidate = value as Partial<ArmedLiveSpot>
+  const spot = {
+    holeNumber: nullableFiniteNumber(candidate.holeNumber),
+    nextShotNumber: nullableFiniteNumber(candidate.nextShotNumber),
+    roundId: nullableFiniteNumber(candidate.roundId),
+  }
+  return spot.holeNumber == null && spot.roundId == null ? null : spot
+}
+
+/**
+ * Notes which spot the locked-in club is for. Writes quietly (no "armed club changed" event),
+ * and only onto the same lock (`armedAt`), never onto a newer one.
+ */
+export const noteArmedLiveSpot = (armedAt: string, spot: ArmedLiveSpot) => {
+  if (typeof window === 'undefined') return
+  const armed = loadArmedLiveClub()
+  if (!armed || armed.armedAt !== armedAt) return
+  const serialized = JSON.stringify({ ...armed, spot })
+  armedInMemory = serialized
+  try {
+    window.localStorage.setItem(LIVE_CADDIE_ARMED_CLUB_STORAGE_KEY, serialized)
+    persistWorkingCacheValueForActiveUser(LIVE_CADDIE_ARMED_CLUB_STORAGE_KEY, serialized)
+  } catch {
+    // Kept in this page only, as with the lock itself.
+  }
+}
+
+/**
+ * Does the locked-in club belong to this GSPro shot? (Overnight fix, 9 Dec 2026.)
+ * The lock used to go on the next shot GSPro recorded, whatever hole it was on. 3s Greenville,
+ * 9 Dec: Start a Round put Live Caddie on hole 1 while GSPro was on hole 9; GW locked in for the
+ * hole 1 tee (116 yd) was saved as the player's own club on the hole 9 tee shot, an 87 yd carry
+ * at 72 mph that Looper guessed LW at 98%.
+ *
+ *   'apply' - this shot is the one: the same round and hole, or nothing known about the spot.
+ *   'wait'  - an earlier shot reaching Looper late (an earlier hole, or an earlier stroke on the
+ *             same hole): leave the lock for the shot it was made for.
+ *   'stale' - a later hole or another GSPro round: the lock was for a spot the player never hit from.
+ */
+export const armedClubFitsShot = (
+  spot: ArmedLiveSpot | null | undefined,
+  shot: { roundId: number | null; holeNumber: number | null; holeShot: number | null },
+): 'apply' | 'wait' | 'stale' => {
+  if (!spot) return 'apply'
+  if (spot.roundId != null && shot.roundId != null && spot.roundId !== shot.roundId) return 'stale'
+  if (spot.holeNumber == null || shot.holeNumber == null) return 'apply'
+  if (shot.holeNumber > spot.holeNumber) return 'stale'
+  if (shot.holeNumber < spot.holeNumber) return 'wait'
+  if (spot.nextShotNumber != null && shot.holeShot != null && shot.holeShot < spot.nextShotNumber) return 'wait'
+  return 'apply'
 }
 
 export const armLiveClub = (
