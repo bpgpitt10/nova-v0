@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import RoundLineupPicker from '../components/RoundLineupPicker'
+import { endLineup, saveLineup, type LineupPlayer } from '../liveCaddie/roundLineup'
 import { readLooperCompanionStatus } from '../adapters/looperCompanion'
 import {
   COURSES_UPDATED_EVENT,
@@ -116,6 +118,8 @@ export default function RoundSetupPage() {
   const [teeOptionText, setTeeOptionText] = useState<Record<string, string>>({})
   const [loadingTees, setLoadingTees] = useState(true)
   const [starting, setStarting] = useState(false)
+  // Who's playing, in GSPro's order; one entry (or none) is a solo round.
+  const [lineup, setLineup] = useState<LineupPlayer[]>([])
   const [error, setError] = useState<string | null>(null)
   const [activeRound, setActiveRound] = useState<ActiveLiveCaddieRound | null>(() =>
     loadActiveLiveCaddieRound(),
@@ -258,6 +262,8 @@ export default function RoundSetupPage() {
           ? provisional.point : geometry.markers.tee,
       })
       if (!round) throw new Error('Looper could not arm the round.')
+      if (lineup.length > 1) saveLineup(lineup)
+      else endLineup()
       setActiveRound(round)
       // Straight into Live Caddie: the old "round armed" confirmation page only
       // repeated what was just chosen. A full load (as that page's link did) so a
@@ -272,6 +278,7 @@ export default function RoundSetupPage() {
 
   const resetRound = () => {
     clearActiveLiveCaddieRound()
+    endLineup()
     setActiveRound(null)
   }
 
@@ -446,6 +453,8 @@ export default function RoundSetupPage() {
           <p className="round-setup-unsure">Not sure? In GSPro, open Menu, then Settings, then Course Setup.</p>
             </>
           )}
+
+          <RoundLineupPicker value={lineup} onChange={setLineup} />
 
           {error ? <p className="round-setup-error" role="alert">{error}</p> : null}
 

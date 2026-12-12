@@ -337,12 +337,13 @@ export const loadSavedSessionsFromCloud = async (): Promise<SavedSession[]> => {
   const client = await getSupabaseClient()
   const sessionRows =
     (await awaitQuery<CloudSessionRow[]>(
+      // Own rows only: a linked host may also read a linked player's (supabase/migrations/20261209_player_links.sql).
       client.from<CloudSessionRow[]>('sessions').select(
         'id, started_at, ended_at, source, feed_mode, include_in_analysis, schema_version, measurement_profile',
-      ),
+      ).eq('user_id', user.id),
     )) ?? []
   const shotRows =
-    (await awaitQuery<CloudShotRow[]>(client.from<CloudShotRow[]>('shots').select('*'))) ?? []
+    (await awaitQuery<CloudShotRow[]>(client.from<CloudShotRow[]>('shots').select('*').eq('user_id', user.id))) ?? []
 
   const shotsBySession = new Map<string, Shot[]>()
   shotRows.forEach((row) => {
@@ -381,6 +382,7 @@ export const loadDefaultBagFromCloud = async (): Promise<Club[] | null> => {
   const result = await client
     .from<CloudBagRow>('bags')
     .select('selected_clubs')
+    .eq('user_id', user.id)
     .eq('is_default', true)
     .maybeSingle()
 

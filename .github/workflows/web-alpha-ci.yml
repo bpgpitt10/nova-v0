@@ -107,6 +107,8 @@ jobs:
         run: node tools/test-multiplayer-turn.mjs
       - name: Whose turn from GSPro's Player.log
         run: node tools/test-turn-log.mjs
+      - name: Linked players (multiplayer phase 2)
+        run: node tools/test-linked-players.mjs
 
       - name: Admin course installs (most-installed courses to load)
         run: node tools/test-course-installs.mjs

@@ -1,4 +1,4 @@
-import { noteLiveAutoAim, noteLivePickInputs, noteLivePickTiming, noteLivePuttRise, noteLiveShotWind } from '../liveCaddie/shotLineageStore'
+import { noteLiveAutoAim, noteLivePickInputs, noteLivePickTiming, noteLivePuttRise, noteLiveShotWind, setLineagePlayer } from '../liveCaddie/shotLineageStore'
 import { nextWindMemory, type WindMemory } from '../liveCaddie/windAnchor'
 import { GIVE_UP_AFTER_MS, afterWindRead, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait } from '../liveCaddie/windWait'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -79,6 +79,10 @@ import {
 } from '../liveCaddie/roundRuntime'
 import { fairwayRollModelOn } from '../liveCaddie/roundConditions'
 import { loadPlayerShortGame, type PlayerShortGame } from '../liveCaddie/playerShortGame'
+import { usePlayerKit } from '../liveCaddie/playerKit'
+import { endLineup } from '../liveCaddie/roundLineup'
+import { loadPlayerLinks } from '../cloud/playerLinks'
+import { setCaddiedPlayerKey } from '../lib/liveClubAttribution'
 import { useGsproRoundConditions } from '../liveCaddie/useGsproRoundConditions'
 import {
   firstTeeCaptureKey,
@@ -136,7 +140,7 @@ import PlayersStack from '../components/PlayersStack'
 import { getCurrentLooperUser } from '../cloud/supabaseClient'
 import { GSPRO_PLAYER_EVENT, loadPlayerClaims, savePlayerVerdicts } from '../lib/gsproPlayers'
 import { colorPlayers, demoPlayerCount, demoTurnPlayers, playersStackHeight } from '../liveCaddie/turnPlayers'
-import { honorsUp, turnFromPlayerBox } from '../liveCaddie/roundPlayers'
+import { honorsUp, turnFromPlayerBox, setUpPlayerHint } from '../liveCaddie/roundPlayers'
 import PuttReadCard from '../components/PuttReadCard'
 import { slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
 import ChipOptionsCard, { type ChipAimState } from '../components/ChipOptionsCard'
@@ -300,8 +304,8 @@ const COURSE_FIDELITY_SEEN_KEY = 'looper.course-fidelity-seen.v1:'
 const KNOWN_LIES = new Set(['tee', 'fairway', 'rough', 'deep-rough', 'sand', 'green'])
 
 export default function LiveCaddiePage() {
-  const [sessions, setSessions] = useState<SavedSession[]>(() => loadSavedSessions())
-  const [bagClubs, setBagClubs] = useState(() => [...activeBagClubIds])
+  const [hostSessions, setSessions] = useState<SavedSession[]>(() => loadSavedSessions())
+  const [hostBagClubs, setBagClubs] = useState(() => [...activeBagClubIds])
   // The course is chosen in Round Setup (display only here); this page stays
   // mounted, so it follows Round Setup's selection event.
   const [courseId, setCourseId] = useState<CourseId>(() => loadLastSelectedCourseId())
@@ -338,7 +342,7 @@ export default function LiveCaddiePage() {
   const [evaluationPending, setEvaluationPending] = useState(false)
   const [evaluations, setEvaluations] = useState<ClubAimEvaluation[]>([])
   // The player's Quick Bag (handicap + three carries), laid under the range data.
-  const quickBagPrior = useQuickBagPrior()
+  const hostQuickBagPrior = useQuickBagPrior()
   // Course type and firmness for the roll and green models: picked at Start a
   // Round, then GSPro's own once it has logged a shot of this round.
   const { fairwayConditions, greenConditions, gsproAltitudeFt } = useGsproRoundConditions()
@@ -346,6 +350,21 @@ export default function LiveCaddiePage() {
   const [livePrepared, setLivePrepared] = useState(false)
   const [liveStatus, setLiveStatus] = useState<BrowserGsproCourseStatus>('idle')
   const [liveSnapshot, setLiveSnapshot] = useState<BrowserGsproCourseSnapshot | null>(null)
+  // A linked Looper player is up (multiplayer phase 2): their pick, from their own bag and shots.
+  const followedPlayer = liveSnapshot?.multiplayer?.players.find((player) => player.key === liveSnapshot.multiplayer?.followKey) ?? null
+  const followedLinkedId = followedPlayer?.linkedUserId ?? null
+  const { kit: linkedKit, error: linkedKitError } = usePlayerKit(followedLinkedId)
+  const waitingForKit = followedLinkedId != null && linkedKit == null && linkedKitError == null
+  // Locked-in clubs and Live Caddie records go to whoever the pick is for.
+  const followKey = liveSnapshot?.multiplayer?.followKey ?? null
+  useEffect(() => {
+    setCaddiedPlayerKey(followedLinkedId ? followKey : null)
+    setLineagePlayer(followedLinkedId && followKey ? { userId: followedLinkedId, playerKey: followKey } : null)
+  }, [followedLinkedId, followKey])
+  useEffect(() => { void loadPlayerLinks().catch(() => undefined) }, [])
+  const sessions = followedLinkedId ? linkedKit?.sessions ?? [] : hostSessions
+  const bagClubs = followedLinkedId ? linkedKit?.bagClubs ?? hostBagClubs : hostBagClubs
+  const quickBagPrior = followedLinkedId ? linkedKit?.quickBagPrior ?? null : hostQuickBagPrior
   // GSPro's course key, once the live round reports it.
   const gkdCourseKey = liveSnapshot?.courseKey ?? null
   const [liveError, setLiveError] = useState<string | null>(null)
@@ -427,6 +446,7 @@ export default function LiveCaddiePage() {
   }, [confirmEndRound])
   const endRound = () => {
     clearActiveLiveCaddieRound()
+    endLineup()
     window.location.assign('/rounds')
   }
   const lastCaptureRoundIdRef = useRef(captureRoundId)
@@ -442,12 +462,13 @@ export default function LiveCaddiePage() {
   const [chipLabOn] = useState(() => isChipLabEnabled())
   const [armedChip, setArmedChip] = useState<{ shot: string; type: ChipType } | null>(null)
   // The player's own chips and part wedges (launch and spin per flight), from their rounds.
-  const [playerShortGame, setPlayerShortGame] = useState<PlayerShortGame | null>(null)
+  const [hostShortGame, setPlayerShortGame] = useState<PlayerShortGame | null>(null)
   useEffect(() => {
     let alive = true
     void loadPlayerShortGame().then((fit) => { if (alive) setPlayerShortGame(fit) })
     return () => { alive = false }
   }, [])
+  const playerShortGame = followedLinkedId ? linkedKit?.shortGame ?? null : hostShortGame
   const [chipAim, setChipAim] = useState<{ shot: string; type: ChipType; state: ChipAimState; message: string } | null>(null)
   // Clicking a club only previews it; Arm commits (fills, then aims in GSPro).
   const [previewClub, setPreviewClub] = useState<string | null>(null)
@@ -490,7 +511,7 @@ export default function LiveCaddiePage() {
   const [fidelityOpen, setFidelityOpen] = useState<string | null>(null)
   // What's new, once, for a browser that has played a round before (lib/whatsNew.ts).
   // The player's saved course shots, for the count beside a locked-in club.
-  const [courseRecords, setCourseRecords] = useState<readonly RoundShotRecord[]>([])
+  const [hostCourseRecords, setCourseRecords] = useState<readonly RoundShotRecord[]>([])
   useEffect(() => {
     let active = true
     void import('../lib/roundHistoryData')
@@ -499,6 +520,7 @@ export default function LiveCaddiePage() {
       .catch(() => undefined)
     return () => { active = false }
   }, [])
+  const courseRecords = followedLinkedId ? linkedKit?.courseRecords ?? [] : hostCourseRecords
   // What Looper plans with: range sessions plus course full swings, counted the same way (Brian, 9 Dec).
   const planningSessions = useMemo(
     () => withCourseSessions(sessions, courseRecords, stockCarryLookup(sessions, quickBagPrior), quickBagPrior?.input.rescale?.kept ?? []),
@@ -824,7 +846,7 @@ export default function LiveCaddiePage() {
       || companionStatus?.gspro.status !== 'connected'
       || nativeVisualActive
       // Someone else is on the tee: GSPro's minimap shows their ball. Take the one read on your turn.
-      || liveSnapshot.multiplayer?.turn === 'other') return
+      || (liveSnapshot.multiplayer?.turn === 'other' && !liveSnapshot.multiplayer.followKey)) return
     const key = teeCaptureKey
     if (triedProvisionalTeeNative.current.has(key)) return
     triedProvisionalTeeNative.current.add(key)
@@ -1047,7 +1069,7 @@ export default function LiveCaddiePage() {
   const [demoPlayers] = useState(() => demoTurnPlayers(typeof window === 'undefined' ? null : demoPlayerCount(window.location.search)))
   const roundPlayers = liveSnapshot?.multiplayer ?? null
   const turnPlayers = useMemo(() => roundPlayers
-    ? colorPlayers(roundPlayers.players.map((player) => ({ id: player.key, name: player.name ?? 'Player', kind: player.host ? 'you' as const : 'guest' as const })))
+    ? colorPlayers(roundPlayers.players.map((player) => ({ id: player.key, name: player.name ?? 'Player', kind: player.host ? 'you' as const : player.linkedUserId ? 'linked' as const : 'guest' as const })))
     : demoPlayers, [roundPlayers, demoPlayers])
   // A tap on a player says it's their turn, until GSPro's turn moves on.
   // Any shot by anyone moves the turn on, so a tap or a box read never outlives the shot after it
@@ -1088,6 +1110,12 @@ export default function LiveCaddiePage() {
   const upPlayer = multiplayer
     ? turnPlayers.find((player) => player.id === upPlayerId) ?? (roundPlayers ? null : turnPlayers[0])
     : null
+  // Tell the round reader who is up when a tap or the player box says so, so a linked player's ball
+  // and bag are followed (and yours again on "It's me").
+  const hintKey = roundPlayers && upPlayer && upPlayer.id !== roundPlayers.upKey ? upPlayer.id : null
+  useEffect(() => {
+    setUpPlayerHint(hintKey ? { key: hintKey, shots: roundShotCount } : null)
+  }, [hintKey, roundShotCount])
   // Right after any shot with others in the round, whose turn it is waits for the player box (Brian,
   // 9 Dec: "worked the shot out first, then found Miranda; that's backwards"). The box is read a few
   // seconds after the ball lands (below); until then the card says it's checking and Auto Aim waits.
@@ -1779,7 +1807,7 @@ export default function LiveCaddiePage() {
       setEvaluationPending(false)
       return
     }
-    if (waitingForConditions) {
+    if (waitingForConditions || waitingForKit) {
       setEvaluations([])
       setEvaluationError(null)
       setEvaluationPending(true)
@@ -1938,6 +1966,7 @@ export default function LiveCaddiePage() {
     spatialPositionUnavailable,
     holdFirstTeeRecommendation,
     waitingForConditions,
+    waitingForKit,
     windMph,
     windRelativeDeg,
     elevationDeltaFt,
@@ -2849,6 +2878,20 @@ export default function LiveCaddiePage() {
         <PlayersStack players={turnPlayers} upId={askWhichPlayer ? null : upPlayer?.id ?? null} ask={askWhichPlayer}
           onPick={(id) => (askWhichPlayer ? void claimRoundPlayer(id) : setUpOverride({ id, turnKey }))} />
       ) : null}
+      {/* A GSPro name the lineup doesn't have: say so, plainly (Brian, 9 Dec). */}
+      {roundPlayers?.lineupStrays?.length ? (
+        <div className="live-lineup-warn" role="status">
+          GSPro has <strong>{roundPlayers.lineupStrays.join(', ')}</strong>, but your Start a Round lineup doesn&apos;t.
+          Names must match GSPro exactly. Looper is following GSPro&apos;s turns without the lineup this round.
+        </div>
+      ) : null}
+      {/* A linked player is up: this pick is from their bag, and their shot goes to their account. */}
+      {followedLinkedId && upPlayer?.kind === 'linked' ? (
+        <div className="live-linked-bag" style={{ color: upPlayer.color }}>
+          {linkedKitError ? `Couldn't load ${upPlayer.name}'s bag: ${linkedKitError}`
+            : waitingForKit ? `Loading ${upPlayer.name}'s bag…` : `${upPlayer.name}'s bag`}
+        </div>
+      ) : null}
       {/* Someone else is up at your sim: just their name. Your next shot is worked out behind it
           and shows the moment it's your turn (Brian, 9 Dec). */}
       {someoneElseUp || turnPending ? (
@@ -3062,6 +3105,13 @@ export default function LiveCaddiePage() {
           </div>
         ) : null}
         {showDiagnostics ? <LiveFollowDetails /> : null}
+        {showDiagnostics ? (
+          <div className="live-support-line" data-players-line>
+            <span>Players</span>
+            <code>{roundPlayers ? roundPlayers.players.map((player) => `${player.name ?? '?'}${player.host ? ' (you)' : player.linkedUserId ? ' (linked)' : ''}`).join(', ') : 'solo'}</code>
+          </div>
+        ) : null}
+
         {showDiagnostics && voiceSupported && voiceEnabled ? (
           <div className="live-support-line" data-voice-line>
             <span>Voice</span>

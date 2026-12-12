@@ -29,6 +29,7 @@ import {
   type LiveCaddieShotStateChangedDetail,
   type LiveCaddieStartRoundDetail,
 } from './roundRuntime'
+import { linkedRoundId } from '../lib/linkedRoundId'
 
 /**
  * How long each pick took to appear (1 Dec). Live Caddie reports it when a shot's first
@@ -240,7 +241,13 @@ export type LiveCaddieLineageRecord = {
   gsproRoundId: number | null
   gsproShotId: string | null
   payload: Record<string, unknown>
+  /** Multiplayer phase 2: a linked player's account, when the record is about their ball. */
+  ownerUserId?: string
 }
+
+// Whose ball the records are about now (multiplayer phase 2): a linked player, or null for this account.
+let lineagePlayer: { userId: string; playerKey: string } | null = null
+export const setLineagePlayer = (player: { userId: string; playerKey: string } | null) => { lineagePlayer = player }
 
 export type LiveCaddieLineageStore = {
   version: 1
@@ -411,26 +418,37 @@ const syncRecordsToCloud = async (records: readonly LiveCaddieLineageRecord[]) =
   const allowed = await getAllowedUserRecord(user)
   if (!allowed) return
   const client = await getSupabaseClient()
-  const result = await client.from<unknown>('live_caddie_lineage_records').upsert(
-    records.map((record) => ({
-      id: record.id,
-      user_id: user.id,
-      lineage_round_id: record.lineageRoundId,
-      record_type: record.recordType,
-      created_at: record.createdAt,
-      supersedes_id: record.supersedesId,
-      state_id: record.stateId,
-      decision_id: record.decisionId,
-      shot_spec_id: record.shotSpecId,
-      attempt_id: record.attemptId,
-      outcome_id: record.outcomeId,
-      gspro_round_id: record.gsproRoundId,
-      gspro_shot_id: record.gsproShotId,
-      payload: record.payload,
-    })),
-    { onConflict: 'id' },
-  )
-  if (result.error) throw new Error(result.error.message)
+  const row = (record: LiveCaddieLineageRecord) => ({
+    id: record.id,
+    user_id: record.ownerUserId ?? user.id,
+    lineage_round_id: record.lineageRoundId,
+    record_type: record.recordType,
+    created_at: record.createdAt,
+    supersedes_id: record.supersedesId,
+    state_id: record.stateId,
+    decision_id: record.decisionId,
+    shot_spec_id: record.shotSpecId,
+    attempt_id: record.attemptId,
+    outcome_id: record.outcomeId,
+    // A linked player's records carry their account's number for the round, as their shots do.
+    gspro_round_id: record.ownerUserId && record.ownerUserId !== user.id && typeof record.gsproRoundId === 'number'
+      ? linkedRoundId(user.id, record.gsproRoundId)
+      : record.gsproRoundId,
+    gspro_shot_id: record.gsproShotId,
+    payload: record.payload,
+  })
+  const own = records.filter((record) => !record.ownerUserId || record.ownerUserId === user.id)
+  // A linked player's records (multiplayer phase 2): this account may add them, not read them back,
+  // so a record sent twice is skipped, not rewritten.
+  const linked = records.filter((record) => record.ownerUserId && record.ownerUserId !== user.id)
+  if (own.length) {
+    const result = await client.from<unknown>('live_caddie_lineage_records').upsert(own.map(row), { onConflict: 'id' })
+    if (result.error) throw new Error(result.error.message)
+  }
+  if (linked.length) {
+    const result = await client.from<unknown>('live_caddie_lineage_records').upsert(linked.map(row), { onConflict: 'id', ignoreDuplicates: true })
+    if (result.error) throw new Error(result.error.message)
+  }
 }
 
 /** The cloud already has an attempt for this GSPro shot (saved under another id, e.g. before a reload). */
@@ -487,6 +505,10 @@ const appendRecord = (
       ? { payload: { ...input.payload, siteBuild: SITE_BUILD } }
       : {}),
     id: input.id ?? uuid(),
+    ...(lineagePlayer && !input.ownerUserId ? {
+      ownerUserId: lineagePlayer.userId,
+      payload: { ...(STAMPED_RECORDS.has(input.recordType) ? { ...input.payload, siteBuild: SITE_BUILD } : input.payload), linkedPlayerKey: lineagePlayer.playerKey },
+    } : {}),
   }
   store.records.push(record)
   // Cloud first: a browser that refuses the local save must not lose the record.
