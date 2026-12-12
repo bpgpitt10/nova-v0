@@ -610,5 +610,6 @@ export const loadCountedCourseRecords = async (): Promise<RoundShotRecord[]> => 
   const counted = new Set(buildRounds(data.records, {}, flags).filter((round) => round.counts && round.status !== 'range').map((round) => round.roundId))
   // GSPro shots only, for now (Brian, 8 Dec): Muni's flight differs from GSPro's by about 5% either
   // way with spin, so its shots stay saved and tagged but don't move the Bag's course numbers.
-  return data.records.filter((record) => counted.has(record.roundId) && record.sim !== 'muni')
+  // Pureplay's shots never move a number either: its terms (3.2) rule out using them to tune or compare flight.
+  return data.records.filter((record) => counted.has(record.roundId) && record.sim !== 'muni' && record.sim !== 'pureplay')
 }

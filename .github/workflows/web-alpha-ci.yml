@@ -326,5 +326,8 @@ jobs:
       - name: Courses that can't load aren't loaded again
         run: node tools/test-cannot-load-log.mjs
 
+      - name: Pureplay rounds are saved like every other round, and never reach the bag
+        run: node tools/test-pureplay-rounds.mjs
+
       - name: Build web app
         run: npm run build
