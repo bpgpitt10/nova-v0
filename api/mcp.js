@@ -30,7 +30,7 @@ const TOOLS = [
         until: { type: 'string', description: 'ISO time; only rows before it' },
         limit: { type: 'integer', minimum: 1, maximum: 2000, description: 'Rows per page (default 500)' },
         offset: { type: 'integer', minimum: 0 },
-        round: { type: 'integer', description: 'gspro_round_id (course_shots, putts, caddie_records)' },
+        round: { type: 'integer', description: 'gspro_round_id (course_shots, putts, caddie_records). Can be a very large number.' },
         course: { type: 'string', description: 'course_key (rounds, course_shots, putts)' },
         club: { type: 'string', description: 'Club name such as Driver, 7i, PW (range_shots, course_shots)' },
         type: { type: 'string', description: 'caddie_records only: round, state, decision, shot_spec, shot_attempt or shot_outcome' },

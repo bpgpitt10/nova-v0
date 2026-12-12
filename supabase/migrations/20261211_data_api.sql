@@ -64,7 +64,7 @@ declare
   v_offset int := greatest(coalesce(nullif(v_args->>'offset', '')::int, 0), 0);
   v_since timestamptz := nullif(v_args->>'since', '')::timestamptz;
   v_until timestamptz := nullif(v_args->>'until', '')::timestamptz;
-  v_round int := nullif(v_args->>'round', '')::int;
+  v_round bigint := nullif(v_args->>'round', '')::bigint;
   v_course text := nullif(v_args->>'course', '');
   v_club text := nullif(v_args->>'club', '');
   v_type text := nullif(v_args->>'type', '');
