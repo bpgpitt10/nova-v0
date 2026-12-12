@@ -120,12 +120,13 @@ def main() -> int:
     holes = green.get("holes")
     if not isinstance(holes, dict):
         fail("green-detail package has no holes object")
-    expected_holes = set(str(number) for number in range(1, 19))
+    hole_count = 9 if (course or {}).get("holeCount") == 9 or green.get("holeCount") == 9 else 18
+    expected_holes = set(str(number) for number in range(1, hole_count + 1))
     if set(holes) != expected_holes:
-        errors.append(f"green-detail holes must be exactly 1-18; got {sorted(holes)}")
+        errors.append(f"green-detail holes must be exactly 1-{hole_count}; got {sorted(holes)}")
 
     course_holes = (course or {}).get("holes") or {}
-    for hole_number in range(1, 19):
+    for hole_number in range(1, hole_count + 1):
         raw = holes.get(str(hole_number))
         if not isinstance(raw, dict):
             continue

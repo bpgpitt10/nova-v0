@@ -286,8 +286,9 @@ def build(
     if course.get("schemaVersion") != "looper-static-course-package-v1":
         raise SystemExit(f"Unsupported course package schema: {course.get('schemaVersion')!r}")
     holes = course.get("holes") or {}
-    if sorted(int(key) for key in holes) != list(range(1, 19)):
-        raise SystemExit("Canonical course package must contain holes 1-18")
+    hole_count = 9 if course.get("holeCount") == 9 else 18
+    if sorted(int(key) for key in holes) != list(range(1, hole_count + 1)):
+        raise SystemExit(f"Canonical course package must contain holes 1-{hole_count}")
     if spacing_yds <= 0 or spacing_yds > 2:
         raise SystemExit("Green detail spacing must be >0 and <=2 yards")
     if margin_yds < 0 or margin_yds > 30:
@@ -351,8 +352,10 @@ def build(
             },
             "holes": {},
         }
+        if hole_count == 9:
+            package["holeCount"] = 9
 
-        for hole_number in range(1, 19):
+        for hole_number in range(1, hole_count + 1):
             hole = holes[str(hole_number)]
             polygon = target_green_polygon(hole)
             green_min_x, green_min_y = np.min(polygon, axis=0)

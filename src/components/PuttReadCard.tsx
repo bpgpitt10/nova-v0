@@ -1,7 +1,7 @@
 import { BASELINE_STIMP, feetInches, readPutt } from '../liveCaddie/puttRead'
 import './PuttReadCard.css'
 
-export type PuttElevationSource = 'green map' | 'GSPro' | 'GSPro HUD'
+export type PuttElevationSource = 'green map' | 'GSPro' | 'GSPro HUD' | 'Muni'
 
 type Props = {
   distanceFt: number | null

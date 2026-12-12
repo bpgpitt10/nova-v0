@@ -375,12 +375,14 @@ def validate_holes(payload: dict[str, Any]) -> dict[int, tuple[str, int]]:
     if dropped:
         payload["elements"] = [e for e in payload.get("elements", [])
                                if (str(e.get("type")), int(e.get("id") or 0)) not in dropped]
-    missing = [hole for hole in range(1, 19) if hole not in by_ref]
+    # A nine-hole course (29 Nov): holes 1-9 each drawn and nothing numbered 10-18.
+    expected = 9 if by_ref and all(h in by_ref for h in range(1, 10)) and not any(h in by_ref for h in range(10, 19)) else 18
+    missing = [hole for hole in range(1, expected + 1) if hole not in by_ref]
     duplicates = {hole: [(str(e.get("type")), int(e.get("id"))) for e in values]
                   for hole, values in by_ref.items() if len(values) != 1}
     if missing or duplicates:
         raise ValueError(
-            "OpenStreetMap doesn't have exactly one route per hole 1-18 inside the course boundary"
+            f"OpenStreetMap doesn't have exactly one route per hole 1-{expected} inside the course boundary"
             + (f"; holes missing: {missing}" if missing else "")
             + (f"; holes mapped twice in different places: {sorted(duplicates)}" if duplicates else "")
             + f". (missing={missing}; duplicates={duplicates})"

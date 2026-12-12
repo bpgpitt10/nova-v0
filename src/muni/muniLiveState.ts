@@ -1,0 +1,287 @@
+/**
+ * EXPERIMENTAL (29 Nov 2026): Live Caddie beside Muni Golf.
+ *
+ * The companion hands over Muni's round in progress (hole, the ball and every pin, the lie the last
+ * shot ended in, Muni's settings). This finds Looper's map of the same OpenStreetMap course among
+ * the courses the player has loaded (never loads one itself), places Muni's world on it from the
+ * round's pins (muniCourseMatch), and publishes the same snapshot Live Caddie gets from GSPro's
+ * files, with the ball and pin exact. Nothing here writes to Muni or to the player's rounds.
+ */
+import { muniLieLabel } from './muniConditions'
+import { readLooperCompanionMuniLive } from '../adapters/looperCompanion'
+import type { BrowserGsproCourseSnapshot } from '../adapters/browserGsproCourseState'
+import type { BrowserGsproCourseStatus } from '../adapters/browserGsproCourseStateCore'
+import { getSupabaseClient, isSupabaseConfigured } from '../cloud/supabaseClient'
+import { courseRegistry, resolveCourseIdFromGsproName, type CourseId } from '../courseGeometry/courseCatalog'
+import { fitMuniCourse, muniPointOnMap, type MuniCm, type MuniCourseMatch } from './muniCourseMatch'
+import { MUNI_COURSE_KEY_PREFIX, muniRoundNumber, muniSurfaceCode } from './muniRounds'
+
+const POLL_MS = 1500
+const YD_PER_CM = 1.0936132983377078 / 100
+
+export type MuniLivePayload = {
+  status: 'live' | 'idle' | 'absent' | 'busy' | 'error' | string
+  muniRunning?: boolean
+  sessionId?: string
+  updatedAt?: string
+  courseId?: string | null
+  courseName?: string | null
+  roundId?: string | null
+  playerCount?: number
+  teeId?: string | null
+  holeNumber?: number | null
+  shotNumber?: number | null
+  holed?: boolean
+  ball?: MuniCm | null
+  aim?: MuniCm | null
+  pins?: Record<string, MuniCm>
+  settings?: Record<string, unknown>
+  lastShot?: { id?: string; hole_number?: number; shot_number?: number; end_surface?: string | null } | null
+  /** The round's own numbers (companion from 30 Nov): rounds columns, and each lie's speed and spin kept. */
+  conditions?: { round?: Record<string, unknown>; surfaces?: Record<string, Record<string, unknown>> } | null
+  groundPoints?: MuniCm[]
+  course?: { name?: string | null; osm?: { type: string; id: string } | null } | null
+}
+
+/** What the header shows about the Muni course: matched, or why not. */
+export type MuniCourseState = Readonly<{
+  status: 'no-round' | 'not-loaded' | 'area-only' | 'matched' | 'poor'
+  muniCourseName: string | null
+  looperCourseId: CourseId | null
+  detail: string
+  match: MuniCourseMatch | null
+}>
+
+const SURFACE_LABEL: Readonly<Record<number, string>> = { 18: 'tee', 2: 'fairway', 12: 'fairway', 1: 'rough', 3: 'deep-rough', 11: 'sand', 5: 'green' }
+
+/** The lie for the next shot: the tee on shot 1, else where the last shot of this hole ended. */
+export const muniLieForNextShot = (payload: MuniLivePayload): string | null => {
+  if ((payload.shotNumber ?? 1) <= 1) return 'tee'
+  const raw = muniRawLieForNextShot(payload)
+  if (!raw) return null
+  // Muni's own name first (semi-rough is its own lie), then the surface code.
+  const code = muniSurfaceCode(raw)
+  return muniLieLabel(raw) ?? (code == null ? null : SURFACE_LABEL[code] ?? null)
+}
+
+/** Muni's own name for the lie the next shot is hit from ("semi_rough"); null on the tee or unknown. */
+export const muniRawLieForNextShot = (payload: MuniLivePayload): string | null => {
+  if ((payload.shotNumber ?? 1) <= 1) return null
+  const last = payload.lastShot
+  if (!last || last.hole_number !== payload.holeNumber) return null
+  return last.end_surface ?? null
+}
+
+const osmCourseCache = new Map<string, CourseId | null>()
+
+/**
+ * Courses built into the site, by the OpenStreetMap element they were built from (their
+ * config/course-geometry/*-v1.json; tools/test-muni-built-in-osm.mjs keeps this in step).
+ * Loaded courses are found in loaded_courses instead.
+ */
+export const BUILT_IN_OSM: Readonly<Record<string, string>> = {
+  'way:293247442': 'arcadia-bluffs',
+  'way:676091202': 'cabot-cliffs',
+  'way:1054726077': 'farmlinks',
+  'way:51854019': 'jefferson-district',
+  'relation:17647608': 'kiawah-island-ocean',
+  'relation:337418': 'muirfield-village',
+  'way:891038975': 'paynes-valley',
+  'relation:3741806': 'pebble-beach',
+  'relation:6209148': 'royal-new-kent',
+  'way:43150786': 'triggs-memorial',
+  'way:245580388': 'trosper',
+  'way:59737644': 'valhalla',
+  'way:27910587': 'wynn',
+}
+
+/** Looper's load of the OpenStreetMap course Muni is playing, if the player has one. Never loads. */
+// Words that say nothing about which course it is.
+const GENERIC_COURSE_WORDS = new Set(['golf', 'club', 'course', 'country', 'the', 'at', 'of', 'and', 'resort', 'gc', 'cc', 'links', 'municipal', 'public'])
+const courseWords = (name: string) =>
+  name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter((word) => word && !GENERIC_COURSE_WORDS.has(word))
+
+/**
+ * A mapped course whose name says the same thing once "Golf Club" and the like are dropped: Muni's
+ * "Farmlinks Golf Club" is Looper's "FarmLinks at Pursell Farms" (alias "FarmLinks"). Only when
+ * exactly one course fits; the pins-on-greens fit afterwards refuses a wrong one.
+ */
+export const looperCourseByLooseName = (name: string): CourseId | null => {
+  const wanted = courseWords(name)
+  if (wanted.length === 0) return null
+  const fits = courseRegistry.filter((course) => {
+    if (course.source === 'gspro-only') return false
+    const names = [course.name, ...((course as { gsproAliases?: readonly string[] }).gsproAliases ?? [])]
+    return names.some((candidate) => {
+      const words = courseWords(candidate)
+      return words.length > 0 && words.length === wanted.length && words.every((word) => wanted.includes(word))
+    })
+  })
+  return fits.length === 1 ? fits[0].id as CourseId : null
+}
+
+export const looperCourseForMuni = async (payload: MuniLivePayload): Promise<CourseId | null> => {
+  const osm = payload.course?.osm
+  const name = payload.course?.name ?? payload.courseName ?? ''
+  const key = `${osm?.type ?? ''}:${osm?.id ?? ''}:${name}`
+  if (osmCourseCache.has(key)) return osmCourseCache.get(key) ?? null
+  let found: CourseId | null = null
+  const builtIn = osm ? BUILT_IN_OSM[`${osm.type}:${osm.id}`] : undefined
+  const builtInEntry = builtIn ? courseRegistry.find((c) => c.slug === builtIn && c.source !== 'gspro-only') : null
+  if (builtInEntry) found = builtInEntry.id as CourseId
+  if (!found && osm && isSupabaseConfigured()) {
+    try {
+      const client = await getSupabaseClient()
+      const rows = await client.from<Array<{ course_id: string | null; slug: string | null }>>('loaded_courses')
+        .select('course_id, slug').eq('osm_type', osm.type).eq('osm_id', Number(osm.id))
+      const row = rows.data?.[0]
+      const entry = row ? courseRegistry.find((c) => c.id === row.course_id || c.slug === row.slug) : null
+      if (entry && entry.source !== 'gspro-only') found = entry.id as CourseId
+    } catch {
+      // Fall through to the name.
+    }
+  }
+  if (!found && name) found = resolveCourseIdFromGsproName(name, { includeGsproOnly: false })
+    ?? (courseRegistry.find((c) => c.source !== 'gspro-only' && c.name.trim().toLowerCase() === name.trim().toLowerCase())?.id as CourseId | undefined)
+    ?? looperCourseByLooseName(name)
+  osmCourseCache.set(key, found)
+  return found
+}
+
+export const snapshotFromMuni = (payload: MuniLivePayload, match: MuniCourseMatch): BrowserGsproCourseSnapshot | null => {
+  const hole = payload.holeNumber
+  if (!hole || !payload.ball || !match.registration) return null
+  const ball = muniPointOnMap(match, hole, payload.ball)?.local ?? null
+  const pinCm = payload.pins?.[String(hole)] ?? null
+  const pin = pinCm ? muniPointOnMap(match, hole, pinCm)?.local ?? null : null
+  const toPinYds = pinCm ? Math.hypot(pinCm[0] - payload.ball[0], pinCm[1] - payload.ball[1]) * YD_PER_CM : null
+  const surface = muniLieForNextShot(payload)
+  const warnings: string[] = []
+  if ((payload.playerCount ?? 1) > 1) warnings.push('More than one player in this Muni round: Looper follows the player whose turn it is.')
+  if (surface == null) warnings.push("Muni hasn't said what lie this is: pick it on the card.")
+  return {
+    courseKey: `${MUNI_COURSE_KEY_PREFIX}${payload.courseId ?? 'unknown'}`,
+    roundId: payload.roundId ? muniRoundNumber(payload.roundId) : null,
+    holeNumber: hole,
+    ballLocalYds: ball,
+    ballSource: ball ? 'native-gkd' : 'unavailable',
+    surface,
+    surfaceSource: surface ? 'currentRound' : 'unavailable',
+    distanceToPinYds: toPinYds,
+    nextShotNumber: payload.shotNumber ?? null,
+    latestShot: null,
+    latestShotKey: payload.lastShot?.id ?? null,
+    warnings,
+    observedAt: new Date().toISOString(),
+    preShotStart: null,
+    pinLocalYds: pin,
+    pinSource: pin ? 'native-gkd' : 'unavailable',
+    pinDistanceValidationErrorYds: null,
+    pinWorldYM: pinCm ? pinCm[2] / 100 : null,
+    // Muni's world is centimetres with z up: its own heights, the ones its elevation readout uses.
+    ballWorldYM: Number.isFinite(payload.ball[2]) ? payload.ball[2] / 100 : null,
+    teePlacement: 'mapped',
+    publishedFrom: 'gspro',
+  }
+}
+
+export const connectToMuniCourseState = ({
+  onSnapshot,
+  onStatusChange,
+  onCourse,
+  onLive,
+  onError,
+}: Readonly<{
+  onSnapshot: (snapshot: BrowserGsproCourseSnapshot) => void
+  onStatusChange?: (status: BrowserGsproCourseStatus) => void
+  /** The Muni course's state against Looper's maps, whenever it changes. */
+  onCourse?: (state: MuniCourseState) => void
+  /** Every reading, for wind and green settings. */
+  onLive?: (payload: MuniLivePayload) => void
+  onError?: (error: unknown) => void
+}>) => {
+  let stopped = false
+  let busy = false
+  let fitKey = ''
+  let match: MuniCourseMatch | null = null
+  let courseState: MuniCourseState | null = null
+  let lastSignature = ''
+  const packages = new Map<string, unknown>()
+  onStatusChange?.('connecting')
+
+  const setCourse = (next: MuniCourseState) => {
+    if (courseState && courseState.status === next.status && courseState.looperCourseId === next.looperCourseId
+      && courseState.detail === next.detail) return
+    courseState = next
+    onCourse?.(next)
+  }
+
+  const poll = async () => {
+    if (stopped || busy) return
+    busy = true
+    try {
+      const payload = await readLooperCompanionMuniLive() as unknown as MuniLivePayload
+      if (stopped) return
+      onLive?.(payload)
+      if (payload.status === 'busy') return
+      if (payload.status !== 'live') {
+        onStatusChange?.('waiting')
+        setCourse({ status: 'no-round', muniCourseName: null, looperCourseId: null, match: null,
+          detail: payload.status === 'absent' ? "Muni Golf isn't installed on this PC." : 'Start a round in Muni Golf.' })
+        return
+      }
+      const muniCourseName = payload.course?.name ?? payload.courseName ?? null
+      const looperCourseId = await looperCourseForMuni(payload)
+      const entry = looperCourseId ? courseRegistry.find((c) => c.id === looperCourseId) : null
+      if (!entry?.staticPackageUrl) {
+        onStatusChange?.('waiting')
+        setCourse({ status: 'not-loaded', muniCourseName, looperCourseId: null, match: null,
+          detail: `${muniCourseName ?? 'This course'} isn't loaded in The Looper yet. Loading it takes about 10 minutes, once, for everyone.` })
+        return
+      }
+      if (entry.packageKind === 'area') {
+        onStatusChange?.('waiting')
+        setCourse({ status: 'area-only', muniCourseName, looperCourseId: null, match: null,
+          detail: `${entry.name} is only partly mapped, which Muni Golf can't use yet.` })
+        return
+      }
+      // Re-fit when the round, its pins or the amount of ground evidence changes.
+      const pins = payload.pins ?? {}
+      const key = `${entry.id}|${payload.sessionId}|${Object.keys(pins).length}|${Math.floor((payload.groundPoints?.length ?? 0) / 10)}`
+      if (key !== fitKey) {
+        let pkg = packages.get(entry.staticPackageUrl)
+        if (!pkg) {
+          const response = await fetch(entry.staticPackageUrl, { cache: 'force-cache' })
+          if (!response.ok) throw new Error(`Course map ${entry.staticPackageUrl}: ${response.status}`)
+          pkg = await response.json()
+          packages.set(entry.staticPackageUrl, pkg)
+        }
+        match = await fitMuniCourse({ courseId: entry.id, muniCourseId: payload.courseId ?? 'unknown', pins,
+          groundPoints: payload.groundPoints ?? [], packageJson: pkg })
+        fitKey = key
+        if (stopped) return
+      }
+      if (!match?.registration) {
+        onStatusChange?.('waiting')
+        setCourse({ status: 'poor', muniCourseName, looperCourseId: entry.id as CourseId, match,
+          detail: `Muni's course doesn't line up with The Looper's map: ${match?.reason ?? 'no match'}` })
+        return
+      }
+      setCourse({ status: 'matched', muniCourseName, looperCourseId: entry.id as CourseId, match, detail: match.reason })
+      const snapshot = snapshotFromMuni(payload, match)
+      if (!snapshot) return
+      const signature = JSON.stringify([snapshot.holeNumber, snapshot.nextShotNumber, snapshot.ballLocalYds, snapshot.pinLocalYds, snapshot.surface, snapshot.latestShotKey])
+      onStatusChange?.('received-state')
+      if (signature === lastSignature) return
+      lastSignature = signature
+      onSnapshot(snapshot)
+    } catch (error) {
+      if (!stopped) { onStatusChange?.('error'); onError?.(error) }
+    } finally {
+      busy = false
+    }
+  }
+  void poll()
+  const timer = window.setInterval(() => void poll(), POLL_MS)
+  return { disconnect: () => { stopped = true; window.clearInterval(timer) } }
+}

@@ -1,0 +1,102 @@
+/**
+ * EXPERIMENTAL (28 Nov 2026): save the player's Muni Golf rounds to their Looper account, tagged
+ * sim = 'muni', so Rounds, Your game and Putting show them. Runs when the round pages load, at most
+ * once a minute; does nothing without the experimental companion or without Muni on the sim PC.
+ * A round the player deleted in Looper stays deleted. GSPro rounds are never touched.
+ */
+import { readLooperCompanionMuniRounds } from '../adapters/looperCompanion'
+import {
+  getAllowedUserRecord,
+  getCurrentLooperUser,
+  getSupabaseClient,
+  isSupabaseConfigured,
+} from '../cloud/supabaseClient'
+import { MUNI_SIM, muniRoundImports, type MuniPayload } from './muniRounds'
+
+const MIN_INTERVAL_MS = 60_000
+const SHOTS_PER_BATCH = 200
+let lastRunAt = 0
+let running: Promise<number> | null = null
+
+type ExistingRound = { gspro_round_id: number; count_state: string | null; shot_count: number | null }
+
+const sync = async (): Promise<number> => {
+  if (!isSupabaseConfigured()) return 0
+  const user = await getCurrentLooperUser()
+  if (!user) return 0
+  if (!(await getAllowedUserRecord(user))) return 0
+  let payload: MuniPayload
+  try {
+    payload = await readLooperCompanionMuniRounds(6000) as unknown as MuniPayload
+  } catch {
+    return 0 // No companion, or one without the Muni reader: nothing to do.
+  }
+  const imports = muniRoundImports(payload)
+  if (imports.length === 0) return 0
+
+  const client = await getSupabaseClient()
+  const existing = await client.from<ExistingRound[]>('live_course_rounds')
+    .select('gspro_round_id, count_state, shot_count')
+    .eq('user_id', user.id)
+    .in('gspro_round_id', imports.map((round) => round.gsproRoundId))
+  if (existing.error) throw new Error(existing.error.message)
+  const known = new Map((existing.data ?? []).map((row) => [row.gspro_round_id, row]))
+
+  let saved = 0
+  const courses = new Map<string, { name: string | null; pars: Record<number, number>; parSource: string | null }>()
+  for (const round of imports) {
+    courses.set(round.courseKey, { name: round.courseName, pars: round.pars, parSource: round.parSource })
+    const prior = known.get(round.gsproRoundId)
+    if (prior?.count_state === 'deleted') continue
+    if (prior && prior.shot_count === round.shots.length) continue
+    const now = new Date().toISOString()
+    const roundResult = await client.from<unknown>('live_course_rounds').upsert({
+      user_id: user.id,
+      gspro_round_id: round.gsproRoundId,
+      course_key: round.courseKey,
+      first_observed_at: round.firstObservedAt,
+      last_observed_at: round.lastObservedAt,
+      shot_count: round.shots.length,
+      schema_version: 1,
+      sim: MUNI_SIM,
+      source_round_id: round.sourceRoundId,
+      round_settings: round.roundSettings,
+      updated_at: now,
+    }, { onConflict: 'user_id,gspro_round_id' })
+    if (roundResult.error) throw new Error(roundResult.error.message)
+    for (let start = 0; start < round.shots.length; start += SHOTS_PER_BATCH) {
+      const rows = round.shots.slice(start, start + SHOTS_PER_BATCH).map((shot) => ({ ...shot, user_id: user.id, updated_at: now }))
+      const shotResult = await client.from<unknown>('live_course_shots').upsert(rows, { onConflict: 'user_id,gspro_round_id,shot_id' })
+      if (shotResult.error) throw new Error(shotResult.error.message)
+    }
+    saved += 1
+  }
+
+  // Course name and pars for the Rounds pages (only these columns: a backdrop the player chose stays).
+  const infoRows = [...courses.entries()].filter(([, info]) => info.name || Object.keys(info.pars).length > 0)
+    .map(([courseKey, info]) => ({
+      user_id: user.id,
+      course_key: courseKey,
+      course_name: info.name,
+      pars: info.pars,
+      par_source: info.parSource,
+      updated_at: new Date().toISOString(),
+    }))
+  if (infoRows.length > 0) {
+    const infoResult = await client.from<unknown>('live_course_info').upsert(infoRows, { onConflict: 'user_id,course_key' })
+    if (infoResult.error) throw new Error(infoResult.error.message)
+  }
+  return saved
+}
+
+/** Bring the player's Muni rounds into their account. Resolves to how many rounds were saved or updated. */
+export const syncMuniRounds = async (force = false): Promise<number> => {
+  if (running) return running
+  if (!force && Date.now() - lastRunAt < MIN_INTERVAL_MS) return 0
+  lastRunAt = Date.now()
+  running = sync().catch((error) => {
+    console.warn('[Muni] rounds not saved yet; will retry.', error)
+    return 0
+  }).finally(() => { running = null })
+  return running
+}
