@@ -252,6 +252,17 @@ const run = (userId: string): Running => {
   let companionTimer: number | null = null
   // Pureplay not running (most players, most of the time): look less often.
   let companionBusy = false
+  // What the companion says about Pureplay, saved once per change (13 Dec: the first try showed
+  // nothing and there was no way to tell where it stopped). No names, no shots.
+  let lastLink: string | null = null
+  const noteLink = (status: string, detail: string) => {
+    const mark = `${status}|${detail.split('|')[0]}`
+    if (mark === lastLink) return
+    lastLink = mark
+    void import('../cloud/cloudPersistence')
+      .then((cloud) => cloud.writeDiagnosticEventToCloud({ component: 'pureplay-link', modelVersion: 'pureplay-link-v1', result: status, reason: detail }))
+      .catch(() => undefined)
+  }
   const readCompanion = async (): Promise<boolean> => {
     let data: LooperCompanionPureplay
     try {
@@ -261,9 +272,11 @@ const run = (userId: string): Running => {
         stored = { ...stored, companion: { storeId: data.storeId, seq: 0 } }
         data = await readLooperCompanionPureplay(0, null)
       }
-    } catch {
+    } catch (error) {
+      noteLink('no-companion-listener', error instanceof Error ? error.message.slice(0, 120) : 'unreadable')
       return false
     }
+    noteLink(data.status, `${data.enabled ? 'on' : 'off'}|events ${data.lastSeq}`)
     if (stopped) return true
     if (!data.enabled || !data.storeId || !COMPANION_STATES.has(data.status)) return false
     let state = stored.state
