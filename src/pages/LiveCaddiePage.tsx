@@ -3159,7 +3159,9 @@ export default function LiveCaddiePage() {
               <a className="live-diagnostics-toggle live-voice-help" href="/faq#voice" target="_blank" rel="noreferrer"
                 title="Everything you can say (opens the FAQ)" aria-label="What can I say?">?</a>
             ) : null}
-            {captureRoundId ? (
+            {/* Beside Muni there is no Start Round step, so no Looper round id: the button shows whenever
+                Muni has a round going (Brian, 13 Dec: it was missing on the Muni preview). */}
+            {captureRoundId || (sim === 'muni' && liveSnapshot) ? (
               <button type="button" className="live-diagnostics-toggle" onClick={() => setConfirmEndRound(true)}
                 title="Stop this round. Your shots are saved and it shows in Rounds.">
                 End round
