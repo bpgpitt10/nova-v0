@@ -371,8 +371,7 @@ def main() -> int:
     nodata = int((package.get("runtimeTerrain") or {}).get("nodata", NODATA_DEFAULT))
 
     results = []
-    hole_count = 9 if package.get("holeCount") == 9 else 18
-    for hole_number in range(1, hole_count + 1):
+    for hole_number in range(1, 19):
         raw = holes.get(str(hole_number))
         if not isinstance(raw, dict):
             results.append({"hole": hole_number, "warnings": [], "errors": ["missing green detail hole"]})

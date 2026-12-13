@@ -15,7 +15,6 @@ import {
 import {
   applySurfaceLaunchFactors,
   getSurfaceResponse,
-  surfaceResponseFromFactors,
   type SurfaceResponse,
 } from './surfaceResponse'
 
@@ -110,9 +109,7 @@ export const modelShotContext = (
   const carryScale = stockCarry != null && finite(simulatedStock) && simulatedStock > 1
     ? Math.min(1.25, Math.max(0.75, stockCarry / simulatedStock))
     : 1
-  const surfaceResponse = context.surfaceFactors
-    ? surfaceResponseFromFactors(context.surface, context.surfaceFactors)
-    : getSurfaceResponse(context.surface, launch)
+  const surfaceResponse = getSurfaceResponse(context.surface, launch)
   const surfaceLaunch = launch && surfaceResponse.modeled
     ? applySurfaceLaunchFactors(launch, surfaceResponse)
     : null

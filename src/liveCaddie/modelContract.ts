@@ -4,7 +4,7 @@ import {
   SIDEHILL_LIE_MODEL_VERSION,
   UPDOWN_LIE_MODEL_VERSION,
 } from './lieResponse'
-import { getSurfaceResponse, surfaceResponseFromFactors, type GivenSurfaceFactors } from './surfaceResponse'
+import { getSurfaceResponse } from './surfaceResponse'
 
 export type CaddieModelStatus =
   | 'modeled'
@@ -65,8 +65,6 @@ export type PlayerBaselineInput = {
 export type ShotContextInput = {
   targetDistanceYds?: number | null
   surface?: string | null
-  /** The sim's own lie penalty for this shot, when it gives one (Muni Golf): used in place of GSPro's. */
-  surfaceFactors?: GivenSurfaceFactors | null
   windMph?: number | null
   windRelativeDeg?: number | null
   elevationDeltaFt?: number | null
@@ -225,11 +223,9 @@ export const buildCaddieModelContract = (
   })
 
   const surface = context.surface?.trim() || null
-  const surfaceResponse = context.surfaceFactors
-    ? surfaceResponseFromFactors(surface, context.surfaceFactors)
-    : getSurfaceResponse(surface, {
-      ballSpeedMph: baseline.launchBallSpeedMph, vlaDeg: baseline.launchVlaDeg, totalSpinRpm: baseline.launchSpinRpm,
-    })
+  const surfaceResponse = getSurfaceResponse(surface, {
+    ballSpeedMph: baseline.launchBallSpeedMph, vlaDeg: baseline.launchVlaDeg, totalSpinRpm: baseline.launchSpinRpm,
+  })
   const surfaceFactors = surfaceResponse.factors
   factors.push({
     id: 'surface',
