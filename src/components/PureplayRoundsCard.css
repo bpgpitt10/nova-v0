@@ -1,0 +1,62 @@
+/* Rounds page: the switch for recording Pureplay rounds. Quiet until opened. */
+.pureplay-card {
+  margin: 0 0 18px;
+  padding: 10px 14px;
+  border: 1px solid rgba(159, 176, 159, 0.28);
+  border-radius: 12px;
+  color: #e7ece6;
+  font-size: 14px;
+}
+
+.pureplay-card summary {
+  cursor: pointer;
+  color: #9fb09f;
+  font-weight: 600;
+}
+
+.pureplay-card__tag {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border: 1px solid rgba(234, 179, 8, 0.5);
+  border-radius: 999px;
+  color: #eab308;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.pureplay-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+}
+
+.pureplay-card__switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+}
+
+.pureplay-card__status,
+.pureplay-card__choose,
+.pureplay-card__note {
+  margin: 0;
+}
+
+.pureplay-card__note {
+  color: #9fb09f;
+  font-size: 13px;
+}
+
+.pureplay-card__choose button {
+  margin-right: 8px;
+  padding: 4px 12px;
+  border: 1px solid rgba(159, 176, 159, 0.5);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}

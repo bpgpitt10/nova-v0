@@ -40,12 +40,13 @@ import { BACKDROP_LABEL, BACKDROPS, isBackdrop, pickBackdrop, type Backdrop } fr
 import type { RoundCountChoice, RoundFlags, RoundHoleScores, RoundShotRecord } from '../lib/roundHistory'
 import './RoundsPage.css'
 import { LooperTagline } from '../components/LooperTagline'
+import PureplayRoundsCard from '../components/PureplayRoundsCard'
 import { YourGame } from './YourGame'
 import { PuttingPage } from './PuttingPage'
 import { defaultRoundWindow, ROUND_WINDOWS, roundsInWindow, type RoundWindow } from '../lib/roundWindow'
 import { buildYourGame } from '../lib/yourGame'
 import { RoundWindowPills, SimFilterPills } from '../components/RoundWindowPills'
-import { playsBothSims, roundSim, roundsForSim, SIM_FILTERS, type SimFilter } from '../lib/roundSim'
+import { playsBothSims, roundSim, roundsForSim, SIM_FILTERS, SIM_NAME, type SimFilter } from '../lib/roundSim'
 import { isMuniCourseKey } from '../muni/muniRounds'
 
 const FULL_ROUNDS_FOR_TRENDS = 5
@@ -563,6 +564,7 @@ function RoundsList({
           </button>
         </div>
       </header>
+      <PureplayRoundsCard />
 
       {managing ? (
         <div className="rounds-manage-bar" role="toolbar" aria-label="Manage rounds">
@@ -704,7 +706,7 @@ function RoundsList({
                       </a>
                     </td>
                     <td>{formatDate(round.playedAt)}</td>
-                    <td className="rounds-muted">{roundSim(round) === 'muni' ? 'Muni Golf' : 'GSPro'}</td>
+                    <td className="rounds-muted">{SIM_NAME[roundSim(round)]}</td>
                     <td><span className="rounds-pill">{holesLabel(round)}</span></td>
                     <td className="is-num rounds-list-score">
                       {scored && round.completeHoles > 0 ? <strong>{round.strokes}</strong> : '–'}
