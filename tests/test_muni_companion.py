@@ -587,6 +587,17 @@ class MuniScreenTest(unittest.TestCase):
         finally:
             muni_screen.muni_windows, muni_screen.capture_window, muni_screen.looks_like_game, muni_screen._GAME_HWND, muni_screen._GAME_SEARCHED_AT = saved
 
+    def test_a_round_not_written_since_muni_started_is_a_left_over(self):
+        # 13 Dec: Looper opened on the last round's hole while a new round was loading.
+        import looper_companion as companion
+        started = 1_797_000_000.0
+        self.assertTrue(companion.muni_round_is_left_over(started - 3600, started))
+        self.assertTrue(companion.muni_round_is_left_over(str(int((started - 3600) * 1000)), started))   # milliseconds
+        self.assertFalse(companion.muni_round_is_left_over(started + 30, started))     # written this run
+        self.assertFalse(companion.muni_round_is_left_over(started - 3600, None))      # start time unknown: as before
+        self.assertFalse(companion.muni_round_is_left_over("not a time", started))
+        self.assertTrue(companion.muni_round_is_left_over("2020-01-01T00:00:00Z", started))
+
     def test_garbled_direction_word_is_the_nearer_of_the_two(self):
         # 12 Dec, Williamsport 2: "0.7° Right" came back as "0.7° q'xght" and the lie was thrown away.
         import muni_screen

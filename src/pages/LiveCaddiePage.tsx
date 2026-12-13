@@ -164,7 +164,7 @@ import {
 } from '../liveCaddie/voiceCommands'
 import LiveFollowDetails from './LiveFollowDetails'
 import './LiveCaddiePage.css'
-import { connectToMuniCourseState, muniRawLieForNextShot, type MuniCourseState } from '../muni/muniLiveState'
+import { showLeftOverMuniRound, connectToMuniCourseState, muniRawLieForNextShot, type MuniCourseState } from '../muni/muniLiveState'
 import { muniConditions, muniLieFactors, type MuniConditions } from '../muni/muniConditions'
 import { muniGreenYards, muniLieObservation, muniScreenMissWords, muniScreenShowsLie, muniWindNow, type MuniScreenRead, type SimGreenYards } from '../muni/muniScreen'
 import { noteMuniPick } from '../muni/muniPickLog'
@@ -3184,6 +3184,10 @@ export default function LiveCaddiePage() {
             <span className="live-muni-course-note" role="status">
               {muniCourse.detail}{muniCourse.status === 'not-loaded'
                 ? <> <a href={`/load-course${muniCourse.muniCourseName ? `?q=${encodeURIComponent(muniCourse.muniCourseName)}` : ''}`}>Load {muniCourse.muniCourseName ?? 'a course'}</a></> : null}
+              {muniCourse.leftOverSessionId ? (
+                <> Resuming {muniCourse.muniCourseName ?? 'your last round'}{muniCourse.leftOverHole ? `, hole ${muniCourse.leftOverHole}` : ''}?{' '}
+                  <button type="button" onClick={() => showLeftOverMuniRound(muniCourse.leftOverSessionId as string)}>Show it</button></>
+              ) : null}
             </span>
           ) : null}
           {companionStatus?.capabilities?.liveObservations ? (

@@ -24,6 +24,8 @@ export type MuniLivePayload = {
   muniRunning?: boolean
   sessionId?: string
   updatedAt?: string
+  /** Muni hasn't written this round since it started: the last round, left unfinished (13 Dec). */
+  leftOver?: boolean
   courseId?: string | null
   courseName?: string | null
   roundId?: string | null
@@ -50,7 +52,15 @@ export type MuniCourseState = Readonly<{
   looperCourseId: CourseId | null
   detail: string
   match: MuniCourseMatch | null
+  /** Muni's last unfinished round is waiting (not written since Muni started): offer it, for a resume. */
+  leftOverSessionId?: string | null
+  leftOverHole?: number | null
 }>
+
+// The left-over round the player asked to see (they are resuming it). One at a time.
+let shownLeftOver: string | null = null
+/** "Resuming your last round? Show it": follow that round even though Muni hasn't written it this run. */
+export const showLeftOverMuniRound = (sessionId: string) => { shownLeftOver = sessionId }
 
 const SURFACE_LABEL: Readonly<Record<number, string>> = { 18: 'tee', 2: 'fairway', 12: 'fairway', 1: 'rough', 3: 'deep-rough', 11: 'sand', 5: 'green' }
 
@@ -240,6 +250,13 @@ export const connectToMuniCourseState = ({
     try {
       const payload = await readLooperCompanionMuniLive() as unknown as MuniLivePayload
       if (stopped) return
+      if (payload.status === 'live' && payload.leftOver && payload.sessionId !== shownLeftOver) {
+        // The last round, not the one being started: wait, and offer it in case it is being resumed.
+        onStatusChange?.('waiting')
+        setCourse({ status: 'no-round', muniCourseName: payload.course?.name ?? payload.courseName ?? null, looperCourseId: null, match: null,
+          detail: 'Start a round in Muni Golf.', leftOverSessionId: payload.sessionId ?? null, leftOverHole: payload.holeNumber ?? null })
+        return
+      }
       onLive?.(payload)
       if (payload.status === 'busy') return
       if (payload.status !== 'live') {

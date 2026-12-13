@@ -150,6 +150,59 @@ def _muni_running() -> bool:
         return False
 
 
+def _process_started_epoch(pid: int) -> float | None:
+    """When a process started (Unix seconds), from Windows. None anywhere else or when it can't be read."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        handle = kernel32.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return None
+        try:
+            created, exited, kernel, user = (wintypes.FILETIME() for _ in range(4))
+            if not kernel32.GetProcessTimes(handle, ctypes.byref(created), ctypes.byref(exited),
+                                            ctypes.byref(kernel), ctypes.byref(user)):
+                return None
+            ticks = (created.dwHighDateTime << 32) | created.dwLowDateTime
+            return ticks / 10_000_000 - 11_644_473_600 if ticks else None
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:
+        return None
+
+
+def muni_round_is_left_over(updated_at, muni_started_epoch: float | None) -> bool:
+    """True when Muni's round in progress was last written before this run of Muni began.
+
+    13 Dec: Looper opened on hole 2 of the last round for 20 seconds while a new round was loading,
+    because Muni keeps an unfinished round as "in progress" until another replaces it. A round Muni
+    hasn't touched since it started is a left-over, not the one being played (the page still lets the
+    player bring it up, in case they are resuming it)."""
+    if muni_started_epoch is None:
+        return False
+    try:
+        updated = float(updated_at)
+    except (TypeError, ValueError):
+        try:
+            from datetime import datetime
+            updated = datetime.fromisoformat(str(updated_at).replace("Z", "+00:00")).timestamp()
+        except (TypeError, ValueError):
+            return False
+    if updated > 1e11:   # milliseconds
+        updated /= 1000.0
+    return updated < muni_started_epoch - 2.0
+
+
+def _muni_started_epoch() -> float | None:
+    try:
+        window = native.find_gspro_window("munigolf", prefer_largest=True)
+        pid = window.get("pid")
+        return _process_started_epoch(pid) if pid else None
+    except Exception:
+        return None
+
+
 def discover_gspro_context() -> dict:
     """Internal result includes private paths; never serialize them to browser."""
     window = native.find_gspro_window()
@@ -485,6 +538,8 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
                 return
             try:
                 payload = muni_files.read_muni_live()
+                if payload.get("status") == "live":
+                    payload = {**payload, "leftOver": muni_round_is_left_over(payload.get("updatedAt"), _muni_started_epoch())}
             except Exception as error:  # a Muni read must never take the companion down
                 payload = {"status": "error", "detail": type(error).__name__}
             self._send_companion(200, {"service": "looper-companion", "version": COMPANION_VERSION,
