@@ -926,7 +926,7 @@ function App({
   const [selectedSessionSource, setSelectedSessionSource] = useState<SessionSource>(() =>
     forceSessionIntelligenceRoute
       ? sessionSourceFromMetadata(resumedDraft?.metadata) ?? routeSessionSource
-      : 'nova',
+      : 'gspro',
   )
   const [selectedClub, setSelectedClub] = useState<Club>(() =>
     forceSessionIntelligenceRoute ? routeClub : fallbackClub,
@@ -5501,7 +5501,7 @@ function App({
               onChange={(event) => setSelectedSessionSource(event.target.value as SessionSource)}
             >
               <option value="mock">Mock</option>
-              <option value="nova">Live Nova</option>
+              <option value="gspro">GSPro</option>
             </select>
           </label>
 
