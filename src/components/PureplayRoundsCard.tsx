@@ -15,6 +15,7 @@ import {
   setPureplayRecording,
   type PureplayRecorderStatus,
 } from '../pureplay/pureplayRecorder'
+import { MUNI_PROFILE_EVENT, answerMuniProfile, muniProfilesToAsk } from '../muni/muniSync'
 import './PureplayRoundsCard.css'
 
 type Choice = 'yes' | 'no' | 'unasked'
@@ -73,6 +74,28 @@ export function PureplayAsk() {
     return <aside className="pureplay-ask" role="dialog" aria-label="Pureplay rounds"><WhichOne names={status.choosePlayer} /></aside>
   }
   return null
+}
+
+/** The same question for Muni Golf: a round under a Muni profile that isn't known to be this account's. */
+export function MuniProfileAsk() {
+  const [ask, setAsk] = useState(() => muniProfilesToAsk())
+  useEffect(() => {
+    const onChange = () => setAsk(muniProfilesToAsk())
+    window.addEventListener(MUNI_PROFILE_EVENT, onChange)
+    return () => window.removeEventListener(MUNI_PROFILE_EVENT, onChange)
+  }, [])
+  const profile = ask[0]
+  if (!profile) return null
+  return (
+    <aside className="pureplay-ask" role="dialog" aria-label="Muni Golf rounds">
+      <p>
+        {profile.rounds === 1 ? 'A Muni Golf round' : `${profile.rounds} Muni Golf rounds`} on this PC {profile.rounds === 1 ? 'was' : 'were'} played as {profile.name}. Is that you?
+        <small> Yes saves them to your Looper account. No leaves them on this PC.</small>
+      </p>
+      <button type="button" onClick={() => { void answerMuniProfile(profile.id, true) }}>Yes, save them</button>
+      <button type="button" onClick={() => { void answerMuniProfile(profile.id, false) }}>Not me</button>
+    </aside>
+  )
 }
 
 export default function PureplayRoundsCard() {

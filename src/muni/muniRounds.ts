@@ -241,9 +241,40 @@ const ownProfiles = (payload: MuniPayload) => {
   return active.length ? new Set(active) : null
 }
 
-export const muniRoundImports = (payload: MuniPayload): MuniRoundImport[] => {
+export type MuniProfileAsk = { id: string; name: string; rounds: number }
+
+/**
+ * Which Muni profiles are this Looper account's (13 Dec). Before: whichever profile was active in Muni
+ * when Looper looked, so someone else's rounds could land in the account. Now the account's own
+ * profile ids are remembered, and a round under any other profile is asked about once.
+ *   - Nothing remembered yet: the profile active in Muni is taken as the account's (as before), or the
+ *     only profile with a round.
+ *   - `ask`: profiles with rounds that are neither the account's nor already said to be someone else's.
+ */
+export const muniProfileChoice = (payload: MuniPayload, known: { mine: readonly string[]; notMe: readonly string[] }): { mine: string[]; ask: MuniProfileAsk[] } => {
+  if (payload.status !== 'ok') return { mine: [...known.mine], ask: [] }
+  const withShots = new Set((payload.shots ?? []).filter((shot) => shot.is_mulligan !== 1 && shot.ignored !== 1).map((shot) => shot.round_id))
+  const rounds = new Map<string, number>()
+  for (const round of payload.rounds ?? []) {
+    if (round.is_practice === 1 || !round.profile_id || !withShots.has(round.id)) continue
+    rounds.set(round.profile_id, (rounds.get(round.profile_id) ?? 0) + 1)
+  }
+  let mine = [...known.mine]
+  if (mine.length === 0) {
+    const active = (payload.players ?? []).filter((player) => player.is_active === 1).map((player) => player.id)
+    mine = active.length > 0 ? active : rounds.size === 1 ? [...rounds.keys()] : []
+  }
+  const nameOf = (id: string) => (payload.players ?? []).find((player) => player.id === id)?.display_name?.trim() || 'another Muni player'
+  const ask = [...rounds.entries()]
+    .filter(([id]) => !mine.includes(id) && !known.notMe.includes(id))
+    .map(([id, count]) => ({ id, name: nameOf(id), rounds: count }))
+  return { mine, ask }
+}
+
+/** `mine`: the account's own Muni profile ids (muniProfileChoice). Left out: the active profile, as before. */
+export const muniRoundImports = (payload: MuniPayload, mine?: ReadonlySet<string>): MuniRoundImport[] => {
   if (payload.status !== 'ok') return []
-  const profiles = ownProfiles(payload)
+  const profiles = mine ?? ownProfiles(payload)
   const holesById = new Map((payload.holes ?? []).map((hole) => [hole.id, hole]))
   const sessionFor = (roundId: string) => (payload.sessions ?? []).find((s) => s.roundIds?.includes(roundId)) ?? null
   const shotsByRound = new Map<string, MuniShotRow[]>()

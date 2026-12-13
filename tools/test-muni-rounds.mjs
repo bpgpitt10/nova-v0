@@ -58,6 +58,28 @@ try {
   const imports = m.muniRoundImports(payload)
   // Only the active Muni player's rounds; mulligans left out.
   assert.equal(imports.length, 1)
+
+  // 13 Dec: the account's own Muni profiles are remembered; another profile's rounds are asked about.
+  {
+    // Nothing remembered: the active profile is taken as the account's; the friend's round is asked about.
+    const first = m.muniProfileChoice(payload, { mine: [], notMe: [] })
+    assert.deepEqual(first.mine, ['p1'])
+    assert.deepEqual(first.ask, [{ id: 'p2', name: 'Friend', rounds: 1 }])
+    // The friend's profile is active in Muni the next time Looper looks: still not the account's.
+    const swapped = { ...payload, players: [{ id: 'p1', display_name: 'Me', is_active: 0 }, { id: 'p2', display_name: 'Friend', is_active: 1 }] }
+    const later = m.muniProfileChoice(swapped, { mine: ['p1'], notMe: [] })
+    assert.deepEqual(later.mine, ['p1'])
+    assert.equal(later.ask[0].id, 'p2')
+    assert.deepEqual(m.muniRoundImports(swapped, new Set(later.mine)).map((round) => round.sourceRoundId), imports.map((round) => round.sourceRoundId))
+    // "Not me" isn't asked again; "yes" brings that profile's rounds in too.
+    assert.deepEqual(m.muniProfileChoice(swapped, { mine: ['p1'], notMe: ['p2'] }).ask, [])
+    assert.equal(m.muniRoundImports(swapped, new Set(['p1', 'p2'])).length, 2)
+    // No profile marked active and two with rounds: nobody's until the player says.
+    const none = { ...payload, players: payload.players.map((player) => ({ ...player, is_active: 0 })) }
+    const unsure = m.muniProfileChoice(none, { mine: [], notMe: [] })
+    assert.deepEqual(unsure.mine, [])
+    assert.equal(unsure.ask.length, 2)
+  }
   const round = imports[0]
   assert.equal(round.courseKey, 'muni:c1')
   assert.equal(round.courseName, 'Test Muni GC')

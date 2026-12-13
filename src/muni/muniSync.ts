@@ -12,12 +12,36 @@ import {
   getSupabaseClient,
   isSupabaseConfigured,
 } from '../cloud/supabaseClient'
-import { MUNI_SIM, muniRoundImports, type MuniPayload } from './muniRounds'
+import { MUNI_SIM, muniProfileChoice, muniRoundImports, type MuniPayload, type MuniProfileAsk } from './muniRounds'
 
 const MIN_INTERVAL_MS = 60_000
 const SHOTS_PER_BATCH = 200
 let lastRunAt = 0
 let running: Promise<number> | null = null
+
+// Which Muni profiles are this account's, kept in this browser (13 Dec: asked once per profile).
+export const MUNI_PROFILE_EVENT = 'looper-muni-profiles'
+const PROFILES_KEY = 'looper-muni-profiles-v1'
+type KnownProfiles = { mine: string[]; notMe: string[] }
+const readKnown = (userId: string): KnownProfiles => {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(`${PROFILES_KEY}:${userId}`) ?? '{}') as Partial<KnownProfiles>
+    return { mine: Array.isArray(saved.mine) ? saved.mine : [], notMe: Array.isArray(saved.notMe) ? saved.notMe : [] }
+  } catch {
+    return { mine: [], notMe: [] }
+  }
+}
+const writeKnown = (userId: string, known: KnownProfiles) => {
+  try { window.localStorage.setItem(`${PROFILES_KEY}:${userId}`, JSON.stringify(known)) } catch { /* asked again next visit */ }
+}
+let profileAsk: MuniProfileAsk[] = []
+/** Muni profiles with rounds on this PC that aren't known to be this account's or someone else's. */
+export const muniProfilesToAsk = () => profileAsk
+const setProfileAsk = (ask: MuniProfileAsk[]) => {
+  if (ask.length === 0 && profileAsk.length === 0) return
+  profileAsk = ask
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(MUNI_PROFILE_EVENT))
+}
 
 type ExistingRound = { gspro_round_id: number; count_state: string | null; shot_count: number | null }
 
@@ -60,7 +84,12 @@ const sync = async (): Promise<number> => {
     return 0 // No companion, or one without the Muni reader: nothing to do.
   }
   notePracticeRounds(payload)
-  const imports = muniRoundImports(payload)
+  const known = readKnown(user.id)
+  const choice = muniProfileChoice(payload, known)
+  if (choice.mine.length !== known.mine.length) writeKnown(user.id, { ...known, mine: choice.mine })
+  setProfileAsk(choice.ask)
+  // No profile known at all (an older Muni store with none marked): the active one, as before.
+  const imports = choice.mine.length > 0 ? muniRoundImports(payload, new Set(choice.mine)) : choice.ask.length > 0 ? [] : muniRoundImports(payload)
   if (imports.length === 0) return 0
 
   const client = await getSupabaseClient()
@@ -69,13 +98,13 @@ const sync = async (): Promise<number> => {
     .eq('user_id', user.id)
     .in('gspro_round_id', imports.map((round) => round.gsproRoundId))
   if (existing.error) throw new Error(existing.error.message)
-  const known = new Map((existing.data ?? []).map((row) => [row.gspro_round_id, row]))
+  const savedBefore = new Map((existing.data ?? []).map((row) => [row.gspro_round_id, row]))
 
   let saved = 0
   const courses = new Map<string, { name: string | null; pars: Record<number, number>; parSource: string | null }>()
   for (const round of imports) {
     courses.set(round.courseKey, { name: round.courseName, pars: round.pars, parSource: round.parSource })
-    const prior = known.get(round.gsproRoundId)
+    const prior = savedBefore.get(round.gsproRoundId)
     if (prior?.count_state === 'deleted') continue
     if (prior && prior.shot_count === round.shots.length) continue
     const now = new Date().toISOString()
@@ -134,4 +163,16 @@ export const syncMuniRounds = async (force = false): Promise<number> => {
     return 0
   }).finally(() => { running = null })
   return running
+}
+
+/** The player's answer to "Is that you?" for a Muni profile. Yes saves that profile's rounds now. */
+export const answerMuniProfile = async (profileId: string, isMe: boolean): Promise<void> => {
+  const user = await getCurrentLooperUser()
+  if (!user) return
+  const known = readKnown(user.id)
+  writeKnown(user.id, isMe
+    ? { mine: [...known.mine.filter((id) => id !== profileId), profileId], notMe: known.notMe.filter((id) => id !== profileId) }
+    : { mine: known.mine.filter((id) => id !== profileId), notMe: [...known.notMe.filter((id) => id !== profileId), profileId] })
+  setProfileAsk(profileAsk.filter((profile) => profile.id !== profileId))
+  if (isMe) await syncMuniRounds(true)
 }
