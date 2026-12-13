@@ -743,3 +743,13 @@
 .live-club-plays-arrow { margin: 0 0.4em; color: #6f8472; font-size: 0.36em; font-weight: 400; vertical-align: 0.2em; }
 
 .live-simple-row > .live-simple-arrow { align-self: flex-end; margin: 0 -4px 20px; color: #6f8472; font-size: 40px; font-weight: 400; letter-spacing: 0; line-height: 1; text-transform: none; }
+
+/* The label row keeps to one line and may run past the column (Brian, 13 Dec: "USER SELECTED · #5 CLUB"
+   and "Looper recommends 3W" were wrapping). */
+.live-decision-card > .live-decision-label-row { flex-wrap: nowrap; width: max-content; max-width: none; overflow: visible; position: relative; z-index: 2; }
+.live-decision-label-row .live-recommended-pill { white-space: nowrap; flex: 0 0 auto; }
+.live-recommends-note { white-space: nowrap; flex: 0 0 auto; margin-left: 6px; color: #9fb09f; font-size: 13px; letter-spacing: 0.02em; }
+.live-recommends-note b { color: #f3f6f2; font-weight: 700; }
+
+/* The sim is plain text unless both sims are open (13 Dec). */
+span.live-sim-tag { color: rgba(187, 247, 208, 0.72); font-size: 11px; font-weight: 300; letter-spacing: 0.04em; padding: 2px 0; }

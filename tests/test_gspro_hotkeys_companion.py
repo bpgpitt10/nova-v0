@@ -32,6 +32,19 @@ class PressHotkeyTest(unittest.TestCase):
         self.assertEqual(result["status"], "sent")
         self.assertEqual(sent, [(0x4D, True)])
 
+    def test_muni_keys_from_its_controls_screen(self):
+        # 13 Dec: Muni Golf's own keys (F1 Controls), sent into Muni's window.
+        def press(name):
+            sent = []
+            result = hotkeys.press_hotkey(name, keys=hotkeys.MUNI_HOTKEYS, find_window=lambda: CONNECTED,
+                                          front=lambda hwnd: True, send=lambda vk, ctrl: sent.append((vk, ctrl)))
+            return result, sent
+        self.assertEqual(press("flyover")[1], [(0x48, False)])     # H
+        self.assertEqual(press("scorecard")[1], [(0x53, False)])   # S
+        self.assertEqual(press("heatmap")[1], [(0x47, False)])     # G
+        self.assertEqual(press("mulligan")[1], [(0x4D, False)])    # M, no Ctrl
+        self.assertEqual(press("greengrid"), ({"status": "blocked", "reason": "unknown-key"}, []))   # GSPro only
+
     def test_only_named_shortcuts(self):
         for name in ("a", "enter", "", None, 79, "FLYOVER", "alt+f4"):
             result, sent = self.press(name)
@@ -52,7 +65,7 @@ class PressHotkeyTest(unittest.TestCase):
 
     def test_every_voice_view_has_a_shortcut(self):
         for key in set(voice.GSPRO_VIEWS.values()):
-            self.assertIn(key, hotkeys.HOTKEYS, key)
+            self.assertTrue(key in hotkeys.HOTKEYS or key in hotkeys.MUNI_HOTKEYS, key)
 
 
 if __name__ == "__main__":

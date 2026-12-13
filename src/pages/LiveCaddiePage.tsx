@@ -158,6 +158,7 @@ import {
   GSPRO_VIEW_LABELS,
   VOICE_MIN_CONFIDENCE,
   gsproKeyReasonText,
+  MUNI_KEYS,
   pressGsproKey,
   type VoiceCommand,
   type VoiceStatus,
@@ -401,7 +402,10 @@ export default function LiveCaddiePage() {
   const [companionStatus, setCompanionStatus] = useState<LooperCompanionStatus | null>(null)
   // Which sim Live Caddie is beside (EXPERIMENTAL, 29 Nov): the player's pick, else what the companion sees running.
   const [simChoice, setSimChoice] = useState<SimChoice>(() => loadSimChoice())
-  const sim = resolveSim(simChoice, {
+  // Both sims open at once is the only time there is anything to pick (Brian, 13 Dec: "why is that a
+  // dropdown?"). Otherwise the sim is whichever one is running, and an old pick is not kept.
+  const bothSimsRunning = companionStatus?.muniRunning === true && companionStatus?.gspro.status === 'connected'
+  const sim = resolveSim(bothSimsRunning || !companionStatus ? simChoice : 'auto', {
     muniRunning: companionStatus?.muniRunning === true,
     gsproRunning: companionStatus?.gspro.status === 'connected',
   })
@@ -2654,9 +2658,11 @@ export default function LiveCaddiePage() {
       }
       if (!key) { voiceMissed("Didn't catch that", heard); return }
       const label = GSPRO_VIEW_LABELS[key] ?? key
-      void pressGsproKey(key).then((result) => {
+      const keySim = simRef.current === 'muni' ? 'muni' : 'gspro'
+      if (keySim === 'muni' && !MUNI_KEYS.has(key)) { voiceMissed(`${label}: Muni Golf has no key for that`, heard); return }
+      void pressGsproKey(key, keySim).then((result) => {
         if (result.status === 'sent') voiceDid(label)
-        else voiceMissed(`${label}: ${simRef.current === 'muni' ? 'works beside GSPro only for now' : gsproKeyReasonText(result.reason)}`, heard)
+        else voiceMissed(`${label}: ${gsproKeyReasonText(result.reason, keySim)}`, heard)
       })
       return
     }
@@ -3115,14 +3121,16 @@ export default function LiveCaddiePage() {
             </div>
             {selectedCourse ? <span>Hole {holeNumber}</span> : null}
             {/* Which sim this is, quiet on purpose (Brian, 29 Nov): also where it is changed. */}
-            <label className="live-sim-tag" title="The sim Live Caddie is following. Auto picks the one that's running.">
-              <select aria-label="Sim" value={simChoice} onChange={(event) => pickSim(event.target.value as SimChoice)}>
-                <option value="auto">{SIM_LABEL[sim]}</option>
-                <option value="gspro">GSPro</option>
-                <option value="muni">Muni Golf</option>
-                <option value="other">Other sim</option>
-              </select>
-            </label>
+            {bothSimsRunning ? (
+              <label className="live-sim-tag" title="GSPro and Muni Golf are both open: which one is Live Caddie following?">
+                <select aria-label="Sim" value={simChoice === 'muni' ? 'muni' : 'gspro'} onChange={(event) => pickSim(event.target.value as SimChoice)}>
+                  <option value="gspro">GSPro</option>
+                  <option value="muni">Muni Golf</option>
+                </select>
+              </label>
+            ) : (
+              <span className="live-sim-tag" title="The sim Live Caddie is following: the one that's running.">{SIM_LABEL[sim]}</span>
+            )}
           </div>
 
           <div className="live-caddie-header-actions">
@@ -3155,10 +3163,6 @@ export default function LiveCaddiePage() {
               </button>
             ) : null}
             {/* The list is needed while talking to it, not only in a pop-up seen once. */}
-            {voiceSupported && voiceEnabled ? (
-              <a className="live-diagnostics-toggle live-voice-help" href="/faq#voice" target="_blank" rel="noreferrer"
-                title="Everything you can say (opens the FAQ)" aria-label="What can I say?">?</a>
-            ) : null}
             {/* Beside Muni there is no Start Round step, so no Looper round id: the button shows whenever
                 Muni has a round going (Brian, 13 Dec: it was missing on the Muni preview). */}
             {captureRoundId || (sim === 'muni' && liveSnapshot) ? (
@@ -3604,8 +3608,8 @@ export default function LiveCaddiePage() {
                         Beta
                       </button>
                     ) : !isShotStrategy && isAlternateClub && recommendation ? (
-                      <span style={{ color: '#9fb09f', fontSize: '10px' }}>
-                        Looper recommends {recommendation.club}
+                      <span className="live-recommends-note">
+                        Looper recommends <b>{recommendation.club}</b>
                       </span>
                     ) : inspectedCandidate && viewedBestCandidate && inspectedCandidate !== viewedBestCandidate ? (
                       <button className="live-reset-inspection" type="button" onClick={() => setInspectedAimOffset(null)}>

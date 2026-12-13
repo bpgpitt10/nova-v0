@@ -202,6 +202,11 @@ GSPRO_VIEWS = {
     "next hole": "nexthole",
     "previous hole": "prevhole",
     "last hole": "prevhole",
+    # Muni Golf's own (13 Dec, its Controls screen).
+    "ball view": "ballcam",
+    "replay": "replay",
+    "shot preview": "preview",
+    "zoom": "zoom",
 }
 # Two spellings of one sound halve the recogniser's confidence: listen for one.
 _NOT_LISTENED = frozenset(("caddie", "fly over", "score card", "range finder"))

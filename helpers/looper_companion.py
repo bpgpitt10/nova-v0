@@ -314,7 +314,9 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
         try:
             if not 0 < length <= 256:
                 raise ValueError("length")
-            name = json.loads(self.rfile.read(length).decode("utf-8")).get("key")
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            name = body.get("key")
+            muni = body.get("sim") == "muni"   # EXPERIMENTAL (13 Dec): Muni Golf's own keys, into Muni's window
         except (ValueError, AttributeError, UnicodeDecodeError):
             self._send_companion(200, {**base_payload, "status": "blocked", "reason": "invalid-request"}, **cors)
             return
@@ -324,7 +326,9 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
                 result = {"status": "blocked", "reason": "too-soon"}
             else:
                 try:
-                    result = hotkeys.press_hotkey(name, find_window=native.find_gspro_window)
+                    result = (hotkeys.press_hotkey(name, keys=hotkeys.MUNI_HOTKEYS,
+                                                   find_window=lambda: native.find_gspro_window("munigolf", prefer_largest=True))
+                              if muni else hotkeys.press_hotkey(name, find_window=native.find_gspro_window))
                 except Exception as error:  # never let an input request crash the server
                     result = {"status": "blocked", "reason": "unavailable", "detail": type(error).__name__}
                 if result.get("status") == "sent":

@@ -185,6 +185,8 @@ def _read_number(ink: np.ndarray, ocr: Ocr) -> str | None:
         png = _page(ink, height)
         text = re.sub(r"[^0-9.]", "", ocr(png, "0123456789.")) if png else ""
         reads.append(text.strip("."))
+        if len(reads) == 2 and reads[0] and reads[0] == reads[1]:
+            break   # two agree: a third read can't change the answer (13 Dec: each read is a program run)
     return _agreed(reads)
 
 
@@ -197,6 +199,8 @@ def _read_whole_number(ink: np.ndarray, ocr: Ocr) -> str | None:
         text = re.sub(r"[^0-9]", "", ocr(png, "0123456789")) if png else ""
         half = len(text) // 2
         reads.append(text[:half] if half and len(text) % 2 == 0 and text[:half] == text[half:] else "")
+        if len(reads) == 2 and reads[0] and reads[0] == reads[1]:
+            break
     return _agreed(reads)
 
 
@@ -272,9 +276,14 @@ def read_lie_at(frame: np.ndarray, labels: Labels, ocr: Ocr) -> dict[str, Any]:
     x, y, h = side
     slope = slope or (x + SLOPE_RIGHT_OF_SIDEHILL * h, y, h)
     name_grey = _box(frame, side, NAME_ABOVE_SIDEHILL)
-    name = _read_text(_ink(name_grey, values_only=False), ocr) if name_grey is not None else ""
-    sidehill = _read_degrees(_box(frame, side, VALUE_UNDER_LABEL), ocr)
-    up = _read_degrees(_box(frame, slope, VALUE_UNDER_LABEL), ocr, ("Up", "Down"))
+    # The three lines at once (13 Dec: one after another took 4 to 8 s on Brian's PC). Each read starts
+    # its own program (the bundled reader, or Windows' through PowerShell), so they can run side by side.
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        name_job = pool.submit(lambda: _read_text(_ink(name_grey, values_only=False), ocr) if name_grey is not None else "")
+        side_job = pool.submit(_read_degrees, _box(frame, side, VALUE_UNDER_LABEL), ocr)
+        up_job = pool.submit(_read_degrees, _box(frame, slope, VALUE_UNDER_LABEL), ocr, ("Up", "Down"))
+        name, sidehill, up = name_job.result(), side_job.result(), up_job.result()
     # The speed and spin the lie keeps are on the box too, but Muni saves those with the round.
     text = f"{name} | {sidehill} | {up}"
     # "read" is what each line came back as, so a miss says which line failed (12 Dec).
@@ -578,21 +587,29 @@ def read_muni_screen(*, wind: bool = True) -> dict[str, Any]:
     mark = lap("capture", mark)
     if frame is None:
         return {"status": "unavailable", "reason": "capture"}
-    out = {"status": "ok", "lie": read_muni_lie(frame, _ocr, _words, None)}
-    mark = lap("lie", mark)
-    if wind:
-        out["wind"] = read_muni_wind(frame, _ocr)
-        mark = lap("wind", mark)
+    from concurrent.futures import ThreadPoolExecutor
+
+    def green() -> dict[str, Any]:
+        try:
+            import muni_aim
+            return muni_aim.green_yards(frame, _ocr, _words)
+        except Exception as error:   # the lie and wind still go back
+            return {"status": "not-read", "reason": str(error)[:120]}
+
+    # Wind and the green's yards alongside the lie, not after it (13 Dec).
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        wind_job = pool.submit(read_muni_wind, frame, _ocr) if wind else None
+        green_job = pool.submit(green)
+        out = {"status": "ok", "lie": read_muni_lie(frame, _ocr, _words, None)}
+        mark = lap("lie", mark)
+        if wind_job is not None:
+            out["wind"] = wind_job.result()
+        out["green"] = green_job.result()
+        mark = lap("wind+green", mark)
     if out.get("lie", {}).get("status") != "READY":
         saved = save_lie_miss(frame)
         if saved:
             out["lie"] = {**out["lie"], "diagnosticFile": saved}
-    try:
-        import muni_aim
-        out["green"] = muni_aim.green_yards(frame, _ocr, _words)
-    except Exception as error:   # the lie and wind still go back
-        out["green"] = {"status": "not-read", "reason": str(error)[:120]}
-    lap("green", mark)
     took["total"] = int(round((time.monotonic() - started) * 1000))
     out["tookMs"] = took
     return out
