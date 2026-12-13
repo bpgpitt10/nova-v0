@@ -29,6 +29,7 @@ import {
   saveCourseBackdrop,
   saveRoundFlags,
   saveRoundCountState,
+  noteLooperCounts,
   deleteRounds,
   toCourseInfoMap,
   unresolvedCourseKeys,
@@ -307,6 +308,8 @@ export default function RoundsPage({ pathname }: { pathname: string }) {
     setPickedSim(next)
     try { window.sessionStorage.setItem(SIM_FILTER_KEY, next) } catch { /* private window: the choice lasts for this page */ }
   }, [])
+  // Looper's own call on each round is saved with it, for the player's data outside Looper (Your data).
+  useEffect(() => { if (allRounds.length > 0) void noteLooperCounts(allRounds) }, [allRounds])
   // Your game and Putting share one choice of rounds; it opens on the last six months (or All, with nothing that recent).
   const roundWindow = useMemo(() => pickedWindow ?? defaultRoundWindow(rounds), [pickedWindow, rounds])
   // The shots on Your game's Hero shots and Carnage lists, so a round's own shot list can tag them.

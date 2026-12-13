@@ -30,13 +30,14 @@ HOW TO REACH THE DATA (use the first one you can do)
    ${origin}/api/data?kind=summary&key=${k}
    (or send the key as a header instead: "Authorization: Bearer ${k}")
    kind is one of: summary, bag, range_sessions, range_shots, rounds, course_shots, putts, caddie_records.
-   Filters: since, until (ISO times), round, course, club, type, limit (up to 2000, default 500), offset.
+   Filters: since, until (ISO times), round, course, club, type, counts (true or false), limit (up to 2000, default 500), offset.
    Lists return { rows, total, limit, offset, more }, newest first. Keep paging with offset while more is true.
 3. Neither. Tell me plainly you can't reach the web from here, and give me the exact links to open so I can paste the results back to you, starting with the summary link above.
 
 BEFORE YOU ANALYZE
 - Read the guide first: ${origin}/api/data (no key needed), or the looper_guide tool. It explains the columns and the traps. The big ones: distance_to_pin_yards is the distance left AFTER the shot; a hole's score is its highest hole_shot; a gimme is its own row and counts as a stroke; use actual_club, else inferred_club; gspro_round_id -1 is the practice range, not a round.
-- Then get the summary so you know how much data there is and which courses.
+- Only use what counts. Some rounds are testing or a hole or two then quit. Every round has "counts" (true or false, the same as I see in Looper; if I marked a round as counting or not, that wins), and every course shot and putt has "round_counts". For scores, strokes gained and anything about my game, ask with counts=true and tell me you did. Use everything only if I ask.
+- Then get the summary so you know how much data there is, how much of it counts, and which courses.
 - Pull only what a question needs, and say how many shots or rounds an answer is based on. Small samples should be called small.
 
 WHAT I WANT
