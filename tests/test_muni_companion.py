@@ -587,6 +587,15 @@ class MuniScreenTest(unittest.TestCase):
         finally:
             muni_screen.muni_windows, muni_screen.capture_window, muni_screen.looks_like_game, muni_screen._GAME_HWND, muni_screen._GAME_SEARCHED_AT = saved
 
+    def test_garbled_direction_word_is_the_nearer_of_the_two(self):
+        # 12 Dec, Williamsport 2: "0.7° Right" came back as "0.7° q'xght" and the lie was thrown away.
+        import muni_screen
+        self.assertEqual(muni_screen.nearest_direction("q'xght", ("Left", "Right")), "Right")
+        self.assertEqual(muni_screen.nearest_direction("Lett", ("Left", "Right")), "Left")
+        self.assertEqual(muni_screen.nearest_direction("Dovvn", ("Up", "Down")), "Down")
+        self.assertEqual(muni_screen.nearest_direction("Up", ("Up", "Down")), "Up")
+        self.assertEqual(muni_screen.nearest_direction("xx", ("Up", "Down")), "xx")
+
     def test_not_running_off_windows(self):
         import muni_screen
         self.assertIn(muni_screen.read_muni_screen()["status"], ("not-running", "unavailable"))

@@ -126,6 +126,44 @@ try {
   assert.equal(muniWindNow({ ...screen, wind: { status: 'READY', speedMph: 90 } }, c).fromScreen, false, '90 mph in a breeze is a misread')
   assert.equal(muniWindNow(screen, { ...c, wind: null }), null)
   console.log('muni conditions ok', clean.toFixed(0), muniSemi.toFixed(0), muniRough.toFixed(0), muniDeep.toFixed(0), 'gspro deep', gsproDeep.toFixed(0))
+
+  // 12 Dec, Williamsport 1: the first drive went out, Muni put the ball back on the tee hitting 3.
+  // That is a tee shot again, not the rough the first drive ended in.
+  {
+    const { muniBackOnTee } = await server.ssrLoadModule('/src/muni/muniLiveState.ts')
+    const tee = { status: 'live', roundId: 'r-ob', holeNumber: 1, shotNumber: 1, ball: [1000, 2000], lastShot: null }
+    assert.equal(muniLieForNextShot(tee), 'tee')
+    const back = { ...tee, shotNumber: 3, ball: [1040, 2010], lastShot: { id: 'a', hole_number: 1, shot_number: 1, end_surface: 'rough' } }
+    assert.equal(muniBackOnTee(back), true)
+    assert.equal(muniLieForNextShot(back), 'tee')
+    assert.equal(muniRawLieForNextShot(back), null)
+    const away = { ...back, shotNumber: 4, ball: [1200, 22000] }
+    assert.equal(muniLieForNextShot(away), 'rough')
+    assert.equal(muniRawLieForNextShot(away), 'rough')
+    // Another hole's tee is not this hole's.
+    assert.equal(muniLieForNextShot({ ...back, holeNumber: 2, lastShot: { id: 'b', hole_number: 2, shot_number: 1, end_surface: 'rough' } }), 'rough')
+  }
+
+  // The pick goes on the shot by where it was hit from: Muni's shot number counts the penalty stroke.
+  {
+    const { muniPicksForShots } = await server.ssrLoadModule('/src/muni/muniPickLog.ts')
+    const kept = { 77: [
+      { hole: 1, toPinYds: 322.2, tee: true, club: 'Driver' },
+      { hole: 1, toPinYds: 86.0, tee: false, club: 'LW' },
+      { hole: 1, toPinYds: 11.0, tee: false, club: 'LW' },
+      { hole: 2, toPinYds: 419.5, tee: true, club: 'Driver' },
+    ] }
+    const shots = [
+      { hole_number: 1, hole_shot: 1, starting_surface_raw: 18, distance_to_pin_yards: 83.1 },
+      { hole_number: 1, hole_shot: 2, starting_surface_raw: 18, distance_to_pin_yards: 86.0 },
+      { hole_number: 1, hole_shot: 3, starting_surface_raw: 1, distance_to_pin_yards: 11.0 },
+      { hole_number: 1, hole_shot: 4, starting_surface_raw: 12, distance_to_pin_yards: 1.9 },
+      { hole_number: 1, hole_shot: 5, starting_surface_raw: 5, distance_to_pin_yards: 0 },
+      { hole_number: 2, hole_shot: 1, starting_surface_raw: 18, distance_to_pin_yards: 236.9 },
+    ]
+    assert.deepEqual(muniPicksForShots(77, shots, kept), ['Driver', 'Driver', 'LW', 'LW', null, 'Driver'])
+    assert.deepEqual(muniPicksForShots(78, shots, kept), [null, null, null, null, null, null])
+  }
 } finally {
   await server.close()
 }

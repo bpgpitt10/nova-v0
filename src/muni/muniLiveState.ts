@@ -54,9 +54,27 @@ export type MuniCourseState = Readonly<{
 
 const SURFACE_LABEL: Readonly<Record<number, string>> = { 18: 'tee', 2: 'fairway', 12: 'fairway', 1: 'rough', 3: 'deep-rough', 11: 'sand', 5: 'green' }
 
-/** The lie for the next shot: the tee on shot 1, else where the last shot of this hole ended. */
+// Where the ball sat on shot 1 of each hole, so a ball put back there (out of bounds, a mulligan) is
+// a tee shot again. 12 Dec, Williamsport 1: hitting 3 from the tee was read as the rough the first
+// drive ended in, and the pick was 3H, not Driver.
+const teeBallSeen = new Map<string, MuniCm>()
+const BACK_ON_TEE_CM = 300
+
+/** True when the ball is back where this hole's tee shot was hit from. */
+export const muniBackOnTee = (payload: MuniLivePayload): boolean => {
+  if (!payload.ball || !payload.holeNumber) return false
+  const key = `${payload.roundId ?? ''}|${payload.holeNumber}`
+  if ((payload.shotNumber ?? 1) <= 1) {
+    teeBallSeen.set(key, payload.ball)
+    return true
+  }
+  const tee = teeBallSeen.get(key)
+  return tee != null && Math.hypot(tee[0] - payload.ball[0], tee[1] - payload.ball[1]) <= BACK_ON_TEE_CM
+}
+
+/** The lie for the next shot: the tee on shot 1 or when the ball is back on it, else where the last shot of this hole ended. */
 export const muniLieForNextShot = (payload: MuniLivePayload): string | null => {
-  if ((payload.shotNumber ?? 1) <= 1) return 'tee'
+  if (muniBackOnTee(payload) || (payload.shotNumber ?? 1) <= 1) return 'tee'
   const raw = muniRawLieForNextShot(payload)
   if (!raw) return null
   // Muni's own name first (semi-rough is its own lie), then the surface code.
@@ -66,7 +84,7 @@ export const muniLieForNextShot = (payload: MuniLivePayload): string | null => {
 
 /** Muni's own name for the lie the next shot is hit from ("semi_rough"); null on the tee or unknown. */
 export const muniRawLieForNextShot = (payload: MuniLivePayload): string | null => {
-  if ((payload.shotNumber ?? 1) <= 1) return null
+  if (muniBackOnTee(payload) || (payload.shotNumber ?? 1) <= 1) return null
   const last = payload.lastShot
   if (!last || last.hole_number !== payload.holeNumber) return null
   return last.end_surface ?? null

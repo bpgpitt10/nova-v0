@@ -4,6 +4,7 @@
  * once a minute; does nothing without the experimental companion or without Muni on the sim PC.
  * A round the player deleted in Looper stays deleted. GSPro rounds are never touched.
  */
+import { muniPicksForShots } from './muniPickLog'
 import { readLooperCompanionMuniRounds } from '../adapters/looperCompanion'
 import {
   getAllowedUserRecord,
@@ -64,8 +65,14 @@ const sync = async (): Promise<number> => {
       updated_at: now,
     }, { onConflict: 'user_id,gspro_round_id' })
     if (roundResult.error) throw new Error(roundResult.error.message)
+    // The pick that was on the card for each shot, where this browser kept one.
+    const picks = muniPicksForShots(round.gsproRoundId, round.shots)
+    const anyPick = picks.some((pick) => pick != null)
     for (let start = 0; start < round.shots.length; start += SHOTS_PER_BATCH) {
-      const rows = round.shots.slice(start, start + SHOTS_PER_BATCH).map((shot) => ({ ...shot, user_id: user.id, updated_at: now }))
+      const rows = round.shots.slice(start, start + SHOTS_PER_BATCH).map((shot, offset) => ({
+        ...shot, user_id: user.id, updated_at: now,
+        ...(anyPick ? { recommended_club: picks[start + offset] } : {}),
+      }))
       const shotResult = await client.from<unknown>('live_course_shots').upsert(rows, { onConflict: 'user_id,gspro_round_id,shot_id' })
       if (shotResult.error) throw new Error(shotResult.error.message)
     }

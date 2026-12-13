@@ -68,7 +68,8 @@ try {
   assert.ok(Math.abs(onMap - direct) < 1.5, `${onMap} vs ${direct}`)
   // Lies: the tee on shot 1; unknown when the last shot was on another hole.
   assert.equal(muniLieForNextShot({ ...live, shotNumber: 1 }), 'tee')
-  assert.equal(muniLieForNextShot({ ...live, lastShot: { hole_number: 9, end_surface: 'green' } }), null)
+  // (The ball moved off the tee spot: back on it would be a tee shot again, 12 Dec.)
+  assert.equal(muniLieForNextShot({ ...live, ball: [live.ball[0] + 5000, live.ball[1] + 5000, live.ball[2]], lastShot: { hole_number: 9, end_surface: 'green' } }), null)
   assert.equal(snapshotFromMuni(live, poor), null)
   const { resolveSim } = await server.ssrLoadModule('/src/muni/simChoice.ts')
   assert.equal(resolveSim('auto', { muniRunning: true, gsproRunning: false }), 'muni')

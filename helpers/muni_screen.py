@@ -205,7 +205,18 @@ def _read_text(ink: np.ndarray, ocr: Ocr) -> str:
     return ocr(png, "").strip() if png else ""
 
 
-def _read_degrees(grey: np.ndarray | None, ocr: Ocr) -> str:
+def nearest_direction(word: str, choices: tuple[str, str]) -> str:
+    """The box shows one of two words per line ("Left"/"Right", "Up"/"Down"). A garbled read is taken
+    as the one it is clearly closer to (12 Dec: "Right" came back as "q'xght"); else left as read."""
+    import difflib
+    seen = re.sub(r"[^a-z]", "", word.lower())
+    if not seen or seen in (c.lower() for c in choices):
+        return word
+    scores = sorted(((difflib.SequenceMatcher(None, seen, c.lower()).ratio(), c) for c in choices), reverse=True)
+    return scores[0][1] if scores[0][0] >= 0.4 and scores[0][0] - scores[1][0] >= 0.15 else word
+
+
+def _read_degrees(grey: np.ndarray | None, ocr: Ocr, choices: tuple[str, str] = ("Left", "Right")) -> str:
     if grey is None:
         return ""
     parts = split_number_and_word(_ink(grey, values_only=False))
@@ -213,7 +224,7 @@ def _read_degrees(grey: np.ndarray | None, ocr: Ocr) -> str:
         return ""
     number = _read_number(parts[0], ocr)
     # Muni always shows the tenth ("0.0°"): a number without its point lost it in the reading (1.7 -> 17).
-    return f"{number}° {_read_text(parts[1], ocr)}" if number and re.fullmatch(r"\d{1,2}\.\d", number) else ""
+    return f"{number}° {nearest_direction(_read_text(parts[1], ocr), choices)}" if number and re.fullmatch(r"\d{1,2}\.\d", number) else ""
 
 
 Words = Callable[[np.ndarray], list[tuple[str, int, int, int, int]]]   # grey picture -> (word, x, y, w, h)
@@ -263,7 +274,7 @@ def read_lie_at(frame: np.ndarray, labels: Labels, ocr: Ocr) -> dict[str, Any]:
     name_grey = _box(frame, side, NAME_ABOVE_SIDEHILL)
     name = _read_text(_ink(name_grey, values_only=False), ocr) if name_grey is not None else ""
     sidehill = _read_degrees(_box(frame, side, VALUE_UNDER_LABEL), ocr)
-    up = _read_degrees(_box(frame, slope, VALUE_UNDER_LABEL), ocr)
+    up = _read_degrees(_box(frame, slope, VALUE_UNDER_LABEL), ocr, ("Up", "Down"))
     # The speed and spin the lie keeps are on the box too, but Muni saves those with the round.
     text = f"{name} | {sidehill} | {up}"
     # "read" is what each line came back as, so a miss says which line failed (12 Dec).

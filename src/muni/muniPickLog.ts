@@ -2,7 +2,52 @@
 // account while the round is on. Beside GSPro a pick is saved with the shot from GSPro's round files;
 // Muni's shots only reach Looper when the round is synced, so a pick that looked wrong could not be
 // replayed (first sim test, 7 Dec). Numbers and names only: no pictures.
-export type MuniPick = Readonly<{ courseKey: string | null; holeNumber: number; topClub: string | null; metadata: Record<string, unknown> }>
+export type MuniPick = Readonly<{
+  courseKey: string | null; holeNumber: number; topClub: string | null; metadata: Record<string, unknown>
+  /** Where the shot is hit from, to put the pick on the shot when Muni's round is synced. */
+  from?: { roundId: number | null; toPinYds: number | null; tee: boolean }
+}>
+
+// The pick for each Muni shot, kept in this browser until the round is synced (12 Dec: all 11 shots
+// were saved without one). Keyed by where the shot was hit from, not its number: Muni counts a
+// penalty stroke in its shot number, the saved shots don't.
+type KeptPick = { hole: number; toPinYds: number | null; tee: boolean; club: string }
+const KEPT_KEY = 'looper.muniPicks.v1'
+const KEPT_ROUNDS = 6
+const readKept = (): Record<string, KeptPick[]> => {
+  try {
+    return JSON.parse(window.localStorage.getItem(KEPT_KEY) ?? '{}') as Record<string, KeptPick[]>
+  } catch {
+    return {}
+  }
+}
+const keepPick = (roundId: number, pick: KeptPick) => {
+  try {
+    const all = readKept()
+    const same = (kept: KeptPick) => kept.hole === pick.hole && (pick.tee ? kept.tee : !kept.tee && kept.toPinYds != null && pick.toPinYds != null && Math.abs(kept.toPinYds - pick.toPinYds) < 1.5)
+    const round = [...(all[String(roundId)] ?? []).filter((kept) => !same(kept)), pick]
+    delete all[String(roundId)]
+    const rounds = Object.entries(all).slice(-(KEPT_ROUNDS - 1))
+    window.localStorage.setItem(KEPT_KEY, JSON.stringify(Object.fromEntries([...rounds, [String(roundId), round]])))
+  } catch {
+    // Storage full or off: the shot is saved without its pick.
+  }
+}
+
+export type MuniShotStart = Readonly<{ hole_number: number; hole_shot: number; starting_surface_raw: number | null; distance_to_pin_yards: number | null }>
+
+/** The pick that was on the card for each of a round's shots (null where none was kept), in the shots' order. */
+export const muniPicksForShots = (roundId: number, shots: readonly MuniShotStart[], kept: Record<string, KeptPick[]> | null = null): (string | null)[] => {
+  const picks = (kept ?? (typeof window === 'undefined' ? {} : readKept()))[String(roundId)] ?? []
+  return shots.map((shot) => {
+    const onHole = picks.filter((pick) => pick.hole === shot.hole_number)
+    if (shot.starting_surface_raw === 18 || shot.hole_shot === 1) return onHole.find((pick) => pick.tee)?.club ?? null
+    const before = shots.find((other) => other.hole_number === shot.hole_number && other.hole_shot === shot.hole_shot - 1)
+    const from = before?.distance_to_pin_yards
+    if (from == null) return null
+    return onHole.find((pick) => !pick.tee && pick.toPinYds != null && Math.abs(pick.toPinYds - from) < 1.5)?.club ?? null
+  })
+}
 
 const SETTLE_MS = 6000
 const MAX_PER_VISIT = 120
@@ -19,6 +64,7 @@ export const noteMuniPick = (shotKey: string, pick: MuniPick, mark: string) => {
     if (saved.get(shotKey) === mark || written >= MAX_PER_VISIT) return
     saved.set(shotKey, mark)
     written += 1
+    if (pick.from?.roundId != null && pick.topClub) keepPick(pick.from.roundId, { hole: pick.holeNumber, toPinYds: pick.from.toPinYds, tee: pick.from.tee, club: pick.topClub })
     void import('../cloud/cloudPersistence')
       .then((cloud) => cloud.writeDiagnosticEventToCloud({
         component: 'muni-pick',

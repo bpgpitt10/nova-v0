@@ -299,7 +299,7 @@ const LIVE_DEV_DIAGNOSTICS_KEY = 'looper.live-dev-diagnostics.v1'
 const LABS_BETA_SEEN_KEY = 'looper.labs-beta-seen.v1'
 const COURSE_FIDELITY_SEEN_KEY = 'looper.course-fidelity-seen.v1:'
 // Lies GSPro's file code identifies reliably; anything else asks the golfer.
-const KNOWN_LIES = new Set(['tee', 'fairway', 'rough', 'deep-rough', 'sand', 'green'])
+const KNOWN_LIES = new Set(['tee', 'fairway', 'rough', 'deep-rough', 'semi-rough', 'sand', 'green'])   // semi-rough: Muni's own lie (12 Dec)
 
 // The header's connection chip, in plain words ("received-state" was the internal name).
 const LIVE_STATUS_WORDS: Readonly<Record<BrowserGsproCourseStatus, string>> = {
@@ -423,7 +423,7 @@ export default function LiveCaddiePage() {
   const [muniScreenGreen, setMuniScreenGreen] = useState<{ shot: string; green: SimGreenYards } | null>(null)
   // Watching only (Brian, 12 Dec): how late the lie read lands, and the wind Muni shows next to the middle we use.
   const [muniReadStat, setMuniReadStat] = useState<{ shot: string; lieAfterMs: number | null; attempt: number; tookMs: Record<string, number> | null; windSeenMph: number | null } | null>(null)
-  const muniPickRef = useRef<{ key: string; detail: Record<string, unknown> } | null>(null)
+  const muniPickRef = useRef<{ key: string; roundId: number | null; tee: boolean; detail: Record<string, unknown> } | null>(null)
   // Beside Muni the round's settings are Muni's own (green speed, firmness, altitude). Muni has no grass
   // type; Bermuda stands in. Beside GSPro: its log, or what was picked at Start a Round.
   const muniStimp = muniNow?.conditions?.stimp ?? null
@@ -749,6 +749,8 @@ export default function LiveCaddiePage() {
       })
       .catch((error) => {
         if (!active) return
+        // Beside Muni, GSPro's files aren't the feed: a failure here isn't a shot-feed error (12 Dec: red E2 all round).
+        if (simRef.current === 'muni') return
         setLiveError(error instanceof Error ? error.message : String(error))
       })
     return () => {
@@ -798,6 +800,8 @@ export default function LiveCaddiePage() {
         }
       },
       onLive: (payload) => {
+        // A good read ends an earlier feed error (it used to stay up for the whole round).
+        setLiveError(null)
         const conditions = muniConditions(payload)
         const rawLie = payload.status === 'live' ? muniRawLieForNextShot(payload) : null
         const seen = JSON.stringify([conditions, rawLie])
@@ -1755,6 +1759,7 @@ export default function LiveCaddiePage() {
   muniPickRef.current = sim === 'muni' && liveMatchesHole && liveSnapshot?.nextShotNumber != null
     ? {
         key: `${holeNumber}|${liveSnapshot.nextShotNumber}|${Math.round(ball[0])}|${Math.round(ball[1])}`,
+        roundId: liveSnapshot.roundId ?? null, tee: muniSurface === 'tee',
         detail: {
           shot: liveSnapshot.nextShotNumber, toPinYds: muniToPinYds, savedLie: muniNow?.rawLie ?? null,
           lieKeeps: muniLie, lieBoxMiss: muniLieMiss, slopeFromMap: muniMapLie != null, greenYards: simGreenYards,
@@ -2052,6 +2057,7 @@ export default function LiveCaddiePage() {
         noteMuniPick(muni.key, {
           courseKey: courseId, holeNumber: hole.holeNumber, topClub: best?.club ?? null,
           metadata: { ...pickInputs, options, muni: muni.detail },
+          from: { roundId: muni.roundId, toPinYds: typeof muni.detail.toPinYds === 'number' ? muni.detail.toPinYds : null, tee: muni.tee },
         }, JSON.stringify([best?.club ?? null, lieUpDownDeg, lieLeftRightDeg, lieSource ?? null, surfaceOverride ?? null]))
       }
       setEvaluationPending(false)
@@ -3328,13 +3334,13 @@ export default function LiveCaddiePage() {
           <div className="live-caddie-alert live-lie-confirmation" data-lie-source={confirmedCurrentLie ? 'manual-gspro-hud' : 'unverified'}>
             {KNOWN_LIES.has(normalizedCurrentSurface) || confirmedCurrentLie ? (
               <span>Current lie: <strong>{surface === 'deep-rough' ? 'Deep Rough' : surface}</strong>
-                {confirmedCurrentLie ? ' — set by you for this shot.' : ' — from GSPro.'}
+                {confirmedCurrentLie ? ' — set by you for this shot.' : sim === 'muni' ? ' — from Muni Golf.' : ' — from GSPro.'}
                 {currentRawEndingSurface != null ? ` GSPro code ${currentRawEndingSurface}.` : ''}
               </span>
             ) : (
               <span>Looper doesn't recognise this lie yet
                 {currentRawEndingSurface != null ? ` (GSPro code ${currentRawEndingSurface})` : ''}.
-                {' '}Which lie does GSPro show?
+                {' '}Which lie does {sim === 'muni' ? 'Muni Golf' : 'GSPro'} show?
               </span>
             )}
             <span className="live-lie-confirmation-actions">
@@ -3375,7 +3381,7 @@ export default function LiveCaddiePage() {
         ) : null}
         {liveError ? (
           <div className="live-caddie-alert bad" data-error-code="E2">
-            {ERROR_TEXT.E2} <span className="live-error-code">E2</span>
+            {sim === 'muni' ? "Looper isn't getting Muni Golf's shots. Check the Looper Companion is running." : ERROR_TEXT.E2} <span className="live-error-code">E2</span>
             {devDiagnostics ? <small> {liveError}</small> : null}
           </div>
         ) : null}
