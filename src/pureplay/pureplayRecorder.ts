@@ -12,6 +12,7 @@
  *  - when Pureplay isn't running the tab tries again quietly every 20 seconds.
  * Looper never sends Pureplay a command.
  */
+import { readLooperCompanionPureplay, type LooperCompanionPureplay } from '../adapters/looperCompanion'
 import {
   getAllowedUserRecord,
   getCurrentLooperUser,
@@ -43,6 +44,8 @@ export const PUREPLAY_STATUS_EVENT = 'looper-pureplay-status'
 const SETTINGS_KEY = 'looper-pureplay-settings-v1'
 const ROUNDS_KEY = 'looper-pureplay-rounds-v1'
 const RETRY_MS = 20_000
+const COMPANION_POLL_MS = 5_000
+const COMPANION_STATES = new Set(['looking', 'pairing', 'waiting-approval', 'listening', 'refused', 'unsupported'])
 const SAVE_DELAY_MS = 1_500
 const SHOTS_PER_BATCH = 200
 /** A round kept in this browser is dropped this long after its last shot, saved or not. */
@@ -59,6 +62,8 @@ export type PureplaySettings = {
 
 export type PureplayRecorderStatus = {
   state: 'off' | 'looking' | PureplayLinkStatus | 'unsupported'
+  /** Who is listening to Pureplay: the Looper Companion (any time it runs) or this tab (only while open). */
+  via?: 'companion' | 'tab'
   /** Several players are seated on this PC and none is picked: their names. */
   choosePlayer: string[] | null
   lastSavedAt: string | null
@@ -66,7 +71,12 @@ export type PureplayRecorderStatus = {
   saveError: string | null
 }
 
-type Stored = { state: PureplayState; saved: Record<string, { shotIds: string[]; signature: string }> }
+type Stored = {
+  state: PureplayState
+  saved: Record<string, { shotIds: string[]; signature: string }>
+  /** How far this browser has read the companion's events (13 Dec: the companion listens, the tab saves). */
+  companion?: { storeId: string; seq: number }
+}
 
 const userKey = (base: string, userId: string) => `${base}:${userId}`
 
@@ -105,7 +115,7 @@ export const prunePureplayRounds = (stored: Stored, nowMs: number): Stored => {
     matches[match.matchId] = match
   })
   const saved = Object.fromEntries(Object.entries(stored.saved).filter(([matchId]) => matches[matchId]))
-  return { state: { ...stored.state, matches }, saved }
+  return { state: { ...stored.state, matches }, saved, companion: stored.companion }
 }
 
 type Running = { userId: string; stop: () => void; resave: () => void }
@@ -218,11 +228,60 @@ const run = (userId: string): Running => {
 
   const retryLater = () => {
     if (stopped || retryTimer != null) return
-    retryTimer = window.setTimeout(() => { retryTimer = null; connect() }, RETRY_MS)
+    retryTimer = window.setTimeout(() => { retryTimer = null; start() }, RETRY_MS)
+  }
+
+  // The companion listens when it can (13 Dec): it runs whenever the player plays, so a round is kept
+  // with no Looper tab open. This tab then only reads what the companion kept and saves it. With no
+  // companion, or one that can't listen, this tab listens itself as before.
+  let companionTimer: number | null = null
+  const readCompanion = async (): Promise<boolean> => {
+    let data: LooperCompanionPureplay
+    try {
+      data = await readLooperCompanionPureplay(stored.companion?.seq ?? 0, true)
+      // A new events file on the PC (or another PC): read it from the top.
+      if (data.storeId && stored.companion && stored.companion.storeId !== data.storeId) {
+        stored = { ...stored, companion: { storeId: data.storeId, seq: 0 } }
+        data = await readLooperCompanionPureplay(0, true)
+      }
+    } catch {
+      return false
+    }
+    if (stopped) return true
+    if (!data.enabled || !data.storeId || !COMPANION_STATES.has(data.status)) return false
+    let state = stored.state
+    let seq = stored.companion?.seq ?? 0
+    for (const entry of data.events) {
+      state = reducePureplay(state, entry.frame, entry.at)
+      seq = Math.max(seq, entry.n)
+    }
+    const changed = state !== stored.state
+    if (changed || seq !== stored.companion?.seq || stored.companion?.storeId !== data.storeId) {
+      stored = { ...stored, state, companion: { storeId: data.storeId, seq } }
+      persist()
+    }
+    if (changed) scheduleSave()
+    setStatus({ state: data.status as PureplayRecorderStatus['state'], via: 'companion' })
+    return true
+  }
+  const followCompanion = () => {
+    if (stopped) return
+    companionTimer = window.setTimeout(() => {
+      companionTimer = null
+      void readCompanion().then((ok) => { if (ok) followCompanion(); else connect() })
+    }, COMPANION_POLL_MS)
+  }
+  const start = () => {
+    void readCompanion().then((ok) => {
+      if (stopped) return
+      if (ok) followCompanion()
+      else connect()
+    })
   }
 
   const connect = () => {
     if (stopped) return
+    setStatus({ via: 'tab' })
     const session = createPureplaySession({ token: readPureplaySettings(userId).token, version: SITE_BUILD })
     let ws: WebSocket
     try {
@@ -283,10 +342,10 @@ const run = (userId: string): Running => {
     void locks.request(`looper-pureplay:${userId}`, () => new Promise<void>((resolve) => {
       release = resolve
       if (stopped) { resolve(); return }
-      connect()
+      start()
     })).catch(() => undefined)
   } else {
-    connect()
+    start()
   }
   // Anything left unsaved from an earlier visit.
   scheduleSave()
@@ -297,6 +356,7 @@ const run = (userId: string): Running => {
     stop: () => {
       stopped = true
       if (retryTimer != null) window.clearTimeout(retryTimer)
+      if (companionTimer != null) window.clearTimeout(companionTimer)
       if (saveTimer != null) window.clearTimeout(saveTimer)
       socket?.close()
       release?.()
@@ -346,6 +406,8 @@ export const setPureplayRecording = async (enabled: boolean): Promise<void> => {
   writePureplaySettings(user.id, enabled
     ? { ...before, enabled: true, consentAt: before.consentAt ?? new Date().toISOString() }
     : { ...before, enabled: false, consentAt: null, token: null })
+  // The companion stops listening and forgets its pairing too (no companion: nothing to tell).
+  if (!enabled) await readLooperCompanionPureplay(0, false).catch(() => undefined)
   await refreshPureplayRecorder()
 }
 
@@ -363,7 +425,9 @@ export const pureplayStatusLine = (status: PureplayRecorderStatus): string => {
   switch (status.state) {
     case 'pairing': return 'Connecting to Pureplay…'
     case 'waiting-approval': return 'Pureplay is asking you to approve The Looper. Say yes on the Pureplay screen.'
-    case 'listening': return 'Connected. Your shots are saved as you play.'
+    case 'listening': return status.via === 'companion'
+      ? 'Connected through the Looper Companion. Rounds are kept even with The Looper closed, and saved here the next time you open it.'
+      : 'Connected. Your shots are saved as you play.'
     case 'refused': return "Pureplay didn't let The Looper connect. In Pureplay, check that Settings > Accessories > This PC is on, then approve The Looper when it asks."
     case 'unsupported': return "This Pureplay is newer than The Looper can read yet. Rounds can't be saved until The Looper is updated."
     case 'token-refused':

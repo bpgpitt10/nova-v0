@@ -60,7 +60,9 @@ export default function PureplayRoundsCard() {
             ) : null}
             {status.saveError ? <p className="pureplay-card__note">The latest shots aren't saved yet. They're kept on this PC and The Looper will try again.</p> : null}
             <p className="pureplay-card__note">
-              Keep a Looper tab open on your sim PC while you play: Pureplay only sends shots while The Looper is listening, and a round it missed can't be fetched later.
+              {status.via === 'companion'
+                ? 'The Looper Companion listens while you play, so no Looper tab has to be open. Open The Looper afterward to save the round to your account.'
+                : "Keep a Looper tab open on your sim PC while you play: Pureplay only sends shots while The Looper is listening, and a round it missed can't be fetched later."}
             </p>
           </>
         ) : (

@@ -80,7 +80,7 @@ const LOCAL_BASE = 'http://127.0.0.1:8787/companion/v1'
 export const LOOPER_COMPANION_STATUS_URL = `${LOCAL_BASE}/status`
 
 const getCompanionReadOnly = async <T>(
-  path: 'status' | 'capture-check' | 'observations' | `observations?${string}` | 'course-library' | 'round-pars' | 'muni-rounds' | 'muni-live' | 'muni-screen' | 'muni-screen?wind=1' | `course-layouts?${string}` | `aim-preview?${string}`,
+  path: 'status' | 'capture-check' | 'observations' | `observations?${string}` | 'course-library' | 'round-pars' | 'muni-rounds' | `pureplay?${string}` | 'muni-live' | 'muni-screen' | 'muni-screen?wind=1' | `course-layouts?${string}` | `aim-preview?${string}`,
   timeoutMs: number,
 ): Promise<T> => {
   if (!Number.isFinite(timeoutMs) || timeoutMs < 200) {
@@ -327,6 +327,30 @@ export const readLooperCompanionMuniRounds = async (timeoutMs = 8000) => {
     'muni-rounds', timeoutMs)
   if (data.schemaVersion !== 'looper-companion-muni-rounds-v1') {
     throw new Error('This Looper Companion does not read Muni Golf rounds (experimental build needed).')
+  }
+  return data
+}
+
+export type LooperCompanionPureplay = {
+  schemaVersion?: string
+  /** off, looking, pairing, waiting-approval, listening, refused, unsupported, unavailable, error */
+  status: string
+  enabled: boolean
+  /** Changes when the companion's events file is new: start reading from the top again. */
+  storeId: string | null
+  lastSeq: number
+  events: { n: number; at: string; frame: unknown }[]
+}
+
+/**
+ * EXPERIMENTAL (13 Dec): Pureplay rounds the companion listened to (helpers/pureplay_listener.py).
+ * `listen` passes the player's choice from the Rounds page on to the companion; null leaves it alone.
+ */
+export const readLooperCompanionPureplay = async (after: number, listen: boolean | null, timeoutMs = 6000) => {
+  const data = await getCompanionReadOnly<LooperCompanionPureplay>(
+    `pureplay?after=${Math.max(0, Math.floor(after))}${listen == null ? '' : `&listen=${listen ? 1 : 0}`}`, timeoutMs)
+  if (data.schemaVersion !== 'looper-companion-pureplay-v1') {
+    throw new Error('This Looper Companion does not listen to Pureplay (experimental build needed).')
   }
   return data
 }

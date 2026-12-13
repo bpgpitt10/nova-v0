@@ -35,6 +35,7 @@ import gspro_native_wind_ocr as native_wind  # HWND-only wind OCR; no desktop sc
 import gspro_file_bridge as file_bridge  # read-only GSPro files + round recorder
 import looper_voice as voice  # EXPERIMENTAL: local voice commands; reports only, no input
 import gspro_hotkeys as hotkeys  # EXPERIMENTAL: one named GSPro shortcut per request
+import pureplay_listener  # EXPERIMENTAL: Pureplay rounds, listened to here (13 Dec)
 import muni_files  # EXPERIMENTAL: Muni Golf's local round store, read from a copy (no locks, no writes)
 
 base = lie_footer.base
@@ -76,6 +77,11 @@ COMPANION_READ_PATHS = (*COMPANION_READ_PATHS, COMPANION_VOICE_PATH)
 # EXPERIMENTAL (28 Nov): Muni Golf rounds for Looper's Rounds pages, read-only.
 COMPANION_MUNI_ROUNDS_PATH = "/companion/v1/muni-rounds"
 COMPANION_READ_PATHS = (*COMPANION_READ_PATHS, COMPANION_MUNI_ROUNDS_PATH)
+# EXPERIMENTAL (13 Dec): Pureplay rounds, listened to here so no Looper tab has to be open
+# (helpers/pureplay_listener.py). The tab passes the player's choice (listen=1 or 0) and reads the events.
+COMPANION_PUREPLAY_PATH = "/companion/v1/pureplay"
+COMPANION_READ_PATHS = (*COMPANION_READ_PATHS, COMPANION_PUREPLAY_PATH)
+PUREPLAY_LISTENER = None
 # EXPERIMENTAL (29 Nov): the Muni round in progress (ball, pins, aim, settings) and whether Muni is running.
 COMPANION_MUNI_LIVE_PATH = "/companion/v1/muni-live"
 COMPANION_MUNI_SCREEN_PATH = "/companion/v1/muni-screen"  # EXPERIMENTAL: the slope under the ball and the wind, from Muni's screen
@@ -397,6 +403,7 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
                     # GSPro 4's Player.log: settings, altitude and lie penalty per shot.
                     "playerLog": True,
                     "roundRecorder": ROUND_RECORDER is not None,
+                    "pureplay": PUREPLAY_LISTENER is not None,
                     "roundPars": ROUND_RECORDER is not None,
                     "nativeCapture": False,
                     # Auto Aim as a background feature stays off; the only input
@@ -495,6 +502,27 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
                 payload = {"status": "error", "detail": type(error).__name__}
             self._send_companion(200, {"service": "looper-companion", "version": COMPANION_VERSION,
                                        "schemaVersion": "looper-companion-muni-screen-v1", **payload})
+            return
+        if urlsplit(self.path).path == COMPANION_PUREPLAY_PATH:
+            if not self._companion_authorized():
+                self._send_companion(403, {"error": "origin_or_host_forbidden"})
+                return
+            query = parse_qs(urlsplit(self.path).query)
+            listener = PUREPLAY_LISTENER
+            if listener is None:
+                payload = {"status": "unavailable", "enabled": False, "events": [], "lastSeq": 0, "storeId": None}
+            else:
+                try:
+                    choice = (query.get("listen") or [None])[0]
+                    if choice in ("0", "1"):
+                        listener.set_enabled(choice == "1")
+                    after = int((query.get("after") or ["0"])[0])
+                    payload = listener.read(max(0, after))
+                except Exception as error:  # a Pureplay read must never take the companion down
+                    payload = {"status": "error", "detail": type(error).__name__, "enabled": False,
+                               "events": [], "lastSeq": 0, "storeId": None}
+            self._send_companion(200, {"service": "looper-companion", "version": COMPANION_VERSION,
+                                       "schemaVersion": pureplay_listener.SCHEMA_VERSION, **payload})
             return
         if urlsplit(self.path).path == COMPANION_MUNI_ROUNDS_PATH:
             if not self._companion_authorized():
@@ -663,12 +691,28 @@ def start_round_recorder() -> "threading.Event":
     return stop
 
 
+def start_pureplay_listener() -> "threading.Event":
+    """Listen to Pureplay from Windows start, once the player has said yes on Looper's Rounds page."""
+    global PUREPLAY_LISTENER
+    stop = threading.Event()
+    try:
+        PUREPLAY_LISTENER = pureplay_listener.PureplayListener(
+            pureplay_listener.default_store_dir(), f"companion-{COMPANION_RELEASE}")
+    except Exception:
+        PUREPLAY_LISTENER = None  # never stop the companion over Pureplay
+        return stop
+    threading.Thread(target=PUREPLAY_LISTENER.run_forever, args=(stop,),
+                     name="looper-pureplay-listener", daemon=True).start()
+    return stop
+
+
 if __name__ == "__main__":
     import sys
 
     if voice.run_selftest_cli(sys.argv):
         sys.exit(0)
     start_round_recorder()
+    start_pureplay_listener()
     # Force loopback even if OPEN_GOLF_COACH_HOST is overridden.
     server = base.ThreadingHTTPServer(("127.0.0.1", base.PORT), LooperCompanionHandler)
     server.serve_forever()

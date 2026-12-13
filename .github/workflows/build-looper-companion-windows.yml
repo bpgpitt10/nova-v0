@@ -69,6 +69,8 @@ on:
       - "helpers/muni_files.py"
       - "helpers/muni_screen.py"
       - "tests/test_muni_companion.py"
+      - "helpers/pureplay_listener.py"
+      - "tests/test_pureplay_listener.py"
       - ".github/workflows/build-looper-companion-windows.yml"
 
 permissions:
