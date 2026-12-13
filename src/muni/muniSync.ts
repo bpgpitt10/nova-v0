@@ -21,6 +21,33 @@ let running: Promise<number> | null = null
 
 type ExistingRound = { gspro_round_id: number; count_state: string | null; shot_count: number | null }
 
+// Does Muni save its practice range to the same store (Brian, 12 Dec: the Practice Range should take
+// Muni's shots)? Practice rounds are skipped as rounds; this only counts what Muni kept for them, so
+// range capture can be built on what is really there. Counts and field names only.
+let practiceNoted: string | null = null
+const notePracticeRounds = (payload: MuniPayload) => {
+  const practice = (payload.rounds ?? []).filter((round) => round.is_practice === 1)
+  const ids = new Set(practice.map((round) => round.id))
+  const shots = (payload.shots ?? []).filter((shot) => ids.has(shot.round_id))
+  const mark = `${practice.length}|${shots.length}`
+  if (practice.length === 0 || mark === practiceNoted) return
+  practiceNoted = mark
+  const last = shots[shots.length - 1] as Record<string, unknown> | undefined
+  void import('../cloud/cloudPersistence')
+    .then((cloud) => cloud.writeDiagnosticEventToCloud({
+      component: 'muni-practice-probe',
+      modelVersion: 'muni-practice-probe-v1',
+      result: shots.length > 0 ? 'shots-kept' : 'no-shots',
+      reason: mark,
+      metadata: {
+        practiceRounds: practice.length, shots: shots.length,
+        shotFieldsFilled: last ? Object.keys(last).filter((key) => last[key] != null) : [],
+        roundFields: Object.keys(practice[practice.length - 1] ?? {}),
+      },
+    }))
+    .catch(() => undefined)
+}
+
 const sync = async (): Promise<number> => {
   if (!isSupabaseConfigured()) return 0
   const user = await getCurrentLooperUser()
@@ -32,6 +59,7 @@ const sync = async (): Promise<number> => {
   } catch {
     return 0 // No companion, or one without the Muni reader: nothing to do.
   }
+  notePracticeRounds(payload)
   const imports = muniRoundImports(payload)
   if (imports.length === 0) return 0
 
