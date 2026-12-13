@@ -25,7 +25,13 @@ try {
   assert.equal(isFullCourseSwing(shot({}), undefined, 240), true)
   assert.equal(isFullCourseSwing(shot({ clubSource: 'inferred' }), undefined, 240), false, 'only a locked-in club')
   assert.equal(isFullCourseSwing(shot({ roundId: -1 }), undefined, 240), false, 'not the range')
-  assert.equal(isFullCourseSwing(shot({ sim: 'muni' }), undefined, 240), false, 'GSPro only for now: Muni shots are saved, not counted')
+  // 13 Dec: Muni swings count toward the Muni bag (callers keep the sims apart, lib/bagSim), with a club
+  // armed in Looper, at Muni's own calm, flat carry. Pureplay's never count.
+  assert.equal(isFullCourseSwing(shot({ sim: 'muni' }), undefined, 240), true, 'an armed Muni swing counts')
+  assert.equal(isFullCourseSwing(shot({ sim: 'muni', clubSource: 'inferred' }), undefined, 240), false, "Muni's own club is a guess")
+  assert.equal(isFullCourseSwing(shot({ sim: 'pureplay' }), undefined, 240), false, 'Pureplay never')
+  assert.equal(courseClubNumbers([shot({ sim: 'muni', simFlatCarryYds: 251.3 })], () => 240).get('Driver').carryYds, 251, "Muni's flat carry, not Looper's flight model")
+  assert.equal(courseClubNumbers([shot({ sim: 'muni', simFlatCarryYds: null })], () => 240).get('Driver'), undefined, 'no Muni flat carry: not counted')
   assert.equal(isFullCourseSwing(shot({ club: 'Putter', recommendedClub: 'Putter' }), undefined, 10), false)
   // From rough, or with speed taken off by the lie: no.
   assert.equal(isFullCourseSwing(shot({ holeShot: 2, startSurface: 1 }), shot({ distanceToPinYds: 260 }), 240), false, 'rough')

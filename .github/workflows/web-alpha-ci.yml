@@ -171,6 +171,8 @@ jobs:
         run: node tools/test-whats-new.mjs
       - name: Course shots count toward club numbers
         run: node tools/test-course-club-numbers.mjs
+      - name: One bag per sim
+        run: node tools/test-bag-sim.mjs
       - name: Course full swings count in the bag like range swings
         run: node tools/test-course-sessions.mjs
       - name: Player.log kept for the admin account

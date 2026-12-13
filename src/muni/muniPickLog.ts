@@ -13,26 +13,39 @@ export type MuniPick = Readonly<{
 // penalty stroke in its shot number, the saved shots don't.
 type KeptPick = { hole: number; toPinYds: number | null; tee: boolean; club: string }
 const KEPT_KEY = 'looper.muniPicks.v1'
+// The club the player armed in Looper for a Muni shot (13 Dec): Muni's own club isn't trusted (players
+// rarely change it in Muni), so, as beside GSPro, only an armed club lets a Muni swing build the bag.
+const ARMED_KEY = 'looper.muniArms.v1'
 const KEPT_ROUNDS = 6
-const readKept = (): Record<string, KeptPick[]> => {
+const readKept = (key = KEPT_KEY): Record<string, KeptPick[]> => {
   try {
-    return JSON.parse(window.localStorage.getItem(KEPT_KEY) ?? '{}') as Record<string, KeptPick[]>
+    return JSON.parse(window.localStorage.getItem(key) ?? '{}') as Record<string, KeptPick[]>
   } catch {
     return {}
   }
 }
-const keepPick = (roundId: number, pick: KeptPick) => {
+const keepPick = (roundId: number, pick: KeptPick, key = KEPT_KEY) => {
   try {
-    const all = readKept()
+    const all = readKept(key)
     const same = (kept: KeptPick) => kept.hole === pick.hole && (pick.tee ? kept.tee : !kept.tee && kept.toPinYds != null && pick.toPinYds != null && Math.abs(kept.toPinYds - pick.toPinYds) < 1.5)
     const round = [...(all[String(roundId)] ?? []).filter((kept) => !same(kept)), pick]
     delete all[String(roundId)]
     const rounds = Object.entries(all).slice(-(KEPT_ROUNDS - 1))
-    window.localStorage.setItem(KEPT_KEY, JSON.stringify(Object.fromEntries([...rounds, [String(roundId), round]])))
+    window.localStorage.setItem(key, JSON.stringify(Object.fromEntries([...rounds, [String(roundId), round]])))
   } catch {
     // Storage full or off: the shot is saved without its pick.
   }
 }
+
+/** The club armed in Looper for the Muni shot about to be hit, kept until the round is synced. */
+export const noteMuniArm = (from: { roundId: number | null; holeNumber: number; toPinYds: number | null; tee: boolean }, club: string) => {
+  if (typeof window === 'undefined' || from.roundId == null) return
+  keepPick(from.roundId, { hole: from.holeNumber, toPinYds: from.toPinYds, tee: from.tee, club }, ARMED_KEY)
+}
+
+/** The club armed in Looper for each of a round's shots (null where none was), in the shots' order. */
+export const muniArmsForShots = (roundId: number, shots: readonly MuniShotStart[], kept: Record<string, KeptPick[]> | null = null): (string | null)[] =>
+  muniPicksForShots(roundId, shots, kept ?? (typeof window === 'undefined' ? {} : readKept(ARMED_KEY)))
 
 export type MuniShotStart = Readonly<{ hole_number: number; hole_shot: number; starting_surface_raw: number | null; distance_to_pin_yards: number | null }>
 

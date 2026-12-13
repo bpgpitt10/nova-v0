@@ -46,6 +46,8 @@ export type CourseClubNumber = CourseCarry & Readonly<{ club: string; tee?: Cour
 export const splitsByTee = (club: string) => /^\d+(W|H)$/.test(club)
 
 const flatCarryYds = (record: RoundShotRecord): number | null => {
+  // Muni: its own calm, flat carry (13 Dec), so a Muni bag is Muni's flight, not Looper's GSPro model.
+  if (record.sim === 'muni') return record.simFlatCarryYds != null && record.simFlatCarryYds > 0 ? record.simFlatCarryYds : null
   const speed = record.rawBallSpeedMph ?? record.ballSpeedMph
   if (speed == null || record.launchDeg == null || record.spinRpm == null) return null
   if (!(speed > 30) || !(record.launchDeg > 0) || !(record.spinRpm > 0)) return null
@@ -75,8 +77,9 @@ export const isFullCourseSwing = (
   record: RoundShotRecord, previous: RoundShotRecord | undefined, stockCarryYds: number | null,
 ): boolean => {
   if (record.clubSource !== 'armed' || !record.club || record.club === 'Putter') return false
-  // GSPro only: Muni and Pureplay shots are saved and tagged, not counted (see loadCountedCourseRecords).
-  if (record.sim === 'muni' || record.sim === 'pureplay') return false
+  // Pureplay's shots never count (its terms, 3.2). Muni's count toward the Muni bag (Brian, 13 Dec);
+  // which sim's swings reach a bag is decided by the caller (lib/bagSim).
+  if (record.sim === 'pureplay') return false
   if (record.gsproClubIndex === GSPRO_PUTTER_CLUB_INDEX || record.roundId < 0) return false
   if (!cleanLie(record)) return false
   if (record.holeShot === 1 && TEE_WOODS.has(record.club)) return true

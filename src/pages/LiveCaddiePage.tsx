@@ -1,3 +1,4 @@
+import { recordsForSim, sessionsForSim, type BagSim } from '../lib/bagSim'
 import { noteLiveAutoAim, noteLivePickInputs, noteLivePickTiming, noteLivePuttRise, noteLiveShotWind, setLineageSim } from '../liveCaddie/shotLineageStore'
 import { nextWindMemory, type WindMemory } from '../liveCaddie/windAnchor'
 import { GIVE_UP_AFTER_MS, afterWindRead, windReadFailed, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait } from '../liveCaddie/windWait'
@@ -168,7 +169,7 @@ import './LiveCaddiePage.css'
 import { showLeftOverMuniRound, connectToMuniCourseState, muniRawLieForNextShot, type MuniCourseState } from '../muni/muniLiveState'
 import { muniConditions, muniLieFactors, type MuniConditions } from '../muni/muniConditions'
 import { muniGreenYards, muniLieObservation, muniScreenMissWords, muniScreenShowsLie, muniWindNow, type MuniScreenRead, type SimGreenYards } from '../muni/muniScreen'
-import { noteMuniPick } from '../muni/muniPickLog'
+import { noteMuniArm, noteMuniPick } from '../muni/muniPickLog'
 import { mapLieSlope } from '../liveCaddie/mapLieSlope'
 import { SIM_LABEL, loadSimChoice, resolveSim, saveSimChoice, type SimChoice } from '../muni/simChoice'
 import { outcomeTiles } from '../liveCaddie/outcomeShares'
@@ -580,10 +581,12 @@ export default function LiveCaddiePage() {
     return () => { active = false }
   }, [])
   // What Looper plans with: range sessions plus course full swings, counted the same way (Brian, 9 Dec).
-  const planningSessions = useMemo(
-    () => withCourseSessions(sessions, courseRecords, stockCarryLookup(sessions, quickBagPrior), quickBagPrior?.input.rescale?.kept ?? []),
-    [sessions, courseRecords, quickBagPrior],
-  )
+  // The bag of the sim Live Caddie is beside (lib/bagSim, 13 Dec): Muni picks from the Muni bag.
+  const bagSim: BagSim = sim === 'muni' ? 'muni' : 'gspro'
+  const planningSessions = useMemo(() => {
+    const simSessions = sessionsForSim(sessions, bagSim)
+    return withCourseSessions(simSessions, recordsForSim(courseRecords, bagSim), stockCarryLookup(simSessions, quickBagPrior), quickBagPrior?.input.rescale?.kept ?? [])
+  }, [sessions, courseRecords, quickBagPrior, bagSim])
   const [whatsNewOpen, setWhatsNewOpen] = useState(() => previewParam('whatsnew') === '1' || shouldShowWhatsNew(loadLiveGsproRoundArchive().rounds.length > 0))
   const closeWhatsNew = useCallback(() => {
     markWhatsNewSeen()
@@ -2408,12 +2411,20 @@ export default function LiveCaddiePage() {
   }
   latestAimOffsetRef.current = (inspectedCandidate ?? viewedBestCandidate)?.aimOffsetYds ?? null
   const armedHere = armPhase === 'armed' && eligibleArmedClub != null && eligibleArmedClub === displayedClub
+  // Beside Muni, the armed club is kept for the shot it was armed for and saved with it at sync
+  // (muniPickLog): that is what lets Muni course swings build the Muni bag (13 Dec).
+  const muniArmKey = sim === 'muni' && armPhase === 'armed' && eligibleArmedClub ? `${muniPickRef.current?.key ?? ''}|${eligibleArmedClub}` : null
+  useEffect(() => {
+    const muni = muniPickRef.current
+    if (!muniArmKey || !muni || !eligibleArmedClub) return
+    noteMuniArm({ roundId: muni.roundId, holeNumber, toPinYds: typeof muni.detail.toPinYds === 'number' ? muni.detail.toPinYds : null, tee: muni.tee }, eligibleArmedClub)
+  }, [muniArmKey, eligibleArmedClub, holeNumber])
   // "Use real course shots", step 1: with a club locked in, how many of the player's full swings
   // on the course already count toward its number. Shown, never used for the pick.
   const courseShotsLine = useMemo(() => {
     if (!armedHere || !displayedClub || isShotStrategy) return null
     const stock = new Map(evaluations.map((evaluation) => [evaluation.club as string, evaluation.stockCarryYds]))
-    const club = courseClubNumbers(courseRecords, (name) => stock.get(name) ?? null).get(displayedClub)
+    const club = courseClubNumbers(recordsForSim(courseRecords, bagSim), (name) => stock.get(name) ?? null).get(displayedClub)
     // A wood or hybrid keeps two numbers; this shot counts toward the one for where the ball is.
     const split = splitsByTee(displayedClub)
     const number = split && isTeeSurface ? club?.tee : club
@@ -2421,7 +2432,7 @@ export default function LiveCaddiePage() {
     const shots = number?.shots ?? 0
     if (shots >= COURSE_SHOTS_TO_ASK && number?.carryYds != null) return `Your ${displayedClub}${where} on the course: ${number.carryYds}, from ${shots} full swings.`
     return `Full swings with a club locked in teach Looper your real ${displayedClub}${where}: ${shots} of ${COURSE_SHOTS_TO_ASK} so far.`
-  }, [armedHere, displayedClub, isShotStrategy, isTeeSurface, evaluations, courseRecords])
+  }, [armedHere, displayedClub, isShotStrategy, isTeeSurface, evaluations, courseRecords, bagSim])
   /** The armed line, when the club on screen is the armed one. */
   const armedOffsetHere = armedHere ? armedAimOffsetYds : null
   const shownAimOffset = (inspectedCandidate ?? viewedBestCandidate)?.aimOffsetYds ?? null

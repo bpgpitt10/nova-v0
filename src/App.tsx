@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { readLooperCompanionMuniRounds } from './adapters/looperCompanion'
 import { muniRangeShots } from './muni/muniRange'
+import { recordsForSim, sessionsForSim, useBagSim } from './lib/bagSim'
 import type { MuniPayload } from './muni/muniRounds'
 import {
   type NovaConnection,
@@ -1789,22 +1790,27 @@ function App({
       .catch(() => undefined)
     return () => { active = false }
   }, [])
+  // One bag per sim (lib/bagSim, 13 Dec): the Bag shows one sim's swings, range and course.
+  const bagSim = useBagSim(savedSessions, courseRecords)
+  const bagSimSessions = useMemo(() => sessionsForSim(savedSessions, bagSim.sim), [savedSessions, bagSim.sim])
   const courseSessions = useMemo(() => {
-    if (courseRecords.length === 0) return []
+    const records = recordsForSim(courseRecords, bagSim.sim)
+    if (records.length === 0) return []
     const course = courseSessionsFromRecords(
-      courseRecords, stockCarryLookup(savedSessions, quickBagPrior), quickBagPrior?.input.rescale?.kept ?? [],
+      records, stockCarryLookup(bagSimSessions, quickBagPrior), quickBagPrior?.input.rescale?.kept ?? [],
     )
     // The mishit classifier sorts course swings with the club's range swings.
-    if (course.length) installMishitPlanningState([...savedSessions, ...course])
+    if (course.length) installMishitPlanningState([...bagSimSessions, ...course])
     return course
-  }, [courseRecords, savedSessions, quickBagPrior])
+  }, [courseRecords, bagSimSessions, bagSim.sim, quickBagPrior])
   const profileSessions = useMemo(() => {
+    const range = sessionsForSim(analysisSessions, bagSim.sim)
     const course = courseSessions.filter((session) => isSessionEligibleForAnalysis(session, historicalModelNowMs))
-    if (course.length === 0) return analysisSessions
-    return [...analysisSessions, ...course].sort(
+    if (course.length === 0) return range
+    return [...range, ...course].sort(
       (left, right) => new Date(right.endedAt).getTime() - new Date(left.endedAt).getTime(),
     )
-  }, [analysisSessions, courseSessions, historicalModelNowMs])
+  }, [analysisSessions, courseSessions, historicalModelNowMs, bagSim.sim])
 
   const dashboardShots = useMemo(
     () => profileSessions.flatMap((savedSession) => savedSession.shots),
@@ -5813,7 +5819,7 @@ function App({
                 )}
 
                 {reviewView === 'dashboard' && yardageBook && (
-                  <BagYardageBook book={yardageBook} onOpenClub={openYardageBookClub} startingBag={quickBagPrior} />
+                  <BagYardageBook book={yardageBook} onOpenClub={openYardageBookClub} startingBag={quickBagPrior} bagSim={bagSim} />
                 )}
 
                 {reviewView === 'dashboard' && !yardageBook && (

@@ -868,3 +868,8 @@ html:has(.rounds-page) {
   accent-color: #f2c94c;
   margin: 0;
 }
+
+/* One bag per sim (13 Dec): shown when the player has swings in both. */
+.bagbook-sim-toggle { display: inline-flex; gap: 4px; padding: 3px; margin: 0 0 12px; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 999px; }
+.bagbook-sim-toggle button { padding: 6px 14px; border: 0; border-radius: 999px; background: transparent; color: inherit; opacity: 0.7; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.bagbook-sim-toggle button[aria-pressed='true'] { background: #d7b52d; color: #14180f; opacity: 1; cursor: default; }

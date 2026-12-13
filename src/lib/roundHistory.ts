@@ -55,6 +55,9 @@ export type RoundShotRecord = {
   modelBasis?: string | null
   /** The sim the shot was played in ('muni' or 'pureplay' when its raw numbers say so, else GSPro). */
   sim?: 'gspro' | 'muni' | 'pureplay'
+  /** Muni only: its own carry and left/right with no wind, slope or lie ("raw"), for the Muni bag. */
+  simFlatCarryYds?: number | null
+  simFlatOfflineYds?: number | null
   /** Pureplay only (it sends no positions): yards to the pin before the shot, and the penalty strokes it cost. */
   startDistanceYds?: number | null
   simPenaltyStrokes?: number | null
@@ -922,6 +925,8 @@ const launchFromRaw = (raw: Record<string, unknown> | null | undefined) => {
   const putt = raw?.putt && typeof raw.putt === 'object' ? raw.putt as Record<string, unknown> : null
   return {
     sim: raw?.sim === 'muni' ? 'muni' as const : raw?.sim === 'pureplay' ? 'pureplay' as const : 'gspro' as const,
+    simFlatCarryYds: num(raw?.rawCarryYards),
+    simFlatOfflineYds: num(raw?.rawOfflineYards),
     startDistanceYds: num(raw?.startDistanceToPinYards),
     simPenaltyStrokes: num(raw?.penaltyStrokes),
     ballSpeedMph: num(raw?.lmfSP) ?? num(raw?.ballSpeedRaw),
@@ -962,8 +967,10 @@ export type LiveCourseShotRow = {
 
 export const recordFromCloudRow = (row: LiveCourseShotRow): RoundShotRecord => {
   const raw = row.raw_metrics ?? {}
-  // 'sim': the club the player picked in the sim itself (Muni writes it on every shot).
-  const armed = (row.club_source === 'user' || row.club_source === 'sim') && row.actual_club != null
+  // 'sim': the club set in the sim itself (Muni writes one on every shot). Shown, but not trusted as
+  // the club hit (Brian, 13 Dec: players rarely change it in Muni), so it counts as a guess, not armed.
+  const armed = row.club_source === 'user' && row.actual_club != null
+  const simClub = row.club_source === 'sim' && row.actual_club != null
   return {
     roundId: row.gspro_round_id,
     courseKey: row.course_key,
@@ -982,7 +989,7 @@ export const recordFromCloudRow = (row: LiveCourseShotRow): RoundShotRecord => {
     start: point(raw.startingPositionMeters),
     end: point(raw.endingPositionMeters),
     club: armed ? row.actual_club : row.inferred_club ?? row.actual_club,
-    clubSource: armed ? 'armed' : row.inferred_club ? 'inferred' : null,
+    clubSource: armed ? 'armed' : row.inferred_club || simClub ? 'inferred' : null,
     clubConfidence: armed ? 1 : num(row.inference_confidence),
     recommendedClub: row.recommended_club,
     paperCostStrokes: num(row.paper_cost_strokes),
