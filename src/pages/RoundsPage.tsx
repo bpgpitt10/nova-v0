@@ -45,7 +45,7 @@ import { PuttingPage } from './PuttingPage'
 import { defaultRoundWindow, ROUND_WINDOWS, roundsInWindow, type RoundWindow } from '../lib/roundWindow'
 import { buildYourGame } from '../lib/yourGame'
 import { RoundWindowPills, SimFilterPills } from '../components/RoundWindowPills'
-import { playsBothSims, roundsForSim, SIM_FILTERS, type SimFilter } from '../lib/roundSim'
+import { playsBothSims, roundSim, roundsForSim, SIM_FILTERS, type SimFilter } from '../lib/roundSim'
 import { isMuniCourseKey } from '../muni/muniRounds'
 
 const FULL_ROUNDS_FOR_TRENDS = 5
@@ -663,6 +663,7 @@ function RoundsList({
                 ) : null}
                 <th scope="col">Course</th>
                 <th scope="col">Date</th>
+                <th scope="col">Sim</th>
                 <th scope="col">Holes</th>
                 <th className="is-num" colSpan={2} scope="colgroup">Score</th>
                 <th className="is-num" scope="col">Fairways</th>
@@ -703,6 +704,7 @@ function RoundsList({
                       </a>
                     </td>
                     <td>{formatDate(round.playedAt)}</td>
+                    <td className="rounds-muted">{roundSim(round) === 'muni' ? 'Muni Golf' : 'GSPro'}</td>
                     <td><span className="rounds-pill">{holesLabel(round)}</span></td>
                     <td className="is-num rounds-list-score">
                       {scored && round.completeHoles > 0 ? <strong>{round.strokes}</strong> : '–'}
