@@ -1,5 +1,3 @@
-import fs from 'node:fs'
-import path from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { createServer } from 'vite'
@@ -75,13 +73,8 @@ try {
 
   for (const { name, courseId } of courses) {
     const summaries = []
-    // Every hole of the course: 18, or 9 when the package says it's a nine-hole course (29 Nov).
-    const entry = getCourseCatalogEntry(courseId)
-    const packageFile = entry.staticPackageUrl ? path.join(process.cwd(), 'public', entry.staticPackageUrl) : null
-    const holeCount = packageFile && fs.existsSync(packageFile)
-      && JSON.parse(fs.readFileSync(packageFile, 'utf8')).holeCount === 9 ? 9 : 18
     const holeNumbers = requestedCourseId
-      ? Array.from({ length: holeCount }, (_, index) => index + 1)
+      ? Array.from({ length: 18 }, (_, index) => index + 1)
       : [1, 9, 18]
 
     let canonicalTeeSets = []

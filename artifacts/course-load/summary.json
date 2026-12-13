@@ -1,65 +1,55 @@
 {
-  "finishedAt": "2026-11-29T12:29:38Z",
-  "runId": "46262294178",
+  "finishedAt": "2026-10-31T02:13:25Z",
+  "runId": "41158682718",
   "courses": [
     {
-      "slug": "jefferson-district",
-      "ready": false,
-      "totalSeconds": 144.5,
+      "slug": "valhalla",
+      "ready": true,
+      "totalSeconds": 205.6,
       "stages": [
         {
           "stage": "find",
           "ok": true,
-          "seconds": 66.6
+          "seconds": 81.9
         },
         {
           "stage": "config",
           "ok": true,
           "seconds": 0.0,
-          "path": "config/course-geometry/jefferson-district-v1.json"
+          "path": "config/course-geometry/valhalla-v1.json"
         },
         {
           "stage": "import",
           "ok": true,
-          "seconds": 9.3
+          "seconds": 19.5
         },
         {
           "stage": "osm",
           "ok": true,
-          "seconds": 43.1
+          "seconds": 30.4
         },
         {
           "stage": "dem",
           "ok": true,
-          "seconds": 2.7
+          "seconds": 11.1
         },
         {
           "stage": "lidar",
           "ok": true,
-          "seconds": 18.4
+          "seconds": 39.5
         },
         {
           "stage": "trees",
           "ok": true,
-          "seconds": 1.3
+          "seconds": 8.1
         },
         {
           "stage": "enrich",
           "ok": true,
-          "seconds": 3.0
-        },
-        {
-          "stage": "validate",
-          "ok": false,
-          "seconds": 0.1,
-          "error": [
-            "OK   /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1.json (0.1 MB)",
-            "OK   /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1-lidar.json (0.6 MB)",
-            "FAIL /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-area-v1.json (0.6 MB)",
-            "   hard: area has 9 greens (min 18)"
-          ]
+          "seconds": 15.3
         }
       ]
     }
-  ]
+  ],
+  "setupSeconds": 25
 }

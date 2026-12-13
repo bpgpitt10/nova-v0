@@ -340,14 +340,12 @@ def main() -> int:
         raise SystemExit("Unsupported course build config schema")
 
     features, hole_routes = base.normalize_osm(payload)
-    # 18 holes, or a nine-hole course drawn 1-9 (29 Nov).
-    hole_count = 9 if sorted(hole_routes) == list(range(1, 10)) else 18
-    if sorted(hole_routes) != list(range(1, hole_count + 1)):
-        raise SystemExit(f"Expected OSM golf=hole routes 1-18 (or 1-9); got {sorted(hole_routes)}")
+    if sorted(hole_routes) != list(range(1, 19)):
+        raise SystemExit(f"Expected OSM golf=hole routes 1-18; got {sorted(hole_routes)}")
 
     holes: dict[str, Any] = {}
     diagnostics: list[dict[str, Any]] = []
-    for hole_number in range(1, hole_count + 1):
+    for hole_number in range(1, 19):
         model, diagnostic = model_for_hole(hole_number, config, features, hole_routes)
         holes[str(hole_number)] = model
         diagnostics.append(diagnostic)
@@ -383,8 +381,6 @@ def main() -> int:
         },
         "holes": holes,
     }
-    if hole_count == 9:
-        package["holeCount"] = 9
 
     manifest = {
         "schemaVersion": "looper-course-package-validation-v1",
@@ -403,7 +399,7 @@ def main() -> int:
         ),
         "readyHoleCount": len(ready_holes),
         "readyHoles": ready_holes,
-        "allHolesStaticGeometryReady": len(ready_holes) == hole_count,
+        "allHolesStaticGeometryReady": len(ready_holes) == 18,
         "registrationStatus": "approximate",
         "registrationNote": "Static geometry is selected-tee-local with true heading packaged; GSPro world alignment still requires runtime validation.",
         "holes": diagnostics,
@@ -418,12 +414,12 @@ def main() -> int:
         "course": config["courseName"],
         "compiler": manifest["compiler"],
         "ready_holes": ready_holes,
-        "all_ready": len(ready_holes) == hole_count,
+        "all_ready": len(ready_holes) == 18,
         "output": str(args.output),
         "manifest": str(args.manifest),
     }, indent=2, sort_keys=True))
 
-    if len(ready_holes) != hole_count:
+    if len(ready_holes) != 18:
         raise SystemExit(f"Static geometry failed runtime contract; ready holes: {ready_holes}")
     return 0
 

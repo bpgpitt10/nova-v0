@@ -442,7 +442,7 @@ export default function LooperLandingPage({
               onClick={() => navigateWithinApp('/round-setup')}
               type="button"
             >
-              <span className="looper-landing-mode-kicker">GSPro · Muni Golf</span>
+              <span className="looper-landing-mode-kicker">GSPro</span>
               <strong>Live Caddie</strong>
               <span className="looper-landing-mode-copy">
                 Start a round for live club, target, and risk guidance.
