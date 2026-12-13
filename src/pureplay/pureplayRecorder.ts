@@ -266,7 +266,9 @@ const run = (userId: string): Running => {
   const readCompanion = async (): Promise<boolean> => {
     let data: LooperCompanionPureplay
     try {
-      data = await readLooperCompanionPureplay(stored.companion?.seq ?? 0, null)
+      // This tab only runs where Pureplay is switched on (pureplayEnabled) and the player hasn't said no,
+      // so it tells the companion to listen; the companion stays off until a tab says so.
+      data = await readLooperCompanionPureplay(stored.companion?.seq ?? 0, true)
       // A new events file on the PC (or another PC): read it from the top.
       if (data.storeId && stored.companion && stored.companion.storeId !== data.storeId) {
         stored = { ...stored, companion: { storeId: data.storeId, seq: 0 } }

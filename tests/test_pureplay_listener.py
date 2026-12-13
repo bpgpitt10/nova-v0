@@ -90,13 +90,14 @@ class ListenerTest(unittest.TestCase):
         queue = list(clients)
         return P.PureplayListener(Path(folder), "v", connect=lambda: queue.pop(0), clock=lambda: "2026-12-13T12:00:00Z")
 
-    def test_on_until_the_player_says_no(self):
+    def test_off_until_a_tab_says_listen(self):
         with tempfile.TemporaryDirectory() as folder:
             listener = self.listener(folder, [])
-            self.assertTrue(listener.read(0)["enabled"])
+            self.assertFalse(listener.read(0)["enabled"])
+            listener.set_enabled(True)
+            self.assertTrue(self.listener(folder, []).settings["enabled"])   # kept across a restart
             listener.set_enabled(False)
-            self.assertEqual(listener.read(0)["status"], "off")
-            self.assertFalse(self.listener(folder, []).settings["enabled"])   # the no survives a restart
+            self.assertFalse(self.listener(folder, []).settings["enabled"])
 
     def test_a_round_is_kept_and_read_from_a_place(self):
         with tempfile.TemporaryDirectory() as folder:

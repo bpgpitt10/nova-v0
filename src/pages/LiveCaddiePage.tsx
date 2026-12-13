@@ -1,3 +1,4 @@
+import { MUNI_TEST_EMAIL, markMuniTestNoticeSeen, muniTestNoticeSeen } from '../muni/muniTestNotice'
 import { recordsForSim, sessionsForSim, type BagSim } from '../lib/bagSim'
 import { noteLiveAutoAim, noteLivePickInputs, noteLivePickTiming, noteLivePuttRise, noteLiveShotWind, setLineageSim } from '../liveCaddie/shotLineageStore'
 import { nextWindMemory, type WindMemory } from '../liveCaddie/windAnchor'
@@ -533,6 +534,8 @@ export default function LiveCaddiePage() {
   // Clicking a club only previews it; Arm commits (fills, then aims in GSPro).
   const [previewClub, setPreviewClub] = useState<string | null>(null)
   const [armPhase, setArmPhase] = useState<'idle' | 'filling' | 'aiming' | 'armed'>('idle')
+  const [muniNoticeOpen, setMuniNoticeOpen] = useState(() => !muniTestNoticeSeen())
+  const closeMuniNotice = useCallback(() => { markMuniTestNoticeSeen(); setMuniNoticeOpen(false) }, [])
   const [aimResult, setAimResult] = useState<AimInGsproResult | null>(null)
   const [armedAimKey, setArmedAimKey] = useState<string | null>(null)
   // The aim line that was armed (yards off the club's centre line), so the page can mark it.
@@ -3055,6 +3058,13 @@ export default function LiveCaddiePage() {
   return (
     <main className="live-caddie-page">
       <div className="live-caddie-backdrop" />
+      {/* Muni Golf is still being tested (13 Dec): once per browser, if Start a Round didn't show it. */}
+      {sim === 'muni' && muniNoticeOpen ? (
+        <LooperNoticeModal tone="beta" title="Muni Golf is still being tested" action="Got it" onClose={closeMuniNotice} onAction={closeMuniNotice}>
+          <p>Looper beside Muni Golf is new and still being tested. Picks, lies and rounds may have rough edges.</p>
+          <p>If something looks wrong, email us at <a href={`mailto:${MUNI_TEST_EMAIL}`}>{MUNI_TEST_EMAIL}</a>. A screenshot helps.</p>
+        </LooperNoticeModal>
+      ) : null}
       {labsInfoOpen ? (
         <LooperNoticeModal tone="beta" title="Chipping and Wedge Labs are in beta" onClose={closeLabsInfo}>
           <p>Inside about 40 yards, the labs pick your shot: which flight, where to land it and how far it runs.</p>
@@ -3140,7 +3150,7 @@ export default function LiveCaddiePage() {
                 </select>
               </label>
             ) : (
-              <span className="live-sim-tag" title="The sim Live Caddie is following: the one that's running.">{SIM_LABEL[sim]}</span>
+              <span className="live-sim-tag" title="The sim Live Caddie is following: the one that's running.">{SIM_LABEL[sim]}{sim === 'muni' ? ' · Experimental' : ''}</span>
             )}
           </div>
 

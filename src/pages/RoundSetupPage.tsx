@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import { LooperNoticeModal } from '../components/LooperNoticeModal'
+import { MUNI_TEST_EMAIL, markMuniTestNoticeSeen, muniTestNoticeSeen } from '../muni/muniTestNotice'
 import { readLooperCompanionMuniLive, readLooperCompanionStatus, type LooperCompanionStatus } from '../adapters/looperCompanion'
 import {
   COURSES_UPDATED_EVENT,
@@ -538,6 +540,11 @@ function MuniRoundSetup() {
     return () => { active = false; window.clearInterval(timer) }
   }, [])
   const loadLink = (name: string) => `/load-course?q=${encodeURIComponent(name)}`
+  const [notice, setNotice] = useState(false)
+  const goOn = () => {
+    markMuniTestNoticeSeen()
+    window.location.assign('/live-caddie')
+  }
 
   return (
     <div className="round-setup-muni">
@@ -554,7 +561,14 @@ function MuniRoundSetup() {
         <a className="round-setup-hint-link" href="/load-course">Don&apos;t see it? Load a course →</a>
       </div>
 
-      <a className="round-setup-start round-setup-start-link" href="/live-caddie">Open Live Caddie</a>
+      <a className="round-setup-start round-setup-start-link" href="/live-caddie"
+        onClick={(event) => { if (!muniTestNoticeSeen()) { event.preventDefault(); setNotice(true) } }}>Open Live Caddie</a>
+      {notice ? (
+        <LooperNoticeModal tone="beta" title="Muni Golf is still being tested" action="Got it" onClose={goOn} onAction={goOn}>
+          <p>Looper beside Muni Golf is new and still being tested. Picks, lies and rounds may have rough edges.</p>
+          <p>If something looks wrong, email us at <a href={`mailto:${MUNI_TEST_EMAIL}`}>{MUNI_TEST_EMAIL}</a>. A screenshot helps.</p>
+        </LooperNoticeModal>
+      ) : null}
     </div>
   )
 }

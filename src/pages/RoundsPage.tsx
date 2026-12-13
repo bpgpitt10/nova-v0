@@ -41,6 +41,7 @@ import type { RoundCountChoice, RoundFlags, RoundHoleScores, RoundShotRecord } f
 import './RoundsPage.css'
 import { LooperTagline } from '../components/LooperTagline'
 import PureplayRoundsCard from '../components/PureplayRoundsCard'
+import { isPureplayEnabled } from '../pureplay/pureplayEnabled'
 import { YourGame } from './YourGame'
 import { PuttingPage } from './PuttingPage'
 import { defaultRoundWindow, ROUND_WINDOWS, roundsInWindow, type RoundWindow } from '../lib/roundWindow'
@@ -564,7 +565,7 @@ function RoundsList({
           </button>
         </div>
       </header>
-      <PureplayRoundsCard />
+      {isPureplayEnabled() ? <PureplayRoundsCard /> : null}
 
       {managing ? (
         <div className="rounds-manage-bar" role="toolbar" aria-label="Manage rounds">

@@ -8,9 +8,10 @@ what Pureplay sends in a file. Any Looper tab then reads the file through the co
 rounds to the player's account, the same way Muni rounds travel.
 
 What this does:
-  - Listens whenever Pureplay is running, with no box to tick first (Brian, 13 Dec). What it hears
-    stays in a file on this PC. Looper asks the player once before any of it is saved to their account
-    (Pureplay's terms 3.5 / 4.3); a "no" there turns this listener off (settings.json).
+  - Listens whenever Pureplay is running, once a Looper tab where Pureplay capture is switched on has
+    told it to (no box for the player to tick; off on the live site until proven, 13 Dec). What it
+    hears stays in a file on this PC. Looper asks the player once before any of it is saved to their
+    account (Pureplay's terms 3.5 / 4.3); a "no" there turns this listener off (settings.json).
   - Connects to Pureplay's Accessory API on this PC (ws://127.0.0.1:9770/). Pureplay asks the player
     to approve "The Looper" once; the token it gives is kept beside the events.
   - Only listens. It never sends Pureplay a command.
@@ -290,9 +291,10 @@ class PureplayListener:
             saved = {}
         saved = saved if isinstance(saved, dict) else {}
         return {
-            # On unless the player said no in Looper (Brian, 13 Dec: no box to tick first). Events stay in
-            # this file on the PC; Looper asks before saving them to the account (Pureplay's terms 3.5 / 4.3).
-            "enabled": saved.get("enabled") is not False,
+            # Off until a Looper tab where Pureplay is switched on says to listen (13 Dec: Pureplay stays off on
+            # the live site until it is proven). No box for the player to tick: the tab says so by itself.
+            # Events stay in this file on the PC; Looper asks before saving them (Pureplay's terms 3.5 / 4.3).
+            "enabled": saved.get("enabled") is True,
             "token": saved.get("token") if isinstance(saved.get("token"), str) else None,
             # A new id means a new events file: a tab holding an old place starts again from the top.
             "storeId": saved.get("storeId") if isinstance(saved.get("storeId"), str) else secrets.token_hex(8),
