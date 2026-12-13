@@ -142,7 +142,7 @@ import { flightTreesFor } from '../liveCaddie/labTrees'
 import { serializeDecisionOptions } from '../liveCaddie/decisionOptions'
 import { useQuickBagPrior } from '../lib/useQuickBag'
 import { startingBagClubs } from '../liveCaddie/quickBagProfiles'
-import { ballInTrees, punchOutClub, PUNCH_OUT_AIM_NOTE, PUNCH_OUT_MAX_YDS } from '../liveCaddie/punchOut'
+import { ballInTrees, PUNCH_OUT_AIM_NOTE } from '../liveCaddie/punchOut'
 import NativePositionsBetaPanel from '../components/NativePositionsBetaPanel'
 import { ERROR_TEXT, courseStatusView, ocrLetter, supportLine } from '../lib/supportCodes'
 import { getNativeCourseStatus } from '../courseGeometry/nativeCourseRuntime'
@@ -2656,7 +2656,7 @@ export default function LiveCaddiePage() {
       const label = GSPRO_VIEW_LABELS[key] ?? key
       void pressGsproKey(key).then((result) => {
         if (result.status === 'sent') voiceDid(label)
-        else voiceMissed(`${label}: ${gsproKeyReasonText(result.reason)}`, heard)
+        else voiceMissed(`${label}: ${simRef.current === 'muni' ? 'works beside GSPro only for now' : gsproKeyReasonText(result.reason)}`, heard)
       })
       return
     }
@@ -3157,7 +3157,7 @@ export default function LiveCaddiePage() {
             {/* The list is needed while talking to it, not only in a pop-up seen once. */}
             {voiceSupported && voiceEnabled ? (
               <a className="live-diagnostics-toggle live-voice-help" href="/faq#voice" target="_blank" rel="noreferrer"
-                title="Everything you can say (opens the FAQ)">What can I say?</a>
+                title="Everything you can say (opens the FAQ)" aria-label="What can I say?">?</a>
             ) : null}
             {captureRoundId ? (
               <button type="button" className="live-diagnostics-toggle" onClick={() => setConfirmEndRound(true)}
@@ -3566,7 +3566,7 @@ export default function LiveCaddiePage() {
           <>
             <section className="live-caddie-main-grid">
               <aside className="live-decision-column">
-                <article className={`live-decision-card${isShotStrategy && !chipLab ? ' strategy-mode' : ''}${simpleShot ? ' is-simple' : ''}`}>
+                <article className={`live-decision-card${isShotStrategy && !chipLab ? ' strategy-mode' : ''}${simpleShot || (simpleView && !isShotStrategy && !chipLab && pickPending) ? ' is-simple' : ''}`}>
                   <div className={`live-decision-label-row${!inTrees && !chipLab && !evaluationPending && !isShotStrategy && !spatialPositionProvisional && !isAlternateClub ? ' is-plain' : ''}`}>
                     {/* The view switch sits on the card, above the club, where the eye already is, and is a
                         two-part toggle so it reads as something to press (Brian, 7 Dec). */}
@@ -3740,15 +3740,8 @@ export default function LiveCaddiePage() {
                     {inTrees ? (
                     <span className="live-punch-out" role="status">
                       <strong>PUNCH OUT</strong>
-                      <span>You pick the line: Looper can&rsquo;t see the gaps between the trees. Auto Aim is off.</span>
-                      <small>
-                        {(() => {
-                          const low = punchOutClub(bagClubs as string[])
-                          return low && low !== displayedClub
-                            ? `Consider a lower-lofted club (your ${low}) to keep it under the branches, and no more than about ${PUNCH_OUT_MAX_YDS} yd.`
-                            : `Keep it low, under the branches, and no more than about ${PUNCH_OUT_MAX_YDS} yd.`
-                        })()}
-                      </small>
+                      {/* One line only (Brian, 12 Dec: the card was too tight beside the expected shot). */}
+                      <span>You pick the line: Looper can&rsquo;t see the gaps between the trees.</span>
                     </span>
                     ) : null}
                     {greenReadText ? (
