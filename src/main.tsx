@@ -49,6 +49,7 @@ import { clearActiveSessionDraft, loadActiveSessionDraft } from './lib/sessions.
 import { startLiveGsproCourseRoundArchiver } from './lib/liveGsproRoundArchive.ts'
 import { startLiveCaddieShotLineage } from './liveCaddie/shotLineageStore.ts'
 import { startPureplayRecorder } from './pureplay/pureplayRecorder.ts'
+import { PureplayAsk } from './components/PureplayRoundsCard.tsx'
 import { refreshGsproCourseNames, refreshGsproLinks, refreshLoadedCourses } from './courseLoading/courseLoads.ts'
 import { refreshGsproOnlyCourses } from './courseGeometry/gsproOnlyCourses.ts'
 import { startLiveCaddieRoundTeeValidator } from './liveCaddie/roundTeeValidator.ts'
@@ -483,5 +484,6 @@ window.addEventListener('vite:preloadError', (event) => {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <RootRouter />
+    <PureplayAsk />
   </StrictMode>,
 )

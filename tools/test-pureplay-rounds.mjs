@@ -194,6 +194,12 @@ try {
   const two = { ...match, players: { ...match.players, 2: { ...match.players[2], isLocal: true } } }
   assert.equal(R.pureplayMe(two, null), null, 'two players on this PC: ask')
   assert.equal(R.pureplayMe(two, 'guest').playerId, 2)
+  // 13 Dec: once the account's profile names are known, another profile's solo round on the same PC
+  // (a guest, a family member) isn't taken as the account's.
+  assert.equal(R.pureplayMe(match, ['Brian']).name, 'Brian')
+  assert.equal(R.pureplayMe(match, ['brian ', 'B. Pitt']).name, 'Brian')
+  assert.equal(R.pureplayMe(match, ['Miranda']), null, 'a solo round under another profile: ask')
+  assert.equal(R.pureplayMe(two, ['Brian', 'Guest']), null, 'two of the account\'s names in one round: ask')
   assert.equal(R.pureplayRoundImport({ ...match, mode: 'DrivingRange' }, 1), null)
   assert.equal(R.pureplayRoundImport({ ...match, mode: 'CoursePractice' }, 1), null)
   assert.ok(R.pureplayRoundImport({ ...match, mode: null }, 1), 'older Pureplay (no mode): still a round')

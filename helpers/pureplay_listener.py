@@ -8,8 +8,9 @@ what Pureplay sends in a file. Any Looper tab then reads the file through the co
 rounds to the player's account, the same way Muni rounds travel.
 
 What this does:
-  - Only after the player ticked "Save my Pureplay rounds" on Looper's Rounds page (the tab tells the
-    companion; the choice is kept in settings.json). Never on its own.
+  - Listens whenever Pureplay is running, with no box to tick first (Brian, 13 Dec). What it hears
+    stays in a file on this PC. Looper asks the player once before any of it is saved to their account
+    (Pureplay's terms 3.5 / 4.3); a "no" there turns this listener off (settings.json).
   - Connects to Pureplay's Accessory API on this PC (ws://127.0.0.1:9770/). Pureplay asks the player
     to approve "The Looper" once; the token it gives is kept beside the events.
   - Only listens. It never sends Pureplay a command.
@@ -289,7 +290,9 @@ class PureplayListener:
             saved = {}
         saved = saved if isinstance(saved, dict) else {}
         return {
-            "enabled": saved.get("enabled") is True,
+            # On unless the player said no in Looper (Brian, 13 Dec: no box to tick first). Events stay in
+            # this file on the PC; Looper asks before saving them to the account (Pureplay's terms 3.5 / 4.3).
+            "enabled": saved.get("enabled") is not False,
             "token": saved.get("token") if isinstance(saved.get("token"), str) else None,
             # A new id means a new events file: a tab holding an old place starts again from the top.
             "storeId": saved.get("storeId") if isinstance(saved.get("storeId"), str) else secrets.token_hex(8),

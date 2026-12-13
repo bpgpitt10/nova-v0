@@ -424,14 +424,17 @@ export const localPureplayPlayers = (match: PureplayMatch): PureplayPlayer[] =>
   Object.values(match.players).filter((player) => player.isLocal).sort((a, b) => a.playerId - b.playerId)
 
 /**
- * Which player in the round is this Looper account: the only one seated on this PC, or the one whose
- * name the player picked before. Null when several are seated here and none is picked yet.
+ * Which player in the round is this Looper account. Once the account's own Pureplay profile names are
+ * known, only a player with one of those names: a round another profile played on the same PC (a
+ * guest, a family member) is nobody's until the player says so. Before any name is known, the only
+ * player seated on this PC is taken to be the account's. Null means ask.
  */
-export const pureplayMe = (match: PureplayMatch, pickedName: string | null): PureplayPlayer | null => {
+export const pureplayMe = (match: PureplayMatch, myNames: readonly string[] | string | null): PureplayPlayer | null => {
   const local = localPureplayPlayers(match)
-  if (pickedName) {
-    const picked = local.find((player) => player.name?.trim().toLowerCase() === pickedName.trim().toLowerCase())
-    if (picked) return picked
+  const names = (typeof myNames === 'string' ? [myNames] : myNames ?? []).map((name) => name.trim().toLowerCase())
+  if (names.length > 0) {
+    const mine = local.filter((player) => player.name != null && names.includes(player.name.trim().toLowerCase()))
+    return mine.length === 1 ? mine[0] : null
   }
   return local.length === 1 ? local[0] : null
 }

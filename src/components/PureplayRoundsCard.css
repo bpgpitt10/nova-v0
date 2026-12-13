@@ -60,3 +60,36 @@
   color: inherit;
   cursor: pointer;
 }
+
+/* The one question, on any page (13 Dec). */
+.pureplay-ask {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 60;
+  width: min(560px, calc(100vw - 24px));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  align-items: center;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #14261c;
+  color: #f3f6f2;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.pureplay-ask p { margin: 0; flex: 1 1 100%; }
+.pureplay-ask small { display: block; opacity: 0.75; margin-top: 2px; }
+.pureplay-ask button {
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.pureplay-ask button:first-of-type { background: #f3f6f2; color: #14261c; border-color: #f3f6f2; }

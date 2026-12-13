@@ -1,11 +1,14 @@
-// EXPERIMENTAL (12 Dec 2026): the player's switch for recording Pureplay rounds, on the Rounds page.
-// Pureplay's terms need the player's clear OK before their rounds are stored off the sim PC, so
-// nothing connects until this box is ticked.
+// EXPERIMENTAL (13 Dec 2026): Pureplay rounds in Looper. No box to tick first (Brian, 13 Dec): the
+// Looper Companion listens whenever Pureplay runs and keeps the round on the sim PC. Pureplay's terms
+// (3.5 / 4.3) need the player's clear OK before a round is stored off the PC, so Looper asks once,
+// wherever the player is, when the first round turns up (PureplayAsk). The row on Rounds (default
+// export) only shows how things stand, and only to a player who has Pureplay.
 import { useEffect, useState } from 'react'
 import { getCurrentLooperUser } from '../cloud/supabaseClient'
 import {
   PUREPLAY_STATUS_EVENT,
   choosePureplayPlayer,
+  dismissPureplayPlayers,
   pureplayRecorderStatus,
   pureplayStatusLine,
   readPureplaySettings,
@@ -14,66 +17,93 @@ import {
 } from '../pureplay/pureplayRecorder'
 import './PureplayRoundsCard.css'
 
-export default function PureplayRoundsCard() {
-  const [enabled, setEnabled] = useState(false)
-  const [status, setStatus] = useState<PureplayRecorderStatus>(() => pureplayRecorderStatus())
-  const [busy, setBusy] = useState(false)
+type Choice = 'yes' | 'no' | 'unasked'
 
+const usePureplay = () => {
+  const [status, setStatus] = useState<PureplayRecorderStatus>(() => pureplayRecorderStatus())
+  const [choice, setChoice] = useState<Choice>('unasked')
+  const [busy, setBusy] = useState(false)
   useEffect(() => {
     let live = true
-    void getCurrentLooperUser().then((user) => { if (live && user) setEnabled(readPureplaySettings(user.id).enabled) }).catch(() => undefined)
-    const onStatus = () => setStatus(pureplayRecorderStatus())
+    const readChoice = () => {
+      void getCurrentLooperUser().then((user) => {
+        if (!live || !user) return
+        const settings = readPureplaySettings(user.id)
+        setChoice(settings.declinedAt ? 'no' : settings.enabled ? 'yes' : 'unasked')
+      }).catch(() => undefined)
+    }
+    readChoice()
+    const onStatus = () => { setStatus(pureplayRecorderStatus()); readChoice() }
     window.addEventListener(PUREPLAY_STATUS_EVENT, onStatus)
     return () => { live = false; window.removeEventListener(PUREPLAY_STATUS_EVENT, onStatus) }
   }, [])
-
-  const toggle = (next: boolean) => {
+  const answer = (save: boolean) => {
     setBusy(true)
-    setEnabled(next)
-    void setPureplayRecording(next).catch(() => setEnabled(!next)).finally(() => setBusy(false))
+    void setPureplayRecording(save).then(() => setChoice(save ? 'yes' : 'no')).catch(() => undefined).finally(() => setBusy(false))
   }
+  return { status, choice, busy, answer }
+}
 
-  return (
-    <details className="pureplay-card" open={enabled || undefined}>
-      <summary>Play Pureplay too? <span className="pureplay-card__tag">Experimental</span></summary>
-      <div className="pureplay-card__body">
-        <label className="pureplay-card__switch">
-          <input type="checkbox" checked={enabled} disabled={busy} onChange={(event) => toggle(event.target.checked)} />
-          <span>Save my Pureplay rounds to my Looper account</span>
-        </label>
-        {enabled ? (
-          <>
-            <p className="pureplay-card__status" role="status">{pureplayStatusLine(status)}</p>
-            {status.choosePlayer ? (
-              <p className="pureplay-card__choose">
-                Which one is you?{' '}
-                {status.choosePlayer.map((name) => (
-                  <button key={name} type="button" onClick={() => { void choosePureplayPlayer(name) }}>{name}</button>
-                ))}
-              </p>
-            ) : null}
-            {status.lastSavedAt ? (
-              <p className="pureplay-card__note">
-                Last saved {new Date(status.lastSavedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
-                {status.lastSavedCourse ? `: ${status.lastSavedCourse}` : ''}.
-              </p>
-            ) : null}
-            {status.saveError ? <p className="pureplay-card__note">The latest shots aren't saved yet. They're kept on this PC and The Looper will try again.</p> : null}
-            <p className="pureplay-card__note">
-              {status.via === 'companion'
-                ? 'The Looper Companion listens while you play, so no Looper tab has to be open. Open The Looper afterward to save the round to your account.'
-                : "Keep a Looper tab open on your sim PC while you play: Pureplay only sends shots while The Looper is listening, and a round it missed can't be fetched later."}
-            </p>
-          </>
-        ) : (
-          <p className="pureplay-card__note">
-            Works with Pureplay. The Looper listens while you play and keeps each round here with your others: your score, every shot, the club, the lie and the distance.
-          </p>
-        )}
-        <p className="pureplay-card__note">
-          Pureplay rounds have no shot map (Pureplay doesn't share where the ball is), and they never change your bag numbers.
+const WhichOne = ({ names }: { names: string[] }) => (
+  <p className="pureplay-card__choose">
+    {names.length === 1 ? `A Pureplay round was played as ${names[0]}. Is that you?` : 'A Pureplay round is waiting. Which one is you?'}{' '}
+    {names.map((name) => (
+      <button key={name} type="button" onClick={() => { void choosePureplayPlayer(name) }}>{names.length === 1 ? 'Yes, save it' : name}</button>
+    ))}
+    <button type="button" onClick={() => { void dismissPureplayPlayers(names) }}>{names.length === 1 ? 'Not me' : 'None of these'}</button>
+  </p>
+)
+
+/** Shown on every page: the one question, and "which one is you?" when a round's player isn't known. */
+export function PureplayAsk() {
+  const { status, choice, busy, answer } = usePureplay()
+  if (status.askToSave && choice === 'unasked') {
+    return (
+      <aside className="pureplay-ask" role="dialog" aria-label="Pureplay rounds">
+        <p>
+          The Looper Companion found a Pureplay round on this PC. Save your Pureplay rounds to your Looper account?
+          <small> Score, shots, clubs and distances, shown only to you. They never change your bag numbers.</small>
         </p>
-      </div>
-    </details>
+        <button type="button" disabled={busy} onClick={() => answer(true)}>Save them</button>
+        <button type="button" disabled={busy} onClick={() => answer(false)}>No thanks</button>
+      </aside>
+    )
+  }
+  if (choice === 'yes' && status.choosePlayer) {
+    return <aside className="pureplay-ask" role="dialog" aria-label="Pureplay rounds"><WhichOne names={status.choosePlayer} /></aside>
+  }
+  return null
+}
+
+export default function PureplayRoundsCard() {
+  const { status, choice, busy, answer } = usePureplay()
+  const connected = status.via === 'companion' && ['pairing', 'waiting-approval', 'listening', 'refused', 'unsupported'].includes(status.state)
+  if (choice === 'no') {
+    return (
+      <p className="pureplay-card pureplay-card__note">
+        Pureplay rounds are off. <button type="button" disabled={busy} onClick={() => answer(true)}>Save my Pureplay rounds</button>
+      </p>
+    )
+  }
+  // Nothing to show a player who doesn't have Pureplay.
+  if (!connected && choice !== 'yes' && !status.lastSavedAt) return null
+  return (
+    <div className="pureplay-card">
+      <p className="pureplay-card__status" role="status">
+        <strong>Pureplay</strong> <span className="pureplay-card__tag">Experimental</span>{' '}
+        {pureplayStatusLine(status) || 'Your Pureplay rounds are saved here when the Looper Companion has one.'}
+      </p>
+      {status.lastSavedAt ? (
+        <p className="pureplay-card__note">
+          Last saved {new Date(status.lastSavedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+          {status.lastSavedCourse ? `: ${status.lastSavedCourse}` : ''}.
+        </p>
+      ) : null}
+      {status.saveError ? <p className="pureplay-card__note">The latest shots aren't saved yet. They're kept on this PC and The Looper will try again.</p> : null}
+      <p className="pureplay-card__note">
+        Pureplay rounds have no shot map (Pureplay doesn't share where the ball is), and they never change your bag numbers.
+        {choice === 'yes' ? <> <button type="button" disabled={busy} onClick={() => answer(false)}>Stop saving Pureplay rounds</button></> : null}
+      </p>
+    </div>
   )
 }
