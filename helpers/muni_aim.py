@@ -485,7 +485,11 @@ def _read_map_green(map_bgr: np.ndarray, yards: dict[str, int]) -> MapRead:
         # Two other markers can agree by chance (8 Dec, a par 5 tee: layup dots at 225 and 246 yd
         # fitted FRONT 441 and BACK 472, with the green off the map).
         expect = (ball.x, ball.y - known["pin"] * scale)
-        near = [d for d in [*reds, *(m for m in marks if m.filled)] if math.dist((d.x, d.y), expect) <= max(4.0, 0.6 * BIG_DOT * width)]
+        # Any dot there counts, filled or not: with the aim moved off the pin Muni draws the pin
+        # as a ring like the front and back (12 Dec, Williamsport 2 tee: rings at 404, 419 and 425 yd
+        # at the top of the map, and Looper said the green wasn't on it).
+        near = [d for d in [*reds, *marks] if math.dist((d.x, d.y), expect) <= max(4.0, 0.6 * BIG_DOT * width)]
+        near.sort(key=lambda d: math.dist((d.x, d.y), expect))
         if not near:
             raise ValueError("the green isn't on Muni's map")
         pin = (near[0].x, near[0].y)

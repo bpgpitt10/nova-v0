@@ -12,6 +12,8 @@ export type MuniScreenRead = Readonly<{
   wind?: Readonly<{ status?: string; speedMph?: number | null; cardinal?: string | null }>
   /** FRONT / PIN / BACK under Muni's minimap. */
   green?: Readonly<{ status?: string; frontYds?: number | null; pinYds?: number | null; backYds?: number | null }>
+  /** How long each step of the read took on the sim PC. */
+  tookMs?: Readonly<Record<string, number>>
 }>
 
 export type SimGreenYards = Readonly<{ frontYds: number; backYds: number; pinYds: number | null }>

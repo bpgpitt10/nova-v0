@@ -548,14 +548,30 @@ def save_lie_miss(frame: np.ndarray, folder: Any = None, clock: Callable[[], flo
 
 
 def read_muni_screen(*, wind: bool = True) -> dict[str, Any]:
-    """Status: ok, not-running, or unavailable (minimized, covered by nothing readable, not Windows)."""
+    """Status: ok, not-running, or unavailable (minimized, covered by nothing readable, not Windows).
+    tookMs: how long each step took on this PC (12 Dec: the lie reached the pick about 10 s late)."""
+    import time
+    started = time.monotonic()
+    took: dict[str, int] = {}
+
+    def lap(name: str, since: float) -> float:
+        now = time.monotonic()
+        took[name] = int(round((now - since) * 1000))
+        return now
+
     window = muni_game_window()
+    mark = lap("window", started)
     if window is None:
         return {"status": "not-running"}
     frame = capture_window(window)
+    mark = lap("capture", mark)
     if frame is None:
         return {"status": "unavailable", "reason": "capture"}
-    out = {"status": "ok", **read_muni_frame(frame, _ocr, wind=wind, words=_words)}
+    out = {"status": "ok", "lie": read_muni_lie(frame, _ocr, _words, None)}
+    mark = lap("lie", mark)
+    if wind:
+        out["wind"] = read_muni_wind(frame, _ocr)
+        mark = lap("wind", mark)
     if out.get("lie", {}).get("status") != "READY":
         saved = save_lie_miss(frame)
         if saved:
@@ -565,4 +581,8 @@ def read_muni_screen(*, wind: bool = True) -> dict[str, Any]:
         out["green"] = muni_aim.green_yards(frame, _ocr, _words)
     except Exception as error:   # the lie and wind still go back
         out["green"] = {"status": "not-read", "reason": str(error)[:120]}
+    lap("green", mark)
+    took["total"] = int(round((time.monotonic() - started) * 1000))
+    out["tookMs"] = took
     return out
+

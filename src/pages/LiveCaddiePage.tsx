@@ -421,6 +421,8 @@ export default function LiveCaddiePage() {
   const [muniScreenMiss, setMuniScreenMiss] = useState<{ shot: string; why: string } | null>(null)
   // Muni's FRONT / BACK under its minimap for this ball (tee shots too).
   const [muniScreenGreen, setMuniScreenGreen] = useState<{ shot: string; green: SimGreenYards } | null>(null)
+  // Watching only (Brian, 12 Dec): how late the lie read lands, and the wind Muni shows next to the middle we use.
+  const [muniReadStat, setMuniReadStat] = useState<{ shot: string; lieAfterMs: number | null; attempt: number; tookMs: Record<string, number> | null; windSeenMph: number | null } | null>(null)
   const muniPickRef = useRef<{ key: string; detail: Record<string, unknown> } | null>(null)
   // Beside Muni the round's settings are Muni's own (green speed, firmness, altitude). Muni has no grass
   // type; Bermuda stands in. Beside GSPro: its log, or what was picked at Start a Round.
@@ -1306,13 +1308,16 @@ export default function LiveCaddiePage() {
     let timer = 0
     let good = 0
     let greenRead = false
+    let windSeen: number | null = null
+    const startedAt = Date.now()
     const read = (attempt: number) => {
-      void readLooperCompanionMuniScreen(false)
+      void readLooperCompanionMuniScreen(windSeen == null)
         .catch(() => null)
         .then((data) => {
           if (!active) return
           const screen = data as MuniScreenRead | null
           const green = muniGreenYards(screen, muniPinYdsRef.current)
+          if (windSeen == null && screen?.wind?.status === 'READY' && Number.isFinite(screen.wind.speedMph)) windSeen = screen.wind.speedMph as number
           if (green) {
             greenRead = true
             setMuniScreenGreen((held) => (held && held.shot === muniBallKey && held.green.frontYds === green.frontYds
@@ -1323,15 +1328,19 @@ export default function LiveCaddiePage() {
             if (!lie) setMuniScreenMiss({ shot: muniBallKey, why: muniScreenMissWords(screen, muniSavedLie) })
             if (lie) {
               good += 1
+              if (good === 1) setMuniReadStat({ shot: muniBallKey, lieAfterMs: Date.now() - startedAt, attempt, tookMs: screen?.tookMs ? { ...screen.tookMs } : null, windSeenMph: windSeen })
               setMuniScreenLie((held) => (held && held.shot === muniBallKey && held.lie.upDownDegrees === lie.upDownDegrees
                 && held.lie.leftRightDegrees === lie.leftRightDegrees ? held : { shot: muniBallKey, lie }))
             }
           }
+          if (!wantsLie && greenRead) setMuniReadStat((held) => (held?.shot === muniBallKey ? held : { shot: muniBallKey, lieAfterMs: null, attempt, tookMs: screen?.tookMs ? { ...screen.tookMs } : null, windSeenMph: windSeen }))
           const done = (!wantsLie || good >= 2) && greenRead
-          if (!done && attempt < 6) timer = window.setTimeout(() => read(attempt + 1), 4000)
+          // 12 Dec: 2.5 s then every 4 s put the lie on the pick 8 to 18 s late. Sooner and closer together now;
+          // a read taken before the camera settles is still refused (the box must name the lie Muni saved).
+          if (!done && attempt < 12) timer = window.setTimeout(() => read(attempt + 1), 1200)
         })
     }
-    timer = window.setTimeout(() => read(1), 2500)
+    timer = window.setTimeout(() => read(1), 900)
     return () => {
       active = false
       window.clearTimeout(timer)
@@ -1749,6 +1758,8 @@ export default function LiveCaddiePage() {
         detail: {
           shot: liveSnapshot.nextShotNumber, toPinYds: muniToPinYds, savedLie: muniNow?.rawLie ?? null,
           lieKeeps: muniLie, lieBoxMiss: muniLieMiss, slopeFromMap: muniMapLie != null, greenYards: simGreenYards,
+          screenRead: muniReadStat && muniReadStat.shot === `${holeNumber}|${liveSnapshot.nextShotNumber}|${Math.round(ball[0])}|${Math.round(ball[1])}` ? { lieAfterMs: muniReadStat.lieAfterMs, attempt: muniReadStat.attempt, tookMs: muniReadStat.tookMs, windSeenMph: muniReadStat.windSeenMph } : null,
+          windSetting: muniNow?.conditions?.wind ? { usedMph: muniNow.conditions.wind.speedMph, rangeMph: muniNow.conditions.wind.speedRangeMph ?? null } : null,
           settings: muniNow?.conditions ? {
             stimp: muniNow.conditions.stimp, altitudeFt: muniNow.conditions.altitudeFt, lieStrength: muniNow.conditions.lieAngleStrength,
             penaltiesOn: muniNow.conditions.liePenaltiesOn, sandYds: [muniNow.conditions.bunkerGreensideYds, muniNow.conditions.bunkerFairwayYds],
