@@ -146,9 +146,9 @@ try {
         { id: 'odd', round_id: 'pr', round_hole_id: 'h', shot_number: 5, taken_at: '1797200070', club_used: 'XX', carry_yards: 99 },
       ],
     }
-    const shots = muniRangeShots(range, 1797200000 * 1000, { selectedClub: 'PW', selectedShotVariantId: 'stock', clubs: ['Driver', '7i', 'PW'] })
+    const shots = muniRangeShots(range, 1797200000 * 1000, { selectedClub: 'PW', selectedShotVariantId: 'stock' })
     assert.deepEqual(shots.map((shot) => shot.id), ['muni-range-s1', 'muni-range-s2', 'muni-range-odd'], 'since the session began, oldest first; no putts, mulligans, other profiles or rounds')
-    assert.deepEqual(shots.map((shot) => shot.club), ['Driver', '7i', 'PW'], "Muni's club when the bag has it, else the picked club")
+    assert.deepEqual(shots.map((shot) => shot.club), ['PW', 'PW', 'PW'], 'the club picked in Looper, as on GSPro')
     const seven = shots[1]
     assert.equal(seven.carryYards, 171.2)
     assert.equal(seven.totalYards, 180.5)

@@ -9,7 +9,7 @@
 import type { Club } from '../lib/bagConfig'
 import { mapSimReadFinalShotToShot, type SimReadFinalShotEvent } from '../adapters/simreadFinalShot'
 import type { Shot } from '../types'
-import { muniClub, type MuniPayload, type MuniShotRow } from './muniRounds'
+import type { MuniPayload, MuniShotRow } from './muniRounds'
 
 const FEET_PER_YARD = 3
 
@@ -45,12 +45,13 @@ type MuniBallRow = MuniShotRow & {
 
 /**
  * The practice shots the active Muni player hit at or after `sinceMs`, oldest first, as range shots.
- * The club is Muni's own when Looper knows it; else the club picked on the range page.
+ * The club is the one picked in Looper, as on GSPro's range (Brian, 13 Dec: picking it is the point).
+ * Muni's own club is kept on the shot's raw record only.
  */
 export const muniRangeShots = (
   payload: MuniPayload,
   sinceMs: number,
-  options: { selectedClub: Club; selectedShotVariantId: string; clubs?: readonly string[] },
+  options: { selectedClub: Club; selectedShotVariantId: string },
 ): Shot[] => {
   if (payload.status !== 'ok') return []
   const active = new Set((payload.players ?? []).filter((player) => player.is_active === 1).map((player) => player.id))
@@ -94,8 +95,6 @@ export const muniRangeShots = (
         layoutSupport: null,
       }
       const mapped = mapSimReadFinalShotToShot(event, { ...options, capturedAt })
-      const club = muniClub(shot.club_used)
-      const known = club != null && (options.clubs == null || options.clubs.includes(club))
-      return { ...mapped, id: `muni-range-${shot.id}`, club: known ? club as Club : options.selectedClub }
+      return { ...mapped, id: `muni-range-${shot.id}`, club: options.selectedClub }
     })
 }

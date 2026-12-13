@@ -1325,7 +1325,6 @@ function App({
           const fresh = muniRangeShots(payload, sinceMs, {
             selectedClub: selectedClubRef.current,
             selectedShotVariantId: selectedShotVariantIdRef.current,
-            clubs: activeBagClubIds,
           }).filter((shot) => !seen.has(shot.id))
           if (fresh.length > 0) {
             setShots((currentShots) => {

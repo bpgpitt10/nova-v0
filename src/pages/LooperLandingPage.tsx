@@ -499,7 +499,7 @@ export default function LooperLandingPage({
               <div className="looper-landing-range-heading">
                 <div>
                   <span>Practice Range{muniRange ? ' · Muni Golf' : ''}</span>
-                  <strong>{muniRange ? "Open Muni's range, then start. Muni's own club is used for each shot." : 'Choose what you’re working on.'}</strong>
+                  <strong>{muniRange ? "Open Muni's range, then choose what you’re working on." : 'Choose what you’re working on.'}</strong>
                 </div>
                 <button onClick={() => setRangeOpen(false)} type="button">Close</button>
               </div>
