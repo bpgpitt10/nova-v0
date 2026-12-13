@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { readLooperCompanionMuniRounds } from './adapters/looperCompanion'
+import { muniRangeShots } from './muni/muniRange'
+import type { MuniPayload } from './muni/muniRounds'
 import {
   type NovaConnection,
   type NovaConnectionStatus,
@@ -1302,6 +1305,49 @@ function App({
       webSocketSource: selectedSessionSource === 'nova' ? novaEndpoint.source : null,
       webSocketUrl: selectedSessionSource === 'nova' ? resolvedWsUrl : null,
     })
+
+    if (selectedSessionSource === 'muni') {
+      // EXPERIMENTAL (13 Dec): Muni Golf's range. Muni keeps each range shot in its own store as it is
+      // hit; the companion hands that store over, and each shot hit since this session began is added.
+      setActiveSessionSource(selectedSessionSource)
+      setConnectionStatus('connecting')
+      setGsproSessionAlert(null)
+      const sinceMs = Date.now() - 5_000
+      let timer: ReturnType<typeof setTimeout> | null = null
+      let misses = 0
+      const poll = async () => {
+        try {
+          const payload = await readLooperCompanionMuniRounds(6000) as unknown as MuniPayload
+          if (!isActive) return
+          misses = 0
+          setConnectionStatus('connected')
+          const seen = new Set(shotsRef.current.map((shot) => shot.id))
+          const fresh = muniRangeShots(payload, sinceMs, {
+            selectedClub: selectedClubRef.current,
+            selectedShotVariantId: selectedShotVariantIdRef.current,
+            clubs: activeBagClubIds,
+          }).filter((shot) => !seen.has(shot.id))
+          if (fresh.length > 0) {
+            setShots((currentShots) => {
+              const next = [...fresh.reverse(), ...currentShots]
+              shotsRef.current = next
+              return next
+            })
+          }
+        } catch {
+          if (!isActive) return
+          misses += 1
+          if (misses >= 3) setConnectionStatus('error')
+        } finally {
+          if (isActive) timer = setTimeout(() => void poll(), 2_500)
+        }
+      }
+      void poll()
+      return () => {
+        isActive = false
+        if (timer) clearTimeout(timer)
+      }
+    }
 
     if (selectedSessionSource === 'gspro') {
       setActiveSessionSource(selectedSessionSource)

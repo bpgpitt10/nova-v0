@@ -123,6 +123,45 @@ try {
   assert.equal(putts[0].startDirectionDeg, -1.5)
 
   console.log('muni rounds ok')
+
+  // 13 Dec: Muni's range shots (practice rounds) into the Practice Range.
+  {
+    const { muniRangeShots } = await server.ssrLoadModule('/src/muni/muniRange.ts')
+    const range = {
+      status: 'ok',
+      players: [{ id: 'me', display_name: 'Me', is_active: 1 }, { id: 'kid', display_name: 'Kid', is_active: 0 }],
+      rounds: [
+        { id: 'pr', profile_id: 'me', is_practice: 1 },
+        { id: 'kidpr', profile_id: 'kid', is_practice: 1 },
+        { id: 'real', profile_id: 'me', is_practice: 0 },
+      ],
+      shots: [
+        { id: 's2', round_id: 'pr', round_hole_id: 'h', shot_number: 2, taken_at: '1797200020', club_used: 'I7', ball_speed: 120.4, vla: 17.1, hla: -1.2, total_spin: 6400, spin_axis: 2.5, carry_yards: 171.2, total_yards: 180.5, offline_yards: -3.1, apex_feet: 96, club_speed: 88 },
+        { id: 's1', round_id: 'pr', round_hole_id: 'h', shot_number: 1, taken_at: '1797200010', club_used: 'DR', ball_speed: 160, carry_yards: 250 },
+        { id: 'old', round_id: 'pr', round_hole_id: 'h', shot_number: 0, taken_at: '1797100000', club_used: 'I7', carry_yards: 170 },
+        { id: 'mull', round_id: 'pr', round_hole_id: 'h', shot_number: 3, taken_at: '1797200030', is_mulligan: 1, club_used: 'I7' },
+        { id: 'putt', round_id: 'pr', round_hole_id: 'h', shot_number: 4, taken_at: '1797200040', is_putt: 1, club_used: 'PT' },
+        { id: 'kid1', round_id: 'kidpr', round_hole_id: 'h', shot_number: 1, taken_at: '1797200050', club_used: 'I9' },
+        { id: 'rd1', round_id: 'real', round_hole_id: 'h', shot_number: 1, taken_at: '1797200060', club_used: 'DR' },
+        { id: 'odd', round_id: 'pr', round_hole_id: 'h', shot_number: 5, taken_at: '1797200070', club_used: 'XX', carry_yards: 99 },
+      ],
+    }
+    const shots = muniRangeShots(range, 1797200000 * 1000, { selectedClub: 'PW', selectedShotVariantId: 'stock', clubs: ['Driver', '7i', 'PW'] })
+    assert.deepEqual(shots.map((shot) => shot.id), ['muni-range-s1', 'muni-range-s2', 'muni-range-odd'], 'since the session began, oldest first; no putts, mulligans, other profiles or rounds')
+    assert.deepEqual(shots.map((shot) => shot.club), ['Driver', '7i', 'PW'], "Muni's club when the bag has it, else the picked club")
+    const seven = shots[1]
+    assert.equal(seven.carryYards, 171.2)
+    assert.equal(seven.totalYards, 180.5)
+    assert.equal(seven.offlineYards, -3.1)
+    assert.equal(seven.ballSpeedMph, 120.4)
+    assert.equal(seven.verticalLaunchAngleDegrees, 17.1)
+    assert.equal(seven.totalSpinRpm, 6400)
+    assert.equal(seven.peakHeight, 32, 'apex 96 ft is 32 yd')
+    assert.equal(seven.clubSpeed, 88)
+    assert.equal(seven.capturedAt, new Date(1797200020 * 1000).toISOString())
+    assert.equal(seven.source, 'simread')
+    assert.deepEqual(muniRangeShots({ status: 'absent' }, 0, { selectedClub: 'PW', selectedShotVariantId: 'stock' }), [])
+  }
 } finally {
   await server.close()
 }
