@@ -161,6 +161,7 @@ import {
   VOICE_MIN_CONFIDENCE,
   gsproKeyReasonText,
   MUNI_KEYS,
+  MUNI_ONLY_KEYS,
   pressGsproKey,
   type VoiceCommand,
   type VoiceStatus,
@@ -2674,6 +2675,7 @@ export default function LiveCaddiePage() {
       const label = GSPRO_VIEW_LABELS[key] ?? key
       const keySim = simRef.current === 'muni' ? 'muni' : 'gspro'
       if (keySim === 'muni' && !MUNI_KEYS.has(key)) { voiceMissed(`${label}: Muni Golf has no key for that`, heard); return }
+      if (keySim === 'gspro' && MUNI_ONLY_KEYS.has(key)) { voiceMissed(`${label}: GSPro has no key for that`, heard); return }
       void pressGsproKey(key, keySim).then((result) => {
         if (result.status === 'sent') voiceDid(label)
         else voiceMissed(`${label}: ${gsproKeyReasonText(result.reason, keySim)}`, heard)

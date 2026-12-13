@@ -227,6 +227,8 @@ export const GSPRO_VIEW_LABELS: Record<string, string> = {
 }
 
 /** The shortcuts Muni Golf has (13 Dec, from its Controls screen). The rest are GSPro's only. */
+/** Muni Golf's keys that GSPro has no match for. */
+export const MUNI_ONLY_KEYS = new Set(['replay', 'preview', 'zoom'])
 export const MUNI_KEYS = new Set(['flyover', 'scorecard', 'heatmap', 'mulligan', 'putt', 'hideui', 'teeleft', 'teeright', 'aimcam', 'ballcam', 'nexthole', 'replay', 'preview', 'zoom'])
 
 /** Shortcuts that change the round: asked for twice ("Looper, confirm"). */
