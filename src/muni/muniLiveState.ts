@@ -14,6 +14,7 @@ import type { BrowserGsproCourseStatus } from '../adapters/browserGsproCourseSta
 import { getSupabaseClient, isSupabaseConfigured } from '../cloud/supabaseClient'
 import { courseRegistry, resolveCourseIdFromGsproName, type CourseId } from '../courseGeometry/courseCatalog'
 import { refreshLoadedCourses } from '../courseLoading/courseLoads'
+import { clearMuniWantedCourse, loadMuniWantedCourse, muniRoundAgainstPick } from './muniWantedCourse'
 import { fitMuniCourse, muniPointOnMap, type MuniCm, type MuniCourseMatch } from './muniCourseMatch'
 import { MUNI_COURSE_KEY_PREFIX, muniRoundNumber, muniSurfaceCode } from './muniRounds'
 
@@ -61,7 +62,7 @@ export type MuniCourseState = Readonly<{
 // The left-over round the player asked to see (they are resuming it). One at a time.
 let shownLeftOver: string | null = null
 /** "Resuming your last round? Show it": follow that round even though Muni hasn't written it this run. */
-export const showLeftOverMuniRound = (sessionId: string) => { shownLeftOver = sessionId }
+export const showLeftOverMuniRound = (sessionId: string) => { shownLeftOver = sessionId; clearMuniWantedCourse() }
 
 const SURFACE_LABEL: Readonly<Record<number, string>> = { 18: 'tee', 2: 'fairway', 12: 'fairway', 1: 'rough', 3: 'deep-rough', 11: 'sand', 5: 'green' }
 
@@ -319,6 +320,19 @@ export const connectToMuniCourseState = ({
         .map((id) => courseRegistry.find((c) => c.id === id))
         .filter((c): c is NonNullable<typeof c> => Boolean(c?.staticPackageUrl && c.packageKind !== 'area'))
       const pinCount = Object.keys(payload.pins ?? {}).length
+      // The player picked another course on the start-a-round screen and Muni hasn't touched this
+      // round since: it is the one they left. Wait for the picked course (and offer this one).
+      const wanted = loadMuniWantedCourse()
+      const roundCourseIds = [...new Set([...(looperCourseId ? [looperCourseId] : []), ...siblings.map((c) => c.id)])]
+      if (wanted && roundCourseIds.includes(wanted.courseId)) clearMuniWantedCourse()
+      else if (payload.sessionId !== shownLeftOver
+        && muniRoundAgainstPick({ wanted, roundCourseIds, roundUpdatedAt: payload.updatedAt }) === 'wait') {
+        onStatusChange?.('waiting')
+        setCourse({ status: 'no-round', muniCourseName, looperCourseId: null, match: null,
+          detail: `Waiting for Muni Golf to start ${wanted?.name || 'the course you picked'}.`,
+          leftOverSessionId: payload.sessionId ?? null, leftOverHole: payload.holeNumber ?? null })
+        return
+      }
       if (siblings.length > 1 && pinCount > 0) {
         const pickKey = `${payload.sessionId}|${pinCount}`
         if (pickKey !== siblingKey) {
