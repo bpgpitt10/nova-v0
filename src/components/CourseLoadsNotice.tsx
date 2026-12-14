@@ -38,13 +38,20 @@ export function CourseLoadsNotice() {
   useEffect(() => {
     if (hidden) return undefined
     let alive = true
-    void (async () => {
-      const user = await getCurrentLooperUser()
-      if (!user) return
-      const mine = await listMyUnseenCourseLoads(user.id)
-      if (alive) setRows(mine)
-    })().catch((error: unknown) => console.warn('[Looper] Your course loads could not be read.', error))
-    return () => { alive = false }
+    const look = () => {
+      if (document.visibilityState === 'hidden') return
+      void (async () => {
+        const user = await getCurrentLooperUser()
+        if (!user) return
+        const mine = await listMyUnseenCourseLoads(user.id)
+        if (alive) setRows(mine)
+      })().catch((error: unknown) => console.warn('[Looper] Your course loads could not be read.', error))
+    }
+    look()
+    // Kept fresh while the site is open (14 Dec): a load asked for a minute ago can come back with a
+    // question ("which course do you play?") after the player has moved on to their Bag or Live Caddie.
+    const timer = window.setInterval(look, 30000)
+    return () => { alive = false; window.clearInterval(timer) }
   }, [hidden])
 
   // A course that failed once but plays with a full map now (loaded another way since) needs no line.
