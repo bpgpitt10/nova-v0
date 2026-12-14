@@ -143,6 +143,8 @@ export type CannotLoadEntry = Readonly<{
   label: string
   /** The plain-words reason, as the failed load gave it. */
   detail: string
+  /** The outline holds more than one course: one of them, asked for by name, can still load. */
+  severalCourses?: boolean
   /** How many loads of it failed for that reason. */
   tries: number
   lastTriedAt: string
@@ -181,14 +183,22 @@ export const buildCannotLoadLog = (rows: readonly LogRow[], nowMs = Date.now()):
     const outcome = latest.error_code === 'multiple_courses'
       ? loadOutcome(latest)
       : explainLoadFailure(latest.error, latest.error_code)
-    log.set(key, { courseName: latest.course_name, label: outcome.label, detail: outcome.detail ?? '', tries, lastTriedAt: latest.created_at })
+    log.set(key, { courseName: latest.course_name, label: outcome.label, detail: outcome.detail ?? '', tries, lastTriedAt: latest.created_at,
+      ...(latest.error_code === 'multiple_courses' ? { severalCourses: true } : {}) })
   }
   return log
 }
 
 /** The log entry for a course about to be loaded, by its OpenStreetMap id or its slug. */
 export const cannotLoadFor = (log: CannotLoadLog, course: Readonly<{ osmId?: number | null; slug?: string | null }>): CannotLoadEntry | null =>
-  (course.osmId ? log.get(`osm:${course.osmId}`) : undefined) ?? (course.slug ? log.get(`slug:${course.slug}`) : undefined) ?? null
+{
+  const bySlug = course.slug ? log.get(`slug:${course.slug}`) : undefined
+  const byOutline = course.osmId ? log.get(`osm:${course.osmId}`) : undefined
+  // Two courses in one outline share its OpenStreetMap id (Antelope Hills, 14 Dec): the outline's
+  // "more than one course here" doesn't stop a load that names one of them ("... (North)").
+  const namesOne = /-(north|south|east|west)$/.test(course.slug ?? '')
+  return (byOutline?.severalCourses && namesOne ? undefined : byOutline) ?? bySlug ?? null
+}
 
 /**
  * What the player reads when they try to load a course in the log: a plain state and the reason

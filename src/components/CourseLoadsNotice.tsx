@@ -102,7 +102,7 @@ export function CourseLoadsNotice() {
                     <span className="course-loads-notice__question">
                       <span>{question.prompt}</span>
                       {question.choices.map((choice) => (
-                        <button type="button" key={`${choice.osmType}/${choice.osmId}`} onClick={() => { void pickCourse(row, choice) }}>
+                        <button type="button" key={`${choice.osmType}/${choice.osmId}/${choice.name}`} onClick={() => { void pickCourse(row, choice) }}>
                           {choice.name}
                         </button>
                       ))}

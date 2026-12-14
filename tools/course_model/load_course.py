@@ -75,6 +75,9 @@ def holes_mapped_twice(errors: list[str] | None) -> list[int]:
 def multiple_courses_message(choices: list[dict]) -> str:
     names = [c['name'] for c in choices if c.get('name')]
     which = f" ({', '.join(names)})" if names else ''
+    # Looper sorted the holes into two courses itself: the player picks one of them.
+    if choices and all(c.get('part') for c in choices):
+        return f"This outline holds two courses{which}. Pick the one you play and load that."
     return (f'This outline holds more than one course{which}: each hole number is mapped twice. '
             'Search for the one course you play and load that.')
 
@@ -87,7 +90,8 @@ def early_reject(bbox: dict) -> dict | None:
         return None
     numbered, twice = counts.get('holesNumbered') or [], counts.get('holesTwice') or []
     greens = counts.get('greensNearby') or 0
-    if len(twice) >= 9:
+    # Two courses in one outline is fine once the load says which one (find_course's coursePart).
+    if len(twice) >= 9 and not bbox.get('coursePart'):
         return {'errorCode': 'multiple_courses', 'errorMessage': multiple_courses_message(bbox.get('courseChoices') or []),
                 'osmCounts': counts, 'courseChoices': bbox.get('courseChoices') or []}
     complete = numbered == list(range(1, 19)) or numbered == list(range(1, 10))
@@ -166,6 +170,8 @@ def write_config(slug: str, request: dict, bbox: dict) -> Path:
         'slug': slug,
         'gsproAliases': aliases,
         'osmCourseElement': {'type': osm['type'], 'id': osm['id']},
+        # One of two courses drawn inside this outline (split_courses.py).
+        **({'coursePart': bbox['coursePart']} if bbox.get('coursePart') else {}),
         'osmCenter': [round((s + n) / 2, 5), round((w + e) / 2, 5)],
         'landcoverContext': {'enabled': True, 'provider': 'ESA WorldCover 2021 v200'},
         # Outside USGS coverage the find stage picked NRCan HRDEM (Canada).
@@ -214,6 +220,7 @@ def load_one(request: dict, *, skip_import: bool = False, on_stage=None) -> dict
     if not load.stage('find', py, str(HERE / 'find_course.py'), '--name-regex', regex,
                       '--lat', str(request['lat']), '--lon', str(request['lon']),
                       '--radius-m', str(request.get('radiusM', 8000)), '--out', str(model),
+                      '--course-name', request.get('name') or '',
                       *(['--osm-id', str(request['osmId'])] if request.get('osmId') else []),
                       *(['--osm-type', request['osmType']] if request.get('osmType') in ('way', 'relation') else [])):
         return load.finish(request, extra)
