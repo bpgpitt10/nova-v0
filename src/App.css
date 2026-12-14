@@ -1058,6 +1058,13 @@ td {
   letter-spacing: 0.02em;
 }
 
+.club-detail-stack-count {
+  fill: #f8edc9;
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
 .club-detail-source-legend text {
   fill: #f8edc9;
   font-size: 12px;

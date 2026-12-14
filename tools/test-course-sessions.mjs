@@ -11,7 +11,10 @@ try {
   const { TEE_SHOT_VARIANT_ID } = await server.ssrLoadModule('/src/lib/shotVariants.ts')
 
   let at = 0
-  const shot = (over) => ({
+  // Each swing a hair different: identical launch numbers are read as a canned test shot (14 Dec).
+  let swing = 0
+  const jitter = (record) => ({ ...record, spinRpm: record.spinRpm + (swing++) * 0.02 })
+  const shot = (over) => jitter({
     roundId: 7, courseKey: 'x', holeNumber: 1, holeShot: 1,
     observedAt: `2026-12-08T15:${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at++ % 60).padStart(2, '0')}Z`,
     startSurface: 18, endSurface: 2, distanceToPinYds: 150, carryYards: 230, totalYards: 245, spinAxisDegrees: 0, gsproClubIndex: 1,

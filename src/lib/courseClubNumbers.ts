@@ -88,6 +88,28 @@ export const isFullCourseSwing = (
   return before != null && before >= stockCarryYds
 }
 
+const launchKey = (record: RoundShotRecord): string | null => {
+  const speed = record.rawBallSpeedMph ?? record.ballSpeedMph
+  if (speed == null || record.launchDeg == null || record.spinRpm == null) return null
+  return [speed, record.launchDeg, record.spinRpm, record.spinAxisDegrees ?? 0, record.startDirectionDeg ?? 0]
+    .map((value) => value.toFixed(2)).join('|')
+}
+
+/**
+ * Canned test shots (14 Dec): the same launch numbers to two decimals on more than one shot. No
+ * launch monitor repeats a swing exactly; a test shot fired from the keyboard does, every time
+ * (143.8 mph, 11.1°, 2,812 rpm, dead straight showed up nine times as a locked-in Driver and pulled
+ * a real 262-yard course number down to 232). They are never course swings.
+ */
+export const cannedShotKeys = (records: readonly RoundShotRecord[]): ReadonlySet<string> => {
+  const seen = new Map<string, number>()
+  records.forEach((record) => {
+    const key = launchKey(record)
+    if (key) seen.set(key, (seen.get(key) ?? 0) + 1)
+  })
+  return new Set([...seen].filter(([, count]) => count > 1).map(([key]) => key))
+}
+
 /** Every full course swing (see isFullCourseSwing), in hole order. `tee`: a wood or hybrid off a tee. */
 export const fullCourseSwings = (
   records: readonly RoundShotRecord[], stockCarryOf: (club: string) => number | null,
@@ -99,12 +121,14 @@ export const fullCourseSwings = (
     list.push(record)
     byHole.set(key, list)
   })
+  const canned = cannedShotKeys(records)
   const swings: { record: RoundShotRecord & { club: string }; tee: boolean }[] = []
   byHole.forEach((list) => {
     const ordered = [...list].sort((a, b) => a.holeShot - b.holeShot || (a.observedAt ?? '').localeCompare(b.observedAt ?? ''))
     ordered.forEach((record, index) => {
       const previous = ordered[index - 1]?.holeShot === record.holeShot - 1 ? ordered[index - 1] : undefined
       if (!record.club || !isFullCourseSwing(record, previous, stockCarryOf(record.club))) return
+      if (canned.has(launchKey(record) ?? '')) return
       swings.push({ record: record as RoundShotRecord & { club: string }, tee: record.holeShot === 1 && splitsByTee(record.club) })
     })
   })

@@ -15,7 +15,9 @@ try {
   assert.deepEqual(B.sessionsForSim(sessions, 'gspro').map((s) => s.id), ['r-gspro'])
   assert.equal(B.sessionSim({ metadata: undefined }), 'gspro', 'old sessions are GSPro')
 
-  const rec = (over) => ({ roundId: 9, holeNumber: 1, holeShot: 1, observedAt: '2026-12-13T12:00:00Z', startSurface: 18, club: 'Driver', clubSource: 'armed', recommendedClub: 'Driver', ballSpeedMph: 150, launchDeg: 11, spinRpm: 2800, ...over })
+  // Each swing a hair different: identical launch numbers are read as a canned test shot (14 Dec).
+  let swing = 0
+  const rec = (over) => ({ spinAxisDegrees: (swing++) * 0.01, roundId: 9, holeNumber: 1, holeShot: 1, observedAt: '2026-12-13T12:00:00Z', startSurface: 18, club: 'Driver', clubSource: 'armed', recommendedClub: 'Driver', ballSpeedMph: 150, launchDeg: 11, spinRpm: 2800, ...over })
   const records = [rec({ sim: 'gspro' }), rec({ sim: 'muni', simFlatCarryYds: 241 }), rec({ sim: 'muni', holeNumber: 2, simFlatCarryYds: 238 }), rec({ sim: 'pureplay' }), rec({ sim: 'muni', holeNumber: 3, clubSource: 'inferred' })]
   assert.equal(B.recordsForSim(records, 'muni').length, 3)
   assert.equal(B.recordsForSim(records, 'gspro').length, 1, 'Pureplay is in neither bag')

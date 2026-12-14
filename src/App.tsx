@@ -6706,6 +6706,19 @@ function ClubDispersionPlot({
           />
         )
       })}
+      {/* Swings that land on the same spot draw as one dot: say how many are there (14 Dec). */}
+      {[...points.reduce((stacks, point) => {
+        const key = `${Math.round(xScale(point.offline))}|${Math.round(yScale(point.carry))}`
+        const stack = stacks.get(key) ?? { x: xScale(point.offline), y: yScale(point.carry), count: 0 }
+        stack.count += 1
+        return stacks.set(key, stack)
+      }, new Map<string, { x: number; y: number; count: number }>()).values()]
+        .filter((stack) => stack.count > 1)
+        .map((stack) => (
+          <text aria-hidden="true" className="club-detail-stack-count" key={`stack-${stack.x}-${stack.y}`} x={stack.x + 7} y={stack.y - 5}>
+            ×{stack.count}
+          </text>
+        ))}
       {points.some((point) => point.course) ? (
         <g aria-hidden="true" className="club-detail-source-legend">
           <circle cx={padding.left + 14} cy={padding.top + 13} r="5" fill="#eab308" stroke="#0e1710" />

@@ -21,6 +21,20 @@ try {
     assert.ok(Math.abs(carry - gspro) < 9, `${speed} mph: flat carry ${carry} vs GSPro ${gspro}`)
   })
 
+  // 1b. Canned test shots (14 Dec): the same launch numbers on more than one shot are a keyboard test
+  // shot, not swings. Three of them had pulled a real 262-yard Driver down to 232.
+  {
+    const test = (hole, roundId) => shot({ roundId, holeNumber: hole, ballSpeedMph: 143.8, rawBallSpeedMph: 143.8, launchDeg: 11.1, spinRpm: 2812 })
+    const realOnes = [shot({ roundId: 20, ballSpeedMph: 163.4, rawBallSpeedMph: 163.4, launchDeg: 9.4, spinRpm: 2483 }),
+      shot({ roundId: 21, ballSpeedMph: 159.0, rawBallSpeedMph: 159.0, launchDeg: 10.3, spinRpm: 2267 })]
+    const withTests = courseClubNumbers([...realOnes, test(1, 30), test(2, 31), test(1, 32)], () => 240).get('Driver')
+    const alone = courseClubNumbers(realOnes, () => 240).get('Driver')
+    assert.equal(withTests.shots, 2, 'the three identical shots are left out')
+    assert.equal(withTests.carryYds, alone.carryYds)
+    // One shot with those numbers and nothing like it: a swing like any other.
+    assert.equal(courseClubNumbers([test(1, 30)], () => 240).get('Driver').shots, 1)
+  }
+
   // 2. Who counts. A Driver off the tee always; a guessed club never; the range never.
   assert.equal(isFullCourseSwing(shot({}), undefined, 240), true)
   assert.equal(isFullCourseSwing(shot({ clubSource: 'inferred' }), undefined, 240), false, 'only a locked-in club')
