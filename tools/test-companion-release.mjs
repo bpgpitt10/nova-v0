@@ -42,6 +42,14 @@ try {
   assert.equal(companionUpdateNotice('1.3.0', marked), null, 'has the fix; 1.3.1 is a small update')
   assert.equal(companionUpdateNotice('1.3.1', marked), null)
   assert.equal(companionUpdateNotice('courses.10', marked).level, 'required')
+
+  // 13 Dec: an important release that adds something still being tested (Muni Golf) says so.
+  const muni = parseLatest({ release: '1.3.0', minRelease: '1.0.0', url: 'u', importantRelease: '1.3.0', experimental: '  Looper now works   beside Muni Golf.  ' })
+  assert.equal(muni.experimental, 'Looper now works beside Muni Golf.')
+  assert.equal(companionUpdateNotice('1.2.1', muni).experimental, 'Looper now works beside Muni Golf.')
+  assert.equal(companionUpdateNotice('1.3.0', muni), null)
+  assert.equal(companionUpdateNotice('0.9.0', muni).experimental, null, 'a required update is never skippable')
+  assert.equal(parseLatest({ release: '1.3.0', url: 'u' }).experimental, null)
   assert.equal(companionUpdateNotice('0.9.0', marked).level, 'required')
   assert.equal(companionUpdateNotice('0.9.0', marked).bugFix, 'Fixes Auto Aim when the minimap is on the left')
   // Today's file has none of the new fields: nothing changes.

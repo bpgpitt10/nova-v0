@@ -35,6 +35,11 @@ export type CompanionLatest = Readonly<{
   bugFix?: string | null
   /** One optional line: what else is new. */
   feature?: string | null
+  /**
+   * Set when the important release adds something still being tested (13 Dec: Muni Golf). The box
+   * says so and offers Skip: a skipped release isn't raised again; the next important one is.
+   */
+  experimental?: string | null
 }>
 
 const CACHE_KEY = 'looper.companion-latest.v1'
@@ -63,6 +68,7 @@ export const parseLatest = (value: unknown): CompanionLatest | null => {
     importantRelease: typeof v.importantRelease === 'string' && v.importantRelease.trim() ? v.importantRelease.trim() : null,
     bugFix: line(v.bugFix),
     feature: line(v.feature),
+    experimental: typeof v.experimental === 'string' && v.experimental.trim() ? v.experimental.replace(/\s+/g, ' ').trim().slice(0, 320) : null,
   }
 }
 
@@ -139,6 +145,7 @@ export type CompanionUpdateNotice = Readonly<{
   release: string
   bugFix: string | null
   feature: string | null
+  experimental: string | null
 }>
 
 /**
@@ -162,8 +169,12 @@ export const companionUpdateNotice = (
     release: latest.release,
     bugFix: important ? latest.bugFix ?? null : null,
     feature: important ? latest.feature ?? null : null,
+    experimental: important && !required ? latest.experimental ?? null : null,
   }
 }
+
+/** The first companion release that works beside Muni Golf. */
+export const MUNI_MIN_RELEASE = '1.3.0'
 
 /** True in a browser on Windows: the companion can be installed on this machine. */
 export const isWindowsBrowser = (): boolean => {

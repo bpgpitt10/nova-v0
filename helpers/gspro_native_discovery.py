@@ -172,8 +172,13 @@ def ensure_per_monitor_dpi_awareness() -> bool:
     except (AttributeError, OSError, ValueError):
         return False
 
-def find_gspro_window() -> dict:
-    """Query top-level HWNDs, tie each to an actual process executable."""
+def find_gspro_window(process_prefix: str = "gspro", prefer_largest: bool = False, all_windows: bool = False) -> dict:
+    """Query top-level HWNDs, tie each to an actual process executable.
+
+    `process_prefix` is the executable's name start: GSPro by default; "munigolf" finds Muni Golf's
+    game window the same way (EXPERIMENTAL, 29 Nov). `prefer_largest`: when more than one process
+    matches, the biggest unminimized window wins instead of "ambiguous" (Muni: its launcher can stay
+    open beside the game, 8 Dec)."""
     if os.name != "nt":
         return {"status": "waiting", "reason": "windows_only"}
 
@@ -194,6 +199,7 @@ def find_gspro_window() -> dict:
 
     process_paths: dict[int, str | None] = {}
     candidates: dict[int, dict] = {}
+    windows: list[dict] = []
     callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
     @callback_type
@@ -212,7 +218,7 @@ def find_gspro_window() -> dict:
 
         name = Path(image_path).name.lower()
         # The Unity executable can have GSPro variants; reject unrelated apps.
-        if not name.startswith("gspro") or not name.endswith(".exe"):
+        if not name.startswith(process_prefix) or not name.endswith(".exe"):
             return True
 
         rect = wintypes.RECT()
@@ -240,10 +246,11 @@ def find_gspro_window() -> dict:
                 "width": width, "height": height,
             },
         }
+        windows.append(dict(current))
         prior = candidates.get(pid.value)
         priority = (
-            (2 if "gspro" in title.value.lower() else 0)
-            + (1 if name == "gspro.exe" else 0)
+            (2 if process_prefix in title.value.lower().replace(" ", "") else 0)
+            + (1 if name == f"{process_prefix}.exe" else 0)
             + (1 if not minimized else 0)
             + min(2, (width * height) // 1500000)
         )
@@ -256,11 +263,16 @@ def find_gspro_window() -> dict:
     user32.EnumWindows.restype = wintypes.BOOL
     user32.EnumWindows(on_window, 0)
 
+    if all_windows:
+        # Every matching window, biggest unminimized first (Muni runs a launcher, the game and a data
+        # screen: the caller finds the game by what is on it).
+        found = sorted(windows, key=lambda c: (not c["minimized"], c["bounds"]["width"] * c["bounds"]["height"]), reverse=True)
+        return {"status": "connected" if found else "waiting", "windows": [{**c, "status": "connected"} for c in found]}
     if not candidates:
         return {"status": "waiting", "reason": "gspro_window_not_found"}
-    if len(candidates) != 1:
+    if len(candidates) != 1 and not prefer_largest:
         return {"status": "ambiguous", "reason": "multiple_gspro_processes", "processCount": len(candidates)}
-    winner = next(iter(candidates.values()))
+    winner = max(candidates.values(), key=lambda c: (not c["minimized"], c["bounds"]["width"] * c["bounds"]["height"]))
     del winner["priority"]
     winner["status"] = "connected"
     return winner

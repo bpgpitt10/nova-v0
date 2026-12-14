@@ -1,6 +1,6 @@
 import type { Club } from './lib/bagConfig'
 
-export type SessionSource = 'nova' | 'gspro' | 'mock'
+export type SessionSource = 'nova' | 'gspro' | 'muni' | 'mock'
 
 export type Shot = {
   id: string

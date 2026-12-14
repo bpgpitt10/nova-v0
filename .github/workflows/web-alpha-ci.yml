@@ -106,6 +106,19 @@ jobs:
       - name: Live Caddie records survive a full browser
         run: node tools/test-lineage-durable.mjs
 
+      - name: GSPro / Muni / both on Rounds and Your game
+        run: node tools/test-round-sim-filter.mjs
+
+      - name: Muni Golf (experimental) - rounds, course match, built-in courses, conditions
+        run: |
+          node tools/test-muni-rounds.mjs
+          node tools/test-muni-course-match.mjs
+          node tools/test-muni-built-in-osm.mjs
+          node tools/test-muni-conditions.mjs
+
+      - name: Close call wording
+        run: node tools/test-close-call.mjs
+
       - name: Admin course installs (most-installed courses to load)
         run: node tools/test-course-installs.mjs
 
@@ -158,6 +171,8 @@ jobs:
         run: node tools/test-whats-new.mjs
       - name: Course shots count toward club numbers
         run: node tools/test-course-club-numbers.mjs
+      - name: One bag per sim
+        run: node tools/test-bag-sim.mjs
       - name: Course full swings count in the bag like range swings
         run: node tools/test-course-sessions.mjs
       - name: Player.log kept for the admin account
@@ -325,6 +340,9 @@ jobs:
 
       - name: Courses that can't load aren't loaded again
         run: node tools/test-cannot-load-log.mjs
+
+      - name: Pureplay rounds are saved like every other round, and never reach the bag
+        run: node tools/test-pureplay-rounds.mjs
 
       - name: Build web app
         run: npm run build

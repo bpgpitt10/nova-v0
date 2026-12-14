@@ -230,7 +230,8 @@ def main() -> int:
     metrics: list[dict[str, Any]] = []
     warnings: list[str] = []
     errors: list[str] = []
-    for hole_number in range(1, 19):
+    hole_count = 9 if course.get('holeCount') == 9 else 18
+    for hole_number in range(1, hole_count + 1):
         try:
             hole_metrics, hole_warnings, hole_errors = audit_hole(
                 hole_number,

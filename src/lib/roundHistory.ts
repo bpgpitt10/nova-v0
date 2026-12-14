@@ -53,8 +53,14 @@ export type RoundShotRecord = {
   pickExpectedStrokes?: number | null
   /** 'starting-bag' | 'learning' | 'measured': what the recommendation rested on. */
   modelBasis?: string | null
-  /** The sim the shot was played in ('muni' when its raw numbers say so, else GSPro). */
-  sim?: 'gspro' | 'muni'
+  /** The sim the shot was played in ('muni' or 'pureplay' when its raw numbers say so, else GSPro). */
+  sim?: 'gspro' | 'muni' | 'pureplay'
+  /** Muni only: its own carry and left/right with no wind, slope or lie ("raw"), for the Muni bag. */
+  simFlatCarryYds?: number | null
+  simFlatOfflineYds?: number | null
+  /** Pureplay only (it sends no positions): yards to the pin before the shot, and the penalty strokes it cost. */
+  startDistanceYds?: number | null
+  simPenaltyStrokes?: number | null
   /** Launch monitor ball speed, mph. */
   ballSpeedMph?: number | null
   /** Ball speed off the club, before any lie penalty, mph. Equal to ballSpeedMph from a clean lie. */
@@ -320,9 +326,10 @@ const isAutoPuttRecord = (record: RoundShotRecord) =>
   lieFromSurface(record.startSurface) === 'green' && samePoint(record.start, record.end)
 
 const isJunkRecord = (record: RoundShotRecord) =>
-  record.start == null ||
+  // Pureplay sends no positions; its records are judged by distance (buildHoleByDistance).
+  record.sim !== 'pureplay' && (record.start == null ||
   (record.start.x === 0 && record.start.z === 0) ||
-  record.endSurface === 0 && record.carryYards === 0
+  record.endSurface === 0 && record.carryYards === 0)
 
 export const isRangeRound = (courseKey: string | null, roundId: number) =>
   roundId < 0 || /range/i.test(courseKey ?? '')
@@ -420,12 +427,107 @@ const isGsproDropRecord = (
   return next?.start != null && horizontalMeters(record.end, next.start) <= CHAIN_TOLERANCE_M
 }
 
+/** A hole's totals from its shots: strokes, putts, greens and fairways in regulation, strokes gained. */
+const holeTotals = (shots: RoundShot[], complete: boolean, par: number | null, autoPutt: boolean, swings: number) => {
+  const putts = shots.filter((shot) => shot.isPutt).length
+  const penaltyStrokes = shots.reduce((sum, shot) => sum + (shot.penaltyStrokes ?? 0), 0)
+  // Strokes really taken after each shot (penalties included), for Caddie vs you: what Looper
+  // expected its pick to leave against what the player went on to take.
+  const shotsWithAfter = complete
+    ? shots.map((shot, index) => ({
+      ...shot,
+      strokesAfter: shots.slice(index).reduce((sum, later) => sum + (later.penaltyStrokes ?? 0), 0) + (shots.length - 1 - index),
+    }))
+    : shots
+  let gir: boolean | null = null
+  if (complete && par != null) {
+    const firstOnGreen = shots.findIndex((shot) => shot.endLie === 'green' || shot.endLie === 'holed')
+    // Strokes taken to get there, penalty strokes included.
+    const strokesToGreen = firstOnGreen + 1 + shots.slice(0, firstOnGreen + 1).reduce((sum, shot) => sum + (shot.penaltyStrokes ?? 0), 0)
+    gir = firstOnGreen >= 0 && strokesToGreen <= par - 2
+  }
+  const fir = complete && par != null && par >= 4 ? shots[0]?.endLie === 'fairway' : null
+  const sg = complete && shots.every((shot) => shot.sg != null || (shot.isPutt && autoPutt))
+    ? shots.reduce((sum, shot) => sum + (shot.sg ?? 0), 0)
+    : null
+  return { strokes: swings + penaltyStrokes, penaltyStrokes, putts, gir, fir, sg, shots: shotsWithAfter }
+}
+
+/**
+ * A Pureplay hole (12 Dec). Pureplay sends no ball or pin positions, so nothing can be checked by
+ * where shots start and finish. Its own records are taken as they are: each shot's distance to the
+ * hole before and after, the lie, the penalty strokes it cost. Mulligans never reach here (Pureplay
+ * names them and they're left out when the round is saved).
+ */
+const buildHoleByDistance = (holeNumber: number, records: RoundShotRecord[], par: number | null, autoPutt: boolean): RoundHole => {
+  const ordered = [...records].sort((a, b) => a.holeShot - b.holeShot)
+  const holedRecord = ordered.find((record) => record.isHoled) ?? null
+  const firstLie = lieFromSurface(ordered[0]?.startSurface ?? null)
+  const startsAtTee = ordered[0]?.holeShot === 1 && firstLie !== 'green'
+  const complete = holedRecord != null && startsAtTee
+  let previousEnd: number | null = null
+  const shots = ordered.map((record, index): RoundShot => {
+    const next = ordered[index + 1]
+    const startLie = index === 0 && startsAtTee ? 'tee' : lieFromSurface(record.startSurface)
+    const isPutt = startLie === 'green'
+    const startYds = record.startDistanceYds ?? previousEnd
+    const penaltyStrokes = Math.max(0, record.simPenaltyStrokes ?? 0)
+    // After a penalty the ball is in play where the next shot is played from.
+    const playedFromYds = penaltyStrokes > 0 ? next?.startDistanceYds ?? null : null
+    const landedLie: ShotLie | 'holed' = record.isHoled ? 'holed' : lieFromSurface(record.endSurface)
+    const endLie: ShotLie | 'holed' = penaltyStrokes > 0 && next ? lieFromSurface(next.startSurface) : landedLie
+    const endYds = record.isHoled ? 0 : Math.max(0, playedFromYds ?? record.distanceToPinYds ?? 0)
+    previousEnd = endYds
+    const reHit = penaltyStrokes > 0 && startYds != null && playedFromYds != null && Math.abs(playedFromYds - startYds) <= 2
+    const startValue = startYds != null ? tourExpectedStrokes(startLie, startYds) : null
+    const endValue = endLie === 'holed' ? 0 : tourExpectedStrokes(endLie, endYds)
+    return {
+      holeNumber,
+      number: record.holeShot,
+      club: isPutt ? 'Putter' : record.club,
+      clubSource: isPutt ? null : record.clubSource,
+      clubConfidence: record.clubConfidence,
+      recommendedClub: record.recommendedClub,
+      paperCostStrokes: record.paperCostStrokes ?? null,
+      pickExpectedStrokes: record.pickExpectedStrokes ?? null,
+      modelBasis: record.modelBasis ?? null,
+      isPutt,
+      conceded: record.isGimme,
+      holed: record.isHoled,
+      startLie,
+      endLie,
+      startSurfaceRaw: record.startSurface,
+      endSurfaceRaw: record.endSurface,
+      startYds,
+      endYds,
+      carryYards: record.carryYards,
+      spinAxisDegrees: record.spinAxisDegrees,
+      category: categoryFor(isPutt, startLie, startYds, par),
+      sg: startValue != null && (!isPutt || !autoPutt) ? startValue - endValue - 1 - penaltyStrokes : null,
+      penaltyStrokes,
+      penalty: penaltyStrokes > 0 ? (reHit ? 're-hit' : 'drop') : null,
+      provisional: startLie === 'unknown' || endLie === 'unknown',
+      start: null,
+      end: null,
+      ballSpeedMph: record.ballSpeedMph ?? null,
+      startDirectionDeg: record.startDirectionDeg ?? null,
+      aimDirectionDeg: null,
+      cup: null,
+      passHole: null,
+    }
+  })
+  return { holeNumber, par, complete, broken: false, mulligans: 0, pin: null, ...holeTotals(shots, complete, par, autoPutt, shots.length) }
+}
+
 const buildHole = (
   holeNumber: number,
   records: RoundShotRecord[],
   par: number | null,
   autoPutt: boolean,
 ): RoundHole => {
+  if (records.length > 0 && records.every((record) => record.sim === 'pureplay')) {
+    return buildHoleByDistance(holeNumber, records, par, autoPutt)
+  }
   const resolved = resolveMulligans(records)
   const ordered = [...resolved.shots].sort((a, b) => a.holeShot - b.holeShot)
   const kept: RoundShotRecord[] = []
@@ -553,42 +655,14 @@ const buildHole = (
     })
   })
 
-  const putts = shots.filter((shot) => shot.isPutt).length
-  const penaltyStrokes = shots.reduce((sum, shot) => sum + (shot.penaltyStrokes ?? 0), 0)
-  // Strokes really taken after each shot (penalties included), for Caddie vs you: what Looper
-  // expected its pick to leave against what the player went on to take.
-  const shotsWithAfter = complete
-    ? shots.map((shot, index) => ({
-      ...shot,
-      strokesAfter: shots.slice(index).reduce((sum, later) => sum + (later.penaltyStrokes ?? 0), 0) + (shots.length - 1 - index),
-    }))
-    : shots
-  let gir: boolean | null = null
-  if (complete && par != null) {
-    const firstOnGreen = shots.findIndex((shot) => shot.endLie === 'green' || shot.endLie === 'holed')
-    // Strokes taken to get there, penalty strokes included.
-    const strokesToGreen = firstOnGreen + 1 + shots.slice(0, firstOnGreen + 1).reduce((sum, shot) => sum + (shot.penaltyStrokes ?? 0), 0)
-    gir = firstOnGreen >= 0 && strokesToGreen <= par - 2
-  }
-  const fir = complete && par != null && par >= 4 ? shots[0]?.endLie === 'fairway' : null
-  const sg = complete && shots.every((shot) => shot.sg != null || (shot.isPutt && autoPutt))
-    ? shots.reduce((sum, shot) => sum + (shot.sg ?? 0), 0)
-    : null
-
   return {
     holeNumber,
     par,
     complete,
     broken,
     mulligans: resolved.mulligans,
-    strokes: (complete ? kept.length : shots.length) + penaltyStrokes,
-    penaltyStrokes,
-    putts,
-    gir,
-    fir,
-    sg,
     pin,
-    shots: shotsWithAfter,
+    ...holeTotals(shots, complete, par, autoPutt, complete ? kept.length : shots.length),
   }
 }
 
@@ -850,7 +924,11 @@ const bool = (value: unknown) => value === true || value === 'true'
 const launchFromRaw = (raw: Record<string, unknown> | null | undefined) => {
   const putt = raw?.putt && typeof raw.putt === 'object' ? raw.putt as Record<string, unknown> : null
   return {
-    sim: raw?.sim === 'muni' ? 'muni' as const : 'gspro' as const,
+    sim: raw?.sim === 'muni' ? 'muni' as const : raw?.sim === 'pureplay' ? 'pureplay' as const : 'gspro' as const,
+    simFlatCarryYds: num(raw?.rawCarryYards),
+    simFlatOfflineYds: num(raw?.rawOfflineYards),
+    startDistanceYds: num(raw?.startDistanceToPinYards),
+    simPenaltyStrokes: num(raw?.penaltyStrokes),
     ballSpeedMph: num(raw?.lmfSP) ?? num(raw?.ballSpeedRaw),
     rawBallSpeedMph: num(raw?.ballSpeedRaw),
     launchDeg: num(raw?.lmfEL),
@@ -889,7 +967,10 @@ export type LiveCourseShotRow = {
 
 export const recordFromCloudRow = (row: LiveCourseShotRow): RoundShotRecord => {
   const raw = row.raw_metrics ?? {}
+  // 'sim': the club set in the sim itself (Muni writes one on every shot). Shown, but not trusted as
+  // the club hit (Brian, 13 Dec: players rarely change it in Muni), so it counts as a guess, not armed.
   const armed = row.club_source === 'user' && row.actual_club != null
+  const simClub = row.club_source === 'sim' && row.actual_club != null
   return {
     roundId: row.gspro_round_id,
     courseKey: row.course_key,
@@ -908,7 +989,7 @@ export const recordFromCloudRow = (row: LiveCourseShotRow): RoundShotRecord => {
     start: point(raw.startingPositionMeters),
     end: point(raw.endingPositionMeters),
     club: armed ? row.actual_club : row.inferred_club ?? row.actual_club,
-    clubSource: armed ? 'armed' : row.inferred_club ? 'inferred' : null,
+    clubSource: armed ? 'armed' : row.inferred_club || simClub ? 'inferred' : null,
     clubConfidence: armed ? 1 : num(row.inference_confidence),
     recommendedClub: row.recommended_club,
     paperCostStrokes: num(row.paper_cost_strokes),

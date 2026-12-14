@@ -2102,6 +2102,7 @@ button.rounds-count-chip:focus-visible {
 .bagbook-topbar .round-window-pills { margin-left: auto; gap: 6px; }
 .bagbook-topbar .round-window-pills button { min-height: 34px; padding: 0 13px; }
 .bagbook-topbar .round-window-pills + .bagbook-topbar-actions { margin-left: 0; }
+.bagbook-topbar .sim-filter-pills + .round-window-pills { margin-left: 0; }
 
 /* Your game: the four categories per round, above the leaks. */
 .yourgame-catstrip { padding: 8px 0 0; }

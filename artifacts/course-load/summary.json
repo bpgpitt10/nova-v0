@@ -1,55 +1,65 @@
 {
-  "finishedAt": "2026-10-31T02:13:25Z",
-  "runId": "41158682718",
+  "finishedAt": "2026-11-29T12:29:38Z",
+  "runId": "46262294178",
   "courses": [
     {
-      "slug": "valhalla",
-      "ready": true,
-      "totalSeconds": 205.6,
+      "slug": "jefferson-district",
+      "ready": false,
+      "totalSeconds": 144.5,
       "stages": [
         {
           "stage": "find",
           "ok": true,
-          "seconds": 81.9
+          "seconds": 66.6
         },
         {
           "stage": "config",
           "ok": true,
           "seconds": 0.0,
-          "path": "config/course-geometry/valhalla-v1.json"
+          "path": "config/course-geometry/jefferson-district-v1.json"
         },
         {
           "stage": "import",
           "ok": true,
-          "seconds": 19.5
+          "seconds": 9.3
         },
         {
           "stage": "osm",
           "ok": true,
-          "seconds": 30.4
+          "seconds": 43.1
         },
         {
           "stage": "dem",
           "ok": true,
-          "seconds": 11.1
+          "seconds": 2.7
         },
         {
           "stage": "lidar",
           "ok": true,
-          "seconds": 39.5
+          "seconds": 18.4
         },
         {
           "stage": "trees",
           "ok": true,
-          "seconds": 8.1
+          "seconds": 1.3
         },
         {
           "stage": "enrich",
           "ok": true,
-          "seconds": 15.3
+          "seconds": 3.0
+        },
+        {
+          "stage": "validate",
+          "ok": false,
+          "seconds": 0.1,
+          "error": [
+            "OK   /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1.json (0.1 MB)",
+            "OK   /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-v1-lidar.json (0.6 MB)",
+            "FAIL /home/runner/work/nova-v0/nova-v0/public/course-geometry/jefferson-district/course-area-v1.json (0.6 MB)",
+            "   hard: area has 9 greens (min 18)"
+          ]
         }
       ]
     }
-  ],
-  "setupSeconds": 25
+  ]
 }

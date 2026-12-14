@@ -31,6 +31,7 @@ import {
 } from './roundHistory'
 import { isSessionEligibleForAnalysis, loadSavedSessions } from './sessions'
 import { isBackdrop, type Backdrop } from './roundBackdrop'
+import { syncMuniRounds } from '../muni/muniSync'
 
 /**
  * Where round pages get their data: every captured shot from Supabase (all
@@ -117,7 +118,14 @@ const loadLocalRecords = (): RoundShotRecord[] =>
     round.shots.filter((shot) => !isOtherPlayersShot(shot.rawMetrics, otherPlayers)).map((shot) => recordFromArchivedShot(shot)),
   )
 
+/** EXPERIMENTAL Muni Golf rounds: saved to the account first (at most a few seconds), then read like any round. */
+const MUNI_SYNC_WAIT_MS = 5000
+
 export const loadRoundRecords = async (): Promise<RoundRecordsResult> => {
+  await Promise.race([
+    syncMuniRounds(),
+    new Promise((resolve) => window.setTimeout(resolve, MUNI_SYNC_WAIT_MS)),
+  ])
   let cloud: RoundShotRecord[] | null = null
   let cloudError: string | null = null
   try {
@@ -646,7 +654,8 @@ export const loadCountedCourseRecords = async (): Promise<RoundShotRecord[]> => 
   const built = buildRounds(data.records, {}, flags)
   void noteLooperCounts(built)
   const counted = new Set(built.filter((round) => round.counts && round.status !== 'range').map((round) => round.roundId))
-  // GSPro shots only, for now (Brian, 8 Dec): Muni's flight differs from GSPro's by about 5% either
-  // way with spin, so its shots stay saved and tagged but don't move the Bag's course numbers.
-  return data.records.filter((record) => counted.has(record.roundId) && record.sim !== 'muni')
+  // GSPro and Muni shots, each to its own sim's bag (lib/bagSim, Brian 13 Dec): Muni's flight differs
+  // from GSPro's by about 5% either way with spin, so the two are never mixed in one bag.
+  // Pureplay's shots never move a number: its terms (3.2) rule out using them to tune or compare flight.
+  return data.records.filter((record) => counted.has(record.roundId) && record.sim !== 'pureplay')
 }

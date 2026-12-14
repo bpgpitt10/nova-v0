@@ -66,14 +66,15 @@ def validate_tiff_payload(payload: bytes, label: str, content_type: str = "") ->
 
 def course_extent_3857(course: dict[str, Any], margin_meters: float) -> tuple[float, float, float, float]:
     holes = course.get("holes") or {}
-    if sorted(int(key) for key in holes) != list(range(1, 19)):
-        raise SystemExit("Course package must contain holes 1-18 before DEM acquisition")
+    hole_count = 9 if course.get("holeCount") == 9 else 18
+    if sorted(int(key) for key in holes) != list(range(1, hole_count + 1)):
+        raise SystemExit(f"Course package must contain holes 1-{hole_count} before DEM acquisition")
 
     to_web = Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True)
     xs: list[float] = []
     ys: list[float] = []
 
-    for hole_number in range(1, 19):
+    for hole_number in range(1, hole_count + 1):
         hole = holes[str(hole_number)]
         frame = hole.get("coordinateFrame") or {}
         anchor_ll = frame.get("anchorLatLon") or frame.get("selectedTeeLatLon")

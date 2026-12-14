@@ -48,6 +48,9 @@ import { deactivateLocalUserScope } from './lib/localUserScope.ts'
 import { clearActiveSessionDraft, loadActiveSessionDraft } from './lib/sessions.ts'
 import { startLiveGsproCourseRoundArchiver } from './lib/liveGsproRoundArchive.ts'
 import { startLiveCaddieShotLineage } from './liveCaddie/shotLineageStore.ts'
+import { startPureplayRecorder } from './pureplay/pureplayRecorder.ts'
+import { isPureplayEnabled } from './pureplay/pureplayEnabled.ts'
+import { MuniProfileAsk, PureplayAsk } from './components/PureplayRoundsCard.tsx'
 import { refreshGsproCourseNames, refreshGsproLinks, refreshLoadedCourses } from './courseLoading/courseLoads.ts'
 import { refreshGsproOnlyCourses } from './courseGeometry/gsproOnlyCourses.ts'
 import { startLiveCaddieRoundTeeValidator } from './liveCaddie/roundTeeValidator.ts'
@@ -158,6 +161,8 @@ function LiveGsproRoundArchiveBridge() {
     const stopArchive = startLiveGsproCourseRoundArchiver()
     const stopLineage = startLiveCaddieShotLineage()
     const stopTeeValidator = startLiveCaddieRoundTeeValidator()
+    // Pureplay rounds, for players who turned that on (Rounds page). Does nothing otherwise.
+    const stopPureplay = isPureplayEnabled() ? startPureplayRecorder() : () => undefined
     // GSPro → Looper course links made on the Load page ("DPC Pebble" is
     // Pebble Beach). A cached copy is used until this arrives.
     void refreshGsproLinks().catch(() => undefined)
@@ -178,6 +183,7 @@ function LiveGsproRoundArchiveBridge() {
     }, 20_000)
     return () => {
       window.clearTimeout(fileSummaryTimer)
+      stopPureplay()
       stopTeeValidator()
       stopLineage()
       stopArchive()
@@ -479,5 +485,7 @@ window.addEventListener('vite:preloadError', (event) => {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <RootRouter />
+    {isPureplayEnabled() ? <PureplayAsk /> : null}
+    <MuniProfileAsk />
   </StrictMode>,
 )

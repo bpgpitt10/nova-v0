@@ -9,6 +9,7 @@ export const resolveSessionSource = (value: string | null | undefined): SessionS
   switch (value) {
     case 'nova':
     case 'gspro':
+    case 'muni':
     case 'mock':
       return value
     case 'simread':
@@ -50,7 +51,7 @@ export const shotSourceForSessionSource = (source: SessionSource): Shot['source'
   if (source === 'mock') {
     return 'mock'
   }
-  if (source === 'gspro') {
+  if (source === 'gspro' || source === 'muni') {
     return 'simread'
   }
   return 'nova'
@@ -62,6 +63,8 @@ export const sessionSourceLabel = (source: SessionSource) => {
       return 'Nova'
     case 'gspro':
       return 'GSPro'
+    case 'muni':
+      return 'Muni Golf'
     case 'mock':
       return 'Mock'
   }

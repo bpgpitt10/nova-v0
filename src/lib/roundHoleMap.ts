@@ -42,7 +42,7 @@ export type HoleMapContext = {
 }
 
 /** Why the real hole can't be drawn, in words the player can act on. */
-export type HoleMapGap = 'not-loaded' | 'needs-sim-pc' | 'area-needs-live-caddie' | 'sim-pc-only' | 'other'
+export type HoleMapGap = 'not-loaded' | 'needs-sim-pc' | 'area-needs-live-caddie' | 'sim-pc-only' | 'other' | 'muni'
 
 export type HoleMapResult =
   | { status: 'ready'; geometry: CourseHoleGeometry; toLocal: (world: { x: number; z: number }) => CoursePointYds | null; source: HoleMapContext['source'] }
