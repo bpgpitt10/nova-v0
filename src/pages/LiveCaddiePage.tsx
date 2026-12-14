@@ -1533,6 +1533,9 @@ export default function LiveCaddiePage() {
   const windIsTee = nextShotNumber == null || nextShotNumber <= 1
   const windCanAnchor = sceneTurn != null
   const [windMemory, setWindMemory] = useState<WindMemory>({ shot: null, hole: null })
+  // A shot in a Calm-wind round (1 to 3 mph) that went ahead without waiting for its wind: the pick
+  // stays as it is, so a 2 mph read landing a moment later doesn't blank the card and redo it.
+  const [lightWindShot, setLightWindShot] = useState<string | null>(null)
   useEffect(() => {
     setWindMemory((memory) => nextWindMemory(memory, {
       shotKey: windShotKey, holeKey: windHoleKey, fresh: freshTrueWind, isTee: windIsTee, canAnchor: windCanAnchor, nowMs: Date.now(),
@@ -1542,7 +1545,7 @@ export default function LiveCaddiePage() {
   const shotWind = windMemory.shot?.key === windShotKey ? windMemory.shot : null
   const windFromLastShot = shotWind?.basis === 'same-hole'
   // Following GSPro: only the wind kept for this shot. Not following: the read as it is (as before).
-  const windForPick = windShotKey ? shotWind?.wind ?? null : freshTrueWind
+  const windForPick = windShotKey ? (lightWindShot === windShotKey ? null : shotWind?.wind ?? null) : freshTrueWind
   const projectedWind = projectWindObservation(
     windForPick,
     localAimBearingDeg,
@@ -1910,12 +1913,20 @@ export default function LiveCaddiePage() {
     }
   }, [nativeObservations, shotConditionsKey, captureRoundId])
   const calmRound = windWait.key === shotConditionsKey && windWait.calmRound
+  // GSPro's Calm setting, as far as this round has shown (windWait.ts): no wind wait, no wind in the pick.
+  const lightRound = sim === 'gspro' && windWait.key === shotConditionsKey && windWait.lightRound === true
+  useEffect(() => {
+    if (!windShotKey) return
+    if (!lightRound) { setLightWindShot((current) => (current === windShotKey ? null : current)); return }
+    // Only a shot with no wind of its own yet; one that starts from the last wind on the hole keeps it.
+    if (!hasLiveWind) setLightWindShot(windShotKey)
+  }, [windShotKey, lightRound, hasLiveWind])
   // The wind's direction was read but its speed wasn't (GSPro 4's wind box: the arrow reads, the
   // number doesn't; more than half of one player's shots played as no wind). GSPro's wind stays in
   // one band all round, so at the moment Looper would go ahead with no wind, it uses the middle of
   // this round's band with this shot's own direction instead. A real read still replaces it.
   useEffect(() => {
-    if (sim !== 'gspro' || !shotConditionsKey || hasLiveWind || calmRound) return
+    if (sim !== 'gspro' || !shotConditionsKey || hasLiveWind || calmRound || lightRound) return
     if (!windWaitOver(windWait, shotConditionsKey, windMinWaitKey === shotConditionsKey)) return
     const kept = windDirectionOnlyRef.current
     if (!kept || kept.key !== shotConditionsKey) return
@@ -1927,7 +1938,7 @@ export default function LiveCaddiePage() {
       convention: kept.direction.convention, referenceFrame: kept.direction.referenceFrame,
       rawText: `band middle ${middle} mph`,
     })
-  }, [sim, shotConditionsKey, hasLiveWind, calmRound, windWait, windMinWaitKey, captureRoundId])
+  }, [sim, shotConditionsKey, hasLiveWind, calmRound, lightRound, windWait, windMinWaitKey, captureRoundId])
   const windFromBand = bandWindKey === shotConditionsKey && windReadReadyKey !== shotConditionsKey
   // The wind was read but Looper can't use it for this shot: waiting longer won't change
   // that, so go ahead after the minimum wait instead of the 12 s cap (Brian, 5 Dec).
@@ -1943,9 +1954,9 @@ export default function LiveCaddiePage() {
     noteLiveShotWind({
       mph: windMph,
       relativeFromDeg: hasLiveWind && windMph > 0 ? windRelativeDeg : null,
-      basis: hasLiveWind ? (windFromLastShot ? 'same-hole' : windFromBand ? 'band' : 'read') : calmRound ? 'calm-round' : 'not-read',
+      basis: hasLiveWind ? (windFromLastShot ? 'same-hole' : windFromBand ? 'band' : 'read') : calmRound ? 'calm-round' : lightRound ? 'light-round' : 'not-read',
     })
-  }, [shotConditionsKey, waitingForConditions, isGreenSurface, hasLiveWind, windMph, windRelativeDeg, calmRound, windFromLastShot, windFromBand])
+  }, [shotConditionsKey, waitingForConditions, isGreenSurface, hasLiveWind, windMph, windRelativeDeg, calmRound, lightRound, windFromLastShot, windFromBand])
 
   // For the saved pick timing: the companion's latest read and how many came back for this shot.
   const pickReadRef = useRef<{ key: string | null; reads: number; observation: LooperCompanionLiveObservations | null; hadWind: boolean; hadLie: boolean }>(
@@ -2414,7 +2425,7 @@ export default function LiveCaddiePage() {
       : null
     const reaching = leavesYds != null ? leavesYds <= 40 : totalYds >= toPinYds - 40
     // A missing wind read is the one thing this view still says in words.
-    const reason = !hasLiveWind && !calmRound ? 'No wind read' : windFromBand ? 'Wind speed estimated' : null
+    const reason = !hasLiveWind && !calmRound && !lightRound ? 'No wind read' : windFromBand ? 'Wind speed estimated' : null
     const signed = (yds: number) => (yds === 0 ? '0' : `${yds > 0 ? '+' : '−'}${Math.abs(yds)}`)
     // Left or right: what wind, slope and lie move the ball, already allowed for in the aim.
     const sideYds = Math.round(ev.modeledLateralBiasYds - ev.lateralBiasYds)

@@ -64,6 +64,22 @@ export const windBandMiddleMph = (speeds: readonly number[]): number | null => {
 export const roundWindMiddleMph = (roundId: string | null): number | null =>
   round != null && round.roundId === roundId ? windBandMiddleMph([...round.speeds.values()]) : null
 
+/**
+ * A round on GSPro's Calm setting (1 to 3 mph): a wind that light can't change the club, so its
+ * shots don't wait for a wind read at all (14 Dec: tee shots in these rounds waited 5.4 s for one,
+ * typically). Stricter than the band middle, since it skips the wait: three shots read, the middle
+ * in the Calm band, and next to nothing above it (one stray misread in eight is allowed).
+ */
+export const LIGHT_SHOTS_NEEDED = 3
+export const windIsLight = (speeds: readonly number[]): boolean => {
+  const read = speeds.filter((speed) => Number.isFinite(speed) && speed >= 0)
+  if (read.length < LIGHT_SHOTS_NEEDED) return false
+  if (windBandMiddleMph(read) !== CALM_BAND_MIDDLE_MPH) return false
+  return read.filter((speed) => speed > CALM_BAND_MAX_MPH).length <= Math.floor(read.length / 8)
+}
+export const roundPlaysLight = (roundId: string | null) =>
+  round != null && round.roundId === roundId && windIsLight([...round.speeds.values()])
+
 /** A failed read that still says where the wind is from: the arrow or the compass letters were read. */
 export type WindDirectionRead = Readonly<{ directionDegrees: number; convention: 'from' | 'toward'; referenceFrame: 'shot-relative' | 'compass' }>
 export const directionOfFailedRead = (read: Readonly<{
@@ -79,21 +95,26 @@ export const directionOfFailedRead = (read: Readonly<{
 /** The companion answered, and the answer had no wind in it. */
 export const windReadFailed = (read: WindWaitRead | null | undefined) => !read || !isReady(read)
 
-export type ShotWindWait = Readonly<{ key: string | null; failed: number; calmRound: boolean }>
+export type ShotWindWait = Readonly<{ key: string | null; failed: number; calmRound: boolean; lightRound?: boolean }>
 
 /** A new shot: nothing failed yet, and calm if the round has been. */
 export const startShotWindWait = (roundId: string | null, shotKey: string | null): ShotWindWait =>
-  ({ key: shotKey, failed: 0, calmRound: roundPlaysCalm(roundId) })
+  ({ key: shotKey, failed: 0, calmRound: roundPlaysCalm(roundId), lightRound: roundPlaysLight(roundId) })
 
 /** One companion answer for the shot on screen. Wind showing up ends the calm assumption. */
 export const afterWindRead = (current: ShotWindWait, shotKey: string | null, read: WindWaitRead | null | undefined): ShotWindWait => {
   if (current.key !== shotKey) return current
   const failed = windReadFailed(read)
-  return { key: current.key, failed: failed ? current.failed + 1 : current.failed, calmRound: current.calmRound && (failed || read?.speedMph === 0) }
+  return {
+    key: current.key, failed: failed ? current.failed + 1 : current.failed,
+    calmRound: current.calmRound && (failed || read?.speedMph === 0),
+    // A read above the Calm band ends it for this shot: that wind is worth waiting for.
+    lightRound: current.lightRound === true && (failed || (read?.speedMph ?? 0) <= CALM_BAND_MAX_MPH),
+  }
 }
 
 /** Go ahead without this shot's wind: the round is calm, or the read has failed enough and long enough. */
 export const windWaitOver = (current: ShotWindWait, shotKey: string | null, minWaitPassed: boolean) =>
-  current.key === shotKey && (current.calmRound || (minWaitPassed && current.failed >= FAILED_READS_NEEDED))
+  current.key === shotKey && (current.calmRound || current.lightRound === true || (minWaitPassed && current.failed >= FAILED_READS_NEEDED))
 
 export const resetWindWaitForTests = () => { round = null }
