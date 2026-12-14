@@ -50,6 +50,15 @@ export function CompanionUpdateNotice() {
   if (!required && dismissed === notice.release) return null
   if (notice.experimental && skipped === notice.release) return null
 
+  const dismiss = () => {
+    setDismissed(notice.release)
+    try {
+      window.sessionStorage.setItem(DISMISSED_KEY, notice.release)
+    } catch {
+      // it stays away until the page is reloaded
+    }
+  }
+
   const skip = () => {
     setSkipped(notice.release)
     try {
@@ -73,19 +82,11 @@ export function CompanionUpdateNotice() {
           <a className="companion-update-notice__download" href={isWindowsBrowser() ? COMPANION_DOWNLOAD_URL : COMPANION_RELEASES_PAGE}>
             Download {notice.release}
           </a>
+          <button className="companion-update-notice__later" onClick={dismiss} type="button">Later</button>
           <button className="companion-update-notice__later" onClick={skip} type="button">Skip</button>
         </div>
       </aside>
     )
-  }
-
-  const dismiss = () => {
-    setDismissed(notice.release)
-    try {
-      window.sessionStorage.setItem(DISMISSED_KEY, notice.release)
-    } catch {
-      // it stays away until the page is reloaded
-    }
   }
 
   return (

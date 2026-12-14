@@ -3,5 +3,5 @@
   "importantRelease": "1.3.0",
   "bugFix": null,
   "feature": null,
-  "experimental": "Looper now works beside Muni Golf. It is still being tested and may change. Muni Golf needs this companion; GSPro play is unchanged. Skip, and we won't remind you again until Muni is final."
+  "experimental": "Looper now works beside Muni Golf. It is still being tested and may change, and Muni's ball flight and rollout are still being tuned. Muni Golf needs this companion; GSPro play is unchanged. Later reminds you next visit; Skip waits until Muni is final."
 }

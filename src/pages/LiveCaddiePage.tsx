@@ -3064,7 +3064,7 @@ export default function LiveCaddiePage() {
       {/* Muni Golf is still being tested (13 Dec): once per browser, if Start a Round didn't show it. */}
       {sim === 'muni' && muniNoticeOpen ? (
         <LooperNoticeModal tone="beta" title="Muni Golf is still being tested" action="Got it" onClose={closeMuniNotice} onAction={closeMuniNotice}>
-          <p>Looper beside Muni Golf is new and still being tested. Picks, lies and rounds may have rough edges.</p>
+          <p>Looper beside Muni Golf is new and still being tested. Picks, lies and rounds may have rough edges, and Muni's ball flight and rollout are still being tuned, so short-game distances may be off.</p>
           <p>If something looks wrong, email us at <a href={`mailto:${MUNI_TEST_EMAIL}`}>{MUNI_TEST_EMAIL}</a>. A screenshot helps.</p>
         </LooperNoticeModal>
       ) : null}
