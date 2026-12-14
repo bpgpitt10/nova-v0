@@ -101,6 +101,27 @@ try {
     assert.equal(directionOfFailedRead(null), null)
     resetWindWaitForTests()
   }
+  // --- A Calm-setting round (1 to 3 mph) doesn't wait for the wind at all (14 Dec).
+  {
+    const { windIsLight, roundPlaysLight } = await server.ssrLoadModule('/src/liveCaddie/windWait.ts')
+    assert.equal(windIsLight([2, 3]), false, 'three shots first')
+    assert.equal(windIsLight([1, 2, 3]), true)
+    assert.equal(windIsLight([0, 0, 0]), false, 'no wind is the calm-round rule, not this one')
+    assert.equal(windIsLight([2, 2, 5]), false, 'a 5 this early could be a Breezy round')
+    assert.equal(windIsLight([1, 2, 3, 2, 1, 3, 2, 5]), true, 'one stray misread in eight')
+    assert.equal(windIsLight([5, 7, 9]), false)
+    resetWindWaitForTests()
+    for (const [shot, mph] of [['h1s1', 2], ['h1s2', 3], ['h2s1', 1]]) noteRoundWindRead('light', shot, { status: 'READY', speedMph: mph })
+    assert.equal(roundPlaysLight('light'), true)
+    let shot = startShotWindWait('light', 'h2s2')
+    assert.equal(windWaitOver(shot, 'h2s2', false), true, 'no wait, not even the 5 s minimum')
+    shot = afterWindRead(shot, 'h2s2', { status: 'READY', speedMph: 2 })
+    assert.equal(windWaitOver(shot, 'h2s2', false), true, 'a light read changes nothing')
+    shot = afterWindRead(shot, 'h2s2', { status: 'READY', speedMph: 8 })
+    assert.equal(shot.lightRound, false, 'a real wind on this shot is worth waiting for')
+    assert.equal(startShotWindWait('some-other-round', 'h1s1').lightRound, false)
+    resetWindWaitForTests()
+  }
   console.log('PASS: two calm shots end the wind wait for the round, one windy read brings it back; the wind a pick had is saved with the shot.')
 } finally {
   await server.close()
