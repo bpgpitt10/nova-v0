@@ -13,6 +13,7 @@ import type { BrowserGsproCourseSnapshot } from '../adapters/browserGsproCourseS
 import type { BrowserGsproCourseStatus } from '../adapters/browserGsproCourseStateCore'
 import { getSupabaseClient, isSupabaseConfigured } from '../cloud/supabaseClient'
 import { courseRegistry, resolveCourseIdFromGsproName, type CourseId } from '../courseGeometry/courseCatalog'
+import { refreshLoadedCourses } from '../courseLoading/courseLoads'
 import { fitMuniCourse, muniPointOnMap, type MuniCm, type MuniCourseMatch } from './muniCourseMatch'
 import { MUNI_COURSE_KEY_PREFIX, muniRoundNumber, muniSurfaceCode } from './muniRounds'
 
@@ -101,6 +102,11 @@ export const muniRawLieForNextShot = (payload: MuniLivePayload): string | null =
 }
 
 const osmCourseCache = new Map<string, CourseId | null>()
+// "Not loaded" is only believed for a little while (14 Dec: a course that finished loading a minute
+// before the page opened stayed "Not loaded" until a second refresh, because the first look ran
+// before the list of loaded courses had arrived and its answer was kept for the whole visit).
+const NOT_LOADED_RECHECK_MS = 20_000
+const notLoadedAt = new Map<string, number>()
 const osmSiblings = new Map<string, readonly CourseId[]>()
 const muniCourseKey = (payload: MuniLivePayload) =>
   `${payload.course?.osm?.type ?? ''}:${payload.course?.osm?.id ?? ''}:${payload.course?.name ?? payload.courseName ?? ''}`
@@ -167,7 +173,9 @@ export const looperCourseForMuni = async (payload: MuniLivePayload): Promise<Cou
   const osm = payload.course?.osm
   const name = payload.course?.name ?? payload.courseName ?? ''
   const key = muniCourseKey(payload)
-  if (osmCourseCache.has(key)) return osmCourseCache.get(key) ?? null
+  const cached = osmCourseCache.get(key)
+  if (cached) return cached
+  if (cached === null && Date.now() - (notLoadedAt.get(key) ?? 0) < NOT_LOADED_RECHECK_MS) return null
   let found: CourseId | null = null
   const builtIn = osm ? BUILT_IN_OSM[`${osm.type}:${osm.id}`] : undefined
   const builtInEntry = builtIn ? courseRegistry.find((c) => c.slug === builtIn && c.source !== 'gspro-only') : null
@@ -179,9 +187,15 @@ export const looperCourseForMuni = async (payload: MuniLivePayload): Promise<Cou
         .select('course_id, slug').eq('osm_type', osm.type).eq('osm_id', Number(osm.id))
       // Two courses loaded from one outline share its OpenStreetMap id (a club's North and South,
       // 14 Dec): all are kept, and the pins-on-greens fit says which one Muni is playing.
-      const entries = (rows.data ?? [])
+      const find = () => (rows.data ?? [])
         .map((row) => courseRegistry.find((c) => c.id === row.course_id || c.slug === row.slug))
         .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry && entry.source !== 'gspro-only'))
+      let entries = find()
+      // Loaded, but this page's course list is older than the load: fetch the list again.
+      if ((rows.data ?? []).length > entries.length) {
+        await refreshLoadedCourses().catch(() => undefined)
+        entries = find()
+      }
       if (entries[0]) found = entries[0].id as CourseId
       osmSiblings.set(key, entries.map((entry) => entry.id as CourseId))
     } catch {
@@ -192,6 +206,7 @@ export const looperCourseForMuni = async (payload: MuniLivePayload): Promise<Cou
     ?? (courseRegistry.find((c) => c.source !== 'gspro-only' && c.name.trim().toLowerCase() === name.trim().toLowerCase())?.id as CourseId | undefined)
     ?? looperCourseByLooseName(name)
   osmCourseCache.set(key, found)
+  if (!found) notLoadedAt.set(key, Date.now())
   return found
 }
 
