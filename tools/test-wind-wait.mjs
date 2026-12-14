@@ -72,6 +72,35 @@ try {
   assert.deepEqual(shotWindBetween(at(10), at(17)), { mph: 0, relativeFromDeg: null, basis: 'not-read' })
   assert.equal(shotWindBetween(at(40), at(50)), null)
   assert.equal(shotWindBetween('nonsense', at(30)), null)
+  // --- The round's wind band (14 Dec): the speed for a shot whose arrow read but whose number didn't.
+  {
+    const { windBandMiddleMph, roundWindMiddleMph, directionOfFailedRead } = await server.ssrLoadModule('/src/liveCaddie/windWait.ts')
+    assert.equal(windBandMiddleMph([]), null)
+    assert.equal(windBandMiddleMph([7]), null, 'one read could be a misread')
+    assert.equal(windBandMiddleMph([1, 3]), 2, 'Calm: 1 to 3 mph')
+    assert.equal(windBandMiddleMph([2, 2, 3, 1, 5]), 2, 'one stray 5 in a Calm round changes nothing')
+    assert.equal(windBandMiddleMph([5, 10, 6, 9]), 7, 'Breezy: 5 to 10 mph')
+    assert.equal(windBandMiddleMph([10, 5]), 7)
+    assert.equal(windBandMiddleMph([0, 0, 0]), 0, 'no wind')
+    assert.equal(windBandMiddleMph([14, 18, 12]), 14, "Gusty hasn't been measured: the round's own middle")
+    resetWindWaitForTests()
+    assert.equal(roundWindMiddleMph('r9'), null)
+    noteRoundWindRead('r9', 'h1s1', { status: 'READY', speedMph: 8 })
+    assert.equal(roundWindMiddleMph('r9'), null)
+    noteRoundWindRead('r9', 'h1s1', { status: 'READY', speedMph: 9 })
+    assert.equal(roundWindMiddleMph('r9'), null, 'the same shot read twice is still one shot')
+    noteRoundWindRead('r9', 'h1s2', { status: 'READY', speedMph: 6 })
+    assert.equal(roundWindMiddleMph('r9'), 7)
+    assert.equal(roundWindMiddleMph('another-round'), null)
+    // Only a failed read that still has a direction counts.
+    const arrow = { status: 'UNKNOWN', speedMph: null, directionDegrees: 184.5, convention: 'toward', referenceFrame: 'shot-relative' }
+    assert.deepEqual(directionOfFailedRead(arrow), { directionDegrees: 184.5, convention: 'toward', referenceFrame: 'shot-relative' })
+    assert.equal(directionOfFailedRead({ ...arrow, directionDegrees: null }), null, 'no arrow, nothing to use')
+    assert.equal(directionOfFailedRead({ ...arrow, status: 'READY', speedMph: 6 }), null, 'a good read needs no help')
+    assert.equal(directionOfFailedRead({ ...arrow, referenceFrame: 'unknown' }), null)
+    assert.equal(directionOfFailedRead(null), null)
+    resetWindWaitForTests()
+  }
   console.log('PASS: two calm shots end the wind wait for the round, one windy read brings it back; the wind a pick had is saved with the shot.')
 } finally {
   await server.close()

@@ -16,7 +16,7 @@ export const GIVE_UP_AFTER_MS = 5_000
 
 export type WindWaitRead = Readonly<{ status?: string | null; speedMph?: number | null }>
 
-type RoundWind = { roundId: string; zeroShots: Set<string>; sawWind: boolean }
+type RoundWind = { roundId: string; zeroShots: Set<string>; sawWind: boolean; speeds: Map<string, number> }
 let round: RoundWind | null = null
 
 const isReady = (read: WindWaitRead) => (read.status ?? 'READY') === 'READY' && typeof read.speedMph === 'number' && Number.isFinite(read.speedMph)
@@ -24,7 +24,8 @@ const isReady = (read: WindWaitRead) => (read.status ?? 'READY') === 'READY' && 
 /** A read that came back with a wind speed counts toward the round; anything else doesn't. */
 export const noteRoundWindRead = (roundId: string | null, shotKey: string | null, read: WindWaitRead) => {
   if (!roundId || !shotKey || !isReady(read)) return
-  if (round?.roundId !== roundId) round = { roundId, zeroShots: new Set(), sawWind: false }
+  if (round?.roundId !== roundId) round = { roundId, zeroShots: new Set(), sawWind: false, speeds: new Map() }
+  round.speeds.set(shotKey, read.speedMph as number)
   if (read.speedMph === 0) round.zeroShots.add(shotKey)
   else round.sawWind = true
 }
@@ -32,6 +33,48 @@ export const noteRoundWindRead = (roundId: string | null, shotKey: string | null
 /** The wind is off this round, as far as Looper has seen. */
 export const roundPlaysCalm = (roundId: string | null) =>
   round != null && round.roundId === roundId && !round.sawWind && round.zeroShots.size >= CALM_SHOTS_NEEDED
+
+/**
+ * GSPro's wind stays in one band for a whole round (14 Dec 2026: 927 read shots, 25 rounds, 15
+ * players; project doc gspro-wind-bands-2026-12-14). Every round read 0 on each shot (no wind),
+ * 1 to 3 mph (Calm) or 5 to 10 mph (Breezy), and inside a band the speed changes shot to shot
+ * across the whole band. Gusty (Brian: 18 mph and up) has not been seen, so it has no band here.
+ */
+export const BAND_SHOTS_NEEDED = 2
+export const CALM_BAND_MAX_MPH = 3.5
+export const BREEZY_BAND_MAX_MPH = 10
+export const CALM_BAND_MIDDLE_MPH = 2
+export const BREEZY_BAND_MIDDLE_MPH = 7
+
+/** The middle of the band a round's read speeds sit in; a faster round (Gusty) gives its own middle. */
+export const windBandMiddleMph = (speeds: readonly number[]): number | null => {
+  const read = speeds.filter((speed) => Number.isFinite(speed) && speed >= 0).sort((a, b) => a - b)
+  if (read.length < BAND_SHOTS_NEEDED) return null
+  const middle = read.length % 2 ? read[(read.length - 1) / 2] : (read[read.length / 2 - 1] + read[read.length / 2]) / 2
+  if (middle <= 0) return 0
+  if (middle <= CALM_BAND_MAX_MPH) return CALM_BAND_MIDDLE_MPH
+  if (middle <= BREEZY_BAND_MAX_MPH) return BREEZY_BAND_MIDDLE_MPH
+  return Math.round(middle)
+}
+
+/**
+ * The speed to use on a shot whose wind arrow was read but whose number wasn't: the middle of this
+ * round's band. Null until two shots this round have had their speed read (one could be a misread).
+ */
+export const roundWindMiddleMph = (roundId: string | null): number | null =>
+  round != null && round.roundId === roundId ? windBandMiddleMph([...round.speeds.values()]) : null
+
+/** A failed read that still says where the wind is from: the arrow or the compass letters were read. */
+export type WindDirectionRead = Readonly<{ directionDegrees: number; convention: 'from' | 'toward'; referenceFrame: 'shot-relative' | 'compass' }>
+export const directionOfFailedRead = (read: Readonly<{
+  status?: string | null; speedMph?: number | null; directionDegrees?: number | null; convention?: string | null; referenceFrame?: string | null
+}> | null | undefined): WindDirectionRead | null => {
+  if (!read || isReady(read)) return null
+  if (typeof read.directionDegrees !== 'number' || !Number.isFinite(read.directionDegrees)) return null
+  if (read.convention !== 'from' && read.convention !== 'toward') return null
+  if (read.referenceFrame !== 'shot-relative' && read.referenceFrame !== 'compass') return null
+  return { directionDegrees: read.directionDegrees, convention: read.convention, referenceFrame: read.referenceFrame }
+}
 
 /** The companion answered, and the answer had no wind in it. */
 export const windReadFailed = (read: WindWaitRead | null | undefined) => !read || !isReady(read)
