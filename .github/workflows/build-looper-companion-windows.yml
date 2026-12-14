@@ -694,6 +694,7 @@ jobs:
             importantRelease = $notice.importantRelease
             bugFix = $notice.bugFix
             feature = $notice.feature
+            experimental = $notice.experimental
           } | ConvertTo-Json
           function Put-File($path, $content, $message) {
             $existing = gh api "repos/$env:COMPANION_RELEASES_REPO/contents/$path" --jq .sha 2>$null

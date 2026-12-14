@@ -19,6 +19,17 @@ import './CompanionUpdateNotice.css'
  */
 
 const DISMISSED_KEY = 'looper.companion-update-dismissed'
+// Skip on an experimental release: kept, so that release isn't raised again (13 Dec). The next
+// important release (when the experiment is final) is.
+const SKIPPED_KEY = 'looper.companion-update-skipped'
+
+const skippedRelease = (): string | null => {
+  try {
+    return window.localStorage.getItem(SKIPPED_KEY)
+  } catch {
+    return null
+  }
+}
 
 const dismissedRelease = (): string | null => {
   try {
@@ -31,11 +42,42 @@ const dismissedRelease = (): string | null => {
 export function CompanionUpdateNotice() {
   const presence = useCompanionPresence()
   const [dismissed, setDismissed] = useState<string | null>(dismissedRelease)
+  const [skipped, setSkipped] = useState<string | null>(skippedRelease)
   if (presence.status !== 'connected') return null
   const notice = companionUpdateNotice(presence.release, presence.latest)
   if (!notice) return null
   const required = notice.level === 'required'
   if (!required && dismissed === notice.release) return null
+  if (notice.experimental && skipped === notice.release) return null
+
+  const skip = () => {
+    setSkipped(notice.release)
+    try {
+      window.localStorage.setItem(SKIPPED_KEY, notice.release)
+    } catch {
+      // it stays away until the page is reloaded
+    }
+  }
+
+  if (notice.experimental) {
+    return (
+      <aside className="companion-update-notice" role="alert">
+        <div className="companion-update-notice__text">
+          <strong className="companion-update-notice__title">New Looper Companion: Muni Golf (experimental)</strong>
+          <span className="companion-update-notice__line">{notice.experimental}</span>
+          <span className="companion-update-notice__how">
+            Download {notice.release} on your sim PC and run the installer. It replaces the one you have.
+          </span>
+        </div>
+        <div className="companion-update-notice__actions">
+          <a className="companion-update-notice__download" href={isWindowsBrowser() ? COMPANION_DOWNLOAD_URL : COMPANION_RELEASES_PAGE}>
+            Download {notice.release}
+          </a>
+          <button className="companion-update-notice__later" onClick={skip} type="button">Skip</button>
+        </div>
+      </aside>
+    )
+  }
 
   const dismiss = () => {
     setDismissed(notice.release)

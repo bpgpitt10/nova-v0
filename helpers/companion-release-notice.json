@@ -1,6 +1,7 @@
 {
-  "_how": "Published with each companion release, for the red update box on thelooper.golf. importantRelease: the newest release with a bug fix that affects play; everyone on an older companion gets the box. Leave it alone for a small release. bugFix and feature: one short line each (160 characters at most); the rest goes in the GitHub release notes. null importantRelease: no box.",
-  "importantRelease": "1.2.1",
-  "bugFix": "Auto Aim on dull or shaded courses.",
-  "feature": "Your caddie listens now. Say \"Looper, three wood\" or \"Looper, arm the flop\" and GSPro is aimed for you, from the tee to a 20 yard chip."
+  "_how": "Published with each companion release, for the red update box on thelooper.golf. importantRelease: the newest release with a bug fix that affects play (or a new feature everyone should hear about); everyone on an older companion gets the box. Leave it alone for a small release. bugFix and feature: one short line each (160 characters at most); the rest goes in the GitHub release notes. experimental: set when that release adds something still being tested; the box says so and offers Skip, and a skipped release is not raised again (the next important release is). null importantRelease: no box.",
+  "importantRelease": "1.3.0",
+  "bugFix": null,
+  "feature": null,
+  "experimental": "Looper now works beside Muni Golf. It is still being tested and may change. Muni Golf needs this companion; GSPro play is unchanged. Skip, and we won't remind you again until Muni is final."
 }

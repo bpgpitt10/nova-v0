@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { COMPANION_DOWNLOAD_URL, COMPANION_RELEASES_PAGE, MUNI_MIN_RELEASE, compareReleases, isWindowsBrowser } from '../lib/companionRelease'
 import { LooperNoticeModal } from '../components/LooperNoticeModal'
 import { MUNI_TEST_EMAIL, markMuniTestNoticeSeen, muniTestNoticeSeen } from '../muni/muniTestNotice'
 import { readLooperCompanionMuniLive, readLooperCompanionStatus, type LooperCompanionStatus } from '../adapters/looperCompanion'
@@ -546,8 +547,18 @@ function MuniRoundSetup() {
     window.location.assign('/live-caddie')
   }
 
+  // Muni needs companion 1.3.0 or newer (13 Dec); an older one can't see Muni at all.
+  const presence = useCompanionPresence()
+  const companionTooOld = presence.status === 'connected' && compareReleases(presence.release, MUNI_MIN_RELEASE) < 0
+
   return (
     <div className="round-setup-muni">
+      {companionTooOld ? (
+        <p className="round-setup-muni-live is-missing" role="status">
+          Muni Golf needs Looper Companion {MUNI_MIN_RELEASE} or newer.{' '}
+          <a href={isWindowsBrowser() ? COMPANION_DOWNLOAD_URL : COMPANION_RELEASES_PAGE}>Download it</a>
+        </p>
+      ) : null}
       {live ? (
         <p className={`round-setup-muni-live ${live.ready ? 'is-ready' : 'is-missing'}`} role="status">
           {live.ready ? <>In Muni now: {live.name}. Ready</> : <>In Muni now: {live.name}. Not loaded. <a href={loadLink(live.name)}>Load it</a></>}
