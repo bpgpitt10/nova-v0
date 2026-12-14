@@ -109,6 +109,25 @@ const osmCourseCache = new Map<string, CourseId | null>()
 const NOT_LOADED_RECHECK_MS = 20_000
 const notLoadedAt = new Map<string, number>()
 const osmSiblings = new Map<string, readonly CourseId[]>()
+// Muni courses this player's rounds have lined up with a Looper course that Muni's own name and
+// outline didn't lead to. Kept in the browser.
+const LEARNED_KEY = 'looper.muni-course-links'
+const readLearned = (): Record<string, string> => {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(LEARNED_KEY) ?? '{}') as unknown
+    return parsed && typeof parsed === 'object' ? parsed as Record<string, string> : {}
+  } catch {
+    return {}
+  }
+}
+const learnedMuniCourse = (key: string): string | null => readLearned()[key] ?? null
+const learnMuniCourse = (key: string, courseId: string) => {
+  try {
+    window.localStorage.setItem(LEARNED_KEY, JSON.stringify({ ...readLearned(), [key]: courseId }))
+  } catch {
+    // no storage: the pick is needed again next time
+  }
+}
 const muniCourseKey = (payload: MuniLivePayload) =>
   `${payload.course?.osm?.type ?? ''}:${payload.course?.osm?.id ?? ''}:${payload.course?.name ?? payload.courseName ?? ''}`
 
@@ -323,8 +342,22 @@ export const connectToMuniCourseState = ({
       // The player picked another course on the start-a-round screen and Muni hasn't touched this
       // round since: it is the one they left. Wait for the picked course (and offer this one).
       const wanted = loadMuniWantedCourse()
+      // Muni's name and outline don't lead to a loaded course (14 Dec: Muni calls Antelope Hills'
+      // north 18 just "North"). Try the course this player matched to it before, else the one they
+      // just picked; the pins-on-greens fit below refuses a course that isn't the one being played.
+      let trial: 'learned' | 'picked' | null = null
+      if (!entry) {
+        const usable = (id: string | null | undefined) => (id
+          ? courseRegistry.find((c) => c.id === id && c.source !== 'gspro-only' && c.staticPackageUrl && c.packageKind !== 'area') ?? null : null)
+        const learned = usable(learnedMuniCourse(muniCourseKey(payload)))
+        const picked = learned ? null : usable(wanted?.courseId)
+        entry = learned ?? picked
+        trial = learned ? 'learned' : picked ? 'picked' : null
+      }
       const roundCourseIds = [...new Set([...(looperCourseId ? [looperCourseId] : []), ...siblings.map((c) => c.id)])]
-      if (wanted && roundCourseIds.includes(wanted.courseId)) clearMuniWantedCourse()
+      if (trial) {
+        // Decided by the fit, below.
+      } else if (wanted && roundCourseIds.includes(wanted.courseId)) clearMuniWantedCourse()
       else if (payload.sessionId !== shownLeftOver
         && muniRoundAgainstPick({ wanted, roundCourseIds, roundUpdatedAt: payload.updatedAt }) === 'wait') {
         onStatusChange?.('waiting')
@@ -369,6 +402,26 @@ export const connectToMuniCourseState = ({
           groundPoints: payload.groundPoints ?? [], packageJson: pkg })
         fitKey = key
         if (stopped) return
+      }
+      if (trial === 'picked') {
+        if (match?.registration) {
+          // It is the picked course: remember that for this Muni course, so no pick is needed next time.
+          learnMuniCourse(muniCourseKey(payload), entry.id)
+          clearMuniWantedCourse()
+        } else if (payload.sessionId !== shownLeftOver
+          && muniRoundAgainstPick({ wanted, roundCourseIds: [], roundUpdatedAt: payload.updatedAt }) === 'wait') {
+          // Not the picked course, and untouched since the pick: the round they left.
+          onStatusChange?.('waiting')
+          setCourse({ status: 'no-round', muniCourseName, looperCourseId: null, match: null,
+            detail: `Waiting for Muni Golf to start ${wanted?.name || 'the course you picked'}.`,
+            leftOverSessionId: payload.sessionId ?? null, leftOverHole: payload.holeNumber ?? null })
+          return
+        } else {
+          onStatusChange?.('waiting')
+          setCourse({ status: 'not-loaded', muniCourseName, looperCourseId: null, match: null,
+            detail: `${muniCourseName ?? 'This course'} isn't loaded in The Looper yet (it doesn't line up with ${entry.name}). Loading it takes about 10 minutes, once, for everyone.` })
+          return
+        }
       }
       if (!match?.registration) {
         onStatusChange?.('waiting')
