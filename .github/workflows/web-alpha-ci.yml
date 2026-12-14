@@ -112,6 +112,7 @@ jobs:
       - name: Muni Golf (experimental) - rounds, course match, built-in courses, conditions
         run: |
           node tools/test-muni-rounds.mjs
+          node tools/test-known-gspro-keys.mjs
           node tools/test-muni-wanted-course.mjs
           node tools/test-muni-course-match.mjs
           node tools/test-muni-built-in-osm.mjs

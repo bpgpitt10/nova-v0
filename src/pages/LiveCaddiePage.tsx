@@ -146,7 +146,7 @@ import { useQuickBagPrior } from '../lib/useQuickBag'
 import { startingBagClubs } from '../liveCaddie/quickBagProfiles'
 import { ballInTrees, PUNCH_OUT_AIM_NOTE } from '../liveCaddie/punchOut'
 import NativePositionsBetaPanel from '../components/NativePositionsBetaPanel'
-import { ERROR_TEXT, courseStatusView, ocrLetter, supportLine } from '../lib/supportCodes'
+import { ERROR_TEXT, courseStatusView, gsproWindowToken, ocrLetter, supportLine } from '../lib/supportCodes'
 import { getNativeCourseStatus } from '../courseGeometry/nativeCourseRuntime'
 import LiveCaddieMap from '../components/LiveCaddieMap'
 import LiveDecisionDetails from './LiveDecisionDetails'
@@ -3123,6 +3123,7 @@ export default function LiveCaddiePage() {
   const supportCode = supportLine({
     '': courseId === UNSELECTED_COURSE_ID ? 'C-' : courseStatusView(getNativeCourseStatus()).code,
     G: livePrepared ? String(liveStatus).slice(0, 3) : 'off',
+    W: gsproWindowToken(companionStatus?.gspro),
     B: liveSnapshot?.ballSource ? String(liveSnapshot.ballSource).replace(/^native-/, '').slice(0, 6) : '-',
     P: trustedLivePin ? 'x' : estimatedPinCheck ? (estimatedPinCheck.allowed ? 'e+' : 'e-') : '-',
     O: [nativeObservations?.ocr?.hud?.status, nativeObservations?.ocr?.lie?.status, nativeObservations?.ocr?.wind?.status]
