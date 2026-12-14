@@ -34,6 +34,8 @@ const SOURCE = 'GSPro minimap HUD OCR'
 const SURFACE_PATTERNS: Array<[string, RegExp]> = [
   ['deep rough', /\bDEEP\s+ROUGH\b/],
   ['fairway', /\bFAIRWAY\b/],
+  // GSPro writes the first cut as "Semi" (14 Dec 2026); before 'rough', so "Semi Rough" isn't read as rough.
+  ['semi-rough', /\bSEMI\b/],
   ['rough', /\bROUGH\b/],
   ['green', /\bGREEN\b/],
   ['fringe', /\bFRINGE\b/],

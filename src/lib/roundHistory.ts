@@ -231,9 +231,10 @@ const SURFACE_LIES: Readonly<Record<number, ShotLie>> = {
   3: 'deep-rough',
   11: 'sand',
   5: 'green',
-  // Brian, 3 Nov 2026: Royal New Kent round 279, hole 2 shot 3 finished on the
-  // fringe (21 yd out, then chipped). Rounds only; Live Caddie's surface library
-  // (src/adapters/gsproSurfaceCodes.ts) waits for a paired HUD confirmation.
+  // GSPro's semi-rough, the first cut (paired 14 Dec 2026: its player box said "Semi" for a code 12
+  // ball 145 yd out; see gsproSurfaceCodes.ts). Kept under the name 'fringe' it was given on 3 Nov,
+  // so saved rounds and their strokes gained don't move: it plays like the fairway there, which
+  // is close (GSPro takes 1.5% of the speed). The pages call it semi-rough.
   12: 'fringe',
 }
 
