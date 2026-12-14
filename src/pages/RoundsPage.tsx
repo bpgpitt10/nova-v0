@@ -48,7 +48,8 @@ import { PuttingPage } from './PuttingPage'
 import { defaultRoundWindow, ROUND_WINDOWS, roundsInWindow, type RoundWindow } from '../lib/roundWindow'
 import { buildYourGame } from '../lib/yourGame'
 import { RoundWindowPills, SimFilterPills } from '../components/RoundWindowPills'
-import { playsBothSims, roundSim, roundsForSim, SIM_FILTERS, SIM_NAME, type SimFilter } from '../lib/roundSim'
+import { playsBothSims, roundSim, roundsForSim, SIM_NAME, type SimFilter } from '../lib/roundSim'
+import { shownSimFilters } from '../lib/shownSimFilters'
 import { isMuniCourseKey } from '../muni/muniRounds'
 
 const FULL_ROUNDS_FOR_TRENDS = 5
@@ -263,7 +264,7 @@ const SIM_FILTER_KEY = 'looper.simFilter'
 const storedSimFilter = (): SimFilter => {
   try {
     const value = window.sessionStorage.getItem(SIM_FILTER_KEY)
-    return SIM_FILTERS.some(([id]) => id === value) ? value as SimFilter : 'all'
+    return shownSimFilters().some(([id]) => id === value) ? value as SimFilter : 'all'
   } catch {
     return 'all'
   }
