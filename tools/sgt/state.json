@@ -1,7 +1,7 @@
 {
   "note": "Last SGT event The Looper handled, per tour id. Updated by the weekly check.",
   "lastProcessed": {
-    "3446": {"tournamentId": 89073, "courseName": "Sable Oaks Golf Club", "handledAt": "2026-12-14", "outcome": "needs Brian: new real course (South Portland, ME), not in crosswalk, public map lookup found no location"},
-    "3458": {"tournamentId": 89075, "courseName": "Sable Oaks Golf Club", "handledAt": "2026-12-14", "outcome": "needs Brian: new real course (South Portland, ME), not in crosswalk, public map lookup found no location"}
+    "3446": {"tournamentId": 89073, "courseName": "Sable Oaks Golf Club", "handledAt": "2026-12-14", "outcome": "load failed: course closed in 2019 and is no longer on the public map (no outline or greens near 43.6404,-70.3414); needs Brian"},
+    "3458": {"tournamentId": 89075, "courseName": "Sable Oaks Golf Club", "handledAt": "2026-12-14", "outcome": "load failed: course closed in 2019 and is no longer on the public map (no outline or greens near 43.6404,-70.3414); needs Brian"}
   }
 }
