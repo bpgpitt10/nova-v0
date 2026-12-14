@@ -72,7 +72,7 @@ import { LooperNoticeModal } from '../components/LooperNoticeModal'
 import { markSeen, seenOnce } from '../lib/seenOnce'
 import { BASIC_CADDIE_MISSING, BASIC_CADDIE_WORKS } from '../lib/basicCaddie'
 import { matchProvisionalOsmTeeByDistance } from '../courseGeometry/liveSupportedTee'
-import { resolveLiveFirstTeeDisplay } from '../courseGeometry/liveFirstUseTeeState'
+import { liveBallForSnapshot, resolveLiveFirstTeeDisplay } from '../courseGeometry/liveFirstUseTeeState'
 import { loadLiveTeeSessionAnchor, saveLiveTeeSessionAnchor } from '../courseGeometry/liveTeeSessionAnchor'
 import {
   clearActiveLiveCaddieRound,
@@ -1265,8 +1265,8 @@ export default function LiveCaddiePage() {
     // Keep browser GSPro authoritative on hole/shot identity, but give the
     // bounded *fresh native measurement* priority over the initial approximate
     // tee marker on shot 1 only. After shot 1, actual ending coordinates win.
-    const nextBall = firstTeeDisplay.ball
-      ?? (liveSnapshot.ballSource === 'cached-tee' ? hole.markers.tee : null)
+    // Before shot 1 with no ball named, the tee: never the last hole's ball (Old Town, 13 Dec).
+    const nextBall = liveBallForSnapshot(liveSnapshot, firstTeeDisplay.ball, hole.markers.tee)
     if (!nextBall) return
     // Exact pins: GSPro output_log layout, or the GKD pin slot (native beta).
     const exactPin = resolvedExactPin
