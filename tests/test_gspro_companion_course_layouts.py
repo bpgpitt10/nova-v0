@@ -201,6 +201,24 @@ class CourseLibraryTests(unittest.TestCase):
         with mock.patch.object(library, "find_moved_library", side_effect=AssertionError("searched the drives")):
             self.assertEqual(library.course_layouts("not_installed_gsp", env=known)["status"], "not-found")
 
+    def test_every_library_folder_is_listed_not_just_the_first(self):
+        # 14 Dec 2026: GSPro keeps its practice ranges beside itself (C:), the player keeps his
+        # courses on D:\\GSProV1\\Courses. The list stopped at the first folder with a course in it:
+        # two ranges, and "this course isn't installed" for everything he plays.
+        beside = Path(self.tmp.name) / "C" / "Courses" / "GSPro Multi Range"
+        beside.mkdir(parents=True)
+        (beside / "multi_range_gsp.GKD").write_text(gkd("GSPro Multi Range"), encoding="utf-8")
+        twice = Path(self.tmp.name) / "C" / "Courses" / "Old copy"
+        twice.mkdir()
+        (twice / "aaa_gsp.GKD").write_text(gkd("Aaa, the old copy"), encoding="utf-8")
+        settings = Path(self.tmp.name) / "settings"
+        env = {"LOOPER_GSPRO_COURSES_DIR": f"{beside.parent};{self.root / 'Courses'}", "LOOPER_COMPANION_SETTINGS_DIR": str(settings)}
+        listing = library.list_installed_courses(env=env)
+        self.assertEqual(sorted(c["courseKey"] for c in listing["courses"]), ["aaa_gsp", "multi_range_gsp", "synthetic_gsp"])
+        aaa = next(c for c in listing["courses"] if c["courseKey"] == "aaa_gsp")
+        self.assertEqual(aaa["courseName"], "Aaa, the old copy", "a course in two folders comes from the earlier one")
+        self.assertEqual(library.course_layouts("synthetic_gsp", env=env)["status"], "ready")
+
     def test_other_drives_are_searched_before_the_windows_drive(self):
         with mock.patch.object(library, "_drives", return_value=["C:", "D:", "E:"]):
             starts = [str(path)[:2] for path in library._search_starts({})]

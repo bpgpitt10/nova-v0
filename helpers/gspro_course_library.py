@@ -371,7 +371,10 @@ def clear_caches() -> None:
 
 
 LIBRARY_SCHEMA_VERSION = "looper-companion-course-library-v1"
-MAX_LIBRARY_COURSES = 2000
+# GSPro's community library is past 3,000 courses; the list is alphabetical by folder, so a lower
+# cap would drop the end of the alphabet from a full library.
+MAX_LIBRARY_COURSES = 6000
+MAX_LIST_VISITED = 20000
 
 
 def _header(path: Path) -> dict | None:
@@ -428,15 +431,22 @@ def _list_installed_courses(*, image_path: str | None = None, env: dict | None =
     courses: dict[str, dict] = {}
     alternates: list[tuple[str, str]] = []
     searched = []
+    # Every library folder that holds courses is listed, not just the first (14 Dec 2026: a player
+    # whose courses are on D:\\GSProV1\\Courses was shown two courses, the practice ranges GSPro keeps
+    # beside itself on C:, and told the course he was playing wasn't installed). A course found in
+    # two folders is listed once, from the earlier one.
+    visited = 0
+    biggest: tuple[int, Path] | None = None
     for label, root in roots:
-        if not root.is_dir():
+        if not root.is_dir() or visited >= MAX_LIST_VISITED or len(courses) >= MAX_LIBRARY_COURSES:
             continue
-        searched.append(label)
+        before = len(courses)
         queue: list[tuple[Path, int]] = [(root, 0)]
-        visited = 0
-        while queue and visited < MAX_FOLDERS_VISITED * 4 and len(courses) < MAX_LIBRARY_COURSES:
+        in_root = 0
+        while queue and in_root < MAX_FOLDERS_VISITED * 4 and visited < MAX_LIST_VISITED and len(courses) < MAX_LIBRARY_COURSES:
             folder, depth = queue.pop(0)
             visited += 1
+            in_root += 1
             files, dirs = _entries(folder)
             for name in files:
                 lower = name.lower()
@@ -456,9 +466,13 @@ def _list_installed_courses(*, image_path: str | None = None, env: dict | None =
                         alternates.append((str(header["sceneFolderName"]).lower(), name[:-7]))
             if depth < MAX_DEPTH:
                 queue.extend((d, depth + 1) for d in sorted(dirs, key=lambda d: d.name.lower()))
-        if courses:
-            remember_courses_dir(root, env)  # found again even if GSPro moves or is closed
-            break  # first library root that has courses wins
+        added = len(courses) - before
+        if added:
+            searched.append(label)
+            if biggest is None or added > biggest[0]:
+                biggest = (added, root)
+    if biggest is not None:
+        remember_courses_dir(biggest[1], env)  # the main library: found again even if GSPro moves or is closed
     for scene, alt in alternates:
         if scene in courses and alt not in courses[scene]["alternateLayouts"]:
             courses[scene]["alternateLayouts"].append(alt)

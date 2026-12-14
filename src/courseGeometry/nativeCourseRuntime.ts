@@ -555,6 +555,19 @@ export const installedCourseCandidates = (
   return keys
 }
 
+/**
+ * The names among a course's aliases that are GSPro course files ("Woodbridge_GSP"), not display
+ * names ("Woodbridge Golf Club"): one word, ending _gsp as GSPro's files do.
+ */
+export const knownGsproKeys = (names: readonly string[], limit = 4): string[] => {
+  const keys: string[] = []
+  for (const name of names) {
+    const key = name.trim()
+    if (/^[\w.-]+$/.test(key) && /_gsp$/i.test(key) && !keys.some((k) => sameName(k, key))) keys.push(key)
+  }
+  return keys.slice(0, limit)
+}
+
 /** This course's installs in the player's GSPro, and whether the companion answered at all. */
 const installedCourseKeysFor = async (courseId: CourseId): Promise<{ keys: string[]; libraryRead: boolean; libraryEmpty: boolean }> => {
   const entry = getCourseCatalogEntry(courseId)
@@ -686,6 +699,13 @@ const loadContext = async (courseId: CourseId, courseKey: string | null): Promis
     else {
       if (courseKey) gsproElsewhere = courseKey
       candidates = installed
+    }
+    // The companion's list can miss a course that is installed (14 Dec: it listed only the two
+    // practice ranges GSPro keeps beside itself, while the player's courses sat on another drive).
+    // So before saying "not installed", ask the companion for this course's known GSPro files by
+    // name: that lookup goes through every folder it knows, not just the listed one.
+    if (candidates.length === 0 && libraryRead) {
+      candidates = knownGsproKeys([entry.name, ...courseGsproAliases(entry)])
     }
     // The companion listed the library and this course isn't in it: not installed, not "start the
     // companion" (Brian, 21 Nov: Quail Hollow with the companion connected).
