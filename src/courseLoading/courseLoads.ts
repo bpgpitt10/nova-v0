@@ -190,9 +190,32 @@ export const buildCannotLoadLog = (rows: readonly LogRow[], nowMs = Date.now()):
   return log
 }
 
+/**
+ * Real courses that are gone, so there will never be a map to load (Brian, 14 Dec: SGT's weekly
+ * course was Sable Oaks, which closed in 2019 and has been taken off OpenStreetMap; "provide the
+ * reason when people try to load it. It won't be available at all."). A load of one fails as
+ * "not found", which reads as worth another try; this says why instead, without a load.
+ * Keyed by the course's slug (courseSlugFromName).
+ */
+const GONE_COURSES: Readonly<Record<string, Readonly<{ courseName: string; why: string }>>> = {
+  'sable-oaks': { courseName: 'Sable Oaks Golf Club', why: 'The real course in South Portland, Maine closed in 2019' },
+}
+
+/** The "can't load" entry for a course that no longer exists, by slug, or null. */
+export const goneCourseFor = (slug: string | null | undefined): CannotLoadEntry | null => {
+  const gone = slug ? GONE_COURSES[slug] : undefined
+  if (!gone) return null
+  return {
+    courseName: gone.courseName, label: 'Course closed · no map', tries: 0, lastTriedAt: '',
+    detail: `${gone.why} and is no longer on ${OSM}, so there is nothing to build its map from and it won't become available. ${BASIC_CADDIE}`,
+  }
+}
+
 /** The log entry for a course about to be loaded, by its OpenStreetMap id or its slug. */
 export const cannotLoadFor = (log: CannotLoadLog, course: Readonly<{ osmId?: number | null; slug?: string | null }>): CannotLoadEntry | null =>
 {
+  const gone = goneCourseFor(course.slug)
+  if (gone) return gone
   const bySlug = course.slug ? log.get(`slug:${course.slug}`) : undefined
   const byOutline = course.osmId ? log.get(`osm:${course.osmId}`) : undefined
   // Two courses in one outline share its OpenStreetMap id (Antelope Hills, 14 Dec): the outline's

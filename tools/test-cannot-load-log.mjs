@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'vite'
 const server = await createServer({ appType: 'custom', logLevel: 'silent', server: { middlewareMode: true } })
 try {
-  const { buildCannotLoadLog, cannotLoadFor, cannotLoadMessage, isLastingLoadFailure, CANNOT_LOAD_RECHECK_DAYS } =
+  const { buildCannotLoadLog, cannotLoadFor, courseSlugFromName, cannotLoadMessage, isLastingLoadFailure, CANNOT_LOAD_RECHECK_DAYS } =
     await server.ssrLoadModule('/src/courseLoading/courseLoads.ts')
   const now = Date.parse('2026-12-12T12:00:00Z')
   const kenaiMsg = "OpenStreetMap only has 16 of this course's 18 greens and none of its holes, so the map can't be built yet."
@@ -61,6 +61,14 @@ try {
 
   // A different course isn't caught by another's entry.
   assert.equal(cannotLoadFor(log, { osmId: 1, slug: 'silver-bay' }), null)
+  // A course that no longer exists (Sable Oaks, closed 2019): the reason, with no load in the log.
+  const gone = cannotLoadFor(new Map(), { slug: courseSlugFromName('Sable Oaks Golf Club') })
+  assert.ok(gone, 'Sable Oaks is known to be gone')
+  assert.match(cannotLoadMessage(gone), /^Sable Oaks Golf Club can't be loaded\. .*closed in 2019.*OpenStreetMap.*won't become available.*basic caddie/)
+  // Its own failed "not found" load doesn't change that, and other courses are untouched.
+  const notFound = { created_at: '2026-12-14T20:40:00Z', course_name: 'Sable Oaks Golf Club', slug: 'sable-oaks', osm_id: null, status: 'failed', error: 'find failed: no leisure=golf_course matching /Sable.*Oaks/', error_code: null }
+  assert.match(cannotLoadFor(buildCannotLoadLog([notFound], now), { slug: 'sable-oaks' }).label, /closed/)
+  assert.equal(cannotLoadFor(new Map(), { slug: 'sable-ridge' }), null)
   console.log('cannot-load log: ok')
 } finally {
   await server.close()
