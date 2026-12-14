@@ -93,7 +93,7 @@ export const pickTimingBetween = (fromIso: string, toIso: string): LivePickTimin
 
 /** The wind the pick used: read from GSPro, taken as calm because the round has none, or not read. */
 /** `same-hole`: the pick used the last wind read on this hole (windAnchor.ts); no read for this shot agreed or differed yet. */
-export type LiveShotWind = { mph: number; relativeFromDeg: number | null; basis: 'read' | 'same-hole' | 'calm-round' | 'not-read' }
+export type LiveShotWind = { mph: number; relativeFromDeg: number | null; basis: 'read' | 'same-hole' | 'band' | 'calm-round' | 'not-read' }
 const shotWinds: (LiveShotWind & { notedAt: string })[] = []
 
 export const noteLiveShotWind = (wind: LiveShotWind, notedAt = new Date().toISOString()) => {
