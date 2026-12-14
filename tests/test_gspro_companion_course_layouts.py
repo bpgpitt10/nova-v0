@@ -201,6 +201,11 @@ class CourseLibraryTests(unittest.TestCase):
         with mock.patch.object(library, "find_moved_library", side_effect=AssertionError("searched the drives")):
             self.assertEqual(library.course_layouts("not_installed_gsp", env=known)["status"], "not-found")
 
+    def test_other_drives_are_searched_before_the_windows_drive(self):
+        with mock.patch.object(library, "_drives", return_value=["C:", "D:", "E:"]):
+            starts = [str(path)[:2] for path in library._search_starts({})]
+        self.assertEqual(starts, ["D:", "E:", "C:"])
+
     def test_only_folders_that_look_like_courses_count(self):
         base = Path(self.tmp.name) / "Drive"
         (base / "Photos" / "2024" / "trip").mkdir(parents=True)

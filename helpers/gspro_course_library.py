@@ -180,7 +180,10 @@ def _search_starts(environ) -> list[Path]:
     override = environ.get("LOOPER_GSPRO_SEARCH_DIRS")
     if override is not None:
         return [Path(part.strip()) for part in override.split(";") if part.strip()]
-    return [Path(drive + "\\") for drive in _drives(environ)]
+    # The other drives first: a library someone moved is rarely on the Windows drive, and that
+    # drive has the most folders to get through.
+    drives = _drives(environ)
+    return [Path(drive + "\\") for drive in drives[1:] + drives[:1]]
 
 
 def search_for_moved_library(env: dict | None = None, *, force: bool = False) -> Path | None:
