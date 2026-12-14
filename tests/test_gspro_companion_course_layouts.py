@@ -157,6 +157,62 @@ class CourseLibraryTests(unittest.TestCase):
         self.assertEqual(library.list_installed_courses(env={"LOOPER_GSPRO_COURSES_DIR": str(self.root / "nope")})["status"],
                          "not-found")
 
+    def test_finds_a_library_kept_on_another_drive(self):
+        # 14 Dec 2026: a player keeps his courses on another drive, in a folder of his own naming.
+        # Nothing beside GSPro, nothing in the usual places: every course read "isn't installed".
+        import shutil
+        other = Path(self.tmp.name) / "OtherDrive"
+        moved = other / "Sim Stuff" / "Tracks"
+        moved.parent.mkdir(parents=True)
+        shutil.move(str(self.root / "Courses"), str(moved))
+        (other / "Windows" / "aaa_gsp").mkdir(parents=True)  # a system folder is never opened
+        settings = Path(self.tmp.name) / "settings"
+        env = {"LOOPER_GSPRO_SEARCH_DIRS": str(other), "LOOPER_COMPANION_SETTINGS_DIR": str(settings)}
+        listing = library.list_installed_courses(env=env)
+        self.assertEqual(listing["status"], "ready")
+        self.assertEqual(sorted(c["courseKey"] for c in listing["courses"]), ["aaa_gsp", "synthetic_gsp"])
+        self.assertNotIn(str(other), json.dumps(listing), "no local paths")
+        # Remembered: the next lookup goes straight there, with no second look across the drives.
+        library.clear_caches()
+        with mock.patch.object(library, "find_moved_library", side_effect=AssertionError("searched the drives again")):
+            self.assertEqual(library.course_layouts("synthetic_gsp", env=env)["status"], "ready")
+
+    def test_one_course_lookup_also_finds_a_moved_library(self):
+        import shutil
+        other = Path(self.tmp.name) / "OtherDrive"
+        shutil.move(str(self.root / "Courses"), str(other / "GSPro Courses"))
+        env = {"LOOPER_GSPRO_SEARCH_DIRS": str(other), "LOOPER_COMPANION_SETTINGS_DIR": str(Path(self.tmp.name) / "settings")}
+        self.assertEqual(library.course_layouts("aaa_gsp", env=env)["status"], "ready")
+
+    def test_the_drive_search_is_rare_and_only_without_a_library(self):
+        settings = Path(self.tmp.name) / "settings"
+        empty = Path(self.tmp.name) / "Empty"
+        empty.mkdir()
+        env = {"LOOPER_GSPRO_SEARCH_DIRS": str(empty), "LOOPER_COMPANION_SETTINGS_DIR": str(settings)}
+        with mock.patch.object(library, "find_moved_library", return_value=None) as look:
+            for _ in range(3):
+                self.assertEqual(library.list_installed_courses(env=env)["status"], "not-found")
+            self.assertEqual(look.call_count, 1, "at most once every ten minutes")
+        # With a library already known, a course that simply isn't installed starts no search.
+        library.clear_caches()
+        known = {"LOOPER_GSPRO_COURSES_DIR": str(self.root / "Courses"), "LOOPER_GSPRO_SEARCH_DIRS": str(empty),
+                 "LOOPER_COMPANION_SETTINGS_DIR": str(settings)}
+        library.list_installed_courses(env=known)
+        with mock.patch.object(library, "find_moved_library", side_effect=AssertionError("searched the drives")):
+            self.assertEqual(library.course_layouts("not_installed_gsp", env=known)["status"], "not-found")
+
+    def test_only_folders_that_look_like_courses_count(self):
+        base = Path(self.tmp.name) / "Drive"
+        (base / "Photos" / "2024" / "trip").mkdir(parents=True)
+        (base / "Games" / "one_gsp").mkdir(parents=True)  # a look-alike folder, no course file
+        self.assertIsNone(library.find_moved_library([base]))
+        # The search stops at its folder budget.
+        course = base / "Zzz" / "Deep" / "Links"
+        course.mkdir(parents=True)
+        (course / "links_gsp.GKD").write_text(gkd("Links"), encoding="utf-8")
+        self.assertIsNone(library.find_moved_library([base], max_folders=3))
+        self.assertEqual(library.find_moved_library([base]), base / "Zzz" / "Deep")
+
     def test_listing_remembers_course_folders(self):
         env = {"LOOPER_GSPRO_COURSES_DIR": str(self.root / "Courses")}
         library.list_installed_courses(env=env)

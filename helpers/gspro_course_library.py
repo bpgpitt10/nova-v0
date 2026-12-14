@@ -22,6 +22,10 @@ Library roots, first found wins per course:
      %LOCALAPPDATA%\\Looper\\Companion\\gspro-location.json, the only write)
   4. the usual install folders on every drive: GSProV1\\Courses,
      GSProV1\\Core\\GSP\\Courses, GSPro\\Courses, GSProCourses
+  5. when none of those holds a single course: a bounded look across every
+     drive for a folder of GSPro courses kept somewhere else (14 Dec 2026: a
+     player with his courses on another drive was told every course "isn't
+     installed"). What it finds is remembered, so it runs once.
 """
 from __future__ import annotations
 
@@ -133,6 +137,70 @@ def _near(label: str, exe: str) -> list[tuple[str, Path]]:
         for child in sorted(dirs, key=lambda d: d.name.lower())[:MAX_SIBLINGS]:
             out.append((label, child / "Courses"))
     return out
+
+
+# ---- a courses folder kept somewhere of the player's own choosing
+WIDE_SEARCH_DEPTH = 4
+WIDE_SEARCH_MAX_FOLDERS = 8000
+WIDE_SEARCH_SECONDS = 4.0
+WIDE_SEARCH_EVERY_S = 600.0
+WIDE_SKIP = {"windows", "program files", "program files (x86)", "programdata", "system volume information",
+             "recovery", "perflogs", "appdata", "node_modules", "msocache", "windowsapps", "onedrivetemp"}
+_wide_searched_at: float | None = None
+
+
+WIDE_HINTS = ("course", "gspro", "gsp", "golf", "sim")
+
+
+def find_moved_library(starts: Iterable[Path], *, max_folders: int = WIDE_SEARCH_MAX_FOLDERS,
+                       seconds: float = WIDE_SEARCH_SECONDS) -> Path | None:
+    """The first folder of GSPro courses under these folders, nearest the top first: the folder
+    above one that holds a .GKD course file. Folders named for golf are opened before the rest.
+    Bounded by depth, folders opened and time; reads file and folder names and nothing else."""
+    import time
+    deadline = time.monotonic() + seconds
+    queue: list[tuple[Path, int]] = [(Path(start), 0) for start in starts]
+    opened = 0
+    while queue and opened < max_folders and time.monotonic() < deadline:
+        folder, depth = queue.pop(0)
+        opened += 1
+        files, dirs = _entries(folder)
+        if any(name.lower().endswith(".gkd") for name in files):
+            return folder.parent if depth > 0 else folder
+        if depth > WIDE_SEARCH_DEPTH:  # a course folder may sit one below the deepest library
+            continue
+        children = [d for d in sorted(dirs, key=lambda d: d.name.lower()) if d.name.lower() not in WIDE_SKIP]
+        hinted = [d for d in children if any(hint in d.name.lower() for hint in WIDE_HINTS)]
+        queue[:0] = [(d, depth + 1) for d in hinted]
+        queue.extend((d, depth + 1) for d in children if d not in hinted)
+    return None
+
+
+def _search_starts(environ) -> list[Path]:
+    override = environ.get("LOOPER_GSPRO_SEARCH_DIRS")
+    if override is not None:
+        return [Path(part.strip()) for part in override.split(";") if part.strip()]
+    return [Path(drive + "\\") for drive in _drives(environ)]
+
+
+def search_for_moved_library(env: dict | None = None, *, force: bool = False) -> Path | None:
+    """Look across the drives for the courses folder, at most every ten minutes. Remembers a find."""
+    global _wide_searched_at
+    import time
+    environ = os.environ if env is None else env
+    now = time.monotonic()
+    if not force and _wide_searched_at is not None and now - _wide_searched_at < WIDE_SEARCH_EVERY_S:
+        return None
+    _wide_searched_at = now
+    found = find_moved_library(_search_starts(environ))
+    if found is not None:
+        remember_courses_dir(found, environ)
+    return found
+
+
+def _known_library(environ) -> bool:
+    last = remembered_courses_dir(environ)
+    return bool(last) and Path(last).is_dir()
 
 
 def library_roots(
@@ -275,6 +343,10 @@ def course_layouts(course_key: str | None, *, image_path: str | None = None, env
     if found is None:
         roots = library_roots(image_path=image_path, env=env)
         found = find_scene_dir(roots, course_key)
+        environ = os.environ if env is None else env
+        if found is None and not _known_library(environ) and search_for_moved_library(env) is not None:
+            roots = library_roots(image_path=image_path, env=env)
+            found = find_scene_dir(roots, course_key)
         if found is None:
             searched = sorted({label for label, path in roots if path.is_dir()})
             return {**base, "status": "not-found", "searchedRoots": searched, "layouts": []}
@@ -288,6 +360,8 @@ def course_layouts(course_key: str | None, *, image_path: str | None = None, env
 
 
 def clear_caches() -> None:
+    global _wide_searched_at
+    _wide_searched_at = None
     with _lock:
         _scene_dirs.clear()
         _texts.clear()
@@ -339,6 +413,14 @@ def _header(path: Path) -> dict | None:
 def list_installed_courses(*, image_path: str | None = None, env: dict | None = None) -> dict:
     """Every course in the GSPro library: key (main GKD stem), name, location,
     hole count, par per hole and alternate layout names. No paths, no geometry."""
+    listing = _list_installed_courses(image_path=image_path, env=env)
+    # No course anywhere Looper knows to look: the library may be kept on another drive.
+    if listing["status"] == "not-found" and search_for_moved_library(env) is not None:
+        listing = _list_installed_courses(image_path=image_path, env=env)
+    return listing
+
+
+def _list_installed_courses(*, image_path: str | None = None, env: dict | None = None) -> dict:
     roots = library_roots(image_path=image_path, env=env)
     courses: dict[str, dict] = {}
     alternates: list[tuple[str, str]] = []

@@ -87,6 +87,9 @@ export const courseStatusView = (
     case 'no-folder':
       return { code: 'C6', tone: 'action', text: 'Start the Looper Companion on your GSPro PC.', action: 'choose-folder' }
     case 'gkd-not-found':
+      if (status.libraryEmpty) {
+        return { code: 'C8n', tone: 'action', text: "Looper can't find your GSPro courses folder on this PC. If you keep your courses on another drive, see the FAQ." }
+      }
       return { code: 'C8', tone: 'action', text: "This course isn't installed in your GSPro. Install it in GSPro to play it with Looper." }
     case 'needs-permission':
       return { code: 'C9', tone: 'action', text: 'Looper needs access to your GSPro folder again.', action: 'allow-folder' }

@@ -351,6 +351,13 @@ export const FAQ_SECTIONS: readonly FaqSection[] = [
         a: ['Ask for it on the Load a course page, and it is added to the list once it has loaded.'],
         link: { href: '/courses', label: 'Load a course' },
       },
+      {
+        q: "Looper can't find my GSPro courses, or says a course I have isn't installed.",
+        a: [
+          "Looper looks for your courses beside GSPro and in GSPro's usual folders on every drive. If you keep them in a folder of your own on another drive, it may not find them.",
+          'To point Looper at them: in Windows search, type "environment variables" and open "Edit environment variables for your account". Add a new variable named LOOPER_GSPRO_COURSES_DIR, and set its value to the full path of your courses folder (for example D:\\Golf\\Courses). Then quit and reopen the Looper Companion.',
+        ],
+      },
     ],
   },
   {
