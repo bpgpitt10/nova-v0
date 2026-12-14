@@ -40,6 +40,10 @@ try {
   const mvEntry = cannotLoadFor(buildCannotLoadLog([mv('2026-12-01T01:00:00Z'), mv('2026-12-01T01:05:00Z')], now), { osmId: 37551644 })
   assert.equal(mvEntry.tries, 2)
   assert.equal(mvEntry.label, 'More than one course here')
+  // ...but one of its two courses, asked for by name, can still be loaded (Antelope Hills, 14 Dec).
+  const mvLog = buildCannotLoadLog([mv('2026-12-01T01:00:00Z')], now)
+  assert.equal(cannotLoadFor(mvLog, { osmId: 37551644, slug: 'mountain-valley-golf-course-north' }), null)
+  assert.ok(cannotLoadFor(mvLog, { osmId: 37551644, slug: 'mountain-valley-golf-club' }))
 
   // A later ready load clears it (We-Ko-Pa failed, then loaded as an area map).
   const wekopa = [

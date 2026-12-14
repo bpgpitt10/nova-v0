@@ -289,6 +289,9 @@ jobs:
           python3 -m pip install --quiet --break-system-packages numpy || python3 -m pip install --quiet numpy
           python3 tools/course_model/test_grid_io.py
 
+      - name: Two courses in one outline are told apart
+        run: python3 tools/course_model/test_split_courses.py
+
       - name: Canadian elevation (NRCan HRDEM) reads
         run: |
           python3 -m pip install --quiet --break-system-packages rasterio affine numpy pytest || python3 -m pip install --quiet rasterio affine numpy pytest

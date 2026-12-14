@@ -264,6 +264,7 @@ def main() -> int:
     ap.add_argument('--radius-m', type=float, default=8000)
     ap.add_argument('--margin-m', type=float, default=150)
     ap.add_argument('--out', required=True)
+    ap.add_argument('--course-name', default='', help='the name the load asked for; "... (North)" picks one of two courses in an outline')
     ap.add_argument('--osm-id', type=int, help='prefer this OSM way/relation id (from the search UI)')
     ap.add_argument('--osm-type', choices=('way', 'relation'), help='what --osm-id is (both are tried without it)')
     args = ap.parse_args()
@@ -293,6 +294,25 @@ def main() -> int:
     others = course_choices(best, f'({s0},{w0},{n0},{e0})', inside_only=True) if len(counts['holesTwice']) >= 9 \
         else course_choices(best, f'(around:8000,{args.lat},{args.lon})', inside_only=False) \
         if not complete and counts['greensNearby'] < 18 else []
+    # Two 18s in one outline with no outlines of their own (Antelope Hills, 14 Dec): sort the hole
+    # lines into the two courses. A load that names one ("... (North)") goes ahead with it; any other
+    # is offered the two by name.
+    course_part = None
+    if len(counts['holesTwice']) >= 9 and not others:
+        import split_courses
+        def _inside(el: dict) -> bool:
+            pts = el.get('geometry') or []
+            return bool(pts) and any(point_in_ring(sum(p['lon'] for p in pts) / len(pts), sum(p['lat'] for p in pts) / len(pts), ring)
+                                     for ring in best['rings'])
+        # Only a course with every hole drawn can be loaded.
+        halves = [h for h in split_courses.split_two_courses([el for el in golf_elements if _inside(el)]) or [] if h['complete']]
+        asked = split_courses.part_from_name(args.course_name)
+        course_part = asked if asked in [h['part'] for h in halves] else None
+        base = split_courses.PART_IN_NAME.sub('', args.course_name or best['name'] or '').strip() or best['name']
+        others = [{'name': f"{base} ({h['part'].capitalize()})", 'osmType': best['type'], 'osmId': best['id'],
+                   'lat': h['lat'], 'lon': h['lon'], 'part': h['part']} for h in halves]
+        print(f"Two courses in one outline: {[h['part'] for h in halves] or 'could not be told apart'}"
+              f"{', loading the ' + course_part + ' one' if course_part else ''}")
     for el in golf_elements:
         for p in el.get('geometry') or []:
             lons.append(p['lon'])
@@ -434,6 +454,7 @@ def main() -> int:
         'demProvider': provider,
         'osmGolf': counts,
         **({'courseChoices': others} if others else {}),
+        **({'coursePart': course_part} if course_part else {}),
         **({'hrdem': hrdem} if hrdem else {}),
         **({'linz': linz} if linz else {}),
         **({'england': england} if england else {}),
