@@ -44,7 +44,8 @@ export type CourseLoadRow = {
 }
 
 /** A course on OpenStreetMap the player may have meant: loadable as it stands. */
-export type CourseChoice = Readonly<{ name: string; osmType: 'way' | 'relation'; osmId: number; lat: number; lon: number }>
+/** `part`: one of two courses drawn inside the same outline ('north', 'south', ...). */
+export type CourseChoice = Readonly<{ name: string; osmType: 'way' | 'relation'; osmId: number; lat: number; lon: number; part?: string }>
 
 export type LoadOutcome = Readonly<{
   /** Short chip text. */

@@ -101,6 +101,21 @@ export const muniRawLieForNextShot = (payload: MuniLivePayload): string | null =
 }
 
 const osmCourseCache = new Map<string, CourseId | null>()
+const osmSiblings = new Map<string, readonly CourseId[]>()
+const muniCourseKey = (payload: MuniLivePayload) =>
+  `${payload.course?.osm?.type ?? ''}:${payload.course?.osm?.id ?? ''}:${payload.course?.name ?? payload.courseName ?? ''}`
+
+/** Every loaded course built from the outline Muni is playing (more than one: a club's two 18s). */
+export const looperCoursesSharingMuniOutline = (payload: MuniLivePayload): readonly CourseId[] =>
+  osmSiblings.get(muniCourseKey(payload)) ?? []
+
+/** The better of two fits: more pins on greens, then pins nearer the green centres. */
+export const betterMuniFit = (a: MuniCourseMatch | null, b: MuniCourseMatch | null): MuniCourseMatch | null => {
+  if (!a || !b) return a ?? b
+  if (Boolean(a.registration) !== Boolean(b.registration)) return a.registration ? a : b
+  if (a.pinsOnGreen !== b.pinsOnGreen) return a.pinsOnGreen > b.pinsOnGreen ? a : b
+  return (a.greenRmsM ?? Infinity) <= (b.greenRmsM ?? Infinity) ? a : b
+}
 
 /**
  * Courses built into the site, by the OpenStreetMap element they were built from (their
@@ -151,7 +166,7 @@ export const looperCourseByLooseName = (name: string): CourseId | null => {
 export const looperCourseForMuni = async (payload: MuniLivePayload): Promise<CourseId | null> => {
   const osm = payload.course?.osm
   const name = payload.course?.name ?? payload.courseName ?? ''
-  const key = `${osm?.type ?? ''}:${osm?.id ?? ''}:${name}`
+  const key = muniCourseKey(payload)
   if (osmCourseCache.has(key)) return osmCourseCache.get(key) ?? null
   let found: CourseId | null = null
   const builtIn = osm ? BUILT_IN_OSM[`${osm.type}:${osm.id}`] : undefined
@@ -162,9 +177,13 @@ export const looperCourseForMuni = async (payload: MuniLivePayload): Promise<Cou
       const client = await getSupabaseClient()
       const rows = await client.from<Array<{ course_id: string | null; slug: string | null }>>('loaded_courses')
         .select('course_id, slug').eq('osm_type', osm.type).eq('osm_id', Number(osm.id))
-      const row = rows.data?.[0]
-      const entry = row ? courseRegistry.find((c) => c.id === row.course_id || c.slug === row.slug) : null
-      if (entry && entry.source !== 'gspro-only') found = entry.id as CourseId
+      // Two courses loaded from one outline share its OpenStreetMap id (a club's North and South,
+      // 14 Dec): all are kept, and the pins-on-greens fit says which one Muni is playing.
+      const entries = (rows.data ?? [])
+        .map((row) => courseRegistry.find((c) => c.id === row.course_id || c.slug === row.slug))
+        .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry && entry.source !== 'gspro-only'))
+      if (entries[0]) found = entries[0].id as CourseId
+      osmSiblings.set(key, entries.map((entry) => entry.id as CourseId))
     } catch {
       // Fall through to the name.
     }
@@ -235,6 +254,18 @@ export const connectToMuniCourseState = ({
   let courseState: MuniCourseState | null = null
   let lastSignature = ''
   const packages = new Map<string, unknown>()
+  let siblingKey = ''
+  let siblingPick: string | null = null
+  const loadPackage = async (url: string): Promise<unknown> => {
+    let pkg = packages.get(url)
+    if (!pkg) {
+      const response = await fetch(url, { cache: 'force-cache' })
+      if (!response.ok) throw new Error(`Course map ${url}: ${response.status}`)
+      pkg = await response.json()
+      packages.set(url, pkg)
+    }
+    return pkg
+  }
   onStatusChange?.('connecting')
 
   const setCourse = (next: MuniCourseState) => {
@@ -267,7 +298,27 @@ export const connectToMuniCourseState = ({
       }
       const muniCourseName = payload.course?.name ?? payload.courseName ?? null
       const looperCourseId = await looperCourseForMuni(payload)
-      const entry = looperCourseId ? courseRegistry.find((c) => c.id === looperCourseId) : null
+      let entry = looperCourseId ? courseRegistry.find((c) => c.id === looperCourseId) : null
+      // Two 18s from one outline: play on whichever one Muni's pins sit on (checked as pins arrive).
+      const siblings = looperCoursesSharingMuniOutline(payload)
+        .map((id) => courseRegistry.find((c) => c.id === id))
+        .filter((c): c is NonNullable<typeof c> => Boolean(c?.staticPackageUrl && c.packageKind !== 'area'))
+      const pinCount = Object.keys(payload.pins ?? {}).length
+      if (siblings.length > 1 && pinCount > 0) {
+        const pickKey = `${payload.sessionId}|${pinCount}`
+        if (pickKey !== siblingKey) {
+          let best: { id: string; fit: MuniCourseMatch | null } | null = null
+          for (const sibling of siblings) {
+            const fit = await fitMuniCourse({ courseId: sibling.id, muniCourseId: payload.courseId ?? 'unknown', pins: payload.pins ?? {},
+              groundPoints: payload.groundPoints ?? [], packageJson: await loadPackage(sibling.staticPackageUrl!) })
+            if (!best || betterMuniFit(best.fit, fit) !== best.fit) best = { id: sibling.id, fit }
+          }
+          if (stopped) return
+          siblingKey = pickKey
+          siblingPick = best?.id ?? null
+        }
+        entry = siblings.find((c) => c.id === siblingPick) ?? entry
+      }
       if (!entry?.staticPackageUrl) {
         onStatusChange?.('waiting')
         setCourse({ status: 'not-loaded', muniCourseName, looperCourseId: null, match: null,
@@ -284,13 +335,7 @@ export const connectToMuniCourseState = ({
       const pins = payload.pins ?? {}
       const key = `${entry.id}|${payload.sessionId}|${Object.keys(pins).length}|${Math.floor((payload.groundPoints?.length ?? 0) / 10)}`
       if (key !== fitKey) {
-        let pkg = packages.get(entry.staticPackageUrl)
-        if (!pkg) {
-          const response = await fetch(entry.staticPackageUrl, { cache: 'force-cache' })
-          if (!response.ok) throw new Error(`Course map ${entry.staticPackageUrl}: ${response.status}`)
-          pkg = await response.json()
-          packages.set(entry.staticPackageUrl, pkg)
-        }
+        const pkg = await loadPackage(entry.staticPackageUrl)
         match = await fitMuniCourse({ courseId: entry.id, muniCourseId: payload.courseId ?? 'unknown', pins,
           groundPoints: payload.groundPoints ?? [], packageJson: pkg })
         fitKey = key

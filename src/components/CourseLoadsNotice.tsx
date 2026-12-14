@@ -67,6 +67,33 @@ export function CourseLoadsNotice() {
     }
   }
 
+  // Both courses of a two-course outline (a club's North and South), one load each.
+  const pickCourses = async (row: MyCourseLoad, choices: readonly CourseChoice[]) => {
+    setAnswers((current) => ({ ...current, [row.id]: 'Starting both…' }))
+    const started: string[] = []
+    for (const choice of choices) {
+      try {
+        await requestCourseLoad({
+          name: choice.name, location: row.location ?? '', lat: choice.lat, lon: choice.lon,
+          osmType: choice.osmType, osmId: choice.osmId, gsproCourseKey: null,
+        })
+        started.push(choice.name)
+      } catch (error) {
+        console.warn('[Looper] Course load request failed.', error)
+      }
+    }
+    if (started.length) await acknowledgeCourseLoads([row.id, ...(row.olderIds ?? [])]).catch(() => undefined)
+    setAnswers((current) => ({ ...current, [row.id]: started.length
+      ? `⏳ Loading ${started.join(' and ')}. Each usually takes about 10 minutes; this box tells you how it went next time.`
+      : "Couldn't start those. Try them from the Load page." }))
+  }
+
+  /** "Never mind": this one question goes away for good; nothing is loaded. */
+  const neverMind = async (row: MyCourseLoad) => {
+    setAnswers((current) => ({ ...current, [row.id]: 'OK, nothing loaded.' }))
+    await acknowledgeCourseLoads([row.id, ...(row.olderIds ?? [])]).catch(() => undefined)
+  }
+
   const gotIt = async () => {
     setSaving(true)
     try {
@@ -106,7 +133,11 @@ export function CourseLoadsNotice() {
                           {choice.name}
                         </button>
                       ))}
+                      {question.choices.length === 2 && question.choices.every((choice) => choice.part) ? (
+                        <button type="button" onClick={() => { void pickCourses(row, question.choices) }}>Both</button>
+                      ) : null}
                       <a href={`/courses?q=${encodeURIComponent(row.course_name)}`}>Something else</a>
+                      <button type="button" onClick={() => { void neverMind(row) }}>Never mind</button>
                     </span>
                   ) : null}
                   {answer ? <span className="course-loads-notice__answer">{answer}</span> : null}
