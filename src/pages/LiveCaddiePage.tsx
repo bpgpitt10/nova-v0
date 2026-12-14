@@ -1835,6 +1835,41 @@ export default function LiveCaddiePage() {
     const timer = window.setTimeout(() => setWindMinWaitKey(shotConditionsKey), GIVE_UP_AFTER_MS)
     return () => window.clearTimeout(timer)
   }, [shotConditionsKey, captureRoundId])
+  // A tee where GSPro's files gave no ball (14 Dec): one player's every tee, cause not known. Record
+  // what GSPro sent, once per hole, so the cause can be read from his next round. Nothing a player
+  // sees changes, and it never fires on a normal tee (those have a ball).
+  const teeNoBallLogRef = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    if (sim === 'muni' || !liveSnapshot || liveSnapshot.nextShotNumber !== 1 || liveSnapshot.ballSource !== 'unavailable') return
+    const key = `${liveSnapshot.roundId ?? ''}|${liveSnapshot.holeNumber ?? ''}|${liveSnapshot.preShotStart?.recordKey ?? ''}`
+    if (teeNoBallLogRef.current.has(key) || teeNoBallLogRef.current.size >= 40) return
+    teeNoBallLogRef.current.add(key)
+    const pre = liveSnapshot.preShotStart
+    void import('../cloud/cloudPersistence')
+      .then((cloud) => cloud.writeDiagnosticEventToCloud({
+        courseKey: liveSnapshot.courseKey ?? undefined,
+        holeNumber: liveSnapshot.holeNumber ?? undefined,
+        component: 'tee-no-ball',
+        modelVersion: 'tee-no-ball-v1',
+        result: `hole ${liveSnapshot.holeNumber ?? '?'} shown ${hole?.holeNumber ?? '?'}`,
+        reason: (liveSnapshot.warnings ?? []).join(' | ').slice(0, 600),
+        metadata: {
+          snapshot: {
+            hole: liveSnapshot.holeNumber, shot: liveSnapshot.nextShotNumber, roundId: liveSnapshot.roundId,
+            surface: liveSnapshot.surface, surfaceSource: liveSnapshot.surfaceSource,
+            distanceToPinYds: liveSnapshot.distanceToPinYds, pinSource: liveSnapshot.pinSource ?? null,
+            latestShot: liveSnapshot.latestShot ? { hole: liveSnapshot.latestShot.holeNumber, shot: liveSnapshot.latestShot.holeShot } : null,
+          },
+          preShot: pre ? {
+            hole: pre.holeNumber, shot: pre.shotNumber, roundId: pre.roundId, courseKey: pre.courseKey,
+            surface: pre.surface, surfaceRaw: pre.surfaceRaw, distanceToPinYds: pre.distanceToPinYds, hasShotId: pre.shotId != null,
+          } : null,
+          page: { hole: hole?.holeNumber ?? null, courseId, hudYds: hudShotOneYds ?? null, teeSet: loadActiveLiveCaddieRound()?.normalizedTeeSet ?? null },
+          warnings: liveSnapshot.warnings ?? [],
+        },
+      }))
+      .catch(() => undefined)
+  }, [liveSnapshot, hole, sim, courseId, hudShotOneYds])
   const windMissLogRef = useRef<{ count: number; seen: Set<string> }>({ count: 0, seen: new Set() })
   useEffect(() => {
     if (!nativeObservations || !shotConditionsKey) return
