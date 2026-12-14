@@ -120,7 +120,7 @@ assert.equal(farmlinksTest.strokes, 0)
 assert.equal(farmlinksTest.sg.total, null)
 
 // --- Small rules --------------------------------------------------------------
-assert.equal(history.lieFromSurface(12), 'fringe', 'Brian: RNK R279 H2 shot 3 was on the fringe')
+assert.equal(history.lieFromSurface(12), 'fringe', "GSPro's semi-rough (code 12), kept under its first name here")
 assert.equal(history.lieFromSurface(0), 'unknown')
 assert.equal(history.tourExpectedStrokes('fringe', 20), history.tourExpectedStrokes('fairway', 20))
 assert.equal(history.isRangeRound('multi_range_gsp', -1), true)

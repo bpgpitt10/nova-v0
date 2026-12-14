@@ -9,14 +9,14 @@
  *
  * Do NOT extend mappings merely from one screen shot without a paired
  * currentRound EndingSurfaceRaw and observed GSPro HUD lie label. Codes not
- * listed (e.g. semi-rough, pine straw) stay unknown until paired.
+ * listed stay unknown until paired.
  *
  * Every code seen so far, the unconfirmed ones and the courses and holes they
  * were found on: docs/gspro-surface-evidence-library.md ("the living table").
  */
 export type GsproSurfaceCodeEvidence = Readonly<{
   rawCode: number
-  operationalLabel: 'tee' | 'fairway' | 'rough' | 'deep-rough' | 'sand' | 'green' | null
+  operationalLabel: 'tee' | 'fairway' | 'rough' | 'deep-rough' | 'semi-rough' | 'sand' | 'green' | null
   /** paired-confirmed: currentRound EndingSurface matched GSPro's own minimap
    * lie label for the same shot (and the native ball position agreed). */
   state: 'paired-confirmed' | 'working-assumption' | 'blocked-unverified'
@@ -37,16 +37,13 @@ export const GSProSurfaceCodeEvidenceLibrary: readonly GsproSurfaceCodeEvidence[
     notes: 'R269: 3 shots ending on mapped greens (H1 S3, H2 S2, H3 S7).' },
   { rawCode: 11, operationalLabel: 'sand', state: 'paired-confirmed',
     notes: 'R269 H3 shot 6: HUD "Sand", ball inside the mapped greenside bunker. Earlier sandbox/woods reading was wrong.' },
+  { rawCode: 12, operationalLabel: 'semi-rough', state: 'paired-confirmed',
+    notes: 'Semi-rough (the first cut). Woodbridge H1 (14 Dec 2026): Live Caddie showed "GSPro code 12" at 145 yd while GSPro\'s player box said "Semi" for the same ball (145.4 yd). Fits the evidence table: shots finishing on 12 sit 4 to 374 yd from the pin, on 12 of 36 courses. Played with GSPro\'s measured semi-rough penalty (98.5% speed, 95% spin). An earlier recollection of "Fringe" (Royal New Kent R279 H2) was never paired.' },
   { rawCode: 16, operationalLabel: 'rough', state: 'paired-confirmed',
     notes: 'Pine straw. Georgia Golf Club H2 shot 2 (21 Nov 2026): Live Caddie showed "GSPro code 16" while GSPro\'s HUD and minimap said "Pine", ball under the pines. Played as rough: the lab\'s pine straw shots kept about 94% of ball speed and 77% of spin, the same as rough.' },
   { rawCode: 18, operationalLabel: 'tee', state: 'paired-confirmed',
     notes: 'StartingSurface on every FarmLinks tee shot (R255, R269), StartingPOS on the GKD tee.' },
 ] as const
-
-// Not yet paired, so deliberately absent from the library above:
-// 12: Brian recalls GSPro showing "Fringe" (Royal New Kent R279 H2, shot 3 ended
-// 21 yd from the pin and he chipped next). Rounds labels it fringe; confirm with
-// a HUD screenshot before Live Caddie uses it.
 
 export const gsproSurfaceCodeEvidence = (rawCode: number | null): GsproSurfaceCodeEvidence | null =>
   rawCode == null ? null : GSProSurfaceCodeEvidenceLibrary.find(row => row.rawCode === rawCode) ?? null

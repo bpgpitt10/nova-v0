@@ -82,7 +82,7 @@ const vsPar = (strokes: number, par: number) => {
 const LIE_LABEL: Record<ShotLie | 'holed', string> = {
   tee: 'Tee',
   fairway: 'Fairway',
-  fringe: 'Fringe',
+  fringe: 'Semi-rough',
   rough: 'Rough',
   'deep-rough': 'Deep rough',
   sand: 'Sand',

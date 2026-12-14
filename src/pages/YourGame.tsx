@@ -145,7 +145,7 @@ function GameStack({ columns }: { columns: readonly StackColumn[] }) {
 /** Shots per area on show; "Show more" opens each area to five. */
 const MOMENTS_SHOWN = 3
 
-const LIE_WORDS: Record<string, string> = { rough: 'rough', 'deep-rough': 'deep rough', sand: 'sand', fringe: 'fringe' }
+const LIE_WORDS: Record<string, string> = { rough: 'rough', 'deep-rough': 'deep rough', sand: 'sand', fringe: 'semi-rough' }
 
 const AREA_WORDS: Record<string, string> = { 'off-the-tee': 'Tee', approach: 'Approach', 'around-green': 'Around green', putting: 'Putting' }
 
