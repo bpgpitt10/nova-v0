@@ -52,6 +52,7 @@ import {
 import type { CourseTeeCandidate } from '../courseGeometry/types'
 import { courseWorksIn, loadSimChoice, resolveSim, saveSimChoice, SIM_CHOICE_EVENT, type SimChoice } from '../muni/simChoice'
 import { looperCourseForMuni, type MuniLivePayload } from '../muni/muniLiveState'
+import { saveMuniWantedCourse } from '../muni/muniWantedCourse'
 import looperLogoWhite from '../assets/LooperLogo.webp'
 import './RoundSetupPage.css'
 
@@ -542,8 +543,16 @@ function MuniRoundSetup() {
   }, [])
   const loadLink = (name: string) => `/load-course?q=${encodeURIComponent(name)}`
   const [notice, setNotice] = useState(false)
+  // The picked course goes with the player: Live Caddie opens on it and waits for Muni to start it,
+  // instead of showing a round left open on another course (14 Dec).
+  const carryPick = () => {
+    if (!picked) return
+    saveLastSelectedCourseId(picked.id)
+    saveMuniWantedCourse(picked.id, picked.name)
+  }
   const goOn = () => {
     markMuniTestNoticeSeen()
+    carryPick()
     window.location.assign('/live-caddie')
   }
 
@@ -573,7 +582,7 @@ function MuniRoundSetup() {
       </div>
 
       <a className="round-setup-start round-setup-start-link" href="/live-caddie"
-        onClick={(event) => { if (!muniTestNoticeSeen()) { event.preventDefault(); setNotice(true) } }}>Open Live Caddie</a>
+        onClick={(event) => { carryPick(); if (!muniTestNoticeSeen()) { event.preventDefault(); setNotice(true) } }}>Open Live Caddie</a>
       {notice ? (
         <LooperNoticeModal tone="beta" title="Muni Golf is still being tested" action="Got it" onClose={goOn} onAction={goOn}>
           <p>Looper beside Muni Golf is new and still being tested. Picks, lies and rounds may have rough edges, and Muni's ball flight and rollout are still being tuned, so short-game distances may be off.</p>
