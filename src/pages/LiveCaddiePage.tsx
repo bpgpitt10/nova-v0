@@ -2103,7 +2103,11 @@ export default function LiveCaddiePage() {
           }))
         noteMuniPick(muni.key, {
           courseKey: courseId, holeNumber: hole.holeNumber, topClub: best?.club ?? null,
-          metadata: { ...pickInputs, options, muni: muni.detail },
+          // Around the green the chip or wedge card shows in place of these club options (14 Dec: an
+          // 11-yard chip's log read "LW, 86 yd carry", which the player never saw). Say which card was up.
+          metadata: { ...pickInputs, options, muni: muni.detail, shortGameCard: shownShortGameCardRef.current
+            ? { family: shownShortGameCardRef.current.family, distanceYds: shownShortGameCardRef.current.distanceYds, shown: shownShortGameCardRef.current.shown }
+            : null },
           from: { roundId: muni.roundId, toPinYds: typeof muni.detail.toPinYds === 'number' ? muni.detail.toPinYds : null, tee: muni.tee },
         }, JSON.stringify([best?.club ?? null, lieUpDownDeg, lieLeftRightDeg, lieSource ?? null, surfaceOverride ?? null]))
       }
