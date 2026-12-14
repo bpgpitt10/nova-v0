@@ -1,5 +1,5 @@
 import { MUNI_TEST_EMAIL, markMuniTestNoticeSeen, muniTestNoticeSeen } from '../muni/muniTestNotice'
-import { recordsForSim, sessionsForSim, type BagSim } from '../lib/bagSim'
+import { planningInputsForSim, recordsForSim, type BagSim } from '../lib/bagSim'
 import { noteLiveAutoAim, noteLivePickInputs, noteLivePickTiming, noteLivePuttRise, noteLiveShotWind, setLineageSim } from '../liveCaddie/shotLineageStore'
 import { nextWindMemory, type WindMemory } from '../liveCaddie/windAnchor'
 import { GIVE_UP_AFTER_MS, afterWindRead, windReadFailed, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait } from '../liveCaddie/windWait'
@@ -587,9 +587,10 @@ export default function LiveCaddiePage() {
   // What Looper plans with: range sessions plus course full swings, counted the same way (Brian, 9 Dec).
   // The bag of the sim Live Caddie is beside (lib/bagSim, 13 Dec): Muni picks from the Muni bag.
   const bagSim: BagSim = sim === 'muni' ? 'muni' : 'gspro'
+  // A club with too few swings in this sim plans from the other sim's swings (lib/bagSim).
   const planningSessions = useMemo(() => {
-    const simSessions = sessionsForSim(sessions, bagSim)
-    return withCourseSessions(simSessions, recordsForSim(courseRecords, bagSim), stockCarryLookup(simSessions, quickBagPrior), quickBagPrior?.input.rescale?.kept ?? [])
+    const inputs = planningInputsForSim(sessions, courseRecords, bagSim)
+    return withCourseSessions(inputs.sessions, inputs.records, stockCarryLookup(inputs.sessions, quickBagPrior), quickBagPrior?.input.rescale?.kept ?? [])
   }, [sessions, courseRecords, quickBagPrior, bagSim])
   const [whatsNewOpen, setWhatsNewOpen] = useState(() => previewParam('whatsnew') === '1' || shouldShowWhatsNew(loadLiveGsproRoundArchive().rounds.length > 0))
   const closeWhatsNew = useCallback(() => {

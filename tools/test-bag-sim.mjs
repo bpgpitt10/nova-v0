@@ -50,6 +50,20 @@ try {
     { hole_number: 1, hole_shot: 3, starting_surface_raw: 5, distance_to_pin_yards: 0 },
   ]
   assert.deepEqual(muniArmsForShots(77, shots, kept), ['3W', '7i', null])
+  // 13 Dec: beside Muni with no Muni swings, Looper gave no pick. A club short of swings in this sim
+  // plans from the other sim's; one sim per club, never a mix within a club.
+  {
+    const shotsOf = (club, n) => Array.from({ length: n }, (_, i) => ({ id: `${club}${i}`, club }))
+    const gspro = { id: 'g', shots: [...shotsOf('7i', 20), ...shotsOf('Driver', 20)], metadata: { source: 'gspro' } }
+    const muniRange = { id: 'm', shots: [...shotsOf('7i', 6), ...shotsOf('Driver', 2)], metadata: { source: 'muni' } }
+    const plan = B.planningInputsForSim([gspro, muniRange], [], 'muni')
+    const clubsBySource = plan.sessions.map((s) => [s.metadata.source, [...new Set(s.shots.map((x) => x.club))]])
+    assert.deepEqual(clubsBySource, [['muni', ['7i']], ['gspro', ['Driver']]])
+    assert.deepEqual(plan.borrowed, ['Driver'])
+    const empty = B.planningInputsForSim([gspro], [], 'muni')
+    assert.equal(empty.sessions.length, 1, 'no Muni swings: the GSPro bag')
+    assert.equal(B.planningInputsForSim([gspro, muniRange], [], 'gspro').sessions.map((s) => s.id).join(), 'g', 'GSPro has enough of both')
+  }
   console.log('bag sim ok')
 } finally {
   await server.close()

@@ -587,6 +587,13 @@ class MuniScreenTest(unittest.TestCase):
         finally:
             muni_screen.muni_windows, muni_screen.capture_window, muni_screen.looks_like_game, muni_screen._GAME_HWND, muni_screen._GAME_SEARCHED_AT = saved
 
+    def test_the_launcher_is_never_the_game(self):
+        # 13 Dec: "Looper, flyover" brought Muni's launcher to the front instead of the game.
+        import muni_screen
+        self.assertTrue(muni_screen.is_muni_launcher({"title": "Muni Golf Launcher", "processName": "munigolflauncher.exe"}))
+        self.assertTrue(muni_screen.is_muni_launcher({"title": "", "processName": "munigolf-launcher.exe"}))
+        self.assertFalse(muni_screen.is_muni_launcher({"title": "Muni Golf", "processName": "munigolf.exe"}))
+
     def test_a_round_not_written_since_muni_started_is_a_left_over(self):
         # 13 Dec: Looper opened on the last round's hole while a new round was loading.
         import looper_companion as companion

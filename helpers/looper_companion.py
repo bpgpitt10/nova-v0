@@ -196,8 +196,9 @@ def muni_round_is_left_over(updated_at, muni_started_epoch: float | None) -> boo
 
 def _muni_started_epoch() -> float | None:
     try:
-        window = native.find_gspro_window("munigolf", prefer_largest=True)
-        pid = window.get("pid")
+        import muni_screen
+        window = muni_screen.muni_game_window()   # the game, not Muni's launcher
+        pid = (window or {}).get("pid")
         return _process_started_epoch(pid) if pid else None
     except Exception:
         return None
@@ -326,9 +327,12 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
                 result = {"status": "blocked", "reason": "too-soon"}
             else:
                 try:
-                    result = (hotkeys.press_hotkey(name, keys=hotkeys.MUNI_HOTKEYS,
-                                                   find_window=lambda: native.find_gspro_window("munigolf", prefer_largest=True))
-                              if muni else hotkeys.press_hotkey(name, find_window=native.find_gspro_window))
+                    if muni:
+                        import muni_screen  # only beside Muni: GSPro's keys never depend on it
+                        result = hotkeys.press_hotkey(name, keys=hotkeys.MUNI_HOTKEYS,
+                                                      find_window=muni_screen.muni_game_window_for_keys)
+                    else:
+                        result = hotkeys.press_hotkey(name, find_window=native.find_gspro_window)
                 except Exception as error:  # never let an input request crash the server
                     result = {"status": "blocked", "reason": "unavailable", "detail": type(error).__name__}
                 if result.get("status") == "sent":

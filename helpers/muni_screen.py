@@ -471,10 +471,22 @@ _GAME_SEARCHED_AT: float | None = None
 GAME_SEARCH_EVERY_S = 30.0
 
 
+def is_muni_launcher(window: dict) -> bool:
+    """Muni's launcher (course directory, Play button) is a Muni process too; never the game
+    (13 Dec: "Looper, flyover" brought the launcher to the front)."""
+    return "launcher" in str(window.get("title") or "").lower() or "launcher" in str(window.get("processName") or "").lower()
+
+
 def muni_windows() -> list[dict]:
     import gspro_native_discovery as native
     found = native.find_gspro_window("munigolf", all_windows=True)
-    return [w for w in found.get("windows", []) if not w.get("minimized")]
+    return [w for w in found.get("windows", []) if not w.get("minimized") and not is_muni_launcher(w)]
+
+
+def muni_game_window_for_keys() -> dict:
+    """Muni's game window, shaped as the hotkey sender expects (status connected), or not running."""
+    window = muni_game_window()
+    return {**window, "status": "connected"} if window else {"status": "waiting", "reason": "muni_not_running"}
 
 
 def window_by_hwnd(hwnd: int | None) -> dict:
