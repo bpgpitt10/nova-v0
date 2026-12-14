@@ -12,6 +12,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { RoundShotRecord } from './roundHistory'
 import type { SavedSession } from '../types'
+import { shotForSim } from '../muni/muniFlight'
 
 export type BagSim = 'gspro' | 'muni'
 export type BagSimChoice = BagSim | 'auto'
@@ -89,7 +90,7 @@ export const OWN_SIM_MIN_SWINGS = 5
  * What Live Caddie plans from beside a sim: that sim's swings for each club that has enough of them,
  * and the other sim's swings for the clubs that don't (13 Dec: beside Muni with no Muni swings yet,
  * Looper had nothing to rank and gave no pick). One sim per club, never a mix within a club. The other
- * sim's numbers aren't converted yet (that comes with the GSPro to Muni physics model).
+ * sim's swings are then carried the way this sim flies them (sessionsAsSim, 14 Dec).
  */
 export const planningInputsForSim = <S extends SavedSession>(
   sessions: readonly S[],
@@ -117,3 +118,13 @@ export const planningInputsForSim = <S extends SavedSession>(
     borrowed,
   }
 }
+
+/**
+ * Swings borrowed from the other sim, carried the way `sim` flies them (muni/muniFlight, 14 Dec):
+ * Muni carries soft shots and low-spin drives farther than GSPro and high-spin irons shorter. Sessions
+ * from `sim` itself are returned untouched.
+ */
+export const sessionsAsSim = <S extends SavedSession>(sessions: readonly S[], sim: BagSim): S[] =>
+  sessions.map((session) => (sessionSim(session) === sim
+    ? session
+    : { ...session, shots: session.shots.map((shot) => shotForSim(shot, sim)) }))
