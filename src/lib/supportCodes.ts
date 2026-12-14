@@ -124,17 +124,22 @@ export const supportLine = (parts: Readonly<Record<string, string | number | nul
     .join(' · ')
 
 /**
- * Whether the companion can see GSPro's window, for the support line (14 Dec 2026: a player had no
- * wind, lie or Auto Aim and nothing on the line said why). "con", "con-min" (minimized), "wai" (no
- * GSPro window found), "amb2" (two GSPro-named programs open, so it won't pick one), "-" (no companion).
+ * Whether the companion can see GSPro's window, and how big it is, for the support line (14 Dec
+ * 2026: a player had no wind, lie or Auto Aim and nothing on the line said why). "con 3840x2160",
+ * "con-min" (minimized), "wai" (no GSPro window found), "amb2" (two GSPro-named programs open, so
+ * it won't pick one), "-" (no companion). The size matters: the companion won't capture a window
+ * bigger than it allows.
  */
 export const gsproWindowToken = (gspro: Readonly<{
-  status?: string | null; processCount?: number | null; window?: Readonly<{ minimized?: boolean | null }> | null
+  status?: string | null; processCount?: number | null
+  window?: Readonly<{ minimized?: boolean | null; bounds?: Readonly<{ width?: number | null; height?: number | null }> | null }> | null
 }> | null | undefined): string => {
   if (!gspro?.status) return '-'
   if (gspro.status === 'ambiguous') return `amb${gspro.processCount ?? ''}`
-  if (gspro.status === 'connected') return gspro.window?.minimized ? 'con-min' : 'con'
-  return String(gspro.status).slice(0, 3)
+  if (gspro.status !== 'connected') return String(gspro.status).slice(0, 3)
+  const { width, height } = gspro.window?.bounds ?? {}
+  const size = typeof width === 'number' && typeof height === 'number' ? ` ${width}x${height}` : ''
+  return `${gspro.window?.minimized ? 'con-min' : 'con'}${size}`
 }
 
 /** One letter per OCR status: R ready, U unknown, X unavailable, - not read. */
