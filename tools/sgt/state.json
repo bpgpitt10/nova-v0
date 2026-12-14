@@ -1,7 +1,7 @@
 {
   "note": "Last SGT event The Looper handled, per tour id. Updated by the weekly check.",
   "lastProcessed": {
-    "3446": { "tournamentId": 87662, "courseName": "Calusa Pines Golf Club", "handledAt": "2026-12-07", "outcome": "already loaded (full map, key Calusa_Pines_GSP)" },
-    "3458": { "tournamentId": 87664, "courseName": "Calusa Pines Golf Club", "handledAt": "2026-12-07", "outcome": "already loaded (full map, key Calusa_Pines_GSP)" }
+    "3446": {"tournamentId": 89073, "courseName": "Sable Oaks Golf Club", "handledAt": "2026-12-14", "outcome": "needs Brian: new real course (South Portland, ME), not in crosswalk, public map lookup found no location"},
+    "3458": {"tournamentId": 89075, "courseName": "Sable Oaks Golf Club", "handledAt": "2026-12-14", "outcome": "needs Brian: new real course (South Portland, ME), not in crosswalk, public map lookup found no location"}
   }
 }
