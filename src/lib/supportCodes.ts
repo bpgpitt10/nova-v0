@@ -123,6 +123,20 @@ export const supportLine = (parts: Readonly<Record<string, string | number | nul
     .map(([key, value]) => (key === '' ? String(value) : `${key} ${value}`))
     .join(' · ')
 
+/**
+ * Whether the companion can see GSPro's window, for the support line (14 Dec 2026: a player had no
+ * wind, lie or Auto Aim and nothing on the line said why). "con", "con-min" (minimized), "wai" (no
+ * GSPro window found), "amb2" (two GSPro-named programs open, so it won't pick one), "-" (no companion).
+ */
+export const gsproWindowToken = (gspro: Readonly<{
+  status?: string | null; processCount?: number | null; window?: Readonly<{ minimized?: boolean | null }> | null
+}> | null | undefined): string => {
+  if (!gspro?.status) return '-'
+  if (gspro.status === 'ambiguous') return `amb${gspro.processCount ?? ''}`
+  if (gspro.status === 'connected') return gspro.window?.minimized ? 'con-min' : 'con'
+  return String(gspro.status).slice(0, 3)
+}
+
 /** One letter per OCR status: R ready, U unknown, X unavailable, - not read. */
 export const ocrLetter = (status: string | null | undefined): string =>
   status === 'READY' ? 'R' : status === 'UNKNOWN' ? 'U' : status === 'UNAVAILABLE' ? 'X' : '-'
