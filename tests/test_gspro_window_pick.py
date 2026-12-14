@@ -40,5 +40,18 @@ class PickGameWindowTests(unittest.TestCase):
         self.assertEqual(picked["pid"], 3)
 
 
+class CaptureSizeTests(unittest.TestCase):
+    def test_a_window_maximized_on_a_4k_display_is_not_refused_for_its_size(self):
+        import gspro_window_capture as capture
+        import gspro_minimap_pipeline as pipeline
+        maximized_4k = 3856 * 2176  # 3840 x 2160 plus the invisible borders of a maximized window
+        self.assertLessEqual(maximized_4k, capture.MAX_CAPTURE_PIXELS)
+        self.assertLessEqual(maximized_4k, pipeline.MAX_FRAME_PIXELS)
+        too_big = capture.probe_gspro_capture({"status": "connected", "minimized": False, "hwnd": 1,
+                                               "bounds": {"width": 7680, "height": 4320}})
+        # (off Windows the probe stops earlier, at "windows_only")
+        self.assertIn(too_big["reason"], ("invalid_window_dimensions", "windows_only"))
+
+
 if __name__ == "__main__":
     unittest.main()
