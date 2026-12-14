@@ -9,6 +9,8 @@ import { isNativePositionsEnabled, loadNativeCourseContext, type NativeCourseSta
 import {
   CourseSearchBusyError,
   cannotLoadFor,
+  loadQuestion,
+  type CourseChoice,
   cannotLoadMessage,
   courseNameMatchScore,
   courseSlugFromName,
@@ -585,6 +587,28 @@ export default function LoadCoursePage() {
     const row = latestFor(slug)
     if (row && ACTIVE.has(row.status)) return <span className="load-course-progress">{statusText(row)}</span>
     if (row?.status === 'ready') return <span className="load-course-ready" title={loadOutcome(row).detail ?? undefined}>{statusText(row)}</span>
+    // The load stopped on a question (two courses in one outline): ask it right here, where the
+    // player is still looking, instead of waiting for the "Your courses" box on their next visit.
+    const question = row ? loadQuestion(row) : null
+    if (row && question && row.error_code === 'multiple_courses') {
+      const start = (choice: CourseChoice) => queue(key, {
+        name: choice.name, location: row.location ?? '', lat: choice.lat, lon: choice.lon,
+        osmType: choice.osmType, osmId: choice.osmId, gsproCourseKey: null,
+      })
+      return (
+        <span className="load-course-actions">
+          <span>{question.prompt}</span>
+          {question.choices.map((choice) => (
+            <button type="button" key={`${choice.osmId}/${choice.name}`} disabled={busyKey !== null} onClick={() => { void start(choice) }}>
+              {choice.part ? choice.part[0].toUpperCase() + choice.part.slice(1) : choice.name}
+            </button>
+          ))}
+          {question.choices.length === 2 && question.choices.every((choice) => choice.part) ? (
+            <button type="button" disabled={busyKey !== null} onClick={() => { void (async () => { for (const choice of question.choices) await start(choice) })() }}>Both</button>
+          ) : null}
+        </span>
+      )
+    }
     // In the "can't load" log: say so instead of offering Load.
     const known = cannotLoadFor(cantLoad, { osmId, slug })
     if (known) {
