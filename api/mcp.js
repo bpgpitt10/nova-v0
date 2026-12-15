@@ -1,23 +1,29 @@
 // Connector for AI assistants (Model Context Protocol, streamable HTTP, no sessions).
-// The player adds https://thelooper.golf/api/mcp?key=<their key> as a custom connector.
-import { GUIDE, KINDS, cors, keyFrom, readLooperData } from './_looperData.js'
+// The player adds https://thelooper.golf/api/mcp as a custom connector and signs in to The Looper
+// (OAuth, through Supabase's OAuth server; 15 Dec), or adds ?key=<their key> from the Your data page.
+import { GUIDE, KINDS, RESOURCE_METADATA_URL, cors, isSignInToken, keyFrom, readLooperData, signInTokenProblem } from './_looperData.js'
 
+// Every tool only reads the player's own data.
+const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
 const LIST_KINDS = KINDS.filter((kind) => kind !== 'summary' && kind !== 'bag')
 const TOOLS = [
   {
     name: 'looper_guide',
     description: 'How The Looper golf data is laid out and how to read it correctly. Call this first.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: READ_ONLY,
   },
   {
     name: 'looper_summary',
     description: "Counts, date range and courses in this player's Looper data.",
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: READ_ONLY,
   },
   {
     name: 'looper_bag',
     description: "The player's bag: clubs, starting bag (handicap and anchor carries) and named shot variants.",
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: READ_ONLY,
   },
   {
     name: 'looper_data',
@@ -39,6 +45,7 @@ const TOOLS = [
       required: ['kind'],
       additionalProperties: false,
     },
+    annotations: READ_ONLY,
   },
 ]
 
@@ -47,12 +54,22 @@ const text = (value, isError = false) => ({
   ...(isError ? { isError: true } : {}),
 })
 
+/** 401 that tells an assistant where to sign the player in (MCP authorization). */
+const askToSignIn = (res, problem) => {
+  res.setHeader('WWW-Authenticate', `Bearer resource_metadata="${RESOURCE_METADATA_URL}"${problem ? `, error="invalid_token", error_description="${problem}"` : ''}`)
+  return res.status(401).json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: problem ?? 'Sign in to The Looper.' } })
+}
+
+class SignInNeeded extends Error {}
+
 const callTool = async (key, name, args) => {
   if (name === 'looper_guide') return text(GUIDE)
   const kind = name === 'looper_summary' ? 'summary' : name === 'looper_bag' ? 'bag' : name === 'looper_data' ? String(args?.kind ?? '') : null
   if (kind == null) return text(`Unknown tool: ${name}`, true)
   if (name === 'looper_data' && !LIST_KINDS.includes(kind)) return text(`kind must be one of: ${LIST_KINDS.join(', ')}`, true)
   const result = await readLooperData(key, kind, args)
+  // A sign-in Supabase turned down goes back as HTTP 401, so the assistant renews it.
+  if (result.status === 401 && isSignInToken(key)) throw new SignInNeeded(result.body?.error ?? 'Sign in to The Looper again.')
   return text(result.body, !result.ok)
 }
 
@@ -85,10 +102,21 @@ export default async function handler(req, res) {
   if (typeof body === 'string') { try { body = JSON.parse(body) } catch { body = null } }
   if (body == null) return res.status(400).json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } })
   const key = keyFrom(req)
-  if (Array.isArray(body)) {
-    const replies = (await Promise.all(body.map((message) => answer(key, message)))).filter(Boolean)
-    return replies.length ? res.status(200).json(replies) : res.status(202).end()
+  // No key and no sign-in: say where to sign in. An expired sign-in: the same, so it's renewed.
+  if (!key) return askToSignIn(res, null)
+  if (isSignInToken(key)) {
+    const problem = signInTokenProblem(key)
+    if (problem) return askToSignIn(res, problem)
   }
-  const one = await answer(key, body)
-  return one ? res.status(200).json(one) : res.status(202).end()
+  try {
+    if (Array.isArray(body)) {
+      const replies = (await Promise.all(body.map((message) => answer(key, message)))).filter(Boolean)
+      return replies.length ? res.status(200).json(replies) : res.status(202).end()
+    }
+    const one = await answer(key, body)
+    return one ? res.status(200).json(one) : res.status(202).end()
+  } catch (error) {
+    if (error instanceof SignInNeeded) return askToSignIn(res, error.message)
+    throw error
+  }
 }
