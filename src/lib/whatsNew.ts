@@ -10,7 +10,11 @@
  * timings (shot landing to pick on screen, all players): about 20 s on 1 to 4 Dec, about 10 s since.
  */
 /** 8 Dec 2026: course shots count toward club numbers when the club is locked in (course-shots plan, step 1). */
-export const WHATS_NEW_ID = '2026-12-08-course-shots'
+/**
+ * 14 Dec 2026: "Arm your club before every swing" (Brian: a first-time player armed 4 of 59 shots).
+ * Shown to everyone, new players included, so the page passes hasPlayedBefore = true.
+ */
+export const WHATS_NEW_ID = '2026-12-14-arm-your-club'
 const SEEN_KEY = 'looper.whats-new.seen.v1'
 
 const storage = (): Storage | null => {
