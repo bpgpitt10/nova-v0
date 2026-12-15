@@ -113,8 +113,11 @@ export type RoundShot = {
   sg: number | null
   /** Penalty strokes this shot cost (out of bounds, water): counted in the score and in its strokes gained. */
   penaltyStrokes?: number
-  /** With a penalty: 're-hit' is played again from the same spot, 'drop' is a drop. */
-  penalty?: 're-hit' | 'drop' | null
+  /**
+   * With a penalty: 're-hit' is played again from the same spot, 'drop' is a drop, 'stroke' is a
+   * stroke GSPro charged where the ball lay (it wrote the shot again under the next number).
+   */
+  penalty?: 're-hit' | 'drop' | 'stroke' | null
   /** Start or end lie is a GSPro surface code we haven't identified yet. */
   provisional: boolean
   start: WorldPoint | null
@@ -538,6 +541,10 @@ const buildHole = (
   // 18 of 22 penalties in five weeks, so the worst holes were missing from the stats.
   const penaltyAfter = new Map<RoundShotRecord, { kind: 're-hit' | 'drop'; next: RoundShotRecord }>()
   const givenFinishes = new Set<RoundShotRecord>()
+  // Strokes GSPro charged by writing a shot again, unchanged, under the next number (Woodbridge,
+  // 15 Dec: two par-3 tee shots each written twice, and the player's GSPro scorecard has both holes
+  // as bogeys). The ball stays where it was; the shot before is charged the stroke.
+  const chargedCopies = new Map<RoundShotRecord, number>()
   const cup = ordered.find((record) => record.isHoled)?.end ?? null
   let broken = false
   for (const [index, record] of ordered.entries()) {
@@ -559,7 +566,17 @@ const buildHole = (
       const givenFinish = identical && record.isHoled && !previous.isHoled && lieFromSurface(record.startSurface) === 'green'
       if (givenFinish) givenFinishes.add(record)
       const copied = identical && !isAutoPuttRecord(record) && !givenFinish
-      const skippedOne = record.holeShot === previous.holeShot + 2
+      // Numbers already used by charged copies of the shot before.
+      const charged = chargedCopies.get(previous) ?? 0
+      // Only an exact copy, lies included: a copy that turns a shot's lie into "green" is a re-sent
+      // test record (the FarmLinks Live Caddie test session), not a stroke.
+      if (copied && record.holeShot === previous.holeShot + 1 + charged
+        && record.startSurface === previous.startSurface && record.endSurface === previous.endSurface
+        && lieFromSurface(previous.startSurface) !== 'green') {
+        chargedCopies.set(previous, charged + 1)
+        continue
+      }
+      const skippedOne = record.holeShot === previous.holeShot + 2 + charged
       // A re-hit after a ball that finished in play (fairway, fringe, green) is the player choosing
       // to hit again, usually testing (Shinnecock, 21 Nov: chips re-hit from one spot). GSPro charges
       // a stroke for it too, but it isn't golf: left for the chain check, as before.
@@ -604,6 +621,7 @@ const buildHole = (
     // After a penalty the ball is in play where the next shot starts (the same spot again, or the
     // drop), and the shot is charged the extra stroke.
     const penalty = penaltyAfter.get(record) ?? null
+    const copyStrokes = chargedCopies.get(record) ?? 0
     const playedFromYds = penalty && pin && penalty.next.start
       ? horizontalMeters(penalty.next.start, pin) * METERS_TO_YARDS
       : null
@@ -613,7 +631,7 @@ const buildHole = (
     const provisional = startLie === 'unknown' || endLie === 'unknown'
     const startValue = startYds != null ? tourExpectedStrokes(startLie, startYds) : null
     const endValue = endLie === 'holed' ? 0 : tourExpectedStrokes(endLie, endYds)
-    const sg = startValue != null && (!isPutt || !autoPutt) ? startValue - endValue - 1 - (penalty ? 1 : 0) : null
+    const sg = startValue != null && (!isPutt || !autoPutt) ? startValue - endValue - 1 - (penalty ? 1 : 0) - copyStrokes : null
     const putterByIndex = record.gsproClubIndex === GSPRO_PUTTER_CLUB_INDEX
     shots.push({
       holeNumber,
@@ -643,8 +661,8 @@ const buildHole = (
       spinAxisDegrees: record.spinAxisDegrees,
       category: categoryFor(isPutt, startLie, startYds, par),
       sg,
-      penaltyStrokes: penalty ? 1 : 0,
-      penalty: penalty?.kind ?? null,
+      penaltyStrokes: (penalty ? 1 : 0) + copyStrokes,
+      penalty: penalty?.kind ?? (copyStrokes > 0 ? 'stroke' : null),
       provisional,
       start: record.start,
       end: record.end,
@@ -838,7 +856,7 @@ export const sgPer18Holes = (rounds: readonly RoundSummary[]) => {
  * holed). Null without both spots, and after a penalty (the next spot isn't where the ball went).
  */
 export const shotLengthYds = (shot: Pick<RoundShot, 'start' | 'end' | 'penalty' | 'holed' | 'startYds'>): number | null => {
-  if (shot.penalty) return null
+  if (shot.penalty === 're-hit' || shot.penalty === 'drop') return null
   if (shot.holed && shot.startYds != null) return shot.startYds
   if (!shot.start || !shot.end) return null
   return horizontalMeters(shot.start, shot.end) * METERS_TO_YARDS
