@@ -116,6 +116,7 @@ const ASK = [
   'How far do I really hit each club on the course, against my range numbers?',
   'When I ignore the caddie off the tee, how do I score?',
   'Chart my putts by length: how many do I make?',
+  'Which holes cost me the most on the courses I play most?',
 ]
 
 export default function YourDataPage() {
@@ -198,22 +199,43 @@ Authorization: Bearer ${fresh ?? 'YOUR-KEY'}
         </header>
 
         <section className="your-data-open">
-          <h2>How it works</h2>
-          <p>Connect The Looper to <strong>your own Claude or Gemini</strong>, on your own plan (Claude&rsquo;s free plan works). Your assistant signs in to The Looper and can then read all your data: every round, shot, putt, range swing, your bag and every caddie pick. Ask it anything, have it chart things, dig as deep as you like.</p>
-          <ul>
-            <li>Read-only. It can&rsquo;t change anything in The Looper.</li>
-            <li>Only your data, and only after you click Allow.</li>
-            <li>Turn it off any time from your assistant&rsquo;s settings.</li>
+          <span className="your-data-eyebrow">How it works</span>
+          <p className="your-data-lead">Your golf data, inside <em>your own Claude or Gemini</em>.</p>
+          <p>Connect once, on your own plan (Claude&rsquo;s free plan works), and your assistant can read every round, shot, putt, range swing, your bag and every caddie pick.</p>
+          <ul className="your-data-pills">
+            <li>Read-only</li>
+            <li>Only your data, after you click Allow</li>
+            <li>Turn it off any time</li>
           </ul>
-          <p>Questions to try:</p>
-          <ul>{ASK.map((line) => <li key={line}>{line}</li>)}</ul>
-          <p>It can build things too: ask for a dashboard of your stats, a chart of your putting by length, or a page that tracks your club distances, made from your live data.</p>
+        </section>
+
+        <section className="your-data-open">
+          <span className="your-data-eyebrow">Ask it anything</span>
+          <div className="your-data-asks">
+            {ASK.map((line) => (
+              <button className="your-data-ask" key={line} onClick={() => copy(`ask:${line}`, line)} title="Copy this question" type="button">
+                <span>{line}</span>
+                <small>{copied === `ask:${line}` ? 'Copied' : 'Copy'}</small>
+              </button>
+            ))}
+          </div>
+          <p className="your-data-builds">
+            <span>Or have it build:</span>
+            <span className="your-data-tag">A stats dashboard</span>
+            <span className="your-data-tag">Putting chart</span>
+            <span className="your-data-tag">Club distance tracker</span>
+          </p>
           <p className="your-data-dim">Using ChatGPT? It can&rsquo;t connect yet. <button className="your-data-link" onClick={showChatGpt} type="button">Why not</button></p>
         </section>
 
         <section className="your-data-open">
+          <span className="your-data-eyebrow">Get set up</span>
           <h2>Let your assistant walk you through it</h2>
-          <p>Copy this, paste it into a new chat in Claude or Gemini, and it takes you through setup one step at a time. Stuck on a screen? Ask it right there.</p>
+          <ol className="your-data-steps">
+            <li><b>1</b><span>Copy the setup prompt for your assistant.</span></li>
+            <li><b>2</b><span>Paste it into a new chat in Claude or Gemini.</span></li>
+            <li><b>3</b><span>Follow along. Stuck on a screen? Ask it right there. When a Looper page opens, sign in and click Allow.</span></li>
+          </ol>
           <div className="your-data-row">
             <button onClick={() => copy('setup-claude', setupPrompt('claude'))} type="button">{copied === 'setup-claude' ? 'Copied' : 'Copy for Claude'}</button>
             <button onClick={() => copy('setup-gemini', setupPrompt('gemini'))} type="button">{copied === 'setup-gemini' ? 'Copied' : 'Copy for Gemini'}</button>
