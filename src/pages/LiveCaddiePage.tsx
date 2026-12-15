@@ -3163,20 +3163,28 @@ export default function LiveCaddiePage() {
           <p className="looper-notice__why">
             GSPro doesn't tell Looper which club is in your hands. Arming is how Looper knows.
           </p>
-          <div className="looper-notice__cols">
-            <div><strong>How</strong><ul>
-              <li>Tap the <strong>ARM</strong> button under the club.</li>
-              <li>The button fills in yellow. <strong>The club isn't armed until it's filled all the way</strong> and reads ARMED. Swing before that and it doesn't count.</li>
-              <li>Hitting something else? Tap that club first, then ARM.</li>
-              {voiceSupported || previewParam('whatsnew') === '1' ? <li>Or say <strong>{'"Looper, arm it"'}</strong>.</li> : null}
-            </ul></div>
-            <div><strong>What you get</strong><ul>
-              <li>Looper aims the shot in GSPro for you.</li>
-              <li>The swing counts toward that club's real distance in your <a href="/bag" target="_blank" rel="noreferrer">Bag</a>.</li>
-              <li>Picks that fit how you actually hit it, round after round.</li>
-            </ul></div>
+          {/* The real button's two looks, drawn here so the card stands on its own. */}
+          <div className="looper-notice__arm" aria-hidden="true">
+            <div className="looper-notice__arm-row">
+              <span className="looper-notice__arm-button">HITTING 7i · TAP TO ARM</span>
+              <span className="looper-notice__arm-says"><strong>Not armed.</strong> Tap it.</span>
+            </div>
+            <div className="looper-notice__arm-row">
+              <span className="looper-notice__arm-button is-armed">7i ARMED · AIMED</span>
+              <span className="looper-notice__arm-says"><strong>Armed.</strong> Filled yellow: now swing.</span>
+            </div>
           </div>
-          <p><strong>A swing you don't arm teaches Looper nothing</strong> about your clubs. It still counts for your score and round review.</p>
+          <p>
+            The button under the club fills with yellow when you tap it. <strong>The club isn't armed until it's
+            filled all the way.</strong> Swing before that and the shot doesn't count for the club.
+          </p>
+          <ul className="looper-notice__list">
+            <li>Hitting a different club? Tap that club first, then arm.</li>
+            {voiceSupported || previewParam('whatsnew') === '1' ? <li>Or say <strong>{'"Looper, arm it"'}</strong>.</li> : null}
+          </ul>
+          <p><strong>What you get:</strong> Looper aims the shot in GSPro, and the swing counts toward that club's real distance
+            in your <a href="/bag" target="_blank" rel="noreferrer">Bag</a>, so picks fit how you actually hit it.</p>
+          <p className="looper-notice__aside">A swing you don't arm still counts for your score and round review. It just teaches Looper nothing about your clubs.</p>
         </LooperNoticeModal>
       ) : null}
       {fidelityOpen && fidelity === 'basic' ? (
