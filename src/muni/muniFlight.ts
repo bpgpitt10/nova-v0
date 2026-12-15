@@ -10,6 +10,10 @@
  * median 4.3 yd more than Looper's GSPro release model says, much the same at every spin and speed
  * past a chip. Adding 4 yd takes the mean miss from 4.4 yd to 1.9 yd (slope not separated out).
  *
+ * Fairway roll: 60 Muni shots that finished on a fairway, against Looper's GSPro roll model. From
+ * 3,000 rpm up the two agree (median within a yard). Below that Muni lets the ball run farther: low-
+ * spin drives rolled a median 4.7 yd more (17 shots, 27 yd against 22). muniFairwayRollFactor.
+ *
  * Two players, one of them most of the shots: closer, not final.
  */
 import type { Shot } from '../types'
@@ -58,6 +62,16 @@ export const shotForSim = <S extends Shot>(shot: S, toSim: 'gspro' | 'muni'): S 
     ...(typeof shot.totalYards === 'number' ? { totalYards: shot.totalYards + (carryYards - shot.carryYards) } : {}),
     ...(typeof shot.offlineYards === 'number' ? { offlineYards: shot.offlineYards * factor } : {}),
   }
+}
+
+/**
+ * Muni's fairway roll over Looper's GSPro roll for the same ball: 1 from 3,000 rpm up, rising to 1.3
+ * at 1,000 rpm. On the 60 fairway finishes the mean miss drops from 4.3 to 3.6 yd (low-spin drives
+ * 6.4 to 3.9 yd), for both players.
+ */
+export const muniFairwayRollFactor = (spinRpm: number | null | undefined): number => {
+  if (typeof spinRpm !== 'number' || !Number.isFinite(spinRpm) || spinRpm <= 0) return 1
+  return Math.min(1.3, 1 + 0.15 * Math.max(0, 3 - spinRpm / 1000))
 }
 
 /** Yards a Muni green releases past Looper's GSPro release model, for anything landing harder than a chip. */
