@@ -149,9 +149,9 @@ export type AimLabEnvironment = {
   /**
    * Every line gets the quick look only (1 shot in AIM_SCREEN_KEEP_ONE_IN) and the best of those
    * stands in as the pick. For finding where a club lands, never for a recommendation (14 Dec:
-   * the landing-elevation passes).
+   * the landing-elevation passes). A number keeps 1 shot in that many instead (the Breezy club check).
    */
-  quickLookOnly?: boolean
+  quickLookOnly?: boolean | number
 }
 
 export type { AimSurfaceDistribution } from './aimOutcomeSampling'
@@ -870,7 +870,8 @@ export const evaluateAimLab = (
     const screening = environment.aimScreening !== false && aimOffsetsYds.length > AIM_SCREEN_FULL_LINES + 2
     let candidates: AimCandidateEvaluation[]
     if (environment.quickLookOnly) {
-      candidates = aimOffsetsYds.map((aimOffsetYds) => evaluateLine(aimOffsetYds, AIM_SCREEN_KEEP_ONE_IN))
+      const keepOneIn = typeof environment.quickLookOnly === 'number' ? Math.max(1, Math.round(environment.quickLookOnly)) : AIM_SCREEN_KEEP_ONE_IN
+      candidates = aimOffsetsYds.map((aimOffsetYds) => evaluateLine(aimOffsetYds, keepOneIn))
     } else if (!screening) {
       candidates = aimOffsetsYds.map((aimOffsetYds) => evaluateLine(aimOffsetYds))
     } else {
