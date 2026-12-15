@@ -921,6 +921,7 @@ const buildRound = (roundId, records, course = {}, flags = {}) => {
 const buildRounds = (records, courses = {}, flags = {}) => {
 	const byRound = /* @__PURE__ */ new Map();
 	records.forEach((record) => {
+		if (record.holeShot === 0) return;
 		const list = byRound.get(record.roundId) ?? [];
 		list.push(record);
 		byRound.set(record.roundId, list);

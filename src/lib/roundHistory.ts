@@ -787,6 +787,11 @@ export const buildRounds = (
 ): RoundSummary[] => {
   const byRound = new Map<number, RoundShotRecord[]>()
   records.forEach((record) => {
+    // GSPro numbers a hole's strokes from 1. Shot 0 is not a stroke: range swings hit just before a
+    // round can be logged under it as hole 1, shot 0 (Woodbridge, 15 Dec: 22 range swings, LW up to
+    // Driver from one spot 140 yd from the tee, threw out hole 1 and showed as 22 "mulligans").
+    // 770 such rows in 117 rounds; 131 finished holes were lost to them.
+    if (record.holeShot === 0) return
     const list = byRound.get(record.roundId) ?? []
     list.push(record)
     byRound.set(record.roundId, list)

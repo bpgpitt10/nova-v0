@@ -331,5 +331,22 @@ assert.ok(history.tourExpectedStrokes('tee', 400) < history.tourExpectedStrokes(
   assert.equal(history.shotLengthYds({ ...drive, penalty: 'drop' }), null)
 }
 
+// Range swings logged under a round as hole 1, shot 0 (Woodbridge, 15 Dec) are not strokes: the
+// hole still scores, and they aren't mulligans.
+{
+  const firstTee = records.find((r) => r.roundId === 268 && r.holeNumber === 1 && r.holeShot === 1)
+  const rangeSpot = { x: firstTee.start.x - 98, y: firstTee.start.y, z: firstTee.start.z - 88 }
+  const rangeSwings = Array.from({ length: 22 }, (_, i) => ({
+    ...firstTee, holeShot: 0, isHoled: false, isGimme: false,
+    observedAt: new Date(Date.parse(firstTee.observedAt) - (23 - i) * 20000).toISOString(),
+    start: rangeSpot, end: { x: rangeSpot.x + 60 + i * 3, y: rangeSpot.y, z: rangeSpot.z - 40 },
+  }))
+  const withRange = history.buildRounds([...rangeSwings, ...records], { Links_v1: { name: 'The Old Game' } })
+    .find((round) => round.roundId === 268)
+  assert.equal(withRange.strokes, 71, 'shot 0 range swings change nothing')
+  assert.equal(withRange.completeHoles, 18)
+  assert.equal(withRange.mulligans, oldGame.mulligans, 'shot 0 swings are not mulligans')
+}
+
 console.log(`round history ok: Old Game ${oldGame.strokes} (${oldGame.putts} putts, SG ${oldGame.sg.total.toFixed(2)}), FarmLinks test session excluded`)
 await server?.close()
