@@ -192,15 +192,11 @@ Authorization: Bearer ${fresh ?? 'YOUR-KEY'}
       <div className="faq-shell your-data">
         <header className="faq-header">
           <a aria-label="Go to Looper home" href="/looper"><img alt="The Looper" src={looperLogoWhite} /></a>
-          <div>
-            <h1>Your data</h1>
-            <p>Every swing, round, putt and caddie pick, live, for your own AI assistant or your own charts.</p>
-          </div>
         </header>
 
         <section className="your-data-open">
           <span className="your-data-eyebrow">How it works</span>
-          <p className="your-data-lead">Your golf data, inside <em>your own Claude or Gemini</em>.</p>
+          <h1 className="your-data-lead">Your golf data, inside <em>your own Claude or Gemini</em>.</h1>
           <p>Connect once, on your own plan (Claude&rsquo;s free plan works), and your assistant can read every round, shot, putt, range swing, your bag and every caddie pick.</p>
           <ul className="your-data-pills">
             <li>Read-only</li>
