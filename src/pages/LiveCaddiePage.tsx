@@ -3165,7 +3165,8 @@ export default function LiveCaddiePage() {
           </p>
           <div className="looper-notice__cols">
             <div><strong>How</strong><ul>
-              <li>Tap the green <strong>ARM</strong> button under the club.</li>
+              <li>Tap the <strong>ARM</strong> button under the club.</li>
+              <li>The button fills in yellow. <strong>The club isn't armed until it's filled all the way</strong> and reads ARMED. Swing before that and it doesn't count.</li>
               <li>Hitting something else? Tap that club first, then ARM.</li>
               {voiceSupported || previewParam('whatsnew') === '1' ? <li>Or say <strong>{'"Looper, arm it"'}</strong>.</li> : null}
             </ul></div>
