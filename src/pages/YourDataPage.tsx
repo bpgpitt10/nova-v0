@@ -5,9 +5,12 @@ import './FaqPage.css'
 import './YourDataPage.css'
 
 /**
- * Your data, live (11 Dec 2026). A player makes a personal key here and gives it to their own AI
- * assistant (as a connector) or their own page (the web API). The key reads their data only and
- * can't change anything (supabase/migrations/20261211_data_api.sql).
+ * Your data, live (11 Dec 2026). Since 15 Dec the main way in is signing in from the player's own
+ * Claude or Gemini (a custom connector at /api/mcp, OAuth through Supabase): no key, read-only, on
+ * their own plan. Each assistant gets its own steps and a setup prompt that walks the player
+ * through them (Brian, 15 Dec). ChatGPT can't add it on personal plans yet, said plainly at the
+ * bottom. Keys stay for anything else and for people building their own charts or pages
+ * (supabase/migrations/20261211_data_api.sql).
  */
 type KeyRow = { id: string; key_hint: string; label: string | null; created_at: string; last_used_at: string | null; revoked_at: string | null }
 
@@ -19,7 +22,7 @@ const KIND_NOTES: readonly (readonly [string, string])[] = [
   ['summary', 'counts, date range and courses. Start here.'],
   ['bag', 'your clubs, your starting bag and your named shot variants.'],
   ['range_sessions, range_shots', 'practice range swings with full launch data (carry, total, offline, ball speed, launch, spin, club data).'],
-  ['rounds', 'one row per round: course, when, shots, hole scores, round settings, and whether it counts.'],
+  ['rounds', 'one row per round: course, par, score, strokes gained by category and by hole, round settings, and whether it counts.'],
   ['course_shots', 'every shot hit on a course, putts included: club, lie, distance left, launch data.'],
   ['putts', 'extra detail per putt: the read, start line and pace.'],
   ['caddie_records', "Live Caddie's history: what it saw, what it picked and what you hit."],
@@ -35,7 +38,7 @@ Treat the key like a password: never repeat it back in full, and never put it an
 HOW TO REACH THE DATA (use the first one you can do)
 1. Connector (MCP). If you support custom connectors / MCP servers, the address is:
    ${origin}/api/mcp?key=${k}
-   If I have to add it myself, walk me through it for the app I'm using (in Claude: Settings, Connectors, Add custom connector, paste the address). Tools: looper_guide, looper_summary, looper_bag, looper_data.
+   If I have to add it myself, walk me through it for the app I'm using. Tools: looper_guide, looper_summary, looper_bag, looper_data.
 2. Web requests. If you can fetch URLs or run code, use plain GET requests that return JSON:
    ${origin}/api/data?kind=summary&key=${k}
    (or send the key as a header instead: "Authorization: Bearer ${k}")
@@ -45,7 +48,7 @@ HOW TO REACH THE DATA (use the first one you can do)
 3. Neither. Tell me plainly you can't reach the web from here, and give me the exact links to open so I can paste the results back to you, starting with the summary link above.
 
 BEFORE YOU ANALYZE
-- Read the guide first: ${origin}/api/data (no key needed), or the looper_guide tool. It explains the columns and the traps. The big ones: distance_to_pin_yards is the distance left AFTER the shot; a hole's score is its highest hole_shot; a gimme is its own row and counts as a stroke; use actual_club, else inferred_club; gspro_round_id -1 is the practice range, not a round.
+- Read the guide first: ${origin}/api/data (no key needed), or the looper_guide tool. It explains the columns and the traps. The big ones: distance_to_pin_yards is the distance left AFTER the shot; use each round's own score and strokes_gained (from kind=rounds) rather than counting shots; trust a club only when club_source is "user"; gspro_round_id -1 is the practice range, not a round.
 - Only use what counts. Some rounds are testing or a hole or two then quit. Every round has "counts" (true or false, the same as I see in Looper; if I marked a round as counting or not, that wins), and every course shot and putt has "round_counts". For scores, strokes gained and anything about my game, ask with counts=true and tell me you did. Use everything only if I ask.
 - Then get the summary so you know how much data there is, how much of it counts, and which courses.
 - Pull only what a question needs, and say how many shots or rounds an answer is based on. Small samples should be called small.
@@ -54,8 +57,62 @@ WHAT I WANT
 Start by reading the guide and my summary, then tell me in a few plain sentences what you can see (how many rounds, range swings, which courses, date range) and suggest three things worth looking at. After that, answer my questions. If I ask for a chart or dashboard, build it from the live data so it can be refreshed.`
 }
 
+const CONNECTOR = 'https://thelooper.golf/api/mcp'
+
+type Assistant = 'claude' | 'gemini'
+
+const CLAUDE_STEPS: readonly string[] = [
+  'On a computer, open claude.ai/customize/connectors (Claude on the web or the desktop app).',
+  'Click + Add, then Add custom connector.',
+  `Paste ${CONNECTOR}, name it The Looper, and click Continue.`,
+  'Sign-in method: OAuth. If it asks how Claude identifies itself, pick Automatic registration (DCR). Then click Add.',
+  'Click Connect next to The Looper. A Looper page opens: sign in with your Looper account and click Allow.',
+  'Start a new chat, click + at the bottom left, open Connectors and turn on The Looper. It works in the Claude phone app too from then on.',
+]
+
+const GEMINI_STEPS: readonly string[] = [
+  'On a computer, open gemini.google.com, signed in with a personal Google account (not a work or school one).',
+  'Click Settings, then Connected Apps. Not there? Click Personal Intelligence first and look under Custom apps.',
+  `Click Add a custom app, paste ${CONNECTOR}, accept the notice and connect.`,
+  'Still no Custom apps? Settings, then Developer Mode (or go to gemini.google.com/devmode), then + Create new, and paste the same address.',
+  'A Looper page opens: sign in with your Looper account and click Allow.',
+  'Start a new chat and ask away. It works in the Gemini phone app too once it is connected.',
+]
+
+const ONCE_CONNECTED = `ONCE IT IS CONNECTED
+- Call looper_guide first and follow it: it explains every column and the traps.
+- Then call looper_summary and tell me in a few plain sentences what you can see (rounds, range swings, courses, dates) and suggest three things worth looking at.
+- For anything about my game, use only rounds that count (counts=true) and say so.
+- Use each round's own score and strokes_gained from kind=rounds. Don't count shots or work strokes gained out yourself.
+- Trust a club only when club_source is "user" (I armed it in Looper).
+- Say how many rounds or shots each answer rests on, and call small samples small.`
+
+const setupPrompt = (assistant: Assistant) => {
+  const name = assistant === 'claude' ? 'Claude' : 'Gemini'
+  const steps = assistant === 'claude' ? CLAUDE_STEPS : GEMINI_STEPS
+  const notes = assistant === 'claude'
+    ? '- Free Claude plans allow one custom connector. Paid plans allow more.\n- If Connect fails or loops, ask me for the exact words on the screen.'
+    : '- Custom apps need Keep Activity turned on (Gemini Apps Activity) and English as Gemini\'s language.\n- Gemini adds custom apps only on the web on a computer. After that it works on the phone too.\n- If the sign-in step stalls, ask me for the exact words on the screen. Developer Mode shows the details.'
+  return `I want to connect my golf data from The Looper (thelooper.golf, a caddie app for golf simulators) to you, ${name}, so we can look at my game together.
+
+Walk me through it ONE step at a time: give me a step, wait until I say done or ask a question, then give the next. Menus move around, so if my screen doesn't match a step, ask me what I see and help me find the right place.
+
+WHAT WE ARE SETTING UP
+A custom connector (MCP) at this address: ${CONNECTOR}
+No key or password goes into ${name}. When it connects, a Looper page opens where I sign in with my Looper account and click Allow. It is read-only: you can read my rounds, shots, putts, range swings, bag and caddie picks, and change nothing. I can disconnect it any time.
+
+THE STEPS IN ${name.toUpperCase()}
+${steps.map((step, i) => `${i + 1}. ${step}`).join('\n')}
+
+GOOD TO KNOW
+${notes}
+
+${ONCE_CONNECTED}`
+}
+
 const ASK = [
   'Where am I losing the most strokes?',
+  'What is my strokes gained by category over my last 10 rounds?',
   'How far do I really hit each club on the course, against my range numbers?',
   'When I ignore the caddie off the tee, how do I score?',
   'Chart my putts by length: how many do I make?',
@@ -130,24 +187,63 @@ Authorization: Bearer ${fresh ?? 'YOUR-KEY'}
           </div>
         </header>
 
-        {/* Sign-in (15 Dec 2026): no key to copy. The assistant opens a Looper page to allow it. */}
         <section className="your-data-card">
-          <h2>Quickest: sign in from your assistant</h2>
-          <p>Add this address as a connector, and your assistant asks you to sign in to The Looper. No key needed.</p>
-          <div className="your-data-fresh">
-            <code>https://thelooper.golf/api/mcp</code>
-            <button onClick={() => copy('signin', 'https://thelooper.golf/api/mcp')} type="button">{copied === 'signin' ? 'Copied' : 'Copy address'}</button>
-          </div>
+          <h2>How it works</h2>
+          <p>Connect The Looper to <strong>your own Claude or Gemini</strong>, on your own plan (Claude&rsquo;s free plan works). Your assistant signs in to The Looper and can then read all your data: every round, shot, putt, range swing, your bag and every caddie pick. Ask it anything, have it chart things, dig as deep as you like.</p>
           <ul>
-            <li><strong>Claude</strong> (free plans too): Settings, then Connectors, then Add custom connector.</li>
-            <li><strong>Gemini</strong> (personal Google account): Settings, then Connected Apps, then Add a custom app.</li>
-            <li><strong>ChatGPT</strong>: not yet. It only allows this on Business plans for now.</li>
+            <li>Read-only. It can&rsquo;t change anything in The Looper.</li>
+            <li>Only your data, and only after you click Allow.</li>
+            <li>Turn it off any time from your assistant&rsquo;s settings.</li>
           </ul>
-          <p className="your-data-dim">Prefer a key, or using something else? The steps below work everywhere.</p>
         </section>
 
         <section className="your-data-card">
-          <h2>1. Make a key</h2>
+          <h2>Let your assistant walk you through it</h2>
+          <p>Copy this, paste it into a new chat in Claude or Gemini, and it takes you through setup one step at a time. Stuck on a screen? Ask it right there.</p>
+          <div className="your-data-row">
+            <button onClick={() => copy('setup-claude', setupPrompt('claude'))} type="button">{copied === 'setup-claude' ? 'Copied' : 'Copy for Claude'}</button>
+            <button onClick={() => copy('setup-gemini', setupPrompt('gemini'))} type="button">{copied === 'setup-gemini' ? 'Copied' : 'Copy for Gemini'}</button>
+          </div>
+          <details className="your-data-prompt">
+            <summary>See what it says</summary>
+            <pre>{setupPrompt('claude')}</pre>
+          </details>
+        </section>
+
+        <section className="your-data-card">
+          <h2>Claude</h2>
+          <p>The address to add:</p>
+          <div className="your-data-fresh">
+            <code>{CONNECTOR}</code>
+            <button onClick={() => copy('signin-claude', CONNECTOR)} type="button">{copied === 'signin-claude' ? 'Copied' : 'Copy address'}</button>
+          </div>
+          <ol>{CLAUDE_STEPS.map((step) => <li key={step}>{step}</li>)}</ol>
+          <p className="your-data-dim">Free plans can add one custom connector.</p>
+        </section>
+
+        <section className="your-data-card">
+          <h2>Gemini</h2>
+          <p>The same address:</p>
+          <div className="your-data-fresh">
+            <code>{CONNECTOR}</code>
+            <button onClick={() => copy('signin-gemini', CONNECTOR)} type="button">{copied === 'signin-gemini' ? 'Copied' : 'Copy address'}</button>
+          </div>
+          <ol>{GEMINI_STEPS.map((step) => <li key={step}>{step}</li>)}</ol>
+          <p className="your-data-dim">Gemini needs Keep Activity turned on for custom apps, and adds them only on the web.</p>
+        </section>
+
+        <section className="your-data-card">
+          <h2>Then just ask</h2>
+          <ul>{ASK.map((line) => <li key={line}>{line}</li>)}</ul>
+        </section>
+
+        <section className="your-data-card">
+          <h2>Something else, or building your own?</h2>
+          <p>A personal key works with any assistant that can add a connector with a key, and with your own charts, spreadsheets or pages.</p>
+        </section>
+
+        <section className="your-data-card">
+          <h2>Make a key</h2>
           <p>A key reads your data only. It can&rsquo;t change anything, and you can turn it off any time.</p>
           <div className="your-data-row">
             <input aria-label="Name for this key" maxLength={60} onChange={(event) => setLabel(event.target.value)} placeholder="Name it (optional): Claude, my dashboard…" value={label} />
@@ -164,8 +260,8 @@ Authorization: Bearer ${fresh ?? 'YOUR-KEY'}
         </section>
 
         <section className="your-data-card">
-          <h2>2. The easy way: hand this to your AI</h2>
-          <p>Copy this and paste it into Claude, ChatGPT or whatever you use. It tells the assistant what your data is, how to reach it, and how to walk you through anything it needs from you.{fresh ? ' Your new key is already in it.' : ' Make a key first and it is filled in for you.'}</p>
+          <h2>Instructions for your assistant, key included</h2>
+          <p>For an assistant that isn't Claude or Gemini. It tells it what your data is, how to reach it, and what it needs from you.{fresh ? ' Your new key is already in it.' : ' Make a key first and it is filled in for you.'}</p>
           <button disabled={!fresh} onClick={() => fresh && copy('prompt', assistantPrompt(origin, fresh))} type="button">{!fresh ? 'Make a key first' : copied === 'prompt' ? 'Copied' : 'Copy the instructions'}</button>
           <details className="your-data-prompt">
             <summary>See what it says</summary>
@@ -174,19 +270,16 @@ Authorization: Bearer ${fresh ?? 'YOUR-KEY'}
         </section>
 
         <section className="your-data-card">
-          <h2>3. Or connect it yourself</h2>
-          <p>In Claude (web or desktop): Settings, Connectors, Add custom connector. Name it The Looper and paste this address:</p>
+          <h2>Connector address with a key</h2>
+          <p>For an assistant that takes a connector (MCP) address but can&rsquo;t sign in:</p>
           <div className={fresh ? 'your-data-fresh' : 'your-data-fresh is-waiting'}>
             <code>{connectorUrl}</code>
             <button disabled={!fresh} onClick={() => fresh && copy('url', connectorUrl)} type="button">{!fresh ? 'Make a key first' : copied === 'url' ? 'Copied' : 'Copy address'}</button>
           </div>
-          <p>Then just ask. A few to start with:</p>
-          <ul>{ASK.map((line) => <li key={line}>{line}</li>)}</ul>
-          <p className="your-data-dim">Any assistant that can add a custom connector (MCP) works the same way.</p>
         </section>
 
         <section className="your-data-card">
-          <h2>4. Or build on it</h2>
+          <h2>Build on it</h2>
           <p>A plain web API with the same data, for a chart, a spreadsheet or your own page:</p>
           <pre>{apiExample}</pre>
           <button disabled={!fresh} onClick={() => fresh && copy('api', apiExample)} type="button">{!fresh ? 'Make a key first' : copied === 'api' ? 'Copied' : 'Copy the example'}</button>
@@ -210,6 +303,17 @@ Authorization: Bearer ${fresh ?? 'YOUR-KEY'}
               ))}
             </ul>
           )}
+        </section>
+
+        <section className="your-data-card your-data-not-yet">
+          <h2>ChatGPT: not yet</h2>
+          <p>ChatGPT won&rsquo;t work with The Looper right now, and it isn&rsquo;t something we can fix on our side yet.</p>
+          <ul>
+            <li>ChatGPT only lets you add your own connector on Business, Enterprise and Edu plans, not on personal ones.</li>
+            <li>The old route for personal plans, custom GPTs, is being retired by OpenAI.</li>
+            <li>The only other way in is a listing in ChatGPT&rsquo;s app directory, which goes through OpenAI&rsquo;s own review.</li>
+          </ul>
+          <p>We&rsquo;ll keep checking and add it here as soon as there&rsquo;s a way. Until then, Claude (free plan included) or Gemini gets you everything.</p>
         </section>
       </div>
     </main>
