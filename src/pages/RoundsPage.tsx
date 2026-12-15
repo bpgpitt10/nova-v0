@@ -157,7 +157,7 @@ const shotTo = (shot: RoundShot) => {
   if (shot.endLie === 'holed') return shot.conceded ? 'Holed (gimme)' : 'Holed'
   // After a penalty the ball is in play from where the next shot was hit.
   const penalty = shot.penalty === 're-hit' ? 'Penalty: hit again from here' : shot.penalty === 'drop' ? 'Penalty: dropped'
-    : shot.penalty === 'stroke' ? 'Penalty stroke (GSPro)' : null
+    : shot.penalty === 'stroke' ? 'GSPro counted an extra stroke here' : null
   if (penalty) return `${penalty} · ${distance(shot.endYds, shot.endLie)}`
   return `${distance(shot.endYds, shot.endLie)} · ${LIE_LABEL[shot.endLie]}`
 }

@@ -164,7 +164,7 @@ const momentLine = ({ shot }: Moment) => {
   const lie = LIE_WORDS[shot.startLie] ? ` in ${LIE_WORDS[shot.startLie]}` : ''
   const result = shot.penalty === 're-hit' ? 'out of bounds'
     : shot.penalty === 'drop' ? 'penalty drop'
-    : shot.penalty === 'stroke' ? 'penalty stroke'
+    : shot.penalty === 'stroke' ? 'extra stroke counted'
       : shot.holed ? 'holed'
         : shot.endLie === 'green' ? `to ${feet(shot.endYds)}`
           : `${Math.round(shot.endYds)} yd left${LIE_WORDS[shot.endLie] ? ` in ${LIE_WORDS[shot.endLie]}` : ''}`
