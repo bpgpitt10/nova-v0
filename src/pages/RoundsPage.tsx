@@ -539,6 +539,7 @@ function RoundsList({
         <div>
           <h1 className="rounds-display-title">Rounds</h1>
           <p className="rounds-muted">Every round the companion saw, with each shot, lie and putt.</p>
+          <a className="rounds-ai-link" href="/data">Ask Claude or Gemini about your rounds →</a>
           <GsproPlayerLine />
         </div>
         <div className="rounds-segment" role="group" aria-label="Filter rounds">
