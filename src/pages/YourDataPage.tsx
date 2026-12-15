@@ -68,7 +68,10 @@ export default function YourDataPage() {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
-  const origin = typeof window === 'undefined' ? 'https://thelooper.golf' : window.location.origin
+  // Always the live site's address: preview builds sit behind a team sign-in, so an AI assistant
+  // given a preview address got a login page, not data (14 Dec). Keys work the same on both.
+  const origin = typeof window !== 'undefined' && /(^|\.)thelooper\.golf$|^localhost$|^127\.0\.0\.1$/.test(window.location.hostname)
+    ? window.location.origin : 'https://thelooper.golf'
 
   const load = useCallback(async () => {
     try {
