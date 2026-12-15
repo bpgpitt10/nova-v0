@@ -2182,3 +2182,7 @@ button.rounds-count-chip:focus-visible {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+
+/* Link to Your data (Brian, 15 Dec): ask your own assistant about your rounds. */
+.rounds-ai-link { display: inline-block; align-self: flex-start; margin-top: 4px; color: #9be7a8; font-size: 13px; font-weight: 600; text-decoration: none; }
+.rounds-ai-link:hover { text-decoration: underline; }

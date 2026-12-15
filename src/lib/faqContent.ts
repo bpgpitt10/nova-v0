@@ -354,6 +354,20 @@ export const FAQ_SECTIONS: readonly FaqSection[] = [
     ],
   },
   {
+    id: 'your-data',
+    title: 'Your data and AI',
+    items: [
+      {
+        q: 'Can I use my Looper data with Claude, Gemini or ChatGPT?',
+        a: [
+          'Yes with Claude and Gemini, on your own plan (Claude’s free plan works). Connect The Looper once and your assistant can read every round, shot, putt, range swing, your bag and every caddie pick, then answer questions and chart anything. It is read-only and you can turn it off any time.',
+          'ChatGPT can’t connect on personal plans yet. The Your data page says why and has a prompt that walks you through setup in Claude or Gemini.',
+        ],
+        link: { href: '/data', label: 'Your data' },
+      },
+    ],
+  },
+  {
     id: 'account',
     title: 'Account',
     items: [

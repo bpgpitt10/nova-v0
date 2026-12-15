@@ -292,6 +292,7 @@ export function YourGame({ rounds, roundWindow, onRoundWindow }: {
             </details>
           </div>
           <p className="rounds-muted">Strokes per round against the tour: lost below the line, gained above.</p>
+          <a className="rounds-ai-link" href="/data">Ask Claude or Gemini about your game →</a>
         </div>
         <div className="yourgame-data">
           <span className="rounds-label">Data behind this page</span>

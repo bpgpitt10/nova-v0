@@ -578,6 +578,7 @@ export default function LooperLandingPage({
           <nav className="looper-landing-links" aria-label="More">
             <a href="/bag-setup?returnTo=%2Flooper">Edit Bag</a>
             <a href="/data-management">Manage Data</a>
+            <a href="/data">Your data + AI</a>
           </nav>
 
           {updateStatusContent ? (
