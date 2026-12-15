@@ -130,6 +130,22 @@ Authorization: Bearer ${fresh ?? 'YOUR-KEY'}
           </div>
         </header>
 
+        {/* Sign-in (15 Dec 2026): no key to copy. The assistant opens a Looper page to allow it. */}
+        <section className="your-data-card">
+          <h2>Quickest: sign in from your assistant</h2>
+          <p>Add this address as a connector, and your assistant asks you to sign in to The Looper. No key needed.</p>
+          <div className="your-data-fresh">
+            <code>https://thelooper.golf/api/mcp</code>
+            <button onClick={() => copy('signin', 'https://thelooper.golf/api/mcp')} type="button">{copied === 'signin' ? 'Copied' : 'Copy address'}</button>
+          </div>
+          <ul>
+            <li><strong>Claude</strong> (free plans too): Settings, then Connectors, then Add custom connector.</li>
+            <li><strong>Gemini</strong> (personal Google account): Settings, then Connected Apps, then Add a custom app.</li>
+            <li><strong>ChatGPT</strong>: not yet. It only allows this on Business plans for now.</li>
+          </ul>
+          <p className="your-data-dim">Prefer a key, or using something else? The steps below work everywhere.</p>
+        </section>
+
         <section className="your-data-card">
           <h2>1. Make a key</h2>
           <p>A key reads your data only. It can&rsquo;t change anything, and you can turn it off any time.</p>

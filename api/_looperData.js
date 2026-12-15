@@ -9,6 +9,30 @@ const DEFAULT_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_Lu_EV3L6mSIzQzcB0fESsA_
 const SUPABASE_URL = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || DEFAULT_SUPABASE_URL).trim().replace(/\/$/, '')
 const SUPABASE_KEY = (process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || DEFAULT_SUPABASE_PUBLISHABLE_KEY).trim()
 
+/** Supabase's OAuth server for Looper accounts: AI assistants sign players in here (15 Dec). */
+export const AUTH_ISSUER = `${SUPABASE_URL}/auth/v1`
+export const MCP_RESOURCE = 'https://thelooper.golf/api/mcp'
+export const RESOURCE_METADATA_URL = 'https://thelooper.golf/.well-known/oauth-protected-resource/api/mcp'
+
+/** A sign-in token (a Supabase access token, a JWT) rather than a key from the Your data page. */
+export const isSignInToken = (credential) => typeof credential === 'string' && /^eyJ[\w-]+\.[\w-]+\.[\w-]+$/.test(credential)
+
+/**
+ * A sign-in token's own claims, unchecked. Only used to turn an expired or foreign token away early
+ * with a 401, so the assistant renews it; Supabase checks the signature on every read.
+ */
+export const signInTokenProblem = (token, nowMs = Date.now()) => {
+  try {
+    const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'))
+    if (claims.iss && claims.iss !== AUTH_ISSUER) return 'This sign-in is for another service.'
+    if (typeof claims.exp === 'number' && claims.exp * 1000 <= nowMs) return 'This sign-in has expired.'
+    if (!claims.sub) return 'This sign-in has no player.'
+    return null
+  } catch {
+    return 'This sign-in could not be read.'
+  }
+}
+
 export const KINDS = ['summary', 'bag', 'range_sessions', 'range_shots', 'rounds', 'course_shots', 'putts', 'caddie_records']
 
 /** What every assistant should know before reading the numbers. Kept short and plain. */
@@ -102,19 +126,23 @@ const withScores = async (key, result, args) => {
 
 const readRaw = async (key, kind, args) => {
   if (!SUPABASE_URL || !SUPABASE_KEY) return { ok: false, status: 503, body: { error: 'Looper data is not set up on this site yet.' } }
-  if (!key) return { ok: false, status: 401, body: { error: 'Add your Looper data key (from the Your data page at thelooper.golf/data).' } }
+  if (!key) return { ok: false, status: 401, body: { error: 'Sign in to The Looper, or add your Looper data key (from the Your data page at thelooper.golf/data).' } }
   if (!KINDS.includes(kind)) return { ok: false, status: 404, body: { error: `Unknown kind of data: ${kind}`, kinds: KINDS } }
   let response
   try {
-    response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/data_api`, {
+    // A sign-in reads as the signed-in player (data_api_me); a key, as the key's owner (data_api).
+    const signedIn = isSignInToken(key)
+    response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${signedIn ? 'data_api_me' : 'data_api'}`, {
       method: 'POST',
-      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ p_key: key, p_resource: kind, p_args: cleanArgs(args) }),
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${signedIn ? key : SUPABASE_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(signedIn ? { p_resource: kind, p_args: cleanArgs(args) } : { p_key: key, p_resource: kind, p_args: cleanArgs(args) }),
     })
   } catch {
     return { ok: false, status: 502, body: { error: 'Could not reach Looper data. Try again.' } }
   }
   const body = await response.json().catch(() => null)
+  // Supabase turned the sign-in down (expired or not genuine): the assistant should sign in again.
+  if (response.status === 401) return { ok: false, status: 401, body: { error: 'Sign in to The Looper again.' } }
   if (!response.ok || body == null) return { ok: false, status: 502, body: { error: 'Looper data could not answer that.', detail: body?.message ?? null } }
   if (body.error) return { ok: false, status: /not valid/.test(body.error) ? 401 : 400, body }
   return { ok: true, status: 200, body }
@@ -124,5 +152,6 @@ export const cors = (res) => {
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
   res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Looper-Key, Mcp-Session-Id, Mcp-Protocol-Version')
+  res.setHeader('Access-Control-Expose-Headers', 'WWW-Authenticate')
   res.setHeader('Cache-Control', 'no-store')
 }

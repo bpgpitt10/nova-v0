@@ -10,6 +10,8 @@ import RoundSetupPage from './pages/RoundSetupPage.tsx'
 import LoadCoursePage from './pages/LoadCoursePage.tsx'
 import FaqPage, { LooperFooter } from './pages/FaqPage'
 import YourDataPage from './pages/YourDataPage'
+import OAuthConsentPage from './pages/OAuthConsentPage'
+import { notePendingOAuthConsent, pendingOAuthConsentPath } from './lib/oauthConsent'
 import InsightsPage from './pages/InsightsPage.tsx'
 import IntroTour, { introTourSeen, markIntroTourSeen } from './components/IntroTour.tsx'
 import DataManagementPage from './pages/DataManagementPage.tsx'
@@ -78,6 +80,16 @@ if (typeof window !== 'undefined' && normalizePath(window.location.pathname) !==
 }
 
 // The Bag page's address is /bag (was /dashboard; old links still work).
+// An AI assistant's sign-in request (lib/oauthConsent.ts): noted on arrival; back on the home page
+// after signing in with Google, reopened.
+if (typeof window !== 'undefined') {
+  const here = normalizePath(window.location.pathname)
+  if (here === '/oauth/consent') notePendingOAuthConsent(window.location.search)
+  else if (here === '/') {
+    const pending = pendingOAuthConsentPath()
+    if (pending) window.history.replaceState(window.history.state, '', `${pending}${window.location.hash}`)
+  }
+}
 if (typeof window !== 'undefined' && normalizePath(window.location.pathname) === '/dashboard') {
   window.history.replaceState(window.history.state, '', `/bag${window.location.search}${window.location.hash}`)
 }
@@ -346,6 +358,7 @@ function RootRouter() {
   const showFaq = pathname === '/faq' || pathname === '/help'
   // Your data, live: a personal key for the player's own AI assistant or charts.
   const showYourData = pathname === '/data'
+  const showOAuthConsent = pathname === '/oauth/consent'
   // Public: GSPro physics, measured. No account, so it sits outside the sign-in gate.
   const showInsights = pathname === '/insights' || pathname.startsWith('/insights/')
   // Public: how Looper works, five cards. Linked from Insights and the sign-in card.
@@ -390,6 +403,7 @@ function RootRouter() {
     if (showChipLabPreview) return <ChipLabPreviewPage />
     if (showFaq) return <FaqPage />
     if (showYourData) return <YourDataPage />
+    if (showOAuthConsent) return <OAuthConsentPage />
     if (showSignOut) return <SignOutPage />
     if (showAdminUsers) return <AdminUsersPage />
     if (showAdminCourses) return <AdminCoursesPage />
@@ -436,6 +450,7 @@ function RootRouter() {
     showDecisionReplay,
     showFaq,
     showYourData,
+    showOAuthConsent,
     showGsproReplay,
     showLiveCaddie,
     showOcrTest,
@@ -468,7 +483,7 @@ function RootRouter() {
       <LiveGsproRoundArchiveBridge />
       <GsproPlayerQuestion />
       {/* The starting-bag question lives on the Bag and Rounds pages now (BagQuestionCard), not here. */}
-      {(showDevPage || showFaq || showYourData) && !showLiveCaddie
+      {(showDevPage || showFaq || showYourData || showOAuthConsent) && !showLiveCaddie
         ? view
         : <BrowserGsproSetupGate>{normalContent}</BrowserGsproSetupGate>}
       {showDevPage ? null : <LooperFooter />}

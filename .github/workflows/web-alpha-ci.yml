@@ -90,6 +90,8 @@ jobs:
 
       - name: Your data API (connector and web API)
         run: node tools/test-data-api.mjs
+      - name: Connector sign-in (OAuth)
+        run: node tools/test-mcp-sign-in.mjs
       - name: Data API rounds carry their scores
         run: node tools/test-data-api-scores.mjs
       - name: Data API score bundle is current

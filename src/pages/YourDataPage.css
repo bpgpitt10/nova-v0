@@ -23,3 +23,4 @@
 .your-data-fresh.is-waiting { border-color: rgba(255, 255, 255, 0.14); }
 .your-data-fresh.is-waiting code { opacity: 0.55; }
 .your-data-card button:disabled { opacity: 0.5; cursor: not-allowed; }
+.your-data button.your-data-secondary { background: transparent; color: #cfd8cd; border: 1px solid rgba(207, 216, 205, 0.4); }
