@@ -1008,6 +1008,20 @@ const recordFromCloudRow = (row) => {
 *
 * Bundled for the API by tools/build-api-round-scores.mjs into api/_roundScores.js.
 */
+const round2 = (value) => Math.round(value * 100) / 100;
+const category = (totals) => ({
+	strokes_gained: round2(totals.sg),
+	shots: totals.shots
+});
+const parsFrom = (value) => {
+	const pars = {};
+	Object.entries(value ?? {}).forEach(([hole, par]) => {
+		const holeNumber = Number(hole);
+		const parNumber = Number(par);
+		if (Number.isInteger(holeNumber) && holeNumber >= 1 && holeNumber <= 18 && Number.isInteger(parNumber) && parNumber >= 3 && parNumber <= 6) pars[holeNumber] = parNumber;
+	});
+	return Object.keys(pars).length > 0 ? pars : void 0;
+};
 const conceded = (row) => {
 	const scores = {};
 	Object.entries(row.hole_scores ?? {}).forEach(([hole, value]) => {
@@ -1023,26 +1037,41 @@ const conceded = (row) => {
 const scoreRoundsForApi = (shotRows, roundRows) => {
 	const wanted = new Set(roundRows.map((row) => Number(row.gspro_round_id)));
 	const flags = {};
+	const courses = {};
 	roundRows.forEach((row) => {
 		flags[Number(row.gspro_round_id)] = { holeScores: conceded(row) };
+		const pars = parsFrom(row.course_pars);
+		if (row.course_key && pars) courses[row.course_key] = { pars };
 	});
 	const records = shotRows.filter((row) => wanted.has(Number(row.gspro_round_id))).map(recordFromCloudRow);
 	const out = {};
-	buildRounds(records, {}, flags).forEach((round) => {
+	buildRounds(records, courses, flags).forEach((round) => {
 		const holes = round.holes.map((hole) => ({
 			hole: hole.holeNumber,
+			par: hole.par,
 			strokes: hole.strokes,
 			finished: hole.complete,
 			conceded: hole.conceded === true,
 			putts: hole.putts,
 			penalty_strokes: hole.penaltyStrokes ?? 0,
-			mulligans: hole.mulligans
+			mulligans: hole.mulligans,
+			strokes_gained: hole.sg == null ? null : round2(hole.sg)
 		}));
+		const sg = round.sg.categories;
 		out[String(round.roundId)] = {
 			score: round.completeHoles > 0 ? round.strokes : null,
 			holes_finished: round.completeHoles,
 			holes_started: round.holesPlayed,
 			mulligans: round.mulligans,
+			par: round.par,
+			strokes_gained: {
+				baseline: "PGA Tour",
+				total: round.sg.total == null ? null : round2(round.sg.total),
+				off_the_tee: category(sg["off-the-tee"]),
+				approach: category(sg.approach),
+				around_green: category(sg["around-green"]),
+				putting: category(sg.putting)
+			},
 			holes
 		};
 	});
