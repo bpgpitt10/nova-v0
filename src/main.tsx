@@ -290,6 +290,9 @@ function RootRouter() {
 
       const rawHref = anchor.getAttribute('href')
       if (!rawHref || !rawHref.startsWith('/')) return
+      // The web API and plain files aren't pages of the app: let the browser load them (14 Dec: a link
+      // to /api/data opened the old range page).
+      if (/^\/api(\/|$)/.test(rawHref) || /\.[a-z0-9]+([?#]|$)/i.test(rawHref.split('?')[0])) return
 
       const url = new URL(rawHref, window.location.origin)
       const next = `${url.pathname}${url.search}${url.hash}`

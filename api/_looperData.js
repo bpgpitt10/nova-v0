@@ -35,7 +35,7 @@ Reading course_shots correctly
 - Club: actual_club is what the player locked in; inferred_club is Looper's guess when they didn't. Use actual_club, else inferred_club. recommended_club is Looper's pick.
 - distance_to_pin_yards is the distance left AFTER the shot. A shot's starting distance is the previous shot's value on the same hole (same gspro_round_id and hole_number, hole_shot - 1). For a tee shot, hole length is about total_yards + distance_to_pin_yards.
 - A hole's score is its highest hole_shot. A gimme is its own row (raw_metrics.isGimme true) and counts as a stroke. raw_metrics.isHoled true means the ball went in.
-- starting_surface_raw / ending_surface_raw: 18 tee, 2 fairway, 1 and 16 rough, 3 deep rough, 11 sand, 5 green. Other codes are unconfirmed.
+- starting_surface_raw / ending_surface_raw: 18 tee, 2 fairway, 12 semi-rough, 1 and 16 rough, 3 deep rough, 11 sand, 5 green. Other codes are unconfirmed.
 - gspro_round_id -1 is the practice range inside GSPro, not a round (it never counts).
 - raw_metrics has positions in meters (startingPositionMeters, endingPositionMeters; x and z are the ground plane, y is height) and gsproPlayer (who hit it on a shared sim).
 - Times are UTC.
