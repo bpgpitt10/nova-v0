@@ -5,9 +5,11 @@ legacy Windows wind + lie HUD OCR, minimap ball/pin pixels and honest scale.
 No screenshot transmission, GSPro modification, desktop input or fake tee mapping.
 """
 from __future__ import annotations
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
 import math
+import os
 from pathlib import Path
 import re
 import time
@@ -298,6 +300,49 @@ def _image_observation(window, state, *, report=None, include_waypoints=True):
     return result
 
 
+def _read_wind(frame_report):
+    try:
+        wind = wind_ocr.read_wind_from_capture(frame_report)
+        return {k: v for k, v in wind.items() if k not in ("capture", "ocrRawText")}
+    except Exception as error:
+        return {"status": "UNAVAILABLE", "observedAt": now(), "ocrSource": "gspro-native-window",
+                "note": type(error).__name__}
+
+
+def _read_hud(frame_report):
+    try:
+        return hud_ocr.read_hud_from_capture(frame_report)
+    except Exception as error:
+        return {"status": "UNAVAILABLE", "observedAt": now(), "note": type(error).__name__}
+
+
+def _read_lie(frame_report):
+    # The lie reads the same GSPro window frame as the wind and the minimap.
+    try:
+        lie = lie_ocr.read_lie_from_capture(frame_report)
+        return {k: v for k, v in lie.items() if k not in ("capture", "ocrRawText")}
+    except Exception as error:
+        return {"status": "UNAVAILABLE", "observedAt": now(), "note": type(error).__name__}
+
+
+def _run_reads(jobs, side_by_side=True):
+    """Run each named read; ({name: result}, {name: milliseconds it took}).
+
+    Side by side they share nothing but the captured frame, which none of them changes."""
+    def timed(job):
+        started = time.perf_counter()
+        value = job()
+        return value, round((time.perf_counter() - started) * 1000, 2)
+
+    if not side_by_side or len(jobs) < 2:
+        done = {name: timed(job) for name, job in jobs.items()}
+    else:
+        with ThreadPoolExecutor(max_workers=len(jobs), thread_name_prefix="looper-read") as pool:
+            futures = {name: pool.submit(timed, job) for name, job in jobs.items()}
+            done = {name: future.result() for name, future in futures.items()}
+    return {name: value for name, (value, _) in done.items()}, {name: ms for name, (_, ms) in done.items()}
+
+
 def collect_observations(*, include_ocr=True, include_waypoints=True):
     """Public JSON without full file paths, images, local usernames, or raw log."""
     started = time.perf_counter()
@@ -311,12 +356,22 @@ def collect_observations(*, include_ocr=True, include_waypoints=True):
     capture_started = time.perf_counter()
     frame_report = capture.probe_gspro_capture(window, keep_pixels=True)
     capture_ms = round((time.perf_counter() - capture_started) * 1000, 2)
-    minimap_started = time.perf_counter()
-    minimap = _image_observation(window, state, report=frame_report, include_waypoints=include_waypoints)
-    minimap_ms = round((time.perf_counter() - minimap_started) * 1000, 2)
-    wind_ms = 0.0
-    lie_ms = 0.0
-    hud_ms = 0.0
+    # The minimap, wind, distance box and lie all read the same captured frame and none needs
+    # another's answer, so they run side by side (2 Dec): the wait is the slowest one, not the sum
+    # of all four. Each spends its time in a separate reader process, so threads are enough.
+    # LOOPER_SEQUENTIAL_READ=1 puts them back in a row.
+    reading = include_ocr and window.get("status") == "connected"
+    side_by_side = os.environ.get("LOOPER_SEQUENTIAL_READ", "") not in ("1", "true", "yes")
+    reads_started = time.perf_counter()
+    jobs = {"minimap": lambda: _image_observation(window, state, report=frame_report, include_waypoints=include_waypoints)}
+    if reading:
+        jobs["wind"] = lambda: _read_wind(frame_report)
+        jobs["hud"] = lambda: _read_hud(frame_report)
+        jobs["lie"] = lambda: _read_lie(frame_report)
+    read, read_ms = _run_reads(jobs, side_by_side)
+    reads_ms = round((time.perf_counter() - reads_started) * 1000, 2)
+    minimap, minimap_ms = read["minimap"], read_ms["minimap"]
+    wind_ms, lie_ms, hud_ms = read_ms.get("wind", 0.0), read_ms.get("lie", 0.0), read_ms.get("hud", 0.0)
     result = {
         "service": "looper-companion",
         "schemaVersion": "native-observations-v1",
@@ -336,39 +391,11 @@ def collect_observations(*, include_ocr=True, include_waypoints=True):
             "autoAim": False,
         },
     }
-    if include_ocr and window.get("status") == "connected":
-        # The existing Windows HUD OCR readers run as separate bounded requests.
-        # Individual OCR failures never prevent independent ball/world evidence.
-        wind_started = time.perf_counter()
-        try:
-            wind = wind_ocr.read_wind_from_capture(frame_report)
-            result["ocr"]["wind"] = {k: v for k, v in wind.items()
-                                      if k not in ("capture", "ocrRawText")}
-        except Exception as error:
-            result["ocr"]["wind"] = {"status": "UNAVAILABLE",
-                "observedAt": now(), "ocrSource": "gspro-native-window",
-                "note": type(error).__name__}
-        finally:
-            wind_ms = round((time.perf_counter() - wind_started) * 1000, 2)
-        hud_started = time.perf_counter()
-        try:
-            result["ocr"]["hud"] = hud_ocr.read_hud_from_capture(frame_report)
-        except Exception as error:
-            result["ocr"]["hud"] = {"status": "UNAVAILABLE", "observedAt": now(),
-                                    "note": type(error).__name__}
-        finally:
-            hud_ms = round((time.perf_counter() - hud_started) * 1000, 2)
-        # Lie now reads the same GSPro HWND frame as wind and minimap.
-        lie_started = time.perf_counter()
-        try:
-            lie = lie_ocr.read_lie_from_capture(frame_report)
-            result["ocr"]["lie"] = {k: v for k, v in lie.items()
-                                     if k not in ("capture", "ocrRawText")}
-        except Exception as error:
-            result["ocr"]["lie"] = {"status": "UNAVAILABLE",
-                "observedAt": now(), "note": type(error).__name__}
-        finally:
-            lie_ms = round((time.perf_counter() - lie_started) * 1000, 2)
+    if reading:
+        # One reader failing never takes the others, or the ball and pin evidence, with it.
+        result["ocr"]["wind"] = read["wind"]
+        result["ocr"]["hud"] = read["hud"]
+        result["ocr"]["lie"] = read["lie"]
     else:
         result["ocr"] = {key: {"status": "UNAVAILABLE", "observedAt": observed,
              "note": "GSPro not connected or OCR not requested."}
@@ -389,6 +416,9 @@ def collect_observations(*, include_ocr=True, include_waypoints=True):
         "windOcr": wind_ms,
         "lieOcr": lie_ms,
         "hudOcr": hud_ms,
+        # How long the four reads took together, and whether they ran side by side.
+        "reads": reads_ms,
+        "sideBySide": bool(side_by_side and len(jobs) > 1),
         "total": round((time.perf_counter() - started) * 1000, 2),
     }
     return result
