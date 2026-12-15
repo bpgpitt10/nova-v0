@@ -6,12 +6,31 @@
  *
  * Bundled for the API by tools/build-api-round-scores.mjs into api/_roundScores.js.
  */
-import { buildRounds, recordFromCloudRow, type LiveCourseShotRow, type RoundFlags, type RoundHoleScores } from './roundHistory'
+import { buildRounds, recordFromCloudRow, type CategoryTotals, type CourseInfo, type LiveCourseShotRow, type RoundFlags, type RoundHoleScores } from './roundHistory'
 
-type RoundRow = Readonly<{ gspro_round_id: number; hole_scores?: Record<string, { score?: unknown; conceded?: unknown }> | null }>
+type RoundRow = Readonly<{
+  gspro_round_id: number
+  course_key?: string | null
+  hole_scores?: Record<string, { score?: unknown; conceded?: unknown }> | null
+  /** Par per hole from the player's course info (live_course_info), as the Rounds page uses it. */
+  course_pars?: Record<string, unknown> | null
+}>
+
+export type ApiCategory = Readonly<{ strokes_gained: number; shots: number }>
+
+/** Strokes gained against the PGA Tour baseline, as the Rounds page and Your game show it. */
+export type ApiStrokesGained = Readonly<{
+  baseline: 'PGA Tour'
+  total: number | null
+  off_the_tee: ApiCategory
+  approach: ApiCategory
+  around_green: ApiCategory
+  putting: ApiCategory
+}>
 
 export type ApiHoleScore = Readonly<{
   hole: number
+  par: number | null
   strokes: number
   /** Finished, every shot chained, or conceded. Only finished holes go into `score`. */
   finished: boolean
@@ -19,6 +38,8 @@ export type ApiHoleScore = Readonly<{
   putts: number
   penalty_strokes: number
   mulligans: number
+  /** Null on a conceded hole or one with no shot Looper could place. */
+  strokes_gained: number | null
 }>
 
 export type ApiRoundScore = Readonly<{
@@ -27,8 +48,29 @@ export type ApiRoundScore = Readonly<{
   holes_finished: number
   holes_started: number
   mulligans: number
+  /** Par of the finished holes, when every one of them has a known par. */
+  par: number | null
+  /** Finished holes only, like score. */
+  strokes_gained: ApiStrokesGained
   holes: ApiHoleScore[]
 }>
+
+const round2 = (value: number) => Math.round(value * 100) / 100
+
+const category = (totals: CategoryTotals[keyof CategoryTotals]): ApiCategory =>
+  ({ strokes_gained: round2(totals.sg), shots: totals.shots })
+
+const parsFrom = (value: RoundRow['course_pars']): Record<number, number> | undefined => {
+  const pars: Record<number, number> = {}
+  Object.entries(value ?? {}).forEach(([hole, par]) => {
+    const holeNumber = Number(hole)
+    const parNumber = Number(par)
+    if (Number.isInteger(holeNumber) && holeNumber >= 1 && holeNumber <= 18 && Number.isInteger(parNumber) && parNumber >= 3 && parNumber <= 6) {
+      pars[holeNumber] = parNumber
+    }
+  })
+  return Object.keys(pars).length > 0 ? pars : undefined
+}
 
 const conceded = (row: RoundRow): RoundHoleScores | undefined => {
   const scores: Record<number, { score: number; conceded: boolean }> = {}
@@ -48,24 +90,41 @@ export const scoreRoundsForApi = (
 ): Record<string, ApiRoundScore> => {
   const wanted = new Set(roundRows.map((row) => Number(row.gspro_round_id)))
   const flags: Record<number, RoundFlags> = {}
-  roundRows.forEach((row) => { flags[Number(row.gspro_round_id)] = { holeScores: conceded(row) } })
+  const courses: Record<string, CourseInfo> = {}
+  roundRows.forEach((row) => {
+    flags[Number(row.gspro_round_id)] = { holeScores: conceded(row) }
+    const pars = parsFrom(row.course_pars)
+    if (row.course_key && pars) courses[row.course_key] = { pars }
+  })
   const records = shotRows.filter((row) => wanted.has(Number(row.gspro_round_id))).map(recordFromCloudRow)
   const out: Record<string, ApiRoundScore> = {}
-  buildRounds(records, {}, flags).forEach((round) => {
+  buildRounds(records, courses, flags).forEach((round) => {
     const holes = round.holes.map((hole) => ({
       hole: hole.holeNumber,
+      par: hole.par,
       strokes: hole.strokes,
       finished: hole.complete,
       conceded: hole.conceded === true,
       putts: hole.putts,
       penalty_strokes: hole.penaltyStrokes ?? 0,
       mulligans: hole.mulligans,
+      strokes_gained: hole.sg == null ? null : round2(hole.sg),
     }))
+    const sg = round.sg.categories
     out[String(round.roundId)] = {
       score: round.completeHoles > 0 ? round.strokes : null,
       holes_finished: round.completeHoles,
       holes_started: round.holesPlayed,
       mulligans: round.mulligans,
+      par: round.par,
+      strokes_gained: {
+        baseline: 'PGA Tour',
+        total: round.sg.total == null ? null : round2(round.sg.total),
+        off_the_tee: category(sg['off-the-tee']),
+        approach: category(sg.approach),
+        around_green: category(sg['around-green']),
+        putting: category(sg.putting),
+      },
       holes,
     }
   })

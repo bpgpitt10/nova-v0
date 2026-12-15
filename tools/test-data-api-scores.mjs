@@ -18,7 +18,7 @@ const shots = fixture.rows.map((row) => ({
 }))
 const roundIds = [...new Set(shots.map((shot) => shot.gspro_round_id))]
 const times = (id) => shots.filter((s) => s.gspro_round_id === id).map((s) => s.observed_at).sort()
-const rounds = roundIds.map((id) => ({ gspro_round_id: id, course_key: 'x', first_observed_at: times(id)[0], last_observed_at: times(id).at(-1), hole_scores: null }))
+const rounds = roundIds.map((id) => ({ gspro_round_id: id, course_key: shots.find((s) => s.gspro_round_id === id).course_key, first_observed_at: times(id)[0], last_observed_at: times(id).at(-1), hole_scores: null }))
 
 // 1. The bundle itself.
 const { scoreRoundsForApi } = await import('../api/_roundScores.js')
@@ -28,6 +28,25 @@ assert.ok(oldGame, `The Old Game is a 71: got ${JSON.stringify(Object.values(sco
 assert.equal(oldGame.holes_finished, 18)
 assert.equal(oldGame.holes.reduce((sum, hole) => sum + hole.strokes, 0), 71)
 assert.ok(oldGame.holes.every((hole) => hole.finished))
+
+// Strokes gained, as the Rounds page shows it: the categories add up to the total, and so do the holes.
+const sg = oldGame.strokes_gained
+assert.equal(sg.baseline, 'PGA Tour')
+assert.equal(typeof sg.total, 'number')
+const near = (a, b, what) => assert.ok(Math.abs(a - b) < 0.05, `${what}: ${a} vs ${b}`)
+near(sg.off_the_tee.strokes_gained + sg.approach.strokes_gained + sg.around_green.strokes_gained + sg.putting.strokes_gained, sg.total, 'categories add up')
+near(oldGame.holes.reduce((sum, hole) => sum + (hole.strokes_gained ?? 0), 0), sg.total, 'holes add up')
+assert.ok(sg.putting.shots > 0 && sg.approach.shots > 0)
+// Par decides whether a tee shot is off the tee or an approach (course_pars from the player's course info).
+const allPar = (par) => Object.fromEntries(Array.from({ length: 18 }, (_, i) => [String(i + 1), par]))
+const asFours = scoreRoundsForApi(shots, rounds.map((round) => ({ ...round, course_pars: allPar(4) })))
+const asThrees = scoreRoundsForApi(shots, rounds.map((round) => ({ ...round, course_pars: allPar(3) })))
+const sameRound = (all) => all[Object.keys(scores).find((id) => scores[id] === oldGame)]
+assert.ok(sameRound(asFours).strokes_gained.off_the_tee.shots >= sg.off_the_tee.shots && sameRound(asFours).strokes_gained.off_the_tee.shots > 0, 'tee shots on par 4s are off the tee')
+assert.equal(sameRound(asThrees).strokes_gained.off_the_tee.shots, 0, 'no tee shot on a par 3 is off the tee')
+assert.equal(sameRound(asFours).par, 72)
+assert.equal(sameRound(asFours).holes[0].par, 4)
+near(sameRound(asFours).strokes_gained.total, sg.total, 'par moves shots between categories, not the total')
 // (Conceded holes are checked in test-round-history.mjs; this bundle runs the same code.)
 
 // 2. Through the web API: rounds get their scores; the shots are read over the rounds' span, paged.
@@ -71,7 +90,10 @@ assert.match(res2.body.scores_note, /could not be read/)
 
 // The guide tells assistants to use the scores and what hole_scores really is.
 const { GUIDE } = await import('../api/_looperData.js')
-assert.match(GUIDE, /don't count shots yourself/)
+assert.match(GUIDE, /don't count shots or work them out yourself/)
+assert.match(GUIDE, /PGA Tour baseline/)
+assert.match(GUIDE, /club_source is "user"/)
+assert.match(GUIDE, /not strokes gained/)
 assert.match(GUIDE, /only holes GSPro conceded/)
 assert.match(GUIDE, /saved in one go/)
 console.log('data api scores ok')
