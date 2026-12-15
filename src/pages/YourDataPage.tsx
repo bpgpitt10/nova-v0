@@ -197,7 +197,7 @@ Authorization: Bearer ${fresh ?? 'YOUR-KEY'}
           </div>
         </header>
 
-        <section className="your-data-card">
+        <section className="your-data-open">
           <h2>How it works</h2>
           <p>Connect The Looper to <strong>your own Claude or Gemini</strong>, on your own plan (Claude&rsquo;s free plan works). Your assistant signs in to The Looper and can then read all your data: every round, shot, putt, range swing, your bag and every caddie pick. Ask it anything, have it chart things, dig as deep as you like.</p>
           <ul>
@@ -205,10 +205,13 @@ Authorization: Bearer ${fresh ?? 'YOUR-KEY'}
             <li>Only your data, and only after you click Allow.</li>
             <li>Turn it off any time from your assistant&rsquo;s settings.</li>
           </ul>
+          <p>Questions to try:</p>
+          <ul>{ASK.map((line) => <li key={line}>{line}</li>)}</ul>
+          <p>It can build things too: ask for a dashboard of your stats, a chart of your putting by length, or a page that tracks your club distances, made from your live data.</p>
           <p className="your-data-dim">Using ChatGPT? It can&rsquo;t connect yet. <button className="your-data-link" onClick={showChatGpt} type="button">Why not</button></p>
         </section>
 
-        <section className="your-data-card">
+        <section className="your-data-open">
           <h2>Let your assistant walk you through it</h2>
           <p>Copy this, paste it into a new chat in Claude or Gemini, and it takes you through setup one step at a time. Stuck on a screen? Ask it right there.</p>
           <div className="your-data-row">
@@ -244,11 +247,6 @@ Authorization: Bearer ${fresh ?? 'YOUR-KEY'}
           <ol>{GEMINI_STEPS.map((step) => <li key={step}>{step}</li>)}</ol>
           <p className="your-data-dim">Gemini needs Keep Activity turned on for custom apps, and adds them only on the web.</p>
         </details>
-
-        <section className="your-data-card">
-          <h2>Then just ask</h2>
-          <ul>{ASK.map((line) => <li key={line}>{line}</li>)}</ul>
-        </section>
 
         <details className="your-data-card your-data-fold">
           <summary>Keys and the web API: other assistants, or building your own{liveKeys > 0 ? ` (${liveKeys} key${liveKeys === 1 ? '' : 's'} on)` : ''}</summary>
