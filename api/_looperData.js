@@ -18,7 +18,9 @@ Kinds of data
 - summary: counts, date range and courses. Start here.
 - bag: the clubs in the bag, the starting bag (handicap, anchor carries), and named shot variants.
 - range_sessions / range_shots: practice range swings with full launch data (carry_yards, total_yards, offline_yards, ball_speed_mph, launch angles, spin, club data). "included" false or "warmup" true means the swing is left out of the bag.
-- rounds: one row per GSPro round (course_key, first/last_observed_at, shot_count, hole_scores, round_settings).
+- rounds: one row per GSPro round (course_key, first/last_observed_at, shot_count, round_settings), with its score worked out the way Looper's Rounds page shows it: "score" (strokes on finished holes), "holes_finished", "holes_started", "mulligans", and "holes" (each hole's strokes, finished, conceded, putts, penalty_strokes, mulligans). Use these for scores; don't count shots yourself.
+- hole_scores on a round holds only holes GSPro conceded (the score GSPro gave a hole not played out). It is empty on most rounds; that is normal. Those holes are already in "score".
+- first_observed_at equal to last_observed_at means the round was saved in one go (from GSPro's round file after play, not shot by shot). Its shots are still complete; just don't read time on the course from it.
 - course_shots: every shot hit on a course, putts included.
 - putts: extra detail per putt (read, start line, pace) in "detail".
 - caddie_records: Live Caddie's history. record_type is one of round, state, decision, shot_spec, shot_attempt, shot_outcome. A decision's payload.options lists the ranked clubs with expectedStrokes; payload.stateId points at the state it was made for.
@@ -34,7 +36,7 @@ What counts (important)
 Reading course_shots correctly
 - Club: actual_club is what the player locked in; inferred_club is Looper's guess when they didn't. Use actual_club, else inferred_club. recommended_club is Looper's pick.
 - distance_to_pin_yards is the distance left AFTER the shot. A shot's starting distance is the previous shot's value on the same hole (same gspro_round_id and hole_number, hole_shot - 1). For a tee shot, hole length is about total_yards + distance_to_pin_yards.
-- A hole's score is its highest hole_shot. A gimme is its own row (raw_metrics.isGimme true) and counts as a stroke. raw_metrics.isHoled true means the ball went in.
+- Hole scores: use the round's "holes" (see rounds). Counting rows yourself goes wrong: a mulligan (a re-hit from the same spot) is an extra row that doesn't count, and a penalty drop is written as an extra row too. A gimme is its own row (raw_metrics.isGimme true) and does count as a stroke. raw_metrics.isHoled true means the ball went in.
 - starting_surface_raw / ending_surface_raw: 18 tee, 2 fairway, 12 semi-rough, 1 and 16 rough, 3 deep rough, 11 sand, 5 green. Other codes are unconfirmed.
 - gspro_round_id -1 is the practice range inside GSPro, not a round (it never counts).
 - raw_metrics has positions in meters (startingPositionMeters, endingPositionMeters; x and z are the ground plane, y is height) and gsproPlayer (who hit it on a shared sim).
@@ -58,8 +60,47 @@ export const cleanArgs = (input) => {
   return out
 }
 
-/** One read. Returns { ok, status, body }. */
+/** One read. Returns { ok, status, body }. Rounds come back with their scores (withScores). */
 export const readLooperData = async (key, kind, args) => {
+  const result = await readRaw(key, kind, args)
+  return kind === 'rounds' && result.ok ? withScores(key, result, args) : result
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000
+const MAX_SHOT_PAGES = 15
+
+/**
+ * Each round's score, from its shots, by the Rounds page's own code (src/lib/roundScoresForApi.ts,
+ * bundled as _roundScores.js). The shots are read over the rounds' own time span, 2,000 at a time.
+ * If they can't be read, the rounds still go back, with scores_note saying why.
+ */
+const withScores = async (key, result, args) => {
+  const rows = Array.isArray(result.body?.rows) ? result.body.rows : []
+  if (!rows.length) return result
+  const times = rows.flatMap((row) => [row.first_observed_at, row.last_observed_at]).map((value) => Date.parse(value)).filter(Number.isFinite)
+  const shotArgs = args?.round != null && args.round !== ''
+    ? { round: args.round }
+    : times.length ? { since: new Date(Math.min(...times) - DAY_MS).toISOString(), until: new Date(Math.max(...times) + DAY_MS).toISOString() } : {}
+  const shots = []
+  for (let page = 0; page < MAX_SHOT_PAGES; page += 1) {
+    const read = await readRaw(key, 'course_shots', { ...shotArgs, limit: 2000, offset: page * 2000 })
+    if (!read.ok) return { ...result, body: { ...result.body, scores_note: 'Scores are missing: the shots could not be read.' } }
+    shots.push(...(read.body.rows ?? []))
+    if (!read.body.more) break
+    if (page === MAX_SHOT_PAGES - 1) return { ...result, body: { ...result.body, scores_note: 'Scores are missing: too many shots in this page of rounds. Ask for fewer rounds (limit) or a shorter time (since / until).' } }
+  }
+  let scores = {}
+  try {
+    const { scoreRoundsForApi } = await import('./_roundScores.js')
+    scores = scoreRoundsForApi(shots, rows)
+  } catch {
+    return { ...result, body: { ...result.body, scores_note: 'Scores are missing: they could not be worked out.' } }
+  }
+  const empty = { score: null, holes_finished: 0, holes_started: 0, mulligans: 0, holes: [] }
+  return { ...result, body: { ...result.body, rows: rows.map((row) => ({ ...row, ...(scores[String(row.gspro_round_id)] ?? empty) })) } }
+}
+
+const readRaw = async (key, kind, args) => {
   if (!SUPABASE_URL || !SUPABASE_KEY) return { ok: false, status: 503, body: { error: 'Looper data is not set up on this site yet.' } }
   if (!key) return { ok: false, status: 401, body: { error: 'Add your Looper data key (from the Your data page at thelooper.golf/data).' } }
   if (!KINDS.includes(kind)) return { ok: false, status: 404, body: { error: `Unknown kind of data: ${kind}`, kinds: KINDS } }

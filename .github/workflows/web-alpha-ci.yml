@@ -90,6 +90,10 @@ jobs:
 
       - name: Your data API (connector and web API)
         run: node tools/test-data-api.mjs
+      - name: Data API rounds carry their scores
+        run: node tools/test-data-api-scores.mjs
+      - name: Data API score bundle is current
+        run: node tools/build-api-round-scores.mjs --check
 
       - name: Shot shape from your own shots (flushed and thin at their real frequency)
         run: node tools/test-empirical-shot-shape.mjs
