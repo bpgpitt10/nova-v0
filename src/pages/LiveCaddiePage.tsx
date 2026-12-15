@@ -439,7 +439,7 @@ export default function LiveCaddiePage() {
   const muniAltitudeFt = muniNow?.conditions?.altitudeFt ?? null
   const { fairwayConditions, greenConditions, gsproAltitudeFt } = useMemo(() => (sim === 'muni'
     ? {
-        fairwayConditions: { courseType: 'medium' as const, fairwayFirmness: muniFairwayFirmness ?? 'medium' as const },
+        fairwayConditions: { courseType: 'medium' as const, fairwayFirmness: muniFairwayFirmness ?? 'medium' as const, sim: 'muni' as const },
         greenConditions: { courseType: 'medium' as const, greenFirmness: muniGreenFirmness ?? 'medium' as const, stimp: muniStimp, sim: 'muni' as const },
         gsproAltitudeFt: muniAltitudeFt,
       }
