@@ -187,7 +187,7 @@ Authorization: Bearer ${fresh ?? 'YOUR-KEY'}
   const liveKeys = keys?.length ?? 0
 
   return (
-    <main className="faq-page">
+    <main className="faq-page your-data-page">
       <div className="faq-shell your-data">
         <header className="faq-header">
           <a aria-label="Go to Looper home" href="/looper"><img alt="The Looper" src={looperLogoWhite} /></a>
