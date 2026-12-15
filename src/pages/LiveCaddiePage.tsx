@@ -1,5 +1,5 @@
 import { MUNI_TEST_EMAIL, markMuniTestNoticeSeen, muniTestNoticeSeen } from '../muni/muniTestNotice'
-import { planningInputsForSim, recordsForSim, type BagSim } from '../lib/bagSim'
+import { planningInputsForSim, recordsForSim, sessionsAsSim, type BagSim } from '../lib/bagSim'
 import { noteLiveAutoAim, noteLivePickInputs, noteLivePickTiming, noteLivePuttRise, noteLiveShotWind, setLineageSim } from '../liveCaddie/shotLineageStore'
 import { nextWindMemory, type WindMemory } from '../liveCaddie/windAnchor'
 import { GIVE_UP_AFTER_MS, afterWindRead, directionOfFailedRead, roundWindMiddleMph, windReadFailed, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait, type WindDirectionRead } from '../liveCaddie/windWait'
@@ -440,7 +440,7 @@ export default function LiveCaddiePage() {
   const { fairwayConditions, greenConditions, gsproAltitudeFt } = useMemo(() => (sim === 'muni'
     ? {
         fairwayConditions: { courseType: 'medium' as const, fairwayFirmness: muniFairwayFirmness ?? 'medium' as const },
-        greenConditions: { courseType: 'medium' as const, greenFirmness: muniGreenFirmness ?? 'medium' as const, stimp: muniStimp },
+        greenConditions: { courseType: 'medium' as const, greenFirmness: muniGreenFirmness ?? 'medium' as const, stimp: muniStimp, sim: 'muni' as const },
         gsproAltitudeFt: muniAltitudeFt,
       }
     : gsproRoundConditions),
@@ -590,7 +590,8 @@ export default function LiveCaddiePage() {
   // A club with too few swings in this sim plans from the other sim's swings (lib/bagSim).
   const planningSessions = useMemo(() => {
     const inputs = planningInputsForSim(sessions, courseRecords, bagSim)
-    return withCourseSessions(inputs.sessions, inputs.records, stockCarryLookup(inputs.sessions, quickBagPrior), quickBagPrior?.input.rescale?.kept ?? [])
+    // Borrowed swings are carried the way this sim flies them (muni/muniFlight).
+    return sessionsAsSim(withCourseSessions(inputs.sessions, inputs.records, stockCarryLookup(inputs.sessions, quickBagPrior), quickBagPrior?.input.rescale?.kept ?? []), bagSim)
   }, [sessions, courseRecords, quickBagPrior, bagSim])
   const [whatsNewOpen, setWhatsNewOpen] = useState(() => previewParam('whatsnew') === '1' || shouldShowWhatsNew(loadLiveGsproRoundArchive().rounds.length > 0))
   const closeWhatsNew = useCallback(() => {
