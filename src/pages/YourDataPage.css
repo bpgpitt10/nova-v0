@@ -24,3 +24,6 @@
 .your-data-fresh.is-waiting code { opacity: 0.55; }
 .your-data-card button:disabled { opacity: 0.5; cursor: not-allowed; }
 .your-data button.your-data-secondary { background: transparent; color: #cfd8cd; border: 1px solid rgba(207, 216, 205, 0.4); }
+.your-data-card ol { margin: 6px 0; padding-left: 22px; }
+.your-data-card ol li { margin: 4px 0; }
+.your-data-not-yet { border-color: rgba(240, 163, 107, 0.45); }
