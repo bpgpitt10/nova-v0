@@ -67,7 +67,6 @@ import { markWhatsNewSeen, shouldShowWhatsNew } from '../lib/whatsNew'
 import { COURSE_SHOTS_TO_ASK, courseClubNumbers, splitsByTee } from '../lib/courseClubNumbers'
 import { stockCarryLookup, withCourseSessions } from '../lib/courseSessions'
 import type { RoundShotRecord } from '../lib/roundHistory'
-import { loadLiveGsproRoundArchive } from '../lib/liveGsproRoundArchive'
 import { LooperNoticeModal } from '../components/LooperNoticeModal'
 import { markSeen, seenOnce } from '../lib/seenOnce'
 import { BASIC_CADDIE_MISSING, BASIC_CADDIE_WORKS } from '../lib/basicCaddie'
@@ -573,7 +572,7 @@ export default function LiveCaddiePage() {
   // What to expect on a course with less than a full map, once per course (Brian, 28 Nov). Full maps say nothing.
   const fidelity = selectedCourse?.source === 'gspro-only' ? 'basic' : selectedCourse?.packageKind === 'area' ? 'area' : null
   const [fidelityOpen, setFidelityOpen] = useState<string | null>(null)
-  // What's new, once, for a browser that has played a round before (lib/whatsNew.ts).
+  // The note, once per browser (lib/whatsNew.ts). 14 Dec: arming, for new players too.
   // The player's saved course shots, for the count beside a locked-in club.
   const [courseRecords, setCourseRecords] = useState<readonly RoundShotRecord[]>([])
   useEffect(() => {
@@ -593,7 +592,7 @@ export default function LiveCaddiePage() {
     // Borrowed swings are carried the way this sim flies them (muni/muniFlight).
     return sessionsAsSim(withCourseSessions(inputs.sessions, inputs.records, stockCarryLookup(inputs.sessions, quickBagPrior), quickBagPrior?.input.rescale?.kept ?? []), bagSim)
   }, [sessions, courseRecords, quickBagPrior, bagSim])
-  const [whatsNewOpen, setWhatsNewOpen] = useState(() => previewParam('whatsnew') === '1' || shouldShowWhatsNew(loadLiveGsproRoundArchive().rounds.length > 0))
+  const [whatsNewOpen, setWhatsNewOpen] = useState(() => previewParam('whatsnew') === '1' || shouldShowWhatsNew(true))
   const closeWhatsNew = useCallback(() => {
     markWhatsNewSeen()
     setWhatsNewOpen(false)
@@ -3161,28 +3160,32 @@ export default function LiveCaddiePage() {
       ) : null}
       {/* One pop-up at a time: a course heads-up goes first. */}
       {whatsNewOpen && !fidelityOpen ? (
-        <LooperNoticeModal title="New in Live Caddie" onClose={closeWhatsNew}>
+        <LooperNoticeModal title="Arm your club before every swing" onClose={closeWhatsNew}>
+          <p className="looper-notice__why">
+            GSPro doesn't tell Looper which club is in your hands. Arming is how Looper knows.
+          </p>
+          {/* The real button's two looks, drawn here so the card stands on its own. */}
+          <div className="looper-notice__arm" aria-hidden="true">
+            <div className="looper-notice__arm-row">
+              <span className="looper-notice__arm-button">HITTING 7i · TAP TO ARM</span>
+              <span className="looper-notice__arm-says"><strong>Not armed.</strong> Tap it.</span>
+            </div>
+            <div className="looper-notice__arm-row">
+              <span className="looper-notice__arm-button is-armed">7i ARMED · AIMED</span>
+              <span className="looper-notice__arm-says"><strong>Armed.</strong> Filled yellow: now swing.</span>
+            </div>
+          </div>
           <p>
-            <strong>Your course shots now count.</strong> Looper learns your real distances from full swings on the
-            course, but only when you lock in the club you're hitting. Tap the button under the club before you
-            swing. Your <a href="/bag" target="_blank" rel="noreferrer">Bag</a> shows what each club carries out there.
+            The button under the club fills with yellow when you tap it. <strong>The club isn't armed until it's
+            filled all the way.</strong> Swing before that and the shot doesn't count for the club.
           </p>
-          <p>
-            <strong>Simple view.</strong> Just the club, the number to play and the odds. Switch any time with
-            {' '}<strong>Simple | Details</strong> at the top of the shot card.
-          </p>
-          {voiceSupported || previewParam('whatsnew') === '1' ? (
-            <p>
-              <strong>Voice.</strong> Want to control Looper and GSPro by voice? Click <strong>Voice</strong> at the top right.
-              {' '}<a href="/faq#voice" target="_blank" rel="noreferrer">See everything you can say →</a>
-            </p>
-          ) : null}
-          <p>
-            <strong>Faster picks.</strong> Your club now comes up in about 10 seconds, around half what it took a week ago.
-          </p>
-          <p className="looper-notice__aside">
-            Also new: <a href="/game" target="_blank" rel="noreferrer">Your game</a> shows where you lose strokes and your best and worst shots.
-          </p>
+          <ul className="looper-notice__list">
+            <li>Hitting a different club? Tap that club first, then arm.</li>
+            {voiceSupported || previewParam('whatsnew') === '1' ? <li>Or say <strong>{'"Looper, arm it"'}</strong>.</li> : null}
+          </ul>
+          <p><strong>What you get:</strong> Looper aims the shot in GSPro, and the swing counts toward that club's real distance
+            in your <a href="/bag" target="_blank" rel="noreferrer">Bag</a>, so picks fit how you actually hit it.</p>
+          <p className="looper-notice__aside">A swing you don't arm still counts for your score and round review. It just teaches Looper nothing about your clubs.</p>
         </LooperNoticeModal>
       ) : null}
       {fidelityOpen && fidelity === 'basic' ? (
