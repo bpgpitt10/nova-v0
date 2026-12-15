@@ -654,7 +654,15 @@ export const refreshGsproLinks = async (): Promise<void> => {
 }
 
 /** "DPC Pebble is Pebble Beach": link a GSPro course to a loaded course, for everyone. */
+// A link another player made can only be changed or removed by them or an admin (RLS, 16 Dec).
+const notYourLink = (message: string) => /row-level security|permission denied/i.test(message)
+const NOT_YOUR_LINK = 'another player linked this GSPro course, so only they or an admin can change it.'
+
 export const linkGsproCourse = async (link: Readonly<{ gsproCourseKey: string; gsproCourseName: string; courseSlug: string }>) => {
+  // Already linked to this course: nothing to save (and saving would be a change, refused when
+  // someone else made the link).
+  const key = link.gsproCourseKey.slice(0, 120).toLowerCase()
+  if (gsproLinks().some((l) => l.gsproCourseKey.toLowerCase() === key && l.courseSlug === link.courseSlug)) return
   const client = await getSupabaseClient()
   const { error } = await client.from('course_gspro_links').upsert({
     gspro_course_key: link.gsproCourseKey.slice(0, 120),
@@ -662,7 +670,7 @@ export const linkGsproCourse = async (link: Readonly<{ gsproCourseKey: string; g
     course_slug: link.courseSlug,
     linked_at: new Date().toISOString(),
   }, { onConflict: 'gspro_course_key' })
-  if (error) throw new Error(error.message)
+  if (error) throw new Error(notYourLink(error.message) ? NOT_YOUR_LINK : error.message)
   setGsproLinks([
     ...gsproLinks().filter((l) => l.gsproCourseKey !== link.gsproCourseKey),
     { gsproCourseKey: link.gsproCourseKey, gsproCourseName: link.gsproCourseName, courseSlug: link.courseSlug },
@@ -671,8 +679,11 @@ export const linkGsproCourse = async (link: Readonly<{ gsproCourseKey: string; g
 
 export const unlinkGsproCourse = async (gsproCourseKey: string) => {
   const client = await getSupabaseClient()
-  const { error } = await client.from('course_gspro_links').delete().eq('gspro_course_key', gsproCourseKey)
-  if (error) throw new Error(error.message)
+  const { data, error } = await client.from<{ gspro_course_key: string }[]>('course_gspro_links')
+    .delete().eq('gspro_course_key', gsproCourseKey).select('gspro_course_key')
+  if (error) throw new Error(notYourLink(error.message) ? NOT_YOUR_LINK : error.message)
+  // A delete the rules refuse removes nothing and says nothing: tell the player.
+  if ((data ?? []).length === 0 && gsproLinks().some((l) => l.gsproCourseKey === gsproCourseKey)) throw new Error(NOT_YOUR_LINK)
   setGsproLinks(gsproLinks().filter((l) => l.gsproCourseKey !== gsproCourseKey))
 }
 
