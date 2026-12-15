@@ -77,6 +77,7 @@ const GEMINI_STEPS: readonly string[] = [
   'Still no Custom apps? Settings, then Developer Mode (or go to gemini.google.com/devmode), then + Create new, and paste the same address.',
   'A Looper page opens: sign in with your Looper account and click Allow.',
   'Start a new chat and ask away. It works in the Gemini phone app too once it is connected.',
+  'Neither Custom apps nor Developer Mode there? Google hasn\'t turned this on for every Google account yet, and a paid plan doesn\'t change it. Try another of your Google accounts: close every tab signed in to Google (or open a private window), sign in to gemini.google.com with the other account and look again. One player had it on his second account. Still nothing? Use Claude for now: its free plan works.',
 ]
 
 const ONCE_CONNECTED = `ONCE IT IS CONNECTED
@@ -92,7 +93,7 @@ const setupPrompt = (assistant: Assistant) => {
   const steps = assistant === 'claude' ? CLAUDE_STEPS : GEMINI_STEPS
   const notes = assistant === 'claude'
     ? '- Free Claude plans allow one custom connector. Paid plans allow more.\n- If Connect fails or loops, ask me for the exact words on the screen.'
-    : '- Custom apps need Keep Activity turned on (Gemini Apps Activity) and English as Gemini\'s language.\n- Gemini adds custom apps only on the web on a computer. After that it works on the phone too.\n- If the sign-in step stalls, ask me for the exact words on the screen. Developer Mode shows the details.'
+    : '- Custom apps need Keep Activity turned on (Gemini Apps Activity) and English as Gemini\'s language.\n- Gemini adds custom apps only on the web on a computer. After that it works on the phone too.\n- If the sign-in step stalls, ask me for the exact words on the screen. Developer Mode shows the details.\n- Google hasn\'t turned custom apps on for every Google account yet, and a paid plan doesn\'t change it. If I can find neither Custom apps nor Developer Mode (gemini.google.com/devmode just opens a normal chat), have me try another of my Google accounts: close every tab signed in to Google (or open a private window), sign in to gemini.google.com with the other account, paste this prompt again and check Settings. If no account has it, say so plainly and suggest Claude, whose free plan works.'
   return `I want to connect my golf data from The Looper (thelooper.golf, a caddie app for golf simulators) to you, ${name}, so we can look at my game together.
 
 Walk me through it ONE step at a time: give me a step, wait until I say done or ask a question, then give the next. Menus move around, so if my screen doesn't match a step, ask me what I see and help me find the right place.
@@ -263,7 +264,7 @@ Authorization: Bearer ${fresh ?? 'YOUR-KEY'}
             <button onClick={() => copy('signin-gemini', CONNECTOR)} type="button">{copied === 'signin-gemini' ? 'Copied' : 'Copy address'}</button>
           </div>
           <ol>{GEMINI_STEPS.map((step) => <li key={step}>{step}</li>)}</ol>
-          <p className="your-data-dim">Gemini needs Keep Activity turned on for custom apps, and adds them only on the web.</p>
+          <p className="your-data-dim">Gemini needs a personal Google account in the US, Gemini Apps Activity turned on and English, and adds custom apps only on the web. Google is still turning it on account by account, so if one of your Google accounts doesn&rsquo;t have it, try another.</p>
         </details>
 
         <details className="your-data-card your-data-fold">
