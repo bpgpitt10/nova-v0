@@ -1,7 +1,8 @@
 -- Your data, by sign-in (15 Dec 2026). AI assistants (Claude, Gemini, ChatGPT) can sign a player
 -- in with Supabase's OAuth server instead of a pasted key. The rows a key returns and the rows a
 -- sign-in returns come from one function, so they can't drift apart:
---   private.data_api_rows(user, resource, args)  the reads, unchanged from 20261212_data_api_round_bigint.sql
+--   private.data_api_rows(user, resource, args)  the reads, unchanged from the live data_api
+--                                                (20261212_data_api_counts.sql, applied last on 12 Dec)
 --   public.data_api(key, resource, args)         a key, as before (still counts the key's uses)
 --   public.data_api_me(resource, args)           the signed-in player (auth.uid())
 -- Read-only, the player's own rows only, as before.
@@ -19,27 +20,40 @@ declare
   v_course text := nullif(v_args->>'course', '');
   v_club text := nullif(v_args->>'club', '');
   v_type text := nullif(v_args->>'type', '');
+  -- counts: 'true' = only rounds that count (and their shots), 'false' = only those that don't.
+  v_counts boolean := case lower(coalesce(v_args->>'counts', '')) when 'true' then true when 'false' then false else null end;
   v_rows jsonb;
   v_total bigint;
+  -- Each of the player's rounds as 'deleted', 'counts' or 'not', worked out once. A shot with no
+  -- round row (the range inside GSPro, id -1) is 'not'.
+  v_states jsonb := '{}'::jsonb;
 begin
   perform set_config('statement_timeout', '8000', true);
   if v_user is null then
     return jsonb_build_object('error', 'No player.');
   end if;
 
+  if p_resource in ('summary', 'course_shots', 'putts') then
+    select coalesce(jsonb_object_agg(r.gspro_round_id::text,
+      case when r.count_state = 'deleted' then 'deleted' when private.round_counts(r) then 'counts' else 'not' end), '{}'::jsonb)
+    into v_states from live_course_rounds r where r.user_id = v_user;
+  end if;
+
   if p_resource = 'summary' then
     return jsonb_build_object(
       'range_shots', (select count(*) from shots where user_id = v_user),
       'range_sessions', (select count(*) from sessions where user_id = v_user),
-      'rounds', (select count(*) from live_course_rounds where user_id = v_user),
-      'course_shots', (select count(*) from live_course_shots where user_id = v_user),
+      'rounds', (select count(*) from live_course_rounds r where user_id = v_user and r.gspro_round_id >= 0 and r.count_state is distinct from 'deleted'),
+      'rounds_that_count', (select count(*) from live_course_rounds r where user_id = v_user and r.count_state is distinct from 'deleted' and private.round_counts(r)),
+      'course_shots', (select count(*) from live_course_shots s where s.user_id = v_user and coalesce(v_states->>((s.gspro_round_id)::text), 'not') is distinct from 'deleted'),
+      'course_shots_in_rounds_that_count', (select count(*) from live_course_shots s where s.user_id = v_user and coalesce(v_states->>((s.gspro_round_id)::text), 'not') = 'counts'),
       'putts', (select count(*) from live_putt_details where user_id = v_user),
       'caddie_records', (select count(*) from live_caddie_lineage_records where user_id = v_user),
       'first_shot_at', (select least((select min(captured_at) from shots where user_id = v_user),
                                      (select min(observed_at) from live_course_shots where user_id = v_user))),
       'latest_shot_at', (select greatest((select max(captured_at) from shots where user_id = v_user),
                                          (select max(observed_at) from live_course_shots where user_id = v_user))),
-      'courses', (select coalesce(jsonb_agg(c order by c), '[]'::jsonb) from (select distinct course_key c from live_course_rounds where user_id = v_user and course_key is not null) x));
+      'courses', (select coalesce(jsonb_agg(c order by c), '[]'::jsonb) from (select distinct course_key c from live_course_rounds where user_id = v_user and course_key is not null and count_state is distinct from 'deleted') x));
 
   elsif p_resource = 'bag' then
     return jsonb_build_object(
@@ -66,11 +80,17 @@ begin
       order by captured_at desc limit v_limit offset v_offset) x;
 
   elsif p_resource = 'rounds' then
-    select count(*) into v_total from live_course_rounds where user_id = v_user
+    select count(*) into v_total from live_course_rounds t where user_id = v_user
+      and t.count_state is distinct from 'deleted'
+      and (v_counts is null or private.round_counts(t) = v_counts)
       and (v_since is null or last_observed_at >= v_since) and (v_until is null or first_observed_at < v_until)
       and (v_course is null or course_key = v_course);
     select coalesce(jsonb_agg(r), '[]'::jsonb) into v_rows from (
-      select to_jsonb(t) - 'user_id' r from live_course_rounds t where user_id = v_user
+      select (to_jsonb(t) - 'user_id' - 'looper_counts')
+        || jsonb_build_object('counts', private.round_counts(t), 'counts_decided_by', private.round_counts_basis(t)) r
+      from live_course_rounds t where user_id = v_user
+        and t.count_state is distinct from 'deleted'
+        and (v_counts is null or private.round_counts(t) = v_counts)
         and (v_since is null or last_observed_at >= v_since) and (v_until is null or first_observed_at < v_until)
         and (v_course is null or course_key = v_course)
       order by first_observed_at desc limit v_limit offset v_offset) x;
@@ -79,9 +99,14 @@ begin
     select count(*) into v_total from live_course_shots where user_id = v_user
       and (v_since is null or observed_at >= v_since) and (v_until is null or observed_at < v_until)
       and (v_round is null or gspro_round_id = v_round) and (v_course is null or course_key = v_course)
-      and (v_club is null or coalesce(actual_club, inferred_club) = v_club);
+      and (v_club is null or coalesce(actual_club, inferred_club) = v_club)
+      and coalesce(v_states->>((gspro_round_id)::text), 'not') is distinct from 'deleted'
+      and (v_counts is null or (coalesce(v_states->>((gspro_round_id)::text), 'not') = 'counts') = v_counts);
     select coalesce(jsonb_agg(r), '[]'::jsonb) into v_rows from (
-      select to_jsonb(t) - 'user_id' r from live_course_shots t where user_id = v_user
+      select (to_jsonb(t) - 'user_id') || jsonb_build_object('round_counts', coalesce(v_states->>((t.gspro_round_id)::text), 'not') = 'counts') r
+      from live_course_shots t where user_id = v_user
+        and coalesce(v_states->>((t.gspro_round_id)::text), 'not') is distinct from 'deleted'
+        and (v_counts is null or (coalesce(v_states->>((t.gspro_round_id)::text), 'not') = 'counts') = v_counts)
         and (v_since is null or observed_at >= v_since) and (v_until is null or observed_at < v_until)
         and (v_round is null or gspro_round_id = v_round) and (v_course is null or course_key = v_course)
         and (v_club is null or coalesce(actual_club, inferred_club) = v_club)
@@ -90,9 +115,14 @@ begin
   elsif p_resource = 'putts' then
     select count(*) into v_total from live_putt_details where user_id = v_user
       and (v_since is null or created_at >= v_since) and (v_until is null or created_at < v_until)
-      and (v_round is null or gspro_round_id = v_round) and (v_course is null or course_key = v_course);
+      and (v_round is null or gspro_round_id = v_round) and (v_course is null or course_key = v_course)
+      and coalesce(v_states->>((gspro_round_id)::text), 'not') is distinct from 'deleted'
+      and (v_counts is null or (coalesce(v_states->>((gspro_round_id)::text), 'not') = 'counts') = v_counts);
     select coalesce(jsonb_agg(r), '[]'::jsonb) into v_rows from (
-      select to_jsonb(t) - 'user_id' r from live_putt_details t where user_id = v_user
+      select (to_jsonb(t) - 'user_id') || jsonb_build_object('round_counts', coalesce(v_states->>((t.gspro_round_id)::text), 'not') = 'counts') r
+      from live_putt_details t where user_id = v_user
+        and coalesce(v_states->>((t.gspro_round_id)::text), 'not') is distinct from 'deleted'
+        and (v_counts is null or (coalesce(v_states->>((t.gspro_round_id)::text), 'not') = 'counts') = v_counts)
         and (v_since is null or created_at >= v_since) and (v_until is null or created_at < v_until)
         and (v_round is null or gspro_round_id = v_round) and (v_course is null or course_key = v_course)
       order by created_at desc limit v_limit offset v_offset) x;
