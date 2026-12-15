@@ -19,3 +19,7 @@
 .your-data-prompt { margin-top: 10px; }
 .your-data-prompt summary { cursor: pointer; color: #9fb09f; font-size: 13px; }
 .your-data-prompt pre { max-height: 320px; overflow: auto; color: #cfd8cd; }
+/* Before a key is made: shown where the key will go, greyed, nothing to copy yet. */
+.your-data-fresh.is-waiting { border-color: rgba(255, 255, 255, 0.14); }
+.your-data-fresh.is-waiting code { opacity: 0.55; }
+.your-data-card button:disabled { opacity: 0.5; cursor: not-allowed; }

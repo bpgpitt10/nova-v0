@@ -15,6 +15,16 @@ type KeyRow = { id: string; key_hint: string; label: string | null; created_at: 
  * The all-in-one prompt (Brian, 11 Dec): paste it into any AI assistant and it can work out the
  * rest, including telling the player how to get a key or add a connector if it needs one.
  */
+const KIND_NOTES: readonly (readonly [string, string])[] = [
+  ['summary', 'counts, date range and courses. Start here.'],
+  ['bag', 'your clubs, your starting bag and your named shot variants.'],
+  ['range_sessions, range_shots', 'practice range swings with full launch data (carry, total, offline, ball speed, launch, spin, club data).'],
+  ['rounds', 'one row per round: course, when, shots, hole scores, round settings, and whether it counts.'],
+  ['course_shots', 'every shot hit on a course, putts included: club, lie, distance left, launch data.'],
+  ['putts', 'extra detail per putt: the read, start line and pace.'],
+  ['caddie_records', "Live Caddie's history: what it saw, what it picked and what you hit."],
+]
+
 const assistantPrompt = (origin: string, key: string | null) => {
   const k = key ?? 'YOUR-KEY'
   return `You are helping me analyze my own golf simulator data from The Looper (thelooper.golf), a caddie app for GSPro. Everything below is read-only access to my data only.
@@ -58,7 +68,10 @@ export default function YourDataPage() {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
-  const origin = typeof window === 'undefined' ? 'https://thelooper.golf' : window.location.origin
+  // Always the live site's address: preview builds sit behind a team sign-in, so an AI assistant
+  // given a preview address got a login page, not data (14 Dec). Keys work the same on both.
+  const origin = typeof window !== 'undefined' && /(^|\.)thelooper\.golf$|^localhost$|^127\.0\.0\.1$/.test(window.location.hostname)
+    ? window.location.origin : 'https://thelooper.golf'
 
   const load = useCallback(async () => {
     try {
@@ -99,7 +112,12 @@ export default function YourDataPage() {
   const copy = (what: string, text: string) => {
     void navigator.clipboard?.writeText(text).then(() => { setCopied(what); window.setTimeout(() => setCopied(null), 1800) })
   }
-  const connectorUrl = fresh ? `${origin}/api/mcp?key=${fresh}` : null
+  // Until a key is made, every step shows where it will go and nothing can be copied (Brian, 14 Dec).
+  const connectorUrl = `${origin}/api/mcp?key=${fresh ?? 'YOUR-KEY'}`
+  const apiExample = `GET ${origin}/api/data?kind=course_shots&since=2026-12-01
+Authorization: Bearer ${fresh ?? 'YOUR-KEY'}
+
+(or add &key=${fresh ?? 'YOUR-KEY'} to the address)`
 
   return (
     <main className="faq-page">
@@ -132,7 +150,7 @@ export default function YourDataPage() {
         <section className="your-data-card">
           <h2>2. The easy way: hand this to your AI</h2>
           <p>Copy this and paste it into Claude, ChatGPT or whatever you use. It tells the assistant what your data is, how to reach it, and how to walk you through anything it needs from you.{fresh ? ' Your new key is already in it.' : ' Make a key first and it is filled in for you.'}</p>
-          <button onClick={() => copy('prompt', assistantPrompt(origin, fresh))} type="button">{copied === 'prompt' ? 'Copied' : 'Copy the instructions'}</button>
+          <button disabled={!fresh} onClick={() => fresh && copy('prompt', assistantPrompt(origin, fresh))} type="button">{!fresh ? 'Make a key first' : copied === 'prompt' ? 'Copied' : 'Copy the instructions'}</button>
           <details className="your-data-prompt">
             <summary>See what it says</summary>
             <pre>{assistantPrompt(origin, fresh ? `${fresh.slice(0, 11)}…(your key)` : null)}</pre>
@@ -142,12 +160,10 @@ export default function YourDataPage() {
         <section className="your-data-card">
           <h2>3. Or connect it yourself</h2>
           <p>In Claude (web or desktop): Settings, Connectors, Add custom connector. Name it The Looper and paste this address:</p>
-          {connectorUrl ? (
-            <div className="your-data-fresh">
-              <code>{connectorUrl}</code>
-              <button onClick={() => copy('url', connectorUrl)} type="button">{copied === 'url' ? 'Copied' : 'Copy address'}</button>
-            </div>
-          ) : <p className="your-data-dim"><code>{origin}/api/mcp?key=YOUR-KEY</code> (make a key above and the full address appears here)</p>}
+          <div className={fresh ? 'your-data-fresh' : 'your-data-fresh is-waiting'}>
+            <code>{connectorUrl}</code>
+            <button disabled={!fresh} onClick={() => fresh && copy('url', connectorUrl)} type="button">{!fresh ? 'Make a key first' : copied === 'url' ? 'Copied' : 'Copy address'}</button>
+          </div>
           <p>Then just ask. A few to start with:</p>
           <ul>{ASK.map((line) => <li key={line}>{line}</li>)}</ul>
           <p className="your-data-dim">Any assistant that can add a custom connector (MCP) works the same way.</p>
@@ -156,11 +172,13 @@ export default function YourDataPage() {
         <section className="your-data-card">
           <h2>4. Or build on it</h2>
           <p>A plain web API with the same data, for a chart, a spreadsheet or your own page:</p>
-          <pre>{`GET ${origin}/api/data?kind=course_shots&since=2026-12-01
-Authorization: Bearer YOUR-KEY
-
-(or add &key=YOUR-KEY to the address)`}</pre>
-          <p>Kinds: summary, bag, range_sessions, range_shots, rounds, course_shots, putts, caddie_records. <a className="faq-link" href="/api/data">What each one holds →</a></p>
+          <pre>{apiExample}</pre>
+          <button disabled={!fresh} onClick={() => fresh && copy('api', apiExample)} type="button">{!fresh ? 'Make a key first' : copied === 'api' ? 'Copied' : 'Copy the example'}</button>
+          <details className="your-data-prompt">
+            <summary>What each kind holds</summary>
+            <ul>{KIND_NOTES.map(([kind, note]) => <li key={kind}><code>{kind}</code>: {note}</li>)}</ul>
+            <p className="your-data-dim">The full guide, with the traps to avoid, is what <a href={`${origin}/api/data`} rel="noreferrer" target="_blank">{origin}/api/data</a> returns with no key.</p>
+          </details>
         </section>
 
         <section className="your-data-card">
