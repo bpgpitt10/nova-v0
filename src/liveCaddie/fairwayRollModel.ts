@@ -1,3 +1,4 @@
+import { muniFairwayRollFactor } from '../muni/muniFlight'
 import { FAIRWAY_ROLL_SHOTS } from './fairwayRollData'
 import type { Firmness } from './roundConditions'
 
@@ -23,7 +24,12 @@ import type { Firmness } from './roundConditions'
  * the descent angle (flightPhysics deltas).
  * Notes: tools/gspro_lie_lab/data/NOTES-model-2026-11-18.md.
  */
-export type FairwayConditions = Readonly<{ courseType: Firmness; fairwayFirmness: Firmness }>
+export type FairwayConditions = Readonly<{
+  courseType: Firmness
+  fairwayFirmness: Firmness
+  /** Muni Golf's fairways let a low-spin drive run farther than GSPro's (muni/muniFlight, 14 Dec 2026). */
+  sim?: 'muni'
+}>
 
 export type FairwayArrival = Readonly<{
   ballSpeedMph: number
@@ -121,8 +127,9 @@ export const highSpinRollFactor = (ballSpeedMph: number, spinRpm: number, course
 export const predictFairwayRoll = (arrival: Partial<FairwayArrival> | null | undefined, conditions: FairwayConditions | null | undefined): number | null => {
   const measured = predictFairwayRollMeasured(arrival, conditions)
   if (measured == null || !arrival || !conditions) return measured
-  return measured * highSpinRollFactor(
+  const gspro = measured * highSpinRollFactor(
     clamp(arrival.ballSpeedMph as number, LIMITS.ballSpeedMph), clamp(arrival.spinRpm as number, LIMITS.spinRpm), conditions.courseType)
+  return conditions.sim === 'muni' ? gspro * muniFairwayRollFactor(arrival.spinRpm) : gspro
 }
 
 /** The fit to the 18 Nov measurements alone (GSPro 4.1.9), before the 4.2 high-spin share. */

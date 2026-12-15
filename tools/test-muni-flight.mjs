@@ -53,6 +53,17 @@ try {
   const chip = { speedMph: 25, descentDeg: 35, spinRpm: 3000 }
   assert.equal(G.greenReleaseFromLanding(chip, muni), G.greenReleaseFromLanding(chip, gspro), 'a chip is not changed')
 
+  // Fairway roll: low-spin drives run farther in Muni; from 3,000 rpm up it is GSPro's.
+  const F = await server.ssrLoadModule('/src/liveCaddie/fairwayRollModel.ts')
+  const fairway = { courseType: 'medium', fairwayFirmness: 'medium' }
+  const drive = { ballSpeedMph: 136.8, spinRpm: 1580, descentDeg: 31 } // Muni: 41 yd of roll
+  const gsproRoll = F.predictFairwayRoll(drive, fairway), muniRoll = F.predictFairwayRoll(drive, { ...fairway, sim: 'muni' })
+  assert.ok(muniRoll > gsproRoll * 1.15 && muniRoll < gsproRoll * 1.3, `low-spin drive: ${gsproRoll.toFixed(1)} -> ${muniRoll.toFixed(1)}`)
+  const iron = { ballSpeedMph: 117, spinRpm: 6200, descentDeg: 47 }
+  assert.equal(F.predictFairwayRoll(iron, { ...fairway, sim: 'muni' }), F.predictFairwayRoll(iron, fairway), 'irons unchanged')
+  assert.equal(M.muniFairwayRollFactor(null), 1)
+  assert.equal(M.muniFairwayRollFactor(500), 1.3)
+
   console.log(`muni flight ok: carry miss ${(raw / shots.length).toFixed(1)} yd -> ${(fitted / shots.length).toFixed(1)} yd on ${shots.length} shots; greens +4 yd past a chip`)
 } finally {
   await server.close()
