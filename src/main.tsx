@@ -70,7 +70,12 @@ type UpdateStatus =
   | 'installed'
   | 'error'
 
-const normalizePath = (value: string) => value.replace(/\/+$/, '') || '/'
+// Trailing slashes, and the punctuation a pasted or typed link picks up ("thelooper.golf/data."
+// opened the old range page, 14 Dec), are not part of the address.
+const normalizePath = (value: string) => value.replace(/[/.,;:!?)\]'"]+$/, '') || '/'
+if (typeof window !== 'undefined' && normalizePath(window.location.pathname) !== window.location.pathname.replace(/\/+$/, '') && window.location.pathname !== '/') {
+  window.history.replaceState(window.history.state, '', `${normalizePath(window.location.pathname)}${window.location.search}${window.location.hash}`)
+}
 
 // The Bag page's address is /bag (was /dashboard; old links still work).
 if (typeof window !== 'undefined' && normalizePath(window.location.pathname) === '/dashboard') {
@@ -397,7 +402,9 @@ function RootRouter() {
     if (showSessionIntelligence) return <SessionIntelligencePage />
     if (showTheRead) return <TheReadPage />
     if (showRounds) return <RoundsPage pathname={pathname} />
-    if (showLooperLanding) {
+    // Any address Looper doesn't know opens the home page (it used to open the old Nova range
+    // validation page, which nothing links to any more).
+    if (showLooperLanding || !showDashboardRoute) {
       return (
         <InterruptedSessionGate>
           <LooperLandingPage
@@ -409,7 +416,7 @@ function RootRouter() {
         </InterruptedSessionGate>
       )
     }
-    return <App forceDashboardRoute={showDashboardRoute} />
+    return <App forceDashboardRoute />
   }, [
     checkForUpdates,
     hasBagConfig,
