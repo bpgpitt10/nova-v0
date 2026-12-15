@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getSupabaseClient } from '../cloud/supabaseClient'
 import looperLogoWhite from '../assets/LooperLogo.webp'
 import './FaqPage.css'
@@ -125,6 +125,14 @@ export default function YourDataPage() {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
+  // ChatGPT's "not yet" sits closed at the bottom; the line at the top opens it and goes there.
+  const chatGptRef = useRef<HTMLDetailsElement>(null)
+  const showChatGpt = () => {
+    const box = chatGptRef.current
+    if (!box) return
+    box.open = true
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
   // Always the live site's address: preview builds sit behind a team sign-in, so an AI assistant
   // given a preview address got a login page, not data (14 Dec). Keys work the same on both.
   const origin = typeof window !== 'undefined' && /(^|\.)thelooper\.golf$|^localhost$|^127\.0\.0\.1$/.test(window.location.hostname)
@@ -176,6 +184,8 @@ Authorization: Bearer ${fresh ?? 'YOUR-KEY'}
 
 (or add &key=${fresh ?? 'YOUR-KEY'} to the address)`
 
+  const liveKeys = keys?.length ?? 0
+
   return (
     <main className="faq-page">
       <div className="faq-shell your-data">
@@ -195,6 +205,7 @@ Authorization: Bearer ${fresh ?? 'YOUR-KEY'}
             <li>Only your data, and only after you click Allow.</li>
             <li>Turn it off any time from your assistant&rsquo;s settings.</li>
           </ul>
+          <p className="your-data-dim">Using ChatGPT? It can&rsquo;t connect yet. <button className="your-data-link" onClick={showChatGpt} type="button">Why not</button></p>
         </section>
 
         <section className="your-data-card">
@@ -210,8 +221,10 @@ Authorization: Bearer ${fresh ?? 'YOUR-KEY'}
           </details>
         </section>
 
-        <section className="your-data-card">
-          <h2>Claude</h2>
+        <h2 className="your-data-divider">Or set it up yourself</h2>
+
+        <details className="your-data-card your-data-fold">
+          <summary>Claude: step-by-step instructions</summary>
           <p>The address to add:</p>
           <div className="your-data-fresh">
             <code>{CONNECTOR}</code>
@@ -219,34 +232,32 @@ Authorization: Bearer ${fresh ?? 'YOUR-KEY'}
           </div>
           <ol>{CLAUDE_STEPS.map((step) => <li key={step}>{step}</li>)}</ol>
           <p className="your-data-dim">Free plans can add one custom connector.</p>
-        </section>
+        </details>
 
-        <section className="your-data-card">
-          <h2>Gemini</h2>
-          <p>The same address:</p>
+        <details className="your-data-card your-data-fold">
+          <summary>Gemini: step-by-step instructions</summary>
+          <p>The address to add:</p>
           <div className="your-data-fresh">
             <code>{CONNECTOR}</code>
             <button onClick={() => copy('signin-gemini', CONNECTOR)} type="button">{copied === 'signin-gemini' ? 'Copied' : 'Copy address'}</button>
           </div>
           <ol>{GEMINI_STEPS.map((step) => <li key={step}>{step}</li>)}</ol>
           <p className="your-data-dim">Gemini needs Keep Activity turned on for custom apps, and adds them only on the web.</p>
-        </section>
+        </details>
 
         <section className="your-data-card">
           <h2>Then just ask</h2>
           <ul>{ASK.map((line) => <li key={line}>{line}</li>)}</ul>
         </section>
 
-        <section className="your-data-card">
-          <h2>Something else, or building your own?</h2>
-          <p>A personal key works with any assistant that can add a connector with a key, and with your own charts, spreadsheets or pages.</p>
-        </section>
+        <details className="your-data-card your-data-fold">
+          <summary>Keys and the web API: other assistants, or building your own{liveKeys > 0 ? ` (${liveKeys} key${liveKeys === 1 ? '' : 's'} on)` : ''}</summary>
+          <p className="your-data-dim">Not needed for Claude or Gemini. A key is for an assistant that can&rsquo;t sign in, or for your own charts, spreadsheets or pages.</p>
 
-        <section className="your-data-card">
-          <h2>Make a key</h2>
+          <h3>Make a key</h3>
           <p>A key reads your data only. It can&rsquo;t change anything, and you can turn it off any time.</p>
           <div className="your-data-row">
-            <input aria-label="Name for this key" maxLength={60} onChange={(event) => setLabel(event.target.value)} placeholder="Name it (optional): Claude, my dashboard…" value={label} />
+            <input aria-label="Name for this key" maxLength={60} onChange={(event) => setLabel(event.target.value)} placeholder="Name it (optional): my dashboard…" value={label} />
             <button disabled={busy} onClick={() => void create()} type="button">Make a key</button>
           </div>
           {note ? <p className="your-data-note">{note}</p> : null}
@@ -257,41 +268,33 @@ Authorization: Bearer ${fresh ?? 'YOUR-KEY'}
               <button onClick={() => copy('key', fresh)} type="button">{copied === 'key' ? 'Copied' : 'Copy key'}</button>
             </div>
           ) : null}
-        </section>
 
-        <section className="your-data-card">
-          <h2>Instructions for your assistant, key included</h2>
-          <p>For an assistant that isn't Claude or Gemini. It tells it what your data is, how to reach it, and what it needs from you.{fresh ? ' Your new key is already in it.' : ' Make a key first and it is filled in for you.'}</p>
+          <h3>Instructions for your assistant, key included</h3>
+          <p>Tells the assistant what your data is, how to reach it, and what it needs from you.{fresh ? ' Your new key is already in it.' : ' Make a key first and it is filled in for you.'}</p>
           <button disabled={!fresh} onClick={() => fresh && copy('prompt', assistantPrompt(origin, fresh))} type="button">{!fresh ? 'Make a key first' : copied === 'prompt' ? 'Copied' : 'Copy the instructions'}</button>
           <details className="your-data-prompt">
             <summary>See what it says</summary>
             <pre>{assistantPrompt(origin, fresh ? `${fresh.slice(0, 11)}…(your key)` : null)}</pre>
           </details>
-        </section>
 
-        <section className="your-data-card">
-          <h2>Connector address with a key</h2>
+          <h3>Connector address with a key</h3>
           <p>For an assistant that takes a connector (MCP) address but can&rsquo;t sign in:</p>
           <div className={fresh ? 'your-data-fresh' : 'your-data-fresh is-waiting'}>
             <code>{connectorUrl}</code>
             <button disabled={!fresh} onClick={() => fresh && copy('url', connectorUrl)} type="button">{!fresh ? 'Make a key first' : copied === 'url' ? 'Copied' : 'Copy address'}</button>
           </div>
-        </section>
 
-        <section className="your-data-card">
-          <h2>Build on it</h2>
+          <h3>Build on it</h3>
           <p>A plain web API with the same data, for a chart, a spreadsheet or your own page:</p>
           <pre>{apiExample}</pre>
           <button disabled={!fresh} onClick={() => fresh && copy('api', apiExample)} type="button">{!fresh ? 'Make a key first' : copied === 'api' ? 'Copied' : 'Copy the example'}</button>
           <details className="your-data-prompt">
             <summary>What each kind holds</summary>
-            <ul>{KIND_NOTES.map(([kind, note]) => <li key={kind}><code>{kind}</code>: {note}</li>)}</ul>
+            <ul>{KIND_NOTES.map(([kind, kindNote]) => <li key={kind}><code>{kind}</code>: {kindNote}</li>)}</ul>
             <p className="your-data-dim">The full guide, with the traps to avoid, is what <a href={`${origin}/api/data`} rel="noreferrer" target="_blank">{origin}/api/data</a> returns with no key.</p>
           </details>
-        </section>
 
-        <section className="your-data-card">
-          <h2>Your keys</h2>
+          <h3>Your keys</h3>
           {keys == null ? <p className="your-data-dim">Loading…</p> : keys.length === 0 ? <p className="your-data-dim">No keys yet.</p> : (
             <ul className="your-data-keys">
               {keys.map((row) => (
@@ -303,18 +306,18 @@ Authorization: Bearer ${fresh ?? 'YOUR-KEY'}
               ))}
             </ul>
           )}
-        </section>
+        </details>
 
-        <section className="your-data-card your-data-not-yet">
-          <h2>ChatGPT: not yet</h2>
-          <p>ChatGPT won&rsquo;t work with The Looper right now, and it isn&rsquo;t something we can fix on our side yet.</p>
+        <details className="your-data-card your-data-fold your-data-not-yet" id="chatgpt" ref={chatGptRef}>
+          <summary>ChatGPT: not yet</summary>
+          <p>ChatGPT can&rsquo;t connect to The Looper right now, and it isn&rsquo;t something we can fix on our side yet.</p>
           <ul>
             <li>ChatGPT only lets you add your own connector on Business, Enterprise and Edu plans, not on personal ones.</li>
             <li>The old route for personal plans, custom GPTs, is being retired by OpenAI.</li>
             <li>The only other way in is a listing in ChatGPT&rsquo;s app directory, which goes through OpenAI&rsquo;s own review.</li>
           </ul>
           <p>We&rsquo;ll keep checking and add it here as soon as there&rsquo;s a way. Until then, Claude (free plan included) or Gemini gets you everything.</p>
-        </section>
+        </details>
       </div>
     </main>
   )
