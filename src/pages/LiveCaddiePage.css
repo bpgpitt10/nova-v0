@@ -1595,6 +1595,14 @@
   line-height: 1.1;
 }
 .live-pick-waiting > span:last-child { font-size: 14px; opacity: 0.85; }
+/* Breezy tee shot: the club is known before the wind (breezyEarlyClub.ts). Big, like a pick. */
+.live-pick-early-club {
+  font-size: clamp(40px, 5vw, 64px);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: #ffffff;
+}
 .live-pick-waiting-bar {
   position: relative;
   height: 4px;

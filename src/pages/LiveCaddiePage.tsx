@@ -2,7 +2,7 @@ import { MUNI_TEST_EMAIL, markMuniTestNoticeSeen, muniTestNoticeSeen } from '../
 import { planningInputsForSim, recordsForSim, type BagSim } from '../lib/bagSim'
 import { noteLiveAutoAim, noteLivePickInputs, noteLivePickTiming, noteLivePuttRise, noteLiveShotWind, setLineageSim } from '../liveCaddie/shotLineageStore'
 import { nextWindMemory, type WindMemory } from '../liveCaddie/windAnchor'
-import { GIVE_UP_AFTER_MS, afterWindRead, directionOfFailedRead, roundWindMiddleMph, windReadFailed, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait, type WindDirectionRead } from '../liveCaddie/windWait'
+import { BREEZY_BAND_MIDDLE_MPH, GIVE_UP_AFTER_MS, afterWindRead, directionOfFailedRead, roundWindMiddleMph, windReadFailed, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait, type WindDirectionRead } from '../liveCaddie/windWait'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
 import {
@@ -62,6 +62,7 @@ import { pinFromHudDistance } from '../liveCaddie/hudPin'
 import { priceAimError } from '../liveCaddie/aimErrorCost'
 import { estimatedPinAim, type EstimatedPinAim } from '../liveCaddie/pinUncertainty'
 import { rerankClubs } from '../liveCaddie/clubRerank'
+import { agreedClub } from '../liveCaddie/breezyEarlyClub'
 import { BasicCaddieChip } from '../components/BasicCaddieChip'
 import { markWhatsNewSeen, shouldShowWhatsNew } from '../lib/whatsNew'
 import { COURSE_SHOTS_TO_ASK, courseClubNumbers, splitsByTee } from '../lib/courseClubNumbers'
@@ -127,6 +128,7 @@ import {
   activeBagClubIds,
   BAG_CONFIG_UPDATED_EVENT,
   refreshBagConfigState,
+  type Club,
 } from '../lib/bagConfig'
 import {
   loadSavedSessions,
@@ -189,6 +191,7 @@ const OUTCOME_PLACEHOLDER = ['Success', 'Manageable', 'Trouble', 'Catastrophe']
 
 type LiveCaddieWorkerMessage =
   | { type: 'success'; evaluations: ClubAimEvaluation[] }
+  | { type: 'check'; byWind: ClubAimEvaluation[][] }
   | { type: 'error'; error: string }
 
 const pct = (value: number | null | undefined) => {
@@ -352,6 +355,10 @@ export default function LiveCaddiePage() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [evaluationError, setEvaluationError] = useState<string | null>(null)
   const [evaluationPending, setEvaluationPending] = useState(false)
+  // Breezy tee shots (breezyEarlyClub.ts): the club the wind can't change, known before the wind is read.
+  const [earlyClub, setEarlyClub] = useState<{ key: string; club: string } | null>(null)
+  const earlyClubRef = useRef<{ key: string; club: string } | null>(null)
+  earlyClubRef.current = earlyClub
   const [evaluations, setEvaluations] = useState<ClubAimEvaluation[]>([])
   // The player's Quick Bag (handicap + three carries), laid under the range data.
   const quickBagPrior = useQuickBagPrior()
@@ -2021,6 +2028,96 @@ export default function LiveCaddiePage() {
     greenMovedToGspro: Boolean(gkdOverlay && gkdOverlay.source === rawHole && gkdOverlay.anchoredSurfaces),
   }
 
+  // Everything the engine is told about this shot. Shared by the pick and the Breezy club check.
+  const pickBallSource = liveSnapshot?.ballSource
+  const pickEnvironment = useMemo(() => ({
+    quickBag: quickBagPrior,
+    windMph,
+    windRelativeDeg,
+    elevationDeltaFt,
+    elevationSource,
+    airAltitudeFt,
+    airAltitudeSource,
+    surfaceOverride,
+    surfaceLaunchFactors,
+    shotOrigin,
+    lieUpDownDeg,
+    lieLeftRightDeg,
+    lieSource,
+    exactPinLocalYds: trustedLivePin,
+    fairwayConditions,
+    greenConditions,
+    applyFairwayRoll,
+    layupPin,
+    greenDetail: trustedLivePin && pickBallSource !== 'world-provisional'
+      ? greenDetail : null,
+  }), [quickBagPrior, windMph, windRelativeDeg, elevationDeltaFt, elevationSource, airAltitudeFt, airAltitudeSource, surfaceOverride,
+    surfaceLaunchFactors, shotOrigin, lieUpDownDeg, lieLeftRightDeg, lieSource, trustedLivePin, fairwayConditions, greenConditions,
+    applyFairwayRoll, layupPin, pickBallSource, greenDetail])
+
+  // How the bag is split across workers: one per spare core, up to 4.
+  const splitBag = (clubIds: string[], parallelism: number): (string[] | undefined)[] => (parallelism > 1
+    ? Array.from({ length: parallelism }, (_, g) => clubIds.filter((_, i) => i % parallelism === g)).filter((group) => group.length > 0)
+    : [undefined])
+
+  // Breezy tee shot, wind not read yet (breezyEarlyClub.ts): check whether any wind in this round's
+  // band would change the club. If none would, show that club while the read is still coming.
+  const breezyCheckKey = sim === 'gspro' && shotOrigin === 'tee' && waitingForConditions && !hasLiveWind && hasLiveLie
+    && hole && !isGreenSurface && !spatialPositionUnavailable && !holdFirstTeeRecommendation && shotConditionsKey
+    && roundWindMiddleMph(captureRoundId ?? null) === BREEZY_BAND_MIDDLE_MPH
+    ? shotConditionsKey : null
+  const breezyCheckInputs = useRef({ planningSessions, hole, ball, target, pickEnvironment, quickBagPrior })
+  breezyCheckInputs.current = { planningSessions, hole, ball, target, pickEnvironment, quickBagPrior }
+  useEffect(() => {
+    if (!breezyCheckKey) return
+    if (earlyClubRef.current?.key === breezyCheckKey) return
+    const { planningSessions: sessions, hole: checkHole, ball: checkBall, target: checkTarget, pickEnvironment: environment, quickBagPrior: bag } = breezyCheckInputs.current
+    if (!checkHole) return
+    let cancelled = false
+    const clubIds = Array.from(new Set([...sessions.flatMap((session) => session.shots.map((shot) => shot.club)), ...startingBagClubs(bag)]))
+    const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 2 : 2
+    const groups = splitBag(clubIds, Math.max(1, Math.min(4, cores - 1, clubIds.length)))
+    const workers = groups.map(() => new Worker(new URL('./LiveCaddieWorker.ts', import.meta.url), { type: 'module' }))
+    const parts: ClubAimEvaluation[][][] = []
+    let remaining = groups.length
+    const stopAll = () => workers.forEach((worker) => worker.terminate())
+    const startedAt = performance.now()
+    workers.forEach((worker, index) => {
+      worker.onmessage = (event: MessageEvent<LiveCaddieWorkerMessage>) => {
+        worker.terminate()
+        if (cancelled) return
+        const message = event.data
+        if (message.type !== 'check') { cancelled = true; stopAll(); return }
+        parts[index] = message.byWind
+        remaining -= 1
+        if (remaining > 0) return
+        // Each wind's bag, merged from every worker and ranked once.
+        const byWind = parts[0].map((_, wind) => rerankClubs(parts.flatMap((part) => part[wind])))
+        const club = agreedClub(byWind)
+        const checkMs = Math.round(performance.now() - startedAt)
+        if (club) setEarlyClub({ key: breezyCheckKey, club })
+        void import('../cloud/cloudPersistence')
+          .then((cloud) => cloud.writeDiagnosticEventToCloud({
+            component: 'breezy-early-club', modelVersion: 'breezy-early-v1',
+            result: club ? 'early' : 'no-early', reason: club ?? '',
+            metadata: { shot: breezyCheckKey, checkMs, tops: byWind.map((list) => list.find((e) => e.decisionRank === 1)?.club ?? null) },
+          }))
+          .catch(() => undefined)
+      }
+      worker.onerror = () => { cancelled = true; stopAll() }
+      worker.postMessage({
+        learnedSurfaceFactors: learnedSurfaceFactors(), sessions, hole: checkHole, ball: checkBall, target: checkTarget,
+        environment, nowMs: Date.now(), onlyClubs: groups[index], breezyCheck: true,
+      })
+    })
+    return () => {
+      cancelled = true
+      stopAll()
+    }
+  }, [breezyCheckKey])
+  // Only the shot on screen keeps its early club.
+  const shownEarlyClub = earlyClub && earlyClub.key === shotConditionsKey ? earlyClub.club : null
+
   useEffect(() => {
     if (!hole || isGreenSurface || spatialPositionUnavailable || holdFirstTeeRecommendation) {
       setEvaluations([])
@@ -2052,9 +2149,14 @@ export default function LiveCaddiePage() {
     ]))
     const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 2 : 2
     const parallelism = Math.max(1, Math.min(4, cores - 1, clubIds.length))
-    const groups: (string[] | undefined)[] = parallelism > 1
-      ? Array.from({ length: parallelism }, (_, g) => clubIds.filter((_, i) => i % parallelism === g))
-      : [undefined]
+    // Breezy tee shot with its club already known (breezyEarlyClub.ts): that club gets a worker of
+    // its own and is shown, aim and all, as soon as it's done; the rest of the bag follows.
+    const early = earlyClubRef.current?.key === shotConditionsKey && parallelism > 1 && (clubIds as string[]).includes(earlyClubRef.current.club)
+      ? earlyClubRef.current.club as Club : null
+    const groups: (string[] | undefined)[] = early
+      ? [[early], ...splitBag(clubIds.filter((club) => club !== early), Math.max(1, parallelism - 1))
+        .map((group) => group ?? clubIds.filter((club) => club !== early))]
+      : splitBag(clubIds, parallelism)
     const workers = groups.map(() => new Worker(new URL('./LiveCaddieWorker.ts', import.meta.url), {
       type: 'module',
     }))
@@ -2069,13 +2171,11 @@ export default function LiveCaddiePage() {
       setEvaluationError(error)
       setEvaluationPending(false)
     }
-    const finish = (evaluations: ClubAimEvaluation[]) => {
-      setEvaluations(evaluations)
-      setEvaluationError(null)
+    // The first recommendation for a shot is the one that matters; later
+    // recalculations (another aim inspected) don't reset the clock.
+    const recordFirstPick = () => {
       const done = performance.now()
       const t = shotTimingRef.current
-      // The first recommendation for a shot is the one that matters; later
-      // recalculations (another aim inspected) don't reset the clock.
       if (!t.recorded) {
         const timing = {
           conditionsMs: t.conditionsAt != null ? t.conditionsAt - t.shotAt : null,
@@ -2101,9 +2201,32 @@ export default function LiveCaddiePage() {
           lieMs: ms?.lieOcr ?? null,
         }
         // Saved with the shot that's hit next, so the wait can be measured on real rounds.
-        noteLivePickTiming({ ...timing, read })
+        noteLivePickTiming({ ...timing, read, ...(early ? { earlyClub: early } : {}) })
       }
       t.recorded = true
+    }
+    // The early club alone: shown, with its aim, before the rest of the bag is done.
+    const showEarlyClub = (evaluations: ClubAimEvaluation[]) => {
+      setEvaluations(rerankClubs(evaluations))
+      setEvaluationError(null)
+      setEvaluationPending(false)
+      recordFirstPick()
+    }
+    const finish = (evaluations: ClubAimEvaluation[]) => {
+      setEvaluations(evaluations)
+      setEvaluationError(null)
+      recordFirstPick()
+      if (early) {
+        // Did the whole bag agree with the club shown early? It should (tools/prove-breezy-early-club.mjs).
+        const top = evaluations.find((evaluation) => evaluation.decisionRank === 1)?.club ?? null
+        void import('../cloud/cloudPersistence')
+          .then((cloud) => cloud.writeDiagnosticEventToCloud({
+            component: 'breezy-early-club', modelVersion: 'breezy-early-v1',
+            result: top === early ? 'held' : 'changed', reason: `${early} -> ${top ?? '-'}`,
+            metadata: { shot: shotConditionsKey, windMph, windRelativeDeg },
+          }))
+          .catch(() => undefined)
+      }
       // Every pick, not only the first: the last one before the shot is what was on screen.
       const best = evaluations.find((evaluation) => evaluation.decisionRank === 1) ?? null
       const surfaceCounts: Record<string, number> = {}
@@ -2155,28 +2278,7 @@ export default function LiveCaddiePage() {
       hole,
       ball,
       target,
-      environment: {
-        quickBag: quickBagPrior,
-        windMph,
-        windRelativeDeg,
-        elevationDeltaFt,
-        elevationSource,
-        airAltitudeFt,
-        airAltitudeSource,
-        surfaceOverride,
-        surfaceLaunchFactors,
-        shotOrigin,
-        lieUpDownDeg,
-        lieLeftRightDeg,
-        lieSource,
-        exactPinLocalYds: trustedLivePin,
-        fairwayConditions,
-        greenConditions,
-        applyFairwayRoll,
-        layupPin,
-        greenDetail: trustedLivePin && liveSnapshot?.ballSource !== 'world-provisional'
-          ? greenDetail : null,
-      },
+      environment: pickEnvironment,
       nowMs: Date.now(),
     }
     workers.forEach((worker, index) => {
@@ -2184,9 +2286,11 @@ export default function LiveCaddiePage() {
         if (cancelled) return
         const message = event.data
         worker.terminate()
-        if (message.type !== 'success') { fail(message.error); return }
+        if (message.type === 'error') { fail(message.error); return }
+        if (message.type !== 'success') { fail('Unexpected reply from the decision worker.'); return }
         parts[index] = message.evaluations
         remaining -= 1
+        if (early && index === 0 && remaining > 0) showEarlyClub(message.evaluations)
         if (remaining > 0) return
         finish(groups[0] ? rerankClubs(parts.flat()) : parts[0])
       }
@@ -2219,7 +2323,7 @@ export default function LiveCaddiePage() {
     lieUpDownDeg,
     lieLeftRightDeg,
     lieSource,
-    trustedLivePin, greenDetail, layupPin, quickBagPrior, fairwayConditions, greenConditions, applyFairwayRoll,
+    trustedLivePin, greenDetail, layupPin, quickBagPrior, fairwayConditions, greenConditions, applyFairwayRoll, pickEnvironment,
   ])
 
   const shotStrategy = hole && !isGreenSurface && !holdFirstTeeRecommendation
@@ -3749,7 +3853,15 @@ export default function LiveCaddiePage() {
                       waiting used to fill this spot in the same big type as a recommendation. */}
                   {pickPending ? (
                     <div className="live-pick-waiting" role="status" aria-live="polite">
-                      <strong>{waitingForConditions ? 'Reading wind and lie…' : 'Working out your pick…'}</strong>
+                      {shownEarlyClub ? (
+                        <>
+                          {/* Breezy tee shot: no wind in this round's band changes the club (breezyEarlyClub.ts). */}
+                          <span className="live-pick-early-club">{shownEarlyClub}</span>
+                          <strong>{waitingForConditions ? 'Reading the wind for your aim…' : 'Working out your aim…'}</strong>
+                          <span>The club won&rsquo;t change: Looper checked every wind direction at this round&rsquo;s strength.</span>
+                        </>
+                      ) : null}
+                      {shownEarlyClub ? null : <strong>{waitingForConditions ? 'Reading wind and lie…' : 'Working out your pick…'}</strong>}
                       <span className="live-pick-waiting-bar" aria-hidden="true"><i /></span>
                       <span>
                         {usualPickSeconds ? `Usually about ${usualPickSeconds} seconds. ` : ''}
@@ -3922,6 +4034,8 @@ export default function LiveCaddiePage() {
                                   ? `YOUR PICK ${displayedClub} · LOOPER STILL WORKING · TAP TO ARM`
                                 : displayedClub
                                   ? `HITTING ${displayedClub} · TAP TO ARM`
+                                  : evaluationPending && shownEarlyClub
+                                    ? `${shownEarlyClub} · ARM ONCE THE AIM IS IN`
                                   : evaluationPending
                                     ? 'CALCULATING RECOMMENDATION…'
                                     : 'WAITING FOR RECOMMENDATION'}

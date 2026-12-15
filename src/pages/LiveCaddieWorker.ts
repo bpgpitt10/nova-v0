@@ -1,4 +1,5 @@
 import { sampleCourseGreenElevation } from '../courseGeometry/courseGreenDetail'
+import { BREEZY_CHECK_KEEP_ONE_IN, BREEZY_CHECK_WINDS } from '../liveCaddie/breezyEarlyClub'
 import { estimateGreywolfTerrain as estimateCourseTerrain } from '../courseGeometry/lidar'
 import type {
   CourseHoleGeometry,
@@ -36,6 +37,11 @@ type LiveCaddieWorkerRequest = {
   /** Parallel mode: evaluate only these clubs and leave the bag-wide ranking
    * to the page, which merges every worker's clubs and ranks once. */
   onlyClubs?: string[]
+  /**
+   * The Breezy club check (breezyEarlyClub.ts): coarse looks at each check wind, returned per wind
+   * for the page to rank. Never cached, never shown as a pick.
+   */
+  breezyCheck?: boolean
 }
 
 type LandingElevationAwareEvaluation = ClubAimEvaluation & {
@@ -45,6 +51,7 @@ type LandingElevationAwareEvaluation = ClubAimEvaluation & {
 
 type LiveCaddieWorkerResponse =
   | { type: 'success'; evaluations: ClubAimEvaluation[] }
+  | { type: 'check'; byWind: ClubAimEvaluation[][] }
   | { type: 'error'; error: string }
 
 type CachedEvaluationPayload = {
@@ -333,7 +340,13 @@ export const resolveClubLandingElevations = (
   onlyClubs?: string[],
   /** false: the three full passes this did until 14 Dec (kept for the proof run). */
   quickPasses = true,
+  /**
+   * Every pass a coarse look (1 shot in this many), the last one included: the Breezy club check
+   * (breezyEarlyClub.ts), which only needs the ranking. Never for a pick that is shown.
+   */
+  coarseOnly?: number,
 ): LandingElevationAwareEvaluation[] => {
+  if (coarseOnly) environment = { ...environment, quickLookOnly: coarseOnly }
   const bagEnvironment = onlyClubs ? { ...environment, onlyClubs } : environment
   // Short game has no calibrated stock trajectory; calculating landing
   // elevation at the hypothetical full-stock carry is misleading. Preserve
@@ -351,7 +364,7 @@ export const resolveClubLandingElevations = (
   // (two or three per club on a course with terrain).
   const quick = quickPasses && terrainKnown && !shortGame
   const baseline = evaluateAimLab(sessions, hole, ball, target,
-    quick ? { ...bagEnvironment, quickLookOnly: true } : bagEnvironment, nowMs)
+    quick && !coarseOnly ? { ...bagEnvironment, quickLookOnly: true } : bagEnvironment, nowMs)
 
   if (shortGame) {
     return baseline.map((evaluation): LandingElevationAwareEvaluation => ({
@@ -385,7 +398,7 @@ export const resolveClubLandingElevations = (
       ...environment,
       elevationDeltaFt: applied.deltaFt,
       elevationSource: applied.source ?? environment.elevationSource,
-      ...(quickLookOnly ? { quickLookOnly: true } : {}),
+      ...(quickLookOnly && !coarseOnly ? { quickLookOnly: true } : {}),
     })
     const moved = (next: LandingElevationResolution, applied: LandingElevationResolution) =>
       next.fromTerrain && next.deltaFt != null && applied.deltaFt != null
@@ -669,6 +682,15 @@ self.onmessage = (event: MessageEvent<LiveCaddieWorkerRequest>) => {
     try {
       const request = event.data
       setLearnedSurfaceFactors(request.learnedSurfaceFactors ?? null)
+      if (request.breezyCheck) {
+        const { sessions, hole, ball, target, environment, nowMs, onlyClubs } = request
+        const byWind = BREEZY_CHECK_WINDS.map(([windMph, windRelativeDeg]) => stripHeavySamples(
+          resolveClubLandingElevations(sessions, hole, ball, target, { ...environment, windMph, windRelativeDeg },
+            nowMs, onlyClubs, true, BREEZY_CHECK_KEEP_ONE_IN)))
+        const response: LiveCaddieWorkerResponse = { type: 'check', byWind }
+        self.postMessage(response)
+        return
+      }
       const cacheKey = buildEvaluationCacheKey(request)
       const cached = await readCachedEvaluations(cacheKey)
       if (cached) {
