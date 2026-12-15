@@ -27,3 +27,12 @@
 .your-data-card ol { margin: 6px 0; padding-left: 22px; }
 .your-data-card ol li { margin: 4px 0; }
 .your-data-not-yet { border-color: rgba(240, 163, 107, 0.45); }
+/* Folded sections (Brian, 15 Dec): start closed, the summary is the title. */
+.your-data-fold > summary { cursor: pointer; font-size: 17px; font-weight: 600; color: #eef5ec; list-style: none; display: flex; align-items: center; gap: 10px; }
+.your-data-fold > summary::-webkit-details-marker { display: none; }
+.your-data-fold > summary::before { content: '▸'; color: #9be7a8; font-size: 14px; transition: transform 0.15s; }
+.your-data-fold[open] > summary::before { transform: rotate(90deg); }
+.your-data-fold[open] > summary { margin-bottom: 10px; }
+.your-data-fold h3 { margin: 20px 0 4px; font-size: 15px; font-weight: 600; color: #eef5ec; }
+.your-data-divider { margin: 30px 0 -8px; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #9fb09f; }
+.your-data button.your-data-link { padding: 0; background: none; color: #9be7a8; font-weight: 600; font-size: inherit; text-decoration: underline; }
