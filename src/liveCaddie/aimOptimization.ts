@@ -146,6 +146,12 @@ export type AimLabEnvironment = {
   onlyClubs?: readonly string[]
   /** False plays every aim line in full (the old single pass); used to prove the two passes agree. */
   aimScreening?: boolean
+  /**
+   * Every line gets the quick look only (1 shot in AIM_SCREEN_KEEP_ONE_IN) and the best of those
+   * stands in as the pick. For finding where a club lands, never for a recommendation (14 Dec:
+   * the landing-elevation passes).
+   */
+  quickLookOnly?: boolean
 }
 
 export type { AimSurfaceDistribution } from './aimOutcomeSampling'
@@ -570,6 +576,29 @@ export const shortestSupportedModeledCarryYds = (
   return shortest
 }
 
+/**
+ * One club's modeled carry in this environment, exactly as evaluateAimLab would compute it, without
+ * the aim search. Lets the worker ask "how far does this club carry at that landing height?" for
+ * next to nothing (14 Dec). Null when the club has no profile here.
+ */
+export const modeledCarryForClub = (
+  sessions: SavedSession[],
+  hole: CourseHoleGeometry,
+  ball: CoursePointYds,
+  target: CoursePointYds,
+  environment: AimLabEnvironment,
+  nowMs: number,
+  club: string,
+): number | null => {
+  const profileSet = applyQuickBagToProfileSet(buildLiveCaddieProfileSet(sessions, nowMs), environment.quickBag)
+  const profile = profileSet.clubs.find((item) => item.club === club)
+  if (!profile) return null
+  const ballSurface = environment.surfaceOverride?.trim() || classifyPoint(hole, ball).kind
+  const support = profileSet.club_support.find((item) => item.club === club)
+  const { modeledCarryYds } = modelClubCarry({ profile, support, environment, target, ball, hole, ballSurface })
+  return Number.isFinite(modeledCarryYds) ? modeledCarryYds : null
+}
+
 export const evaluateAimLab = (
   sessions: SavedSession[],
   hole: CourseHoleGeometry,
@@ -840,7 +869,9 @@ export const evaluateAimLab = (
     // come from the full cloud. `environment.aimScreening === false` plays every line in full.
     const screening = environment.aimScreening !== false && aimOffsetsYds.length > AIM_SCREEN_FULL_LINES + 2
     let candidates: AimCandidateEvaluation[]
-    if (!screening) {
+    if (environment.quickLookOnly) {
+      candidates = aimOffsetsYds.map((aimOffsetYds) => evaluateLine(aimOffsetYds, AIM_SCREEN_KEEP_ONE_IN))
+    } else if (!screening) {
       candidates = aimOffsetsYds.map((aimOffsetYds) => evaluateLine(aimOffsetYds))
     } else {
       const quick = aimOffsetsYds.map((aimOffsetYds) => evaluateLine(aimOffsetYds, AIM_SCREEN_KEEP_ONE_IN))

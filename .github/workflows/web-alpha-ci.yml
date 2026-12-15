@@ -175,6 +175,10 @@ jobs:
         run: node tools/test-course-club-numbers.mjs
       - name: One bag per sim
         run: node tools/test-bag-sim.mjs
+      - name: Quick landing-elevation passes pick the same club
+        run: node tools/prove-elevation-quick-passes.mjs royal-new-kent-golf-club-providence-forge-va 1,2
+        env:
+          CHECK: '1'
       - name: Course full swings count in the bag like range swings
         run: node tools/test-course-sessions.mjs
       - name: Player.log kept for the admin account

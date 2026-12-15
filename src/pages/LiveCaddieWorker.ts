@@ -14,6 +14,7 @@ import { rerankClubs } from '../liveCaddie/clubRerank'
 import {
   evaluateAimLab,
   shortestSupportedModeledCarryYds as shortestBagCarryYds,
+  modeledCarryForClub,
   type AimCandidateEvaluation,
   type AimLabEnvironment,
   type ClubAimEvaluation,
@@ -58,7 +59,7 @@ type LandingElevationResolution = {
 }
 
 const DISPLAY_OUTCOME_DOT_COUNT = 256
-const EVALUATION_CACHE_NAME = 'looper-live-caddie-evaluations-v11'
+const EVALUATION_CACHE_NAME = 'looper-live-caddie-evaluations-v12'
 const EVALUATION_CACHE_TTL_MS = 10 * 60 * 1000
 
 const logAimDescriptorShadow = (
@@ -251,7 +252,7 @@ const modeledCarryLandingPoint = (
 /** Feet: the most the green's own heights and the hole's terrain may disagree at one spot. */
 const MAX_GREEN_TERRAIN_GAP_FT = 30
 
-const resolveLandingElevation = (
+export const resolveLandingElevation = (
   hole: CourseHoleGeometry,
   ball: CoursePointYds,
   evaluation: ClubAimEvaluation,
@@ -322,7 +323,7 @@ const rerankCorrectedClubs = (
  * different terrain, sample and rerun once more. The normal club ranking is then
  * recomputed across the corrected evaluations.
  */
-const resolveClubLandingElevations = (
+export const resolveClubLandingElevations = (
   sessions: SavedSession[],
   hole: CourseHoleGeometry,
   ball: CoursePointYds,
@@ -330,23 +331,29 @@ const resolveClubLandingElevations = (
   environment: AimLabEnvironment,
   nowMs: number,
   onlyClubs?: string[],
+  /** false: the three full passes this did until 14 Dec (kept for the proof run). */
+  quickPasses = true,
 ): LandingElevationAwareEvaluation[] => {
-  const baseline = evaluateAimLab(sessions, hole, ball, target,
-    onlyClubs ? { ...environment, onlyClubs } : environment, nowMs)
-
+  const bagEnvironment = onlyClubs ? { ...environment, onlyClubs } : environment
   // Short game has no calibrated stock trajectory; calculating landing
   // elevation at the hypothetical full-stock carry is misleading. Preserve
   // the actual tactical-target elevation so the shot-requirement ledger
   // describes this shot, not a different (longer) club trajectory.
   const targetDistanceYds = Math.hypot(target[0] - ball[0], target[1] - ball[1])
   // Bag-wide, even when this worker holds only some of the clubs.
-  const shortestSupportedModeledCarryYds = onlyClubs
-    ? shortestBagCarryYds(sessions, hole, ball, target, environment, nowMs)
-    : baseline
-      .filter(evaluation => evaluation.supportShots > 0 && Number.isFinite(evaluation.modeledCarryYds))
-      .reduce((minimum, evaluation) => Math.min(minimum, evaluation.modeledCarryYds), Number.POSITIVE_INFINITY)
-  if (Number.isFinite(shortestSupportedModeledCarryYds)
-    && targetDistanceYds < shortestSupportedModeledCarryYds - 0.5) {
+  const shortestSupportedModeledCarryYds = shortestBagCarryYds(sessions, hole, ball, target, environment, nowMs)
+  const shortGame = Number.isFinite(shortestSupportedModeledCarryYds)
+    && targetDistanceYds < shortestSupportedModeledCarryYds - 0.5
+  // No terrain under the ball: no club's landing height can be worked out, so one full pass is the answer.
+  const terrainKnown = estimateCourseTerrain(hole, ball) != null
+  // 14 Dec: the passes that only find where a club lands are quick looks; each club's numbers
+  // come from one full pass at the landing height those settle on. Before, every pass was full
+  // (two or three per club on a course with terrain).
+  const quick = quickPasses && terrainKnown && !shortGame
+  const baseline = evaluateAimLab(sessions, hole, ball, target,
+    quick ? { ...bagEnvironment, quickLookOnly: true } : bagEnvironment, nowMs)
+
+  if (shortGame) {
     return baseline.map((evaluation): LandingElevationAwareEvaluation => ({
       ...evaluation,
       landingElevationDeltaFt: typeof environment.elevationDeltaFt === 'number'
@@ -359,8 +366,14 @@ const resolveClubLandingElevations = (
   const corrected = baseline.map((baselineEvaluation): LandingElevationAwareEvaluation => {
     let current = baselineEvaluation
     let resolution = resolveLandingElevation(hole, ball, current, environment)
+    const clubSessions = sessionsForClub(sessions, current.club)
+    const evaluateClub = (clubEnvironment: AimLabEnvironment) =>
+      evaluateAimLab(clubSessions, hole, ball, target, clubEnvironment, nowMs)
+        .find((evaluation) => evaluation.club === current.club)
 
     if (!resolution.fromTerrain) {
+      // A quick look is never the answer: this club still gets its full pass.
+      if (quick) current = evaluateClub(environment) ?? current
       return {
         ...current,
         landingElevationDeltaFt: resolution.deltaFt,
@@ -368,36 +381,54 @@ const resolveClubLandingElevations = (
       }
     }
 
-    const clubSessions = sessionsForClub(sessions, current.club)
-    let appliedResolution = resolution
+    const atElevation = (applied: LandingElevationResolution, quickLookOnly: boolean): AimLabEnvironment => ({
+      ...environment,
+      elevationDeltaFt: applied.deltaFt,
+      elevationSource: applied.source ?? environment.elevationSource,
+      ...(quickLookOnly ? { quickLookOnly: true } : {}),
+    })
+    const moved = (next: LandingElevationResolution, applied: LandingElevationResolution) =>
+      next.fromTerrain && next.deltaFt != null && applied.deltaFt != null
+      && Math.abs(next.deltaFt - applied.deltaFt) >= 1
 
+    if (quick) {
+      // The carry at a landing height needs no shot cloud, so settle the two against each other
+      // first: carry at this height, the ground where that carry comes down, and again.
+      const settle = (from: ClubAimEvaluation) => {
+        for (let step = 0; step < 6; step += 1) {
+          const carryYds = modeledCarryForClub(clubSessions, hole, ball, target, atElevation(resolution, false), nowMs, from.club)
+          if (carryYds == null) return
+          const nextResolution = resolveLandingElevation(hole, ball, { ...from, modeledCarryYds: carryYds }, environment)
+          if (!moved(nextResolution, resolution)) return
+          resolution = nextResolution
+        }
+      }
+      settle(current)
+      current = evaluateClub(atElevation(resolution, false)) ?? current
+      // The full pass may aim somewhere the quick look didn't. If its landing is on different
+      // ground, one more full pass at that ground's height.
+      const applied = resolution
+      if (moved(resolveLandingElevation(hole, ball, current, environment), applied)) {
+        resolution = resolveLandingElevation(hole, ball, current, environment)
+        settle(current)
+        current = evaluateClub(atElevation(resolution, false)) ?? current
+      }
+      return {
+        ...current,
+        landingElevationDeltaFt: resolution.deltaFt,
+        landingElevationSource: resolution.source,
+      }
+    }
+
+    let appliedResolution = resolution
     for (let iteration = 0; iteration < 2; iteration += 1) {
       appliedResolution = resolution
-      const reevaluated = evaluateAimLab(
-        clubSessions,
-        hole,
-        ball,
-        target,
-        {
-          ...environment,
-          elevationDeltaFt: appliedResolution.deltaFt,
-          elevationSource: appliedResolution.source ?? environment.elevationSource,
-        },
-        nowMs,
-      ).find((evaluation) => evaluation.club === current.club)
-
+      const reevaluated = evaluateClub(atElevation(appliedResolution, false))
       if (!reevaluated) break
       current = reevaluated
 
       const nextResolution = resolveLandingElevation(hole, ball, current, environment)
-      if (
-        !nextResolution.fromTerrain
-        || nextResolution.deltaFt == null
-        || appliedResolution.deltaFt == null
-        || Math.abs(nextResolution.deltaFt - appliedResolution.deltaFt) < 1
-      ) {
-        break
-      }
+      if (!moved(nextResolution, appliedResolution)) break
       resolution = nextResolution
     }
 
