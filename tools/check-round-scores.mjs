@@ -63,6 +63,31 @@ const pattern = (rows) => {
   }).join(' ')
 }
 
+/** Why a finished hole was probably thrown out, in broad classes (first that fits). */
+const reason = (rows) => {
+  const played = rows.filter((row) => row.hole_shot > 0)
+  const xz = (row, key) => row.raw_metrics?.[key]
+  const dist = (a, b) => (a && b ? Math.hypot(a.x - b.x, a.z - b.z) : null)
+  if (played[0]?.starting_surface_raw === 5) return 'starts on the green (putting practice)'
+  if (played[0]?.hole_shot !== 1) return 'no shot 1'
+  const numbers = played.map((row) => row.hole_shot)
+  let worstGap = 0, sameSpotAgain = false, repeatedNumber = new Set(numbers).size !== numbers.length
+  for (let i = 1; i < played.length; i += 1) {
+    const gap = dist(xz(played[i - 1], 'endingPositionMeters'), xz(played[i], 'startingPositionMeters'))
+    const again = dist(xz(played[i - 1], 'startingPositionMeters'), xz(played[i], 'startingPositionMeters'))
+    if (again != null && again < 3) { sameSpotAgain = true; continue }
+    if (gap != null && gap > worstGap) worstGap = gap
+  }
+  if (repeatedNumber && sameSpotAgain) return 'a shot number hit more than once, plus a shot again from the same spot'
+  if (repeatedNumber) return 'a shot number used more than once (not from one spot)'
+  if (sameSpotAgain) return 'a shot again from the same spot (re-hit or copy)'
+  if (worstGap > 50) return 'next shot starts over 50 m from where the last one stopped'
+  if (worstGap > 10) return 'next shot starts 10 to 50 m from where the last one stopped'
+  if (worstGap > 1) return 'next shot starts 1 to 10 m from where the last one stopped'
+  return 'other'
+}
+const reasons = new Map()
+
 const totals = { players: 0, rounds: 0, holesGsproFinished: 0, same: 0, thrownOut: 0, differentScore: 0, conceded: 0 }
 const patterns = { thrownOut: new Map(), differentScore: new Map() }
 const bump = (map, key) => map.set(key, (map.get(key) ?? 0) + 1)
@@ -85,7 +110,7 @@ for (const [userId, playerShots] of byPlayer) {
       totals.holesGsproFinished += 1
       const mine = score.holes.find((entry) => entry.hole === hole)
       if (mine?.conceded && mine.strokes === gsproStrokes) { totals.conceded += 1; continue }
-      if (!mine || !mine.finished) { totals.thrownOut += 1; bump(patterns.thrownOut, pattern(rows)); continue }
+      if (!mine || !mine.finished) { totals.thrownOut += 1; bump(patterns.thrownOut, pattern(rows)); bump(reasons, reason(rows)); continue }
       if (mine.strokes !== gsproStrokes) {
         totals.differentScore += 1
         bump(patterns.differentScore, `Looper ${mine.strokes} vs GSPro ${gsproStrokes}: ${pattern(rows)}`)
@@ -105,9 +130,11 @@ console.log(`  thrown out:        ${totals.thrownOut} (${share(totals.thrownOut)
 console.log(`  different score:   ${totals.differentScore} (${share(totals.differentScore)})`)
 console.log('\nKey: number = GSPro shot number; lies T tee, F fairway, S semi-rough, R rough, D deep rough, B bunker, G green;')
 console.log('     h holed, g gimme; = the same shot again, ^ again from the same spot, ! does not follow on from the shot before.')
+console.log('\nThrown out, by likely reason')
+;[...reasons.entries()].sort((a, b) => b[1] - a[1]).forEach(([key, count]) => console.log(`  ${String(count).padStart(4)}  ${key}`))
 for (const [label, map] of [['Thrown out', patterns.thrownOut], ['Different score', patterns.differentScore]]) {
   console.log(`\n${label}: commonest patterns`)
-  ;[...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 25).forEach(([key, count]) => console.log(`  ${String(count).padStart(4)}  ${key}`))
+  ;[...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).forEach(([key, count]) => console.log(`  ${String(count).padStart(4)}  ${key}`))
 }
 // A failing run is how a regression gets seen: more than 3% of finished holes off is not normal.
 const off = totals.thrownOut + totals.differentScore

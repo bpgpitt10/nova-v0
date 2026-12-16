@@ -536,7 +536,8 @@ const gsproEndedHole = (ordered: readonly RoundShotRecord[]): { score: number; p
   if (!last?.isHoled || last.isGimme) return null
   const previous = ordered[ordered.length - 2]
   if (!previous) {
-    return samePoint(last.start, last.end) && last.holeShot >= 2 ? { score: last.holeShot, played: [] } : null
+    // No shot played: nothing on the green holes out in one record numbered 2 or more.
+    return last.holeShot >= 2 && lieFromSurface(last.startSurface) !== 'green' ? { score: last.holeShot, played: [] } : null
   }
   const sameAgain = samePoint(previous.start, last.start) && samePoint(previous.end, last.end)
   if (!sameAgain || last.holeShot < previous.holeShot + 2) return null
@@ -603,8 +604,15 @@ const buildPlayedHole = (
       const identical = samePoint(previous.start, record.start) && samePoint(previous.end, record.end)
       // The other way GSPro gives a putt: after a stroked putt it writes the same record again,
       // marked holed (Neil's Pebble Beach, 3 Dec: a putt left 12 ft, then its copy "holed").
-      const givenFinish = identical && record.isHoled && !previous.isHoled && lieFromSurface(record.startSurface) === 'green'
+      // Off the green too: an approach left inside the gimme circle is written again, holed, as the
+      // next number ("5 fairway to green, then that record again as 6, holed"). One stroke, given.
+      const nextNumber = record.holeShot === previous.holeShot + 1 + (chargedCopies.get(previous) ?? 0)
+      const givenFinish = identical && record.isHoled && !previous.isHoled
+        && (lieFromSurface(record.startSurface) === 'green' || nextNumber)
       if (givenFinish) givenFinishes.add(record)
+      // A gimme GSPro wrote from somewhere other than where the last putt stopped: still the next
+      // stroke, and the ball is holed.
+      const gimmeFinish = record.isGimme && record.isHoled && nextNumber && lieFromSurface(record.startSurface) === 'green'
       const copied = identical && !isAutoPuttRecord(record) && !givenFinish
       // Numbers already used by charged copies of the shot before.
       const charged = chargedCopies.get(previous) ?? 0
@@ -629,7 +637,7 @@ const buildPlayedHole = (
         && horizontalMeters(record.start, cup) >= horizontalMeters(previous.end, cup) - DROP_NEARER_TOLERANCE_M
       if (skippedOne && !copied && (reHit || dropped || chained)) {
         penaltyAfter.set(previous, { kind: reHit ? 're-hit' : 'drop', next: record })
-      } else if ((!chained && !givenFinish) || copied) {
+      } else if ((!chained && !givenFinish && !gimmeFinish) || copied) {
         broken = true
         break
       }

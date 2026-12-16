@@ -712,7 +712,7 @@ const gsproEndedHole = (ordered) => {
 	const last = ordered[ordered.length - 1];
 	if (!last?.isHoled || last.isGimme) return null;
 	const previous = ordered[ordered.length - 2];
-	if (!previous) return samePoint(last.start, last.end) && last.holeShot >= 2 ? {
+	if (!previous) return last.holeShot >= 2 && lieFromSurface(last.startSurface) !== "green" ? {
 		score: last.holeShot,
 		played: []
 	} : null;
@@ -761,8 +761,10 @@ const buildPlayedHole = (holeNumber, records, par, autoPutt) => {
 		if (previous) {
 			const chained = previous.end != null && record.start != null && horizontalMeters(previous.end, record.start) <= CHAIN_TOLERANCE_M;
 			const identical = samePoint(previous.start, record.start) && samePoint(previous.end, record.end);
-			const givenFinish = identical && record.isHoled && !previous.isHoled && lieFromSurface(record.startSurface) === "green";
+			const nextNumber = record.holeShot === previous.holeShot + 1 + (chargedCopies.get(previous) ?? 0);
+			const givenFinish = identical && record.isHoled && !previous.isHoled && (lieFromSurface(record.startSurface) === "green" || nextNumber);
 			if (givenFinish) givenFinishes.add(record);
+			const gimmeFinish = record.isGimme && record.isHoled && nextNumber && lieFromSurface(record.startSurface) === "green";
 			const copied = identical && !isAutoPuttRecord(record) && !givenFinish;
 			const charged = chargedCopies.get(previous) ?? 0;
 			if (copied && record.holeShot === previous.holeShot + 1 + charged && record.startSurface === previous.startSurface && record.endSurface === previous.endSurface && lieFromSurface(previous.startSurface) !== "green") {
@@ -782,7 +784,7 @@ const buildPlayedHole = (holeNumber, records, par, autoPutt) => {
 				kind: reHit ? "re-hit" : "drop",
 				next: record
 			});
-			else if (!chained && !givenFinish || copied) {
+			else if (!chained && !givenFinish && !gimmeFinish || copied) {
 				broken = true;
 				break;
 			}

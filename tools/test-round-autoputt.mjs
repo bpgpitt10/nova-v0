@@ -72,6 +72,21 @@ try {
   // A hole skipped from the tee: one holed record that goes nowhere, numbered with the score.
   const skipped = buildRound(901, [shot(1, 6, at(0, 0), TEE, at(0, 0), TEE, { isHoled: true })], pars)
   assert.deepEqual([skipped.holes[0].complete, skipped.holes[0].conceded, skipped.holes[0].strokes], [true, true, 6])
+  // An approach left in the gimme circle: GSPro writes it again, holed, as the next number. One stroke, given.
+  const gimmeApproach = buildRound(901, [shot(1, 1, at(0, 0), TEE, at(0, 250), FAIRWAY), approachOn, { ...approachOn, holeShot: 3, isHoled: true }], pars)
+  assert.deepEqual([gimmeApproach.holes[0].complete, gimmeApproach.holes[0].strokes, gimmeApproach.holes[0].conceded ?? false], [true, 3, false])
+  // A gimme written from somewhere other than where the last putt stopped still finishes the hole.
+  const strayGimme = buildRound(901, [
+    ...toGreen(1), shot(1, 3, ball, GREEN, at(0, 399), GREEN),
+    shot(1, 4, at(3, 398), GREEN, cup, GREEN, { isHoled: true, isGimme: true }),
+  ], pars)
+  assert.deepEqual([strayGimme.holes[0].complete, strayGimme.holes[0].strokes], [true, 4])
+  // The same stray record that is not a gimme is still a shot that doesn't follow on.
+  const stray = buildRound(901, [
+    ...toGreen(1), shot(1, 3, ball, GREEN, at(0, 399), GREEN),
+    shot(1, 4, at(3, 398), GREEN, cup, GREEN, { isHoled: true }),
+  ], pars)
+  assert.equal(stray.holes[0].broken, true)
   // One number on is not a concede: on the green it is a given putt (below), off it an extra stroke (above).
   const oneOn = buildRound(901, [shot(1, 1, at(0, 0), TEE, at(0, 250), FAIRWAY), approachOn, { ...approachOn, holeShot: 3, isHoled: true }], pars)
   assert.notEqual(oneOn.holes[0].conceded, true)
