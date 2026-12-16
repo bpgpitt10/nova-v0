@@ -700,9 +700,57 @@ const buildHoleByDistance = (holeNumber, records, par, autoPutt) => {
 		...holeTotals(shots, complete, par, autoPutt, shots.length)
 	};
 };
+/**
+* GSPro ending a hole itself (a concede, or a hole skipped): it writes one last holed record that
+* goes nowhere new, numbered with the score it gave. Either the last shot again, unchanged, two or
+* more numbers on ("1 tee to fairway, 2 fairway to green, then that record again as 6, holed"), or,
+* with no shot played, a single holed record that starts and ends on one spot. Found 15 Dec by
+* the nightly score check: 150-odd holes in 30 days, every one thrown out as "a doubled shot",
+* while GSPro's log (lib/concededHoles.ts) had caught concedes in 2 rounds of 380.
+*/
+const gsproEndedHole = (ordered) => {
+	const last = ordered[ordered.length - 1];
+	if (!last?.isHoled || last.isGimme) return null;
+	const previous = ordered[ordered.length - 2];
+	if (!previous) return last.holeShot >= 2 && lieFromSurface(last.startSurface) !== "green" ? {
+		score: last.holeShot,
+		played: []
+	} : null;
+	if (!(samePoint(previous.start, last.start) && samePoint(previous.end, last.end)) || last.holeShot < previous.holeShot + 2) return null;
+	return {
+		score: last.holeShot,
+		played: ordered.slice(0, -1)
+	};
+};
 const buildHole = (holeNumber, records, par, autoPutt) => {
 	if (records.length > 0 && records.every((record) => record.sim === "pureplay")) return buildHoleByDistance(holeNumber, records, par, autoPutt);
-	const resolved = resolveMulligans(records);
+	const ended = gsproEndedHole([...resolveMulligans(records).shots].sort((a, b) => a.holeShot - b.holeShot));
+	if (ended) {
+		const played = ended.played.length > 0 ? buildPlayedHole(holeNumber, ended.played, par, autoPutt) : null;
+		return {
+			holeNumber,
+			par,
+			mulligans: played?.mulligans ?? 0,
+			pin: null,
+			putts: played?.putts ?? 0,
+			penaltyStrokes: 0,
+			shots: played?.shots ?? [],
+			complete: true,
+			broken: false,
+			conceded: true,
+			strokes: ended.score,
+			gir: null,
+			fir: null,
+			sg: null
+		};
+	}
+	return buildPlayedHole(holeNumber, records, par, autoPutt);
+};
+const buildPlayedHole = (holeNumber, records, par, autoPutt) => {
+	const numbered = /* @__PURE__ */ new Map();
+	records.forEach((record) => numbered.set(record.holeShot, (numbered.get(record.holeShot) ?? 0) + 1));
+	const doubleWrite = (record) => !record.isHoled && (numbered.get(record.holeShot) ?? 0) > 1 && records.some((other) => other.holeShot === record.holeShot - 1 && samePoint(other.start, record.start) && samePoint(other.end, record.end));
+	const resolved = resolveMulligans(records.filter((record) => !doubleWrite(record)));
 	const ordered = [...resolved.shots].sort((a, b) => a.holeShot - b.holeShot);
 	const kept = [];
 	const penaltyAfter = /* @__PURE__ */ new Map();
@@ -716,8 +764,10 @@ const buildHole = (holeNumber, records, par, autoPutt) => {
 		if (previous) {
 			const chained = previous.end != null && record.start != null && horizontalMeters(previous.end, record.start) <= CHAIN_TOLERANCE_M;
 			const identical = samePoint(previous.start, record.start) && samePoint(previous.end, record.end);
-			const givenFinish = identical && record.isHoled && !previous.isHoled && lieFromSurface(record.startSurface) === "green";
+			const nextNumber = record.holeShot === previous.holeShot + 1 + (chargedCopies.get(previous) ?? 0);
+			const givenFinish = identical && record.isHoled && (previous.isHoled ? nextNumber && lieFromSurface(record.startSurface) === "green" : lieFromSurface(record.startSurface) === "green" || nextNumber);
 			if (givenFinish) givenFinishes.add(record);
+			const gimmeFinish = record.isGimme && record.isHoled && nextNumber && lieFromSurface(record.startSurface) === "green";
 			const copied = identical && !isAutoPuttRecord(record) && !givenFinish;
 			const charged = chargedCopies.get(previous) ?? 0;
 			if (copied && record.holeShot === previous.holeShot + 1 + charged && record.startSurface === previous.startSurface && record.endSurface === previous.endSurface && lieFromSurface(previous.startSurface) !== "green") {
@@ -737,7 +787,7 @@ const buildHole = (holeNumber, records, par, autoPutt) => {
 				kind: reHit ? "re-hit" : "drop",
 				next: record
 			});
-			else if (!chained && !givenFinish || copied) {
+			else if (!chained && !givenFinish && !gimmeFinish || copied) {
 				broken = true;
 				break;
 			}

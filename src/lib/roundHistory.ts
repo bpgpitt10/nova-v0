@@ -523,6 +523,27 @@ const buildHoleByDistance = (holeNumber: number, records: RoundShotRecord[], par
   return { holeNumber, par, complete, broken: false, mulligans: 0, pin: null, ...holeTotals(shots, complete, par, autoPutt, shots.length) }
 }
 
+/**
+ * GSPro ending a hole itself (a concede, or a hole skipped): it writes one last holed record that
+ * goes nowhere new, numbered with the score it gave. Either the last shot again, unchanged, two or
+ * more numbers on ("1 tee to fairway, 2 fairway to green, then that record again as 6, holed"), or,
+ * with no shot played, a single holed record that starts and ends on one spot. Found 15 Dec by
+ * the nightly score check: 150-odd holes in 30 days, every one thrown out as "a doubled shot",
+ * while GSPro's log (lib/concededHoles.ts) had caught concedes in 2 rounds of 380.
+ */
+const gsproEndedHole = (ordered: readonly RoundShotRecord[]): { score: number; played: RoundShotRecord[] } | null => {
+  const last = ordered[ordered.length - 1]
+  if (!last?.isHoled || last.isGimme) return null
+  const previous = ordered[ordered.length - 2]
+  if (!previous) {
+    // No shot played: nothing on the green holes out in one record numbered 2 or more.
+    return last.holeShot >= 2 && lieFromSurface(last.startSurface) !== 'green' ? { score: last.holeShot, played: [] } : null
+  }
+  const sameAgain = samePoint(previous.start, last.start) && samePoint(previous.end, last.end)
+  if (!sameAgain || last.holeShot < previous.holeShot + 2) return null
+  return { score: last.holeShot, played: ordered.slice(0, -1) }
+}
+
 const buildHole = (
   holeNumber: number,
   records: RoundShotRecord[],
@@ -532,7 +553,34 @@ const buildHole = (
   if (records.length > 0 && records.every((record) => record.sim === 'pureplay')) {
     return buildHoleByDistance(holeNumber, records, par, autoPutt)
   }
-  const resolved = resolveMulligans(records)
+  const ended = gsproEndedHole([...resolveMulligans(records).shots].sort((a, b) => a.holeShot - b.holeShot))
+  if (ended) {
+    // The shots played are kept for the map and the list; the score is GSPro's, and like any
+    // conceded hole it has no strokes gained, fairway or green in regulation.
+    const played = ended.played.length > 0 ? buildPlayedHole(holeNumber, ended.played, par, autoPutt) : null
+    return {
+      holeNumber, par, mulligans: played?.mulligans ?? 0, pin: null, putts: played?.putts ?? 0,
+      penaltyStrokes: 0, shots: played?.shots ?? [],
+      complete: true, broken: false, conceded: true, strokes: ended.score, gir: null, fir: null, sg: null,
+    }
+  }
+  return buildPlayedHole(holeNumber, records, par, autoPutt)
+}
+
+const buildPlayedHole = (
+  holeNumber: number,
+  records: RoundShotRecord[],
+  par: number | null,
+  autoPutt: boolean,
+): RoundHole => {
+  // A shot written twice where the second copy shares its number with the real next shot ("1, 1 again
+  // as 2, then the real 2") is a double write, not a stroke: GSPro's own count skips it.
+  const numbered = new Map<number, number>()
+  records.forEach((record) => numbered.set(record.holeShot, (numbered.get(record.holeShot) ?? 0) + 1))
+  const doubleWrite = (record: RoundShotRecord) => !record.isHoled && (numbered.get(record.holeShot) ?? 0) > 1
+    && records.some((other) => other.holeShot === record.holeShot - 1
+      && samePoint(other.start, record.start) && samePoint(other.end, record.end))
+  const resolved = resolveMulligans(records.filter((record) => !doubleWrite(record)))
   const ordered = [...resolved.shots].sort((a, b) => a.holeShot - b.holeShot)
   const kept: RoundShotRecord[] = []
   // Penalties (7 Dec). GSPro has no penalty flag, but a penalty stroke skips a shot number (shot 1,
@@ -563,8 +611,18 @@ const buildHole = (
       const identical = samePoint(previous.start, record.start) && samePoint(previous.end, record.end)
       // The other way GSPro gives a putt: after a stroked putt it writes the same record again,
       // marked holed (Neil's Pebble Beach, 3 Dec: a putt left 12 ft, then its copy "holed").
-      const givenFinish = identical && record.isHoled && !previous.isHoled && lieFromSurface(record.startSurface) === 'green'
+      // Off the green too: an approach left inside the gimme circle is written again, holed, as the
+      // next number ("5 fairway to green, then that record again as 6, holed"). One stroke, given.
+      const nextNumber = record.holeShot === previous.holeShot + 1 + (chargedCopies.get(previous) ?? 0)
+      // On the green the holing putt is sometimes written twice, both holed, the second as the
+      // given stroke ("3 holed with a gimme, then 3 again as 4"): GSPro's score is the second number.
+      const givenFinish = identical && record.isHoled
+        && (previous.isHoled ? nextNumber && lieFromSurface(record.startSurface) === 'green'
+          : lieFromSurface(record.startSurface) === 'green' || nextNumber)
       if (givenFinish) givenFinishes.add(record)
+      // A gimme GSPro wrote from somewhere other than where the last putt stopped: still the next
+      // stroke, and the ball is holed.
+      const gimmeFinish = record.isGimme && record.isHoled && nextNumber && lieFromSurface(record.startSurface) === 'green'
       const copied = identical && !isAutoPuttRecord(record) && !givenFinish
       // Numbers already used by charged copies of the shot before.
       const charged = chargedCopies.get(previous) ?? 0
@@ -589,7 +647,7 @@ const buildHole = (
         && horizontalMeters(record.start, cup) >= horizontalMeters(previous.end, cup) - DROP_NEARER_TOLERANCE_M
       if (skippedOne && !copied && (reHit || dropped || chained)) {
         penaltyAfter.set(previous, { kind: reHit ? 're-hit' : 'drop', next: record })
-      } else if ((!chained && !givenFinish) || copied) {
+      } else if ((!chained && !givenFinish && !gimmeFinish) || copied) {
         broken = true
         break
       }
