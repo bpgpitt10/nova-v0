@@ -357,5 +357,40 @@ jobs:
       - name: Pureplay rounds are saved like every other round, and never reach the bag
         run: node tools/test-pureplay-rounds.mjs
 
+      # 31 test scripts were written with their fixes but never added here (found 15 Dec).
+      - name: Tests that were never in CI
+        run: |
+          node tools/test-area-green-detail.mjs
+          node tools/test-arm-other-hole.mjs
+          node tools/test-auto-aim-saved.mjs
+          node tools/test-bag-order-check.mjs
+          node tools/test-bag-rescale.mjs
+          node tools/test-club-inference-bag-gaps.mjs
+          node tools/test-club-inference-lies.mjs
+          node tools/test-course-loads-notice.mjs
+          node tools/test-crosswalk-outline-link.mjs
+          node tools/test-farmlinks-hd.mjs
+          node tools/test-gspro-course-names.mjs
+          node tools/test-gspro-version.mjs
+          node tools/test-landing-pass-bag-order.mjs
+          node tools/test-lineage-armed-stock.mjs
+          node tools/test-lineage-one-round-per-start.mjs
+          node tools/test-lineage-round-scope.mjs
+          node tools/test-lineage-shown-stock.mjs
+          node tools/test-lineage-surface-codes.mjs
+          node tools/test-lineage-tee-pick.mjs
+          node tools/test-live-ball-for-snapshot.mjs
+          node tools/test-load-outcome.mjs
+          node tools/test-looper-native-aim-preview.mjs
+          node tools/test-pick-timing.mjs
+          node tools/test-player-change.mjs
+          node tools/test-putt-read.mjs
+          node tools/test-rerank-decision-value.mjs
+          node tools/test-rough-unmapped.mjs
+          node tools/test-shot-landing-and-card.mjs
+          node tools/test-surface-grid.mjs
+          node tools/test-wind-anchor.mjs
+          node tools/test-wind-wait.mjs
+
       - name: Build web app
         run: npm run build
