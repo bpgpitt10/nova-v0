@@ -129,6 +129,18 @@ try {
   assert.equal(armed?.club, '8i', 'the close-call club the card shows')
   assert.equal(armed?.intent?.source, 'live-caddie-recommendation')
 
+  // A voice arm ("Looper, arm it") has no click: it saves the club through the same code (15 Dec:
+  // voice arms filled the button and aimed GSPro, but the club was never saved).
+  const { armClubOnCard, clearArmedLiveClub } = await load('/src/lib/liveClubAttribution.ts')
+  clearArmedLiveClub()
+  card({ recommended: '7i', heroNodes: [text('7i')], blockClub: '7i', stock: 160, modeled: 158, safeChosen: false })
+  assert.equal(armClubOnCard(), true)
+  await settle()
+  armed = loadArmedLiveClub()
+  assert.equal(armed?.club, '7i', 'a voice arm saves the club on the card')
+  assert.equal(armed?.recommendedClub, '7i')
+  assert.equal(armed?.intent?.stockCarryYds, 160)
+
   // Plain arm of Looper's pick is unchanged.
   card({ recommended: '7i', heroNodes: [text('7i')], blockClub: '7i', stock: 155, modeled: 154.1, safeChosen: false })
   await pressArm()
