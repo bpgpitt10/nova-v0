@@ -167,6 +167,14 @@ assert.ok(history.tourExpectedStrokes('tee', 400) < history.tourExpectedStrokes(
   assert.ok(otherTab.flat().every((row) => attributionKeys.every((key) => !(key in row))), 'a tab without the arm cannot erase it')
   const backlog = archive.shotUploadBatches(round, 'user-1', true)
   assert.ok(backlog.flat().every((row) => attributionKeys.every((key) => !(key in row))), 'backlog sync never writes attribution')
+  // No club armed, Live Caddie on screen: the pick goes up, with no club columns (15 Dec).
+  const shownPick = { ...shot('c', false), recommendedClub: '7i', recommendedExpectedStrokes: 2.9, modelBasis: 'bag' }
+  const withShown = archive.shotUploadBatches({ ...round, shots: [shot('a', true), shownPick, shot('b', false)] }, 'user-1')
+  assert.equal(withShown.length, 3, 'armed, shown-only and plain rows go in separate requests')
+  const shownRow = withShown[1][0]
+  assert.deepEqual([shownRow.shot_id, shownRow.recommended_club, shownRow.recommended_expected_strokes], ['c', '7i', 2.9])
+  assert.ok(['actual_club', 'club_source', 'include_in_analysis', 'attributed_at'].every((key) => !(key in shownRow)), 'a shown pick never touches the club hit')
+  assert.ok(archive.shotUploadBatches({ ...round, shots: [shownPick] }, 'user-1', true).flat().every((row) => !('recommended_club' in row)), 'backlog sync writes no picks')
 }
 
 // --- GSPro course keys find the loaded Looper course for the real hole map ----
