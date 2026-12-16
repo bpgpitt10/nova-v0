@@ -102,11 +102,12 @@ const distance = (yards: number, lie: ShotLie | 'holed') =>
   lie === 'green' ? `${Math.round(yards * 3)} ft` : `${Math.round(yards)} yd`
 
 /** "same club" when the player took the pick; otherwise the engine's price of the change. */
-const paperCostText = (shot: { club: string | null; recommendedClub: string | null; paperCostStrokes: number | null; modelBasis: string | null }) => {
+const paperCostText = (shot: { club: string | null; clubSource?: string | null; recommendedClub: string | null; paperCostStrokes: number | null; modelBasis: string | null }) => {
   // A pick made on the Quick Bag prior is shown, but labelled: those numbers
   // were Looper's starting guess, not the player's measured game.
   const tag = shot.modelBasis === 'starting-bag' ? ' (starting bag)' : shot.modelBasis === 'learning' ? ' (still learning)' : ''
-  if (shot.club && shot.recommendedClub && shot.club === shot.recommendedClub) return `took the pick${tag}`
+  // Only an armed club is the club hit: a guessed one can't say the player took the pick.
+  if (shot.clubSource === 'armed' && shot.club && shot.recommendedClub && shot.club === shot.recommendedClub) return `took the pick${tag}`
   if (shot.paperCostStrokes == null) return null
   const cost = shot.paperCostStrokes
   if (Math.abs(cost) < 0.005) return `a wash on paper${tag}`
@@ -122,7 +123,12 @@ const caddieOutcome = (shot: RoundShot) =>
   shot.pickExpectedStrokes != null && shot.strokesAfter != null ? shot.pickExpectedStrokes - shot.strokesAfter : null
 /** A shot this many strokes ahead of the pick's expectation worked; this many behind didn't. */
 const CADDIE_WORKED = 0.25
-const changedClub = (shot: RoundShot) => Boolean(shot.club && shot.recommendedClub && shot.club !== shot.recommendedClub)
+const changedClub = (shot: RoundShot) => Boolean(shot.clubSource === 'armed' && shot.club && shot.recommendedClub && shot.club !== shot.recommendedClub)
+/**
+ * What the player hit next to Looper's pick. Without an armed club Looper only guesses the club, and a
+ * guess isn't the club hit (Brian, 14 Dec), so it says so instead (picks with no club armed, 15 Dec).
+ */
+const youHit = (shot: RoundShot) => (shot.clubSource === 'armed' ? `, you hit ${clubName(shot.club)}` : ' · no club armed')
 
 function CaddieResult({ shot }: { shot: RoundShot }) {
   const outcome = caddieOutcome(shot)
@@ -1151,7 +1157,7 @@ function RoundDetail({
                   <ul className="rounds-caddie-list">
                     {liveCaddieShots.filter((shot) => shot.holeNumber === hole.holeNumber).map((shot) => (
                       <li key={shot.number}>
-                        Shot {shot.number}: Looper said {clubName(shot.recommendedClub)}, you hit {clubName(shot.club)}
+                        Shot {shot.number}: Looper said {clubName(shot.recommendedClub)}{youHit(shot)}
                         {paperCostText(shot) ? <span className="rounds-muted"> · {paperCostText(shot)}</span> : null}
                         <CaddieResult shot={shot} />
                       </li>
@@ -1182,7 +1188,7 @@ function RoundDetail({
                       document.getElementById('rounds-hole-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
                     }}
                     type="button"
-                  >Hole {shot.holeNumber}, shot {shot.number}</button>: Looper said {clubName(shot.recommendedClub)}, you hit {clubName(shot.club)}
+                  >Hole {shot.holeNumber}, shot {shot.number}</button>: Looper said {clubName(shot.recommendedClub)}{youHit(shot)}
                   {paperCostText(shot) ? <span className="rounds-muted"> · {paperCostText(shot)}</span> : null}
                   <CaddieResult shot={shot} />
                 </li>
