@@ -87,6 +87,7 @@ const reason = (rows) => {
   return 'other'
 }
 const reasons = new Map()
+const samples = new Map()
 
 const totals = { players: 0, rounds: 0, holesGsproFinished: 0, same: 0, thrownOut: 0, differentScore: 0, conceded: 0 }
 const patterns = { thrownOut: new Map(), differentScore: new Map() }
@@ -110,7 +111,12 @@ for (const [userId, playerShots] of byPlayer) {
       totals.holesGsproFinished += 1
       const mine = score.holes.find((entry) => entry.hole === hole)
       if (mine?.conceded && mine.strokes === gsproStrokes) { totals.conceded += 1; continue }
-      if (!mine || !mine.finished) { totals.thrownOut += 1; bump(patterns.thrownOut, pattern(rows)); bump(reasons, reason(rows)); continue }
+      if (!mine || !mine.finished) { totals.thrownOut += 1; bump(patterns.thrownOut, pattern(rows)); bump(reasons, reason(rows))
+        const list = samples.get(reason(rows)) ?? []
+        if (list.length < 6) list.push(pattern(rows))
+        samples.set(reason(rows), list)
+        continue
+      }
       if (mine.strokes !== gsproStrokes) {
         totals.differentScore += 1
         bump(patterns.differentScore, `Looper ${mine.strokes} vs GSPro ${gsproStrokes}: ${pattern(rows)}`)
@@ -131,7 +137,10 @@ console.log(`  different score:   ${totals.differentScore} (${share(totals.diffe
 console.log('\nKey: number = GSPro shot number; lies T tee, F fairway, S semi-rough, R rough, D deep rough, B bunker, G green;')
 console.log('     h holed, g gimme; = the same shot again, ^ again from the same spot, ! does not follow on from the shot before.')
 console.log('\nThrown out, by likely reason')
-;[...reasons.entries()].sort((a, b) => b[1] - a[1]).forEach(([key, count]) => console.log(`  ${String(count).padStart(4)}  ${key}`))
+;[...reasons.entries()].sort((a, b) => b[1] - a[1]).forEach(([key, count]) => {
+  console.log(`  ${String(count).padStart(4)}  ${key}`)
+  ;(samples.get(key) ?? []).forEach((sample) => console.log(`          e.g. ${sample}`))
+})
 for (const [label, map] of [['Thrown out', patterns.thrownOut], ['Different score', patterns.differentScore]]) {
   console.log(`\n${label}: commonest patterns`)
   ;[...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).forEach(([key, count]) => console.log(`  ${String(count).padStart(4)}  ${key}`))
