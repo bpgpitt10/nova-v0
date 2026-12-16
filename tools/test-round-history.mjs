@@ -387,5 +387,45 @@ assert.ok(history.tourExpectedStrokes('tee', 400) < history.tourExpectedStrokes(
   assert.equal(charged.shots[1].penalty ?? null, hole.shots[1].penalty ?? null, 'the next shot is not charged a second time')
 }
 
+// --- Rounds GSPro sent with no round id (16 Dec) -------------------------------------
+{
+  const oldGameRecords = records.filter((record) => record.roundId === 268)
+  const loose = oldGameRecords.map((record) => ({ ...record, roundId: -1 }))
+  const firstAt = loose.map((record) => record.observedAt).sort()[0]
+  const sessionId = -Math.floor(Date.parse(firstAt) / 1000)
+  assert.ok(history.isSessionRoundId(sessionId))
+  assert.equal(history.isRangeRound(oldGame.courseKey, sessionId), false, 'a numbered sitting on a real course is a round')
+  assert.equal(history.isRangeRound(oldGame.courseKey, -1), true, 'GSPro\'s -1 itself is still the range')
+  const [rebuilt] = history.buildRounds(loose)
+  assert.equal(rebuilt.roundId, sessionId, 'numbered from its first shot')
+  assert.equal(rebuilt.status, 'full')
+  assert.equal(rebuilt.strokes, oldGame.strokes, 'scored exactly as when GSPro gave it a round id')
+  assert.deepEqual(rebuilt.holes.map((hole) => hole.strokes), oldGame.holes.map((hole) => hole.strokes))
+  assert.equal(rebuilt.sg.total, oldGame.sg.total)
+  assert.equal(rebuilt.counts, true)
+  // Numbering twice changes nothing.
+  const once = history.splitSessionsWithoutRoundId(loose)
+  assert.deepEqual(history.splitSessionsWithoutRoundId(once).map((record) => record.roundId), once.map((record) => record.roundId))
+  // Range swings with no round id stay range swings.
+  const range = loose.map((record) => ({ ...record, courseKey: 'multi_range_gsp' }))
+  assert.ok(history.splitSessionsWithoutRoundId(range).every((record) => record.roundId === -1))
+  assert.equal(history.buildRounds(range)[0].status, 'range')
+  // Fewer than 3 holes (a long-drive course, one-hole practice) stays as it was.
+  const twoHoles = loose.filter((record) => record.holeNumber <= 2)
+  assert.ok(history.splitSessionsWithoutRoundId(twoHoles).every((record) => record.roundId === -1))
+  // A gap over 2 hours, or another course, starts another round.
+  const shift = (record, hours) => ({ ...record, observedAt: new Date(Date.parse(record.observedAt) + hours * 3600000).toISOString() })
+  const front = loose.filter((record) => record.holeNumber <= 9)
+  const back = loose.filter((record) => record.holeNumber > 9).map((record) => shift(record, 5))
+  const gapIds = new Set(history.splitSessionsWithoutRoundId([...front, ...back]).map((record) => record.roundId))
+  assert.equal(gapIds.size, 2, '5 hours apart: two rounds')
+  const otherCourse = loose.filter((record) => record.holeNumber > 9).map((record) => ({ ...record, courseKey: 'Skyglass_GSP' }))
+  assert.equal(new Set(history.splitSessionsWithoutRoundId([...front, ...otherCourse]).map((record) => record.roundId)).size, 2, 'another course: another round')
+  // Rounds GSPro numbered are never touched.
+  assert.ok(history.splitSessionsWithoutRoundId(oldGameRecords).every((record) => record.roundId === 268))
+  // Muni and Pureplay never come as -1 rounds to number.
+  assert.ok(history.splitSessionsWithoutRoundId(loose.map((record) => ({ ...record, sim: 'muni' }))).every((record) => record.roundId === -1))
+}
+
 console.log(`round history ok: Old Game ${oldGame.strokes} (${oldGame.putts} putts, SG ${oldGame.sg.total.toFixed(2)}), FarmLinks test session scored as GSPro counted it`)
 await server?.close()

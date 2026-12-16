@@ -518,7 +518,56 @@ const samePoint = (a, b) => a != null && b != null && Math.abs(a.x - b.x) < .01 
 /** An auto putt: a record on the green whose start and end are the same point. */
 const isAutoPuttRecord = (record) => lieFromSurface(record.startSurface) === "green" && samePoint(record.start, record.end);
 const isJunkRecord = (record) => record.sim !== "pureplay" && (record.start == null || record.start.x === 0 && record.start.z === 0 || record.endSurface === 0 && record.carryYards === 0);
-const isRangeRound = (courseKey, roundId) => roundId < 0 || /range/i.test(courseKey ?? "");
+/**
+* A round Looper numbered itself from shots GSPro sent with no round id: minus the first shot's
+* time in seconds, so it is stable and never meets a GSPro round number.
+*/
+const isSessionRoundId = (roundId) => roundId <= -1e9;
+const SESSION_GAP_MS = 7200 * 1e3;
+const SESSION_MIN_HOLES = 3;
+/**
+* GSPro sometimes plays a whole round on a real course with no round id (-1), the id it gives its
+* practice range. 16 Dec 2026: 10 full 18-hole rounds on 3 players in 30 days were filed as range
+* swings, with no score and no swings in the bag. Shots with no round id on a course that isn't a
+* range become a round per sitting: one course, no gap over 2 hours. A sitting on fewer than 3
+* holes stays as it was (a long-drive or one-hole practice course: 106 shots on hole 1).
+* Records that already carry a round id are left alone, so this can run more than once.
+*/
+const splitSessionsWithoutRoundId = (records) => {
+	const timeOf = (record) => Date.parse(record.observedAt ?? "");
+	const loose = records.filter((record) => record.roundId === -1 && (record.sim ?? "gspro") === "gspro" && record.courseKey != null && !/range/i.test(record.courseKey) && Number.isFinite(timeOf(record)));
+	if (loose.length === 0) return [...records];
+	const ordered = [...loose].sort((a, b) => timeOf(a) - timeOf(b));
+	const sittings = [];
+	let current = [];
+	ordered.forEach((record) => {
+		const last = current[current.length - 1];
+		if (last && (last.courseKey !== record.courseKey || timeOf(record) - timeOf(last) > SESSION_GAP_MS)) {
+			sittings.push(current);
+			current = [];
+		}
+		current.push(record);
+	});
+	sittings.push(current);
+	const ids = /* @__PURE__ */ new Map();
+	const used = /* @__PURE__ */ new Set();
+	sittings.forEach((sitting) => {
+		if (new Set(sitting.map((record) => record.holeNumber)).size < SESSION_MIN_HOLES) return;
+		let id = -Math.floor(timeOf(sitting[0]) / 1e3);
+		while (used.has(id)) id -= 1;
+		used.add(id);
+		sitting.forEach((record) => ids.set(record, id));
+	});
+	if (ids.size === 0) return [...records];
+	return records.map((record) => {
+		const id = ids.get(record);
+		return id == null ? record : {
+			...record,
+			roundId: id
+		};
+	});
+};
+const isRangeRound = (courseKey, roundId) => roundId < 0 && !isSessionRoundId(roundId) || /range/i.test(courseKey ?? "");
 /** "GreyWolf_gsp" → "Grey Wolf"; used until the course file gives a real name. */
 const prettifyCourseKey = (courseKey) => {
 	if (!courseKey) return "Unknown course";
@@ -1089,7 +1138,7 @@ const buildRound = (roundId, records, course = {}, flags = {}, method = "gspro-c
 };
 const buildRounds = (records, courses = {}, flags = {}, method = "gspro-count") => {
 	const byRound = /* @__PURE__ */ new Map();
-	records.forEach((record) => {
+	splitSessionsWithoutRoundId(records).forEach((record) => {
 		if (record.holeShot === 0) return;
 		const list = byRound.get(record.roundId) ?? [];
 		list.push(record);
@@ -1248,5 +1297,10 @@ const scoreRoundsForApi = (shotRows, roundRows, method = "gspro-count") => {
 	});
 	return out;
 };
+/**
+* The round each shot row belongs to, with rounds GSPro sent with no round id numbered the way the
+* Rounds page numbers them (splitSessionsWithoutRoundId). One player's rows; same order.
+*/
+const roundIdsForShotRows = (shotRows) => splitSessionsWithoutRoundId(shotRows.map(recordFromCloudRow)).map((record) => record.roundId);
 //#endregion
-export { scoreRoundsForApi };
+export { roundIdsForShotRows, scoreRoundsForApi };

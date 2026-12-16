@@ -6,7 +6,7 @@
  *
  * Bundled for the API by tools/build-api-round-scores.mjs into api/_roundScores.js.
  */
-import { buildRounds, recordFromCloudRow, type CategoryTotals, type CourseInfo, type LiveCourseShotRow, type RoundFlags, type RoundHoleScores, type ScoringMethod } from './roundHistory'
+import { buildRounds, recordFromCloudRow, splitSessionsWithoutRoundId, type CategoryTotals, type CourseInfo, type LiveCourseShotRow, type RoundFlags, type RoundHoleScores, type ScoringMethod } from './roundHistory'
 
 type RoundRow = Readonly<{
   gspro_round_id: number
@@ -135,3 +135,10 @@ export const scoreRoundsForApi = (
   })
   return out
 }
+
+/**
+ * The round each shot row belongs to, with rounds GSPro sent with no round id numbered the way the
+ * Rounds page numbers them (splitSessionsWithoutRoundId). One player's rows; same order.
+ */
+export const roundIdsForShotRows = (shotRows: readonly LiveCourseShotRow[]): number[] =>
+  splitSessionsWithoutRoundId(shotRows.map(recordFromCloudRow)).map((record) => record.roundId)
