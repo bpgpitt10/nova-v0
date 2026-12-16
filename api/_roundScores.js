@@ -1262,7 +1262,7 @@ const scoreRoundsForApi = (shotRows, roundRows, method = "gspro-count") => {
 		const pars = parsFrom(row.course_pars);
 		if (row.course_key && pars) courses[row.course_key] = { pars };
 	});
-	const records = shotRows.filter((row) => wanted.has(Number(row.gspro_round_id))).map(recordFromCloudRow);
+	const records = splitSessionsWithoutRoundId(shotRows.map(recordFromCloudRow)).filter((record) => wanted.has(record.roundId));
 	const out = {};
 	buildRounds(records, courses, flags, method).forEach((round) => {
 		const holes = round.holes.map((hole) => ({

@@ -100,7 +100,9 @@ export const scoreRoundsForApi = (
     const pars = parsFrom(row.course_pars)
     if (row.course_key && pars) courses[row.course_key] = { pars }
   })
-  const records = shotRows.filter((row) => wanted.has(Number(row.gspro_round_id))).map(recordFromCloudRow)
+  // Shots GSPro sent with no round id belong to the round Looper numbered for their sitting (the data
+  // API lists those rounds too, numbered the same way: private.no_round_id_sittings).
+  const records = splitSessionsWithoutRoundId(shotRows.map(recordFromCloudRow)).filter((record) => wanted.has(record.roundId))
   const out: Record<string, ApiRoundScore> = {}
   buildRounds(records, courses, flags, method).forEach((round) => {
     const holes = round.holes.map((hole) => ({
