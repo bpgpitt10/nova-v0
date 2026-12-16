@@ -41,7 +41,9 @@ const load = globalThis.__looperTestLoad ?? (async (path) => {
 
 const ARCHIVE_KEY = 'looper-live-gspro-round-archive-v1'
 const settle = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms))
-const t = (m, s = 0) => new Date(Date.UTC(2026, 11, 5, 3, m, s)).toISOString()
+// Times sit around now, so the lock-in (stamped now) comes just before its tee shot at t(27, 12).
+const T0 = Date.now() - (27 * 60 + 12) * 1000 + 30000
+const t = (m, s = 0) => new Date(T0 + (m * 60 + s) * 1000).toISOString()
 const COURSE = 'Woodhaven_HD'
 
 const shot = (shotId, holeNumber, holeShot, observedAt, extra = {}) => ({

@@ -712,7 +712,7 @@ const handleArmedClubChanged = () => {
       shotSpecId: null,
       attemptId: null,
       outcomeId: null,
-      gsproRoundId: null,
+      gsproRoundId: stateGsproRoundId(currentState),
       gsproShotId: null,
       payload: {
         ...decisionPayload,
@@ -758,7 +758,7 @@ const handleArmedClubChanged = () => {
       shotSpecId: null,
       attemptId: null,
       outcomeId: null,
-      gsproRoundId: null,
+      gsproRoundId: stateGsproRoundId(currentState),
       gsproShotId: null,
       payload: {
         stateId: currentState.id,
@@ -845,6 +845,7 @@ const shownDecisionForState = (
     record.lineageRoundId === store.activeRoundId
     && record.recordType === 'decision'
     && record.stateId === preState.id
+    && madeForShot(record.createdAt, observedAt)
   ))
   if (existing) return existing
   // Only what was shown after the ball came to rest here, not the previous spot's pick.
@@ -881,21 +882,45 @@ const shownDecisionForState = (
     shotSpecId: null,
     attemptId: null,
     outcomeId: null,
-    gsproRoundId: null,
+    gsproRoundId: stateGsproRoundId(preState),
     gsproShotId: null,
     payload: { ...payload, fingerprint: decisionFingerprint(payload) },
   })
 }
 
+/**
+ * An arm or a pick belongs to a shot only when it was made shortly before it: the same 30 minutes an
+ * armed club lasts (liveGsproRoundArchive). A record round only ends at the next Start Round, and
+ * its opening state ("manual-start:1:1") has no GSPro round, so without this an arm made there was
+ * attached to every later first tee shot, range swings included (15 Dec: 37 shots in 8 days marked
+ * armed from an arm 34 hours old on average, 6.5 days at most).
+ */
+const DECISION_MAX_AGE_MS = 30 * 60 * 1000
+export const madeForShot = (createdAt: string, shotObservedAt: string) => {
+  const made = Date.parse(createdAt)
+  const hit = Date.parse(shotObservedAt)
+  if (!Number.isFinite(made) || !Number.isFinite(hit)) return false
+  return made <= hit + 1000 && hit - made <= DECISION_MAX_AGE_MS
+}
+
 const latestArmedSpecForState = (
   store: LiveCaddieLineageStore,
   stateId: string,
+  shotObservedAt: string,
 ) => newestRecord(store, (record) => (
   record.lineageRoundId === store.activeRoundId
   && record.recordType === 'shot_spec'
   && record.stateId === stateId
   && record.payload.status === 'armed'
+  && madeForShot(record.createdAt, shotObservedAt)
 ))
+
+/** The GSPro round a state belongs to, for the picks and arms made on it (null before GSPro says). */
+const stateGsproRoundId = (state: LiveCaddieLineageRecord | null): number | null => {
+  if (!state) return null
+  if (finite(state.gsproRoundId)) return state.gsproRoundId
+  return finite(state.payload.roundId) ? state.payload.roundId : null
+}
 
 const stateDistanceYds = (state: LiveCaddieLineageRecord | null) => {
   const value = state?.payload.distanceToPinYds
@@ -1097,7 +1122,7 @@ const processPhysicalShot = (store: LiveCaddieLineageStore, shot: ArchivedGsproC
     })
   }
 
-  const spec = isPutt ? null : latestArmedSpecForState(store, preState.id)
+  const spec = isPutt ? null : latestArmedSpecForState(store, preState.id, shot.observedAt)
   const decision = spec?.decisionId
     ? store.records.find((record) => record.id === spec.decisionId) ?? null
     : isPutt ? null : shownDecisionForState(store, preState, shot.observedAt)
