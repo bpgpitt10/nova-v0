@@ -747,7 +747,10 @@ const buildHole = (holeNumber, records, par, autoPutt) => {
 	return buildPlayedHole(holeNumber, records, par, autoPutt);
 };
 const buildPlayedHole = (holeNumber, records, par, autoPutt) => {
-	const resolved = resolveMulligans(records);
+	const numbered = /* @__PURE__ */ new Map();
+	records.forEach((record) => numbered.set(record.holeShot, (numbered.get(record.holeShot) ?? 0) + 1));
+	const doubleWrite = (record) => !record.isHoled && (numbered.get(record.holeShot) ?? 0) > 1 && records.some((other) => other.holeShot === record.holeShot - 1 && samePoint(other.start, record.start) && samePoint(other.end, record.end));
+	const resolved = resolveMulligans(records.filter((record) => !doubleWrite(record)));
 	const ordered = [...resolved.shots].sort((a, b) => a.holeShot - b.holeShot);
 	const kept = [];
 	const penaltyAfter = /* @__PURE__ */ new Map();
@@ -762,7 +765,7 @@ const buildPlayedHole = (holeNumber, records, par, autoPutt) => {
 			const chained = previous.end != null && record.start != null && horizontalMeters(previous.end, record.start) <= CHAIN_TOLERANCE_M;
 			const identical = samePoint(previous.start, record.start) && samePoint(previous.end, record.end);
 			const nextNumber = record.holeShot === previous.holeShot + 1 + (chargedCopies.get(previous) ?? 0);
-			const givenFinish = identical && record.isHoled && !previous.isHoled && (lieFromSurface(record.startSurface) === "green" || nextNumber);
+			const givenFinish = identical && record.isHoled && (previous.isHoled ? nextNumber && lieFromSurface(record.startSurface) === "green" : lieFromSurface(record.startSurface) === "green" || nextNumber);
 			if (givenFinish) givenFinishes.add(record);
 			const gimmeFinish = record.isGimme && record.isHoled && nextNumber && lieFromSurface(record.startSurface) === "green";
 			const copied = identical && !isAutoPuttRecord(record) && !givenFinish;

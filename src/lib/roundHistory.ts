@@ -573,7 +573,14 @@ const buildPlayedHole = (
   par: number | null,
   autoPutt: boolean,
 ): RoundHole => {
-  const resolved = resolveMulligans(records)
+  // A shot written twice where the second copy shares its number with the real next shot ("1, 1 again
+  // as 2, then the real 2") is a double write, not a stroke: GSPro's own count skips it.
+  const numbered = new Map<number, number>()
+  records.forEach((record) => numbered.set(record.holeShot, (numbered.get(record.holeShot) ?? 0) + 1))
+  const doubleWrite = (record: RoundShotRecord) => !record.isHoled && (numbered.get(record.holeShot) ?? 0) > 1
+    && records.some((other) => other.holeShot === record.holeShot - 1
+      && samePoint(other.start, record.start) && samePoint(other.end, record.end))
+  const resolved = resolveMulligans(records.filter((record) => !doubleWrite(record)))
   const ordered = [...resolved.shots].sort((a, b) => a.holeShot - b.holeShot)
   const kept: RoundShotRecord[] = []
   // Penalties (7 Dec). GSPro has no penalty flag, but a penalty stroke skips a shot number (shot 1,
@@ -607,8 +614,11 @@ const buildPlayedHole = (
       // Off the green too: an approach left inside the gimme circle is written again, holed, as the
       // next number ("5 fairway to green, then that record again as 6, holed"). One stroke, given.
       const nextNumber = record.holeShot === previous.holeShot + 1 + (chargedCopies.get(previous) ?? 0)
-      const givenFinish = identical && record.isHoled && !previous.isHoled
-        && (lieFromSurface(record.startSurface) === 'green' || nextNumber)
+      // On the green the holing putt is sometimes written twice, both holed, the second as the
+      // given stroke ("3 holed with a gimme, then 3 again as 4"): GSPro's score is the second number.
+      const givenFinish = identical && record.isHoled
+        && (previous.isHoled ? nextNumber && lieFromSurface(record.startSurface) === 'green'
+          : lieFromSurface(record.startSurface) === 'green' || nextNumber)
       if (givenFinish) givenFinishes.add(record)
       // A gimme GSPro wrote from somewhere other than where the last putt stopped: still the next
       // stroke, and the ball is holed.

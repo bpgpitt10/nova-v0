@@ -87,6 +87,14 @@ try {
     shot(1, 4, at(3, 398), GREEN, cup, GREEN, { isHoled: true }),
   ], pars)
   assert.equal(stray.holes[0].broken, true)
+  // The holing putt written twice, both holed, the second as the given stroke: GSPro's score is the second number.
+  const lastPutt = shot(1, 3, ball, GREEN, at(0, 399.6), GREEN, { isHoled: true, isGimme: true })
+  const twice = buildRound(901, [...toGreen(1), lastPutt, { ...lastPutt, holeShot: 4 }], pars)
+  assert.deepEqual([twice.holes[0].complete, twice.holes[0].strokes], [true, 4])
+  // A tee shot written again as 2 beside the real shot 2 is a double write: not a stroke.
+  const teeShot = shot(1, 1, at(0, 0), TEE, at(0, 250), FAIRWAY)
+  const doubleWrite = buildRound(901, [teeShot, { ...teeShot, holeShot: 2 }, shot(1, 2, at(0, 250), FAIRWAY, ball, GREEN), given(1, 3, true)], pars)
+  assert.deepEqual([doubleWrite.holes[0].complete, doubleWrite.holes[0].strokes, doubleWrite.holes[0].penaltyStrokes], [true, 3, 0])
   // One number on is not a concede: on the green it is a given putt (below), off it an extra stroke (above).
   const oneOn = buildRound(901, [shot(1, 1, at(0, 0), TEE, at(0, 250), FAIRWAY), approachOn, { ...approachOn, holeShot: 3, isHoled: true }], pars)
   assert.notEqual(oneOn.holes[0].conceded, true)
