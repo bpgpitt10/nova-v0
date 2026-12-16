@@ -523,6 +523,26 @@ const buildHoleByDistance = (holeNumber: number, records: RoundShotRecord[], par
   return { holeNumber, par, complete, broken: false, mulligans: 0, pin: null, ...holeTotals(shots, complete, par, autoPutt, shots.length) }
 }
 
+/**
+ * GSPro ending a hole itself (a concede, or a hole skipped): it writes one last holed record that
+ * goes nowhere new, numbered with the score it gave. Either the last shot again, unchanged, two or
+ * more numbers on ("1 tee to fairway, 2 fairway to green, then that record again as 6, holed"), or,
+ * with no shot played, a single holed record that starts and ends on one spot. Found 15 Dec by
+ * the nightly score check: 150-odd holes in 30 days, every one thrown out as "a doubled shot",
+ * while GSPro's log (lib/concededHoles.ts) had caught concedes in 2 rounds of 380.
+ */
+const gsproEndedHole = (ordered: readonly RoundShotRecord[]): { score: number; played: RoundShotRecord[] } | null => {
+  const last = ordered[ordered.length - 1]
+  if (!last?.isHoled || last.isGimme) return null
+  const previous = ordered[ordered.length - 2]
+  if (!previous) {
+    return samePoint(last.start, last.end) && last.holeShot >= 2 ? { score: last.holeShot, played: [] } : null
+  }
+  const sameAgain = samePoint(previous.start, last.start) && samePoint(previous.end, last.end)
+  if (!sameAgain || last.holeShot < previous.holeShot + 2) return null
+  return { score: last.holeShot, played: ordered.slice(0, -1) }
+}
+
 const buildHole = (
   holeNumber: number,
   records: RoundShotRecord[],
@@ -532,6 +552,26 @@ const buildHole = (
   if (records.length > 0 && records.every((record) => record.sim === 'pureplay')) {
     return buildHoleByDistance(holeNumber, records, par, autoPutt)
   }
+  const ended = gsproEndedHole([...resolveMulligans(records).shots].sort((a, b) => a.holeShot - b.holeShot))
+  if (ended) {
+    // The shots played are kept for the map and the list; the score is GSPro's, and like any
+    // conceded hole it has no strokes gained, fairway or green in regulation.
+    const played = ended.played.length > 0 ? buildPlayedHole(holeNumber, ended.played, par, autoPutt) : null
+    return {
+      holeNumber, par, mulligans: played?.mulligans ?? 0, pin: null, putts: played?.putts ?? 0,
+      penaltyStrokes: 0, shots: played?.shots ?? [],
+      complete: true, broken: false, conceded: true, strokes: ended.score, gir: null, fir: null, sg: null,
+    }
+  }
+  return buildPlayedHole(holeNumber, records, par, autoPutt)
+}
+
+const buildPlayedHole = (
+  holeNumber: number,
+  records: RoundShotRecord[],
+  par: number | null,
+  autoPutt: boolean,
+): RoundHole => {
   const resolved = resolveMulligans(records)
   const ordered = [...resolved.shots].sort((a, b) => a.holeShot - b.holeShot)
   const kept: RoundShotRecord[] = []

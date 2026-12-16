@@ -63,6 +63,19 @@ try {
     shot(1, 3, at(0, 250), FAIRWAY, ball, GREEN), given(1, 4, true),
   ], pars)
   assert.equal(resent.holes[0].broken, true)
+  // GSPro ends the hole itself (a concede): the last shot again, unchanged, numbered with the score
+  // it gave. The hole is finished with GSPro's score and has no strokes gained (15 Dec).
+  const approachOn = shot(1, 2, at(0, 250), FAIRWAY, ball, GREEN)
+  const ended = buildRound(901, [shot(1, 1, at(0, 0), TEE, at(0, 250), FAIRWAY), approachOn, { ...approachOn, holeShot: 6, isHoled: true }], pars)
+  assert.deepEqual([ended.holes[0].complete, ended.holes[0].broken, ended.holes[0].conceded, ended.holes[0].strokes, ended.holes[0].sg], [true, false, true, 6, null])
+  assert.equal(ended.holes[0].shots.length, 2, 'the two shots played are kept for the map')
+  // A hole skipped from the tee: one holed record that goes nowhere, numbered with the score.
+  const skipped = buildRound(901, [shot(1, 6, at(0, 0), TEE, at(0, 0), TEE, { isHoled: true })], pars)
+  assert.deepEqual([skipped.holes[0].complete, skipped.holes[0].conceded, skipped.holes[0].strokes], [true, true, 6])
+  // One number on is not a concede: on the green it is a given putt (below), off it an extra stroke (above).
+  const oneOn = buildRound(901, [shot(1, 1, at(0, 0), TEE, at(0, 250), FAIRWAY), approachOn, { ...approachOn, holeShot: 3, isHoled: true }], pars)
+  assert.notEqual(oneOn.holes[0].conceded, true)
+
   // The other way GSPro gives a putt: a stroked putt, then the same record again marked holed.
   const leave = at(0, 396.5)
   const firstPutt = shot(1, 3, ball, GREEN, leave, GREEN)

@@ -84,7 +84,7 @@ for (const [userId, playerShots] of byPlayer) {
       const gsproStrokes = Math.max(...holed.map((row) => row.hole_shot))
       totals.holesGsproFinished += 1
       const mine = score.holes.find((entry) => entry.hole === hole)
-      if (mine?.conceded) { totals.conceded += 1; continue }
+      if (mine?.conceded && mine.strokes === gsproStrokes) { totals.conceded += 1; continue }
       if (!mine || !mine.finished) { totals.thrownOut += 1; bump(patterns.thrownOut, pattern(rows)); continue }
       if (mine.strokes !== gsproStrokes) {
         totals.differentScore += 1
@@ -100,7 +100,7 @@ const share = (count) => totals.holesGsproFinished ? `${((count / totals.holesGs
 console.log(`Round score check, last ${DAYS} days (GSPro rounds)`)
 console.log(`  players ${totals.players}, rounds ${totals.rounds}, holes GSPro finished ${totals.holesGsproFinished}`)
 console.log(`  same score:        ${totals.same} (${share(totals.same)})`)
-console.log(`  conceded by GSPro: ${totals.conceded}`)
+console.log(`  ended by GSPro, its score kept: ${totals.conceded} (${share(totals.conceded)})`)
 console.log(`  thrown out:        ${totals.thrownOut} (${share(totals.thrownOut)})`)
 console.log(`  different score:   ${totals.differentScore} (${share(totals.differentScore)})`)
 console.log('\nKey: number = GSPro shot number; lies T tee, F fairway, S semi-rough, R rough, D deep rough, B bunker, G green;')
