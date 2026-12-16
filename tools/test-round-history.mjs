@@ -339,5 +339,44 @@ assert.ok(history.tourExpectedStrokes('tee', 400) < history.tourExpectedStrokes(
   assert.equal(history.shotLengthYds({ ...drive, penalty: 'drop' }), null)
 }
 
+// Range swings logged under a round as hole 1, shot 0 (Woodbridge, 15 Dec) are not strokes: the
+// hole still scores, and they aren't mulligans.
+{
+  const firstTee = records.find((r) => r.roundId === 268 && r.holeNumber === 1 && r.holeShot === 1)
+  const rangeSpot = { x: firstTee.start.x - 98, y: firstTee.start.y, z: firstTee.start.z - 88 }
+  const rangeSwings = Array.from({ length: 22 }, (_, i) => ({
+    ...firstTee, holeShot: 0, isHoled: false, isGimme: false,
+    observedAt: new Date(Date.parse(firstTee.observedAt) - (23 - i) * 20000).toISOString(),
+    start: rangeSpot, end: { x: rangeSpot.x + 60 + i * 3, y: rangeSpot.y, z: rangeSpot.z - 40 },
+  }))
+  const withRange = history.buildRounds([...rangeSwings, ...records], { Links_v1: { name: 'The Old Game' } })
+    .find((round) => round.roundId === 268)
+  assert.equal(withRange.strokes, 71, 'shot 0 range swings change nothing')
+  assert.equal(withRange.completeHoles, 18)
+  assert.equal(withRange.mulligans, oldGame.mulligans, 'shot 0 swings are not mulligans')
+}
+
+// GSPro writing a shot again, unchanged, under the next number is a stroke it charged where the ball
+// lay (Woodbridge, 15 Dec: par-3 tee shots written twice; the player's scorecard has both as bogeys).
+{
+  const hole = oldGame.holes.find((h) => h.complete && h.shots.length >= 3 && !h.shots[0].isPutt)
+  const original = records.filter((r) => r.roundId === 268 && r.holeNumber === hole.holeNumber)
+  const tee = original.find((r) => r.holeShot === 1)
+  const shifted = original.map((r) => (r.holeShot >= 2 ? { ...r, holeShot: r.holeShot + 1 } : r))
+  const copy = { ...tee, holeShot: 2, observedAt: new Date(Date.parse(tee.observedAt) + 12000).toISOString() }
+  const others = records.filter((r) => !(r.roundId === 268 && r.holeNumber === hole.holeNumber))
+  const rebuilt = history.buildRounds([...others, ...shifted, copy], { Links_v1: { name: 'The Old Game' } })
+    .find((round) => round.roundId === 268)
+  const charged = rebuilt.holes.find((h) => h.holeNumber === hole.holeNumber)
+  assert.ok(charged.complete && !charged.broken, 'a copied shot no longer throws the hole out')
+  assert.equal(charged.strokes, hole.strokes + 1, 'the copy is a stroke, as on GSPro\'s scorecard')
+  assert.equal(charged.penaltyStrokes, (hole.penaltyStrokes ?? 0) + 1)
+  assert.equal(charged.shots.length, hole.shots.length, 'not a shot of its own')
+  assert.equal(charged.shots[0].penalty, 'stroke')
+  assert.equal(rebuilt.strokes, 72)
+  assert.ok(Math.abs(charged.shots[0].sg - (hole.shots[0].sg - 1)) < 1e-9, 'its shot is charged the stroke in strokes gained')
+  assert.equal(charged.shots[1].penalty ?? null, hole.shots[1].penalty ?? null, 'the next shot is not charged a second time')
+}
+
 console.log(`round history ok: Old Game ${oldGame.strokes} (${oldGame.putts} putts, SG ${oldGame.sg.total.toFixed(2)}), FarmLinks test session excluded`)
 await server?.close()

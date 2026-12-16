@@ -48,13 +48,21 @@ try {
   assert.deepEqual(mixed.holes.map((h) => h.complete), [true, true, true])
   assert.deepEqual(mixed.holes[0].shots.filter((s) => s.isPutt).map((s) => s.conceded), [false, false])
 
-  // A real shot written twice is still a doubled shot: thrown out, as before.
+  // A real shot written twice, unchanged, under the next number is a stroke GSPro charged where the
+  // ball lay (Woodbridge, 15 Dec: the player's GSPro scorecard counts it). Kept, one stroke more.
   const doubled = buildRound(901, [
     shot(1, 1, at(0, 0), TEE, at(0, 250), FAIRWAY),
     shot(1, 2, at(0, 0), TEE, at(0, 250), FAIRWAY),
     shot(1, 3, at(0, 250), FAIRWAY, ball, GREEN), given(1, 4, true),
   ], pars)
-  assert.equal(doubled.holes[0].broken, true)
+  assert.deepEqual([doubled.holes[0].complete, doubled.holes[0].broken, doubled.holes[0].strokes, doubled.holes[0].penaltyStrokes], [true, false, 4, 1])
+  // Written again with its lie changed (a re-sent test record) is still thrown out.
+  const resent = buildRound(901, [
+    shot(1, 1, at(0, 0), TEE, at(0, 250), FAIRWAY),
+    shot(1, 2, at(0, 0), FAIRWAY, at(0, 250), GREEN),
+    shot(1, 3, at(0, 250), FAIRWAY, ball, GREEN), given(1, 4, true),
+  ], pars)
+  assert.equal(resent.holes[0].broken, true)
   // The other way GSPro gives a putt: a stroked putt, then the same record again marked holed.
   const leave = at(0, 396.5)
   const firstPutt = shot(1, 3, ball, GREEN, leave, GREEN)

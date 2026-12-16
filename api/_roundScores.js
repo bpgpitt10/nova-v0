@@ -707,6 +707,7 @@ const buildHole = (holeNumber, records, par, autoPutt) => {
 	const kept = [];
 	const penaltyAfter = /* @__PURE__ */ new Map();
 	const givenFinishes = /* @__PURE__ */ new Set();
+	const chargedCopies = /* @__PURE__ */ new Map();
 	const cup = ordered.find((record) => record.isHoled)?.end ?? null;
 	let broken = false;
 	for (const [index, record] of ordered.entries()) {
@@ -718,7 +719,12 @@ const buildHole = (holeNumber, records, par, autoPutt) => {
 			const givenFinish = identical && record.isHoled && !previous.isHoled && lieFromSurface(record.startSurface) === "green";
 			if (givenFinish) givenFinishes.add(record);
 			const copied = identical && !isAutoPuttRecord(record) && !givenFinish;
-			const skippedOne = record.holeShot === previous.holeShot + 2;
+			const charged = chargedCopies.get(previous) ?? 0;
+			if (copied && record.holeShot === previous.holeShot + 1 + charged && record.startSurface === previous.startSurface && record.endSurface === previous.endSurface && lieFromSurface(previous.startSurface) !== "green") {
+				chargedCopies.set(previous, charged + 1);
+				continue;
+			}
+			const skippedOne = record.holeShot === previous.holeShot + 2 + charged;
 			const finishedInPlay = [
 				"fairway",
 				"fringe",
@@ -753,6 +759,7 @@ const buildHole = (holeNumber, records, par, autoPutt) => {
 		if (index === 0) startYds = pin && record.start ? horizontalMeters(record.start, pin) * METERS_TO_YARDS : null;
 		else startYds = previousEnd;
 		const penalty = penaltyAfter.get(record) ?? null;
+		const copyStrokes = chargedCopies.get(record) ?? 0;
 		const playedFromYds = penalty && pin && penalty.next.start ? horizontalMeters(penalty.next.start, pin) * METERS_TO_YARDS : null;
 		const endLie = penalty ? lieFromSurface(penalty.next.startSurface) : landedLie;
 		const endYds = record.isHoled ? 0 : Math.max(0, playedFromYds ?? record.distanceToPinYds ?? 0);
@@ -760,7 +767,7 @@ const buildHole = (holeNumber, records, par, autoPutt) => {
 		const provisional = startLie === "unknown" || endLie === "unknown";
 		const startValue = startYds != null ? tourExpectedStrokes(startLie, startYds) : null;
 		const endValue = endLie === "holed" ? 0 : tourExpectedStrokes(endLie, endYds);
-		const sg = startValue != null && (!isPutt || !autoPutt) ? startValue - endValue - 1 - (penalty ? 1 : 0) : null;
+		const sg = startValue != null && (!isPutt || !autoPutt) ? startValue - endValue - 1 - (penalty ? 1 : 0) - copyStrokes : null;
 		const putterByIndex = record.gsproClubIndex === 26;
 		shots.push({
 			holeNumber,
@@ -785,8 +792,8 @@ const buildHole = (holeNumber, records, par, autoPutt) => {
 			spinAxisDegrees: record.spinAxisDegrees,
 			category: categoryFor(isPutt, startLie, startYds, par),
 			sg,
-			penaltyStrokes: penalty ? 1 : 0,
-			penalty: penalty?.kind ?? null,
+			penaltyStrokes: (penalty ? 1 : 0) + copyStrokes,
+			penalty: penalty?.kind ?? (copyStrokes > 0 ? "stroke" : null),
 			provisional,
 			start: record.start,
 			end: record.end,
@@ -921,6 +928,7 @@ const buildRound = (roundId, records, course = {}, flags = {}) => {
 const buildRounds = (records, courses = {}, flags = {}) => {
 	const byRound = /* @__PURE__ */ new Map();
 	records.forEach((record) => {
+		if (record.holeShot === 0) return;
 		const list = byRound.get(record.roundId) ?? [];
 		list.push(record);
 		byRound.set(record.roundId, list);
