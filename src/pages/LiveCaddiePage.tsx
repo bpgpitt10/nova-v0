@@ -4,7 +4,7 @@ import { noteLiveAutoAim, noteLivePickInputs, noteLivePickTiming, noteLivePuttRi
 import { nextWindMemory, type WindMemory } from '../liveCaddie/windAnchor'
 import { GIVE_UP_AFTER_MS, afterWindRead, directionOfFailedRead, roundWindMiddleMph, windReadFailed, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait, type WindDirectionRead } from '../liveCaddie/windWait'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { armClubOnCard, setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
+import { armClubOnCard, armPickedClub, dropArmedClub, setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
 import {
   connectBrowserGsproCourseStateFolder,
   connectToBrowserGsproCourseState,
@@ -543,6 +543,9 @@ export default function LiveCaddiePage() {
   const latestAimOffsetRef = useRef<number | null>(null)
   const armTimerRef = useRef<number | null>(null)
   const armRunRef = useRef(0)
+  // Live Caddie opens with nothing armed, so a club saved before a reload must not ride along
+  // unseen onto the next shot (one arm state, 15 Dec).
+  useEffect(() => { dropArmedClub() }, [])
   const resetArm = () => {
     if (armTimerRef.current != null) window.clearTimeout(armTimerRef.current)
     armTimerRef.current = null
@@ -2538,6 +2541,8 @@ export default function LiveCaddiePage() {
       const armedOffset = latestAimOffsetRef.current
       if (!snap.club) { setArmPhase('idle'); return }
       setArmedClub(snap.club)
+      // The button is full: this is the moment the club is armed, on screen and saved (a tap or voice).
+      armClubOnCard()
       setPreviewClub(snap.club)
       setArmPhase('aiming')
       const finish = (result: AimInGsproResult) => {
@@ -2655,9 +2660,10 @@ export default function LiveCaddiePage() {
   }
 
   const pickClub = (club: string) => {
-    if (isShotStrategy) { setArmedClub(club); return }
+    if (isShotStrategy) { setArmedClub(club); armPickedClub(club); return }
     setPreviewClub(club)
     if (eligibleArmedClub && eligibleArmedClub !== club) {
+      dropArmedClub()
       if (armTimerRef.current != null) window.clearTimeout(armTimerRef.current)
       armTimerRef.current = null
       armRunRef.current += 1
@@ -2761,6 +2767,7 @@ export default function LiveCaddiePage() {
     if (command.action === 'clear') {
       setArmedClub(null)
       resetArm()
+      dropArmedClub()
       setVoiceArmRequest(null)
       voiceDid('Cleared')
       return
@@ -2886,8 +2893,6 @@ export default function LiveCaddiePage() {
     if (armPhase === 'filling' || armPhase === 'aiming') return
     setVoiceArmRequest(null)
     if (!displayedClub) { setVoiceMiss(true); setVoiceNote('Nothing to arm yet.'); return }
-    // A tap saves the armed club through the click bridge; a voice arm has no click, so save it here.
-    if (!isShotStrategy) armClubOnCard()
     pressArmRef.current()
   }, [voiceArmRequest, displayedClub, voiceShownAimOffset, armPhase])
   const voiceBagRef = useRef<string[]>([])
@@ -4131,7 +4136,7 @@ export default function LiveCaddiePage() {
                   <span className="live-kicker">ACTUAL CLUB</span>
                   <strong>{eligibleArmedClub ? `${eligibleArmedClub} armed for the next physical shot` : 'Tap the club you are actually hitting'}</strong>
                 </div>
-                {eligibleArmedClub ? <button type="button" onClick={() => { setArmedClub(null); resetArm() }}>Clear</button> : null}
+                {eligibleArmedClub ? <button type="button" onClick={() => { setArmedClub(null); resetArm(); dropArmedClub() }}>Clear</button> : null}
               </div>
               <div className="live-club-strip">
                 {bagClubs.map((club) => {
