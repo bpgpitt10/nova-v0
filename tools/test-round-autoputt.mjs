@@ -56,13 +56,18 @@ try {
     shot(1, 3, at(0, 250), FAIRWAY, ball, GREEN), given(1, 4, true),
   ], pars)
   assert.deepEqual([doubled.holes[0].complete, doubled.holes[0].broken, doubled.holes[0].strokes, doubled.holes[0].penaltyStrokes], [true, false, 4, 1])
-  // Written again with its lie changed (a re-sent test record) is still thrown out.
-  const resent = buildRound(901, [
+  // Written again with its lie changed (a re-sent test record): the old rules threw the hole out. GSPro
+  // counted 4; following the ball (tee, then the shot from where it stopped, then the putt) gives 4 too,
+  // with GSPro's skipped number charged to the tee shot (15 Dec).
+  const resentShots = [
     shot(1, 1, at(0, 0), TEE, at(0, 250), FAIRWAY),
     shot(1, 2, at(0, 0), FAIRWAY, at(0, 250), GREEN),
     shot(1, 3, at(0, 250), FAIRWAY, ball, GREEN), given(1, 4, true),
-  ], pars)
-  assert.equal(resent.holes[0].broken, true)
+  ]
+  assert.equal(buildRound(901, resentShots, pars, {}, 'current').holes[0].broken, true)
+  const resent = buildRound(901, resentShots, pars)
+  assert.deepEqual([resent.holes[0].complete, resent.holes[0].strokes, resent.holes[0].shots.length], [true, 4, 3])
+  assert.ok(resent.holes[0].sg != null, 'followed tee to cup: strokes gained kept')
   // GSPro ends the hole itself (a concede): the last shot again, unchanged, numbered with the score
   // it gave. The hole is finished with GSPro's score and has no strokes gained (15 Dec).
   const approachOn = shot(1, 2, at(0, 250), FAIRWAY, ball, GREEN)
@@ -81,12 +86,12 @@ try {
     shot(1, 4, at(3, 398), GREEN, cup, GREEN, { isHoled: true, isGimme: true }),
   ], pars)
   assert.deepEqual([strayGimme.holes[0].complete, strayGimme.holes[0].strokes], [true, 4])
-  // The same stray record that is not a gimme is still a shot that doesn't follow on.
+  // The same stray record that is not a gimme doesn't follow on: GSPro's count (4) without strokes gained.
   const stray = buildRound(901, [
     ...toGreen(1), shot(1, 3, ball, GREEN, at(0, 399), GREEN),
     shot(1, 4, at(3, 398), GREEN, cup, GREEN, { isHoled: true }),
   ], pars)
-  assert.equal(stray.holes[0].broken, true)
+  assert.deepEqual([stray.holes[0].complete, stray.holes[0].scoredByGspro, stray.holes[0].strokes], [true, true, 4])
   // The holing putt written twice, both holed, the second as the given stroke: GSPro's score is the second number.
   const lastPutt = shot(1, 3, ball, GREEN, at(0, 399.6), GREEN, { isHoled: true, isGimme: true })
   const twice = buildRound(901, [...toGreen(1), lastPutt, { ...lastPutt, holeShot: 4 }], pars)

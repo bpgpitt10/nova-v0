@@ -6,7 +6,7 @@
  *
  * Bundled for the API by tools/build-api-round-scores.mjs into api/_roundScores.js.
  */
-import { buildRounds, recordFromCloudRow, type CategoryTotals, type CourseInfo, type LiveCourseShotRow, type RoundFlags, type RoundHoleScores } from './roundHistory'
+import { buildRounds, recordFromCloudRow, type CategoryTotals, type CourseInfo, type LiveCourseShotRow, type RoundFlags, type RoundHoleScores, type ScoringMethod } from './roundHistory'
 
 type RoundRow = Readonly<{
   gspro_round_id: number
@@ -35,6 +35,8 @@ export type ApiHoleScore = Readonly<{
   /** Finished, every shot chained, or conceded. Only finished holes go into `score`. */
   finished: boolean
   conceded: boolean
+  /** GSPro's own score; the shots couldn't be followed tee to cup, so no strokes gained. */
+  scored_by_gspro: boolean
   putts: number
   penalty_strokes: number
   mulligans: number
@@ -87,6 +89,8 @@ const conceded = (row: RoundRow): RoundHoleScores | undefined => {
 export const scoreRoundsForApi = (
   shotRows: readonly LiveCourseShotRow[],
   roundRows: readonly RoundRow[],
+  /** 'current': the rules before GSPro's count was used, for the nightly side-by-side check. */
+  method: ScoringMethod = 'gspro-count',
 ): Record<string, ApiRoundScore> => {
   const wanted = new Set(roundRows.map((row) => Number(row.gspro_round_id)))
   const flags: Record<number, RoundFlags> = {}
@@ -98,13 +102,14 @@ export const scoreRoundsForApi = (
   })
   const records = shotRows.filter((row) => wanted.has(Number(row.gspro_round_id))).map(recordFromCloudRow)
   const out: Record<string, ApiRoundScore> = {}
-  buildRounds(records, courses, flags).forEach((round) => {
+  buildRounds(records, courses, flags, method).forEach((round) => {
     const holes = round.holes.map((hole) => ({
       hole: hole.holeNumber,
       par: hole.par,
       strokes: hole.strokes,
       finished: hole.complete,
       conceded: hole.conceded === true,
+      scored_by_gspro: hole.scoredByGspro === true,
       putts: hole.putts,
       penalty_strokes: hole.penaltyStrokes ?? 0,
       mulligans: hole.mulligans,

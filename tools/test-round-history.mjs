@@ -112,12 +112,23 @@ assert.ok(Math.abs(map.tee.right) < 1e-9 && Math.abs(map.tee.forward) < 1e-9)
 assert.ok(Math.abs(map.pin.right) < 1e-6)
 assert.ok(Math.abs(map.pin.forward - 337) < 2)
 
-// --- FarmLinks Live Caddie test session is never scored ----------------------
-assert.equal(farmlinksTest.status, 'test')
-assert.ok(farmlinksTest.brokenHoles >= 3, `broken holes ${farmlinksTest.brokenHoles}`)
-assert.equal(farmlinksTest.completeHoles, 0)
-assert.equal(farmlinksTest.strokes, 0)
-assert.equal(farmlinksTest.sg.total, null)
+// --- FarmLinks Live Caddie test session: scored as GSPro counted it (15 Dec) -----
+// Its re-hits and re-sent records used to throw every hole out. GSPro finished three of its four
+// holes; their scores are GSPro's own count. A test session is marked "doesn't count" by hand now.
+assert.equal(farmlinksTest.completeHoles, 3)
+assert.equal(farmlinksTest.brokenHoles, 0)
+assert.equal(farmlinksTest.status, 'partial')
+assert.equal(farmlinksTest.counts, true, 'every round counts until marked')
+// The rules before GSPro's count are kept, to compare: there it scored nothing.
+const farmlinksBefore = history.buildRounds(records, {}, {}, 'current').find((round) => round.roundId === 269)
+assert.equal(farmlinksBefore.completeHoles, 0)
+// Every finished hole of both rounds is GSPro's number: the holed shot's own number.
+for (const round of [oldGame, farmlinksTest]) {
+  for (const hole of round.holes.filter((entry) => entry.complete)) {
+    const holed = records.filter((r) => r.roundId === round.roundId && r.holeNumber === hole.holeNumber && r.isHoled && r.holeShot > 0)
+    assert.equal(hole.strokes, Math.max(...holed.map((r) => r.holeShot)), `round ${round.roundId} hole ${hole.holeNumber} is GSPro's count`)
+  }
+}
 
 // --- Small rules --------------------------------------------------------------
 assert.equal(history.lieFromSurface(12), 'fringe', "GSPro's semi-rough (code 12), kept under its first name here")
@@ -212,34 +223,27 @@ assert.ok(history.tourExpectedStrokes('tee', 400) < history.tourExpectedStrokes(
   assert.equal(scored.strokes - scored.par, -2, 'The Old Game: 71 on a par 73')
 }
 
-// Whether a round counts: the player's choice, else not when it looks like a test.
+// Whether a round counts: yes unless marked as not counting (Brian, 15 Dec: no guessing at tests).
 {
   const oldGame = records.filter((r) => r.roundId === 268)
   const auto = history.buildRound(268, oldGame)
   assert.equal(auto.countState, null)
-  assert.equal(auto.looksLikeTest, false)
   assert.equal(auto.counts, true, 'a full round counts by default')
   const excluded = history.buildRound(268, oldGame, {}, { countState: 'excluded' })
   assert.equal(excluded.status, 'full', 'not counting does not change what the round is')
   assert.equal(excluded.counts, false)
   assert.equal(excluded.strokes, auto.strokes, 'still scored shot by shot')
 
-  // Conceded holes: most holes unfinished looks like a test and doesn't count until counted.
-  // Holes 1-4 played, 2-4 conceded (their holing strokes gone).
+  // Most holes unfinished still counts until marked. Holes 1-4 played, 2-4 without their holing strokes.
   const conceded = oldGame.filter((r) => r.holeNumber <= 4 && (r.holeNumber === 1 || (!r.isHoled && !r.isGimme)))
   const quit = history.buildRound(268, conceded)
   assert.equal(quit.holesPlayed, 4)
   assert.equal(quit.completeHoles, 1, `one finished hole (${quit.completeHoles})`)
-  assert.equal(quit.looksLikeTest, true)
-  assert.equal(quit.counts, false)
-  assert.equal(history.buildRound(268, conceded, {}, { countState: 'counts' }).counts, true, 'the player can count it')
-  assert.equal(history.roundLooksLikeTest({ status: 'partial', holesPlayed: 6, completeHoles: 2 }), true)
-  assert.equal(history.roundLooksLikeTest({ status: 'partial', holesPlayed: 9, completeHoles: 9 }), false)
-  assert.equal(history.roundLooksLikeTest({ status: 'fragment', holesPlayed: 1, completeHoles: 1 }), true)
-  assert.equal(history.roundCounts({ status: 'test', holesPlayed: 4, completeHoles: 1 }, null), false)
-  assert.equal(history.roundCounts({ status: 'test', holesPlayed: 4, completeHoles: 1 }, 'counts'), true)
-  assert.equal(history.roundCounts({ status: 'range', holesPlayed: 0, completeHoles: 0 }, 'counts'), false, 'range is never a round')
-  assert.equal(history.roundCounts({ status: 'full', holesPlayed: 18, completeHoles: 18 }, 'excluded'), false)
+  assert.equal(quit.counts, true)
+  assert.equal(history.buildRound(268, conceded, {}, { countState: 'excluded' }).counts, false, 'marked: out')
+  assert.equal(history.roundCounts({ status: 'fragment' }, null), true)
+  assert.equal(history.roundCounts({ status: 'range' }, 'counts'), false, 'range is never a round')
+  assert.equal(history.roundCounts({ status: 'full' }, 'excluded'), false)
 }
 
 // --- Mulligans: re-hits from the same spot don't break the hole ---------------
@@ -301,12 +305,17 @@ assert.ok(history.tourExpectedStrokes('tee', 400) < history.tourExpectedStrokes(
   assert.equal(dropped.penaltyStrokes, 1)
   assert.equal(dropped.shots[0].penalty, 'drop')
   assert.equal(dropped.shots.length, 4, "GSPro's drop record isn't a shot")
-  // A real second swing from the same spot carries a different distance: still a broken hole, as before.
-  const reSwing = history.buildRound(901, [hole[0], { ...hole[1], carryYards: 210 }, ...hole.slice(2)], {}, {})
-  assert.equal(reSwing.holes[0].complete, false)
-  // A "drop" nearer the hole is not a drop.
-  const nearer = history.buildRound(901, [hole[0], { ...hole[1], end: P(14, 260) }, { ...hole[2], start: P(14, 260) }, ...hole.slice(3)], {}, {})
-  assert.equal(nearer.holes[0].complete, false)
+  // A real second swing from the same spot carries a different distance, and a "drop" nearer the hole
+  // is not a drop: the shots can't be followed to the cup. GSPro finished the hole, so its count is the
+  // score (5), shown without strokes gained (15 Dec); the rules before kept it unfinished.
+  const reSwingHole = [hole[0], { ...hole[1], carryYards: 210 }, ...hole.slice(2)]
+  const nearerHole = [hole[0], { ...hole[1], end: P(14, 260) }, { ...hole[2], start: P(14, 260) }, ...hole.slice(3)]
+  for (const shots of [reSwingHole, nearerHole]) {
+    const scored = history.buildRound(901, shots, {}, {}).holes[0]
+    assert.deepEqual([scored.complete, scored.scoredByGspro, scored.strokes, scored.sg], [true, true, 5, null])
+    assert.ok(scored.shots.every((shot) => shot.sg == null), 'no strokes gained on a hole that can\'t be followed')
+    assert.equal(history.buildRound(901, shots, {}, {}, 'current').holes[0].complete, false, 'the rules before')
+  }
 }
 
 // SG per 18 holes: every finished hole in rounds that count, partial rounds too (Brian, 8 Dec).
@@ -370,5 +379,5 @@ assert.ok(history.tourExpectedStrokes('tee', 400) < history.tourExpectedStrokes(
   assert.equal(charged.shots[1].penalty ?? null, hole.shots[1].penalty ?? null, 'the next shot is not charged a second time')
 }
 
-console.log(`round history ok: Old Game ${oldGame.strokes} (${oldGame.putts} putts, SG ${oldGame.sg.total.toFixed(2)}), FarmLinks test session excluded`)
+console.log(`round history ok: Old Game ${oldGame.strokes} (${oldGame.putts} putts, SG ${oldGame.sg.total.toFixed(2)}), FarmLinks test session scored as GSPro counted it`)
 await server?.close()

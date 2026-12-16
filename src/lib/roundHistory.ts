@@ -141,6 +141,12 @@ export type RoundHole = {
    * toward the round's score; only the shots really played carry strokes gained.
    */
   conceded?: boolean
+  /**
+   * GSPro finished the hole, but its shots couldn't be followed from the tee to the cup (a shot the
+   * companion missed, a drop, another player's ball on a shared sim). The score is GSPro's own count;
+   * the shots are shown, without strokes gained.
+   */
+  scoredByGspro?: boolean
   /** Re-hits from the same spot (GSPro mulligans): kept out of the score, as GSPro does. */
   mulligans: number
   strokes: number
@@ -154,7 +160,7 @@ export type RoundHole = {
   shots: RoundShot[]
 }
 
-export type RoundStatus = 'full' | 'partial' | 'test' | 'fragment' | 'range'
+export type RoundStatus = 'full' | 'partial' | 'fragment' | 'range'
 
 export type CategoryTotals = Record<ShotCategory, { sg: number; shots: number }>
 
@@ -178,9 +184,7 @@ export type RoundSummary = {
   autoPutt: boolean
   /** The player's choice on the Rounds page; null when Looper decides. */
   countState: RoundCountChoice | null
-  /** Conceded or re-hit holes, shots that don't follow on, or a hole or two then quit. */
-  looksLikeTest: boolean
-  /** Whether the round goes into stats: the player's choice, else not when it looks like a test. */
+  /** Whether the round goes into stats: yes unless marked as not counting (roundCounts). */
   counts: boolean
   unknownLieShots: number
   brokenHoles: number
@@ -203,18 +207,14 @@ export type RoundHoleScores = Readonly<Record<number, Readonly<{ score: number; 
 export type RoundFlags = Readonly<{ autoPutt?: boolean; countState?: RoundCountChoice | null; holeScores?: RoundHoleScores }>
 
 /**
- * A round that looks like testing rather than golf: shots that don't follow on
- * (status 'test'), a hole or two then quit ('fragment'), or most holes left
- * unfinished (conceded). These don't count until the player says they do.
+ * Whether a round goes into stats. Every round does unless the player (or Brian) marks it as not
+ * counting; the practice range never does. Looper no longer guesses which rounds are tests (Brian,
+ * 15 Dec: "You don't need any signals for testing... I'll just go in with count / doesn't count").
  */
-export const roundLooksLikeTest = (round: Pick<RoundSummary, 'status' | 'holesPlayed' | 'completeHoles'>) =>
-  round.status === 'test' || round.status === 'fragment'
-  || (round.holesPlayed >= 2 && round.completeHoles / round.holesPlayed < 0.5)
-
 export const roundCounts = (
-  round: Pick<RoundSummary, 'status' | 'holesPlayed' | 'completeHoles'>,
+  round: Pick<RoundSummary, 'status'>,
   choice: RoundCountChoice | null | undefined,
-) => round.status !== 'range' && (choice === 'counts' || (choice == null && !roundLooksLikeTest(round)))
+) => round.status !== 'range' && choice !== 'excluded'
 
 export const GSPRO_PUTTER_CLUB_INDEX = 26
 const METERS_TO_YARDS = 1.0936132983377078
@@ -544,7 +544,123 @@ const gsproEndedHole = (ordered: readonly RoundShotRecord[]): { score: number; p
   return { score: last.holeShot, played: ordered.slice(0, -1) }
 }
 
+/**
+ * GSPro's own score for a hole: the number of its holed shot (GSPro counts every stroke itself,
+ * penalties included). Null when GSPro didn't finish the hole, or the hole isn't GSPro's.
+ */
+export const gsproHoleScore = (records: readonly RoundShotRecord[]): number | null => {
+  if (records.some((record) => record.sim === 'muni' || record.sim === 'pureplay')) return null
+  const holed = records.filter((record) => record.isHoled && record.holeShot > 0).map((record) => record.holeShot)
+  return holed.length > 0 ? Math.max(...holed) : null
+}
+
+/**
+ * Follow the ball from the tee to the cup: each next shot starts where the last one stopped. Shots
+ * off that path (mulligans, copies, a hole played twice) are left out; a gap in GSPro's numbering
+ * along the path is a stroke GSPro charged there. Null when no path reaches the cup.
+ */
+const followBall = (records: readonly RoundShotRecord[]): RoundShotRecord[] | null => {
+  const shots = records.filter((record) => record.holeShot > 0)
+    .sort((a, b) => a.holeShot - b.holeShot || (a.observedAt ?? '').localeCompare(b.observedAt ?? ''))
+  const leadsOn = (from: RoundShotRecord) => (candidate: RoundShotRecord) => candidate.holeShot > from.holeShot
+    && from.end != null && candidate.start != null && horizontalMeters(from.end, candidate.start) <= CHAIN_TOLERANCE_M
+  const walk = (path: RoundShotRecord[], depth: number): RoundShotRecord[] | null => {
+    const current = path[path.length - 1]
+    if (current.isHoled) return path
+    if (depth > 40) return null
+    const next = shots.filter(leadsOn(current))
+    if (next.length === 0) return null
+    // Lowest number first; at one number, the latest write (GSPro's last word on that stroke).
+    const lowest = Math.min(...next.map((candidate) => candidate.holeShot))
+    const atLowest = next.filter((candidate) => candidate.holeShot === lowest).reverse()
+    for (const candidate of [...atLowest, ...next.filter((c) => c.holeShot !== lowest)]) {
+      const found = walk([...path, candidate], depth + 1)
+      if (found) return found
+    }
+    return null
+  }
+  // From the last tee shot that leads anywhere (an earlier one is a mulligan).
+  const tees = shots.filter((record) => record.holeShot === 1 && lieFromSurface(record.startSurface) !== 'green').reverse()
+  for (const tee of tees) {
+    const found = walk([tee], 0)
+    if (found) return found
+  }
+  return null
+}
+
+/**
+ * When the current rules don't score a hole the way GSPro counted it: follow the ball, and if the path
+ * adds up to GSPro's number, use it with strokes gained; otherwise GSPro's score, shots shown without
+ * strokes gained (scoredByGspro). Holes the current rules already score as GSPro did never get here.
+ */
+const holeByGsproCount = (
+  holeNumber: number,
+  records: RoundShotRecord[],
+  current: RoundHole,
+  score: number,
+  par: number | null,
+  autoPutt: boolean,
+): RoundHole => {
+  const path = followBall(records)
+  if (path && path[path.length - 1].holeShot === score) {
+    const chargedCopies = new Map<RoundShotRecord, number>()
+    const givenFinishes = new Set<RoundShotRecord>()
+    const onPathSet = new Set(path)
+    path.forEach((record, index) => {
+      const next = path[index + 1]
+      if (next && next.holeShot > record.holeShot + 1) {
+        const gap = next.holeShot - record.holeShot - 1
+        // Strokes skipped along the path. When the skipped swings were from the spot the next shot was
+        // played from (hitting again), they belong to that shot; otherwise (a penalty, a copy) to the
+        // shot before, as GSPro's other extra strokes are.
+        const hitAgain = records.some((other) => !onPathSet.has(other) && other.holeShot > record.holeShot
+          && other.holeShot < next.holeShot && other.start != null && next.start != null
+          && horizontalMeters(other.start, next.start) <= REHIT_TOLERANCE_M)
+        const charged = hitAgain ? next : record
+        chargedCopies.set(charged, (chargedCopies.get(charged) ?? 0) + gap)
+      }
+      const before = path[index - 1]
+      if (before && record.isHoled && samePoint(before.start, record.start) && samePoint(before.end, record.end)) givenFinishes.add(record)
+    })
+    const pin = path[path.length - 1].end
+    const shots = shotsAlongHole(holeNumber, path, { penaltyAfter: new Map(), chargedCopies, givenFinishes }, pin, true, par, autoPutt)
+    const onPath = new Set(path)
+    const mulligans = records.filter((record) => record.holeShot > 0 && !onPath.has(record)
+      && path.some((kept) => kept.holeShot === record.holeShot && kept.start != null && record.start != null
+        && horizontalMeters(kept.start, record.start) <= REHIT_TOLERANCE_M)).length
+    return {
+      holeNumber, par, complete: true, broken: false, mulligans, pin,
+      ...holeTotals(shots, true, par, autoPutt, path.length),
+    }
+  }
+  const shots = current.shots.map((shot) => ({ ...shot, sg: null }))
+  return {
+    ...current, complete: true, broken: false, scoredByGspro: true, strokes: score,
+    shots, sg: null, gir: null, fir: null, penaltyStrokes: 0,
+  }
+}
+
+export type ScoringMethod = 'gspro-count' | 'current'
+
 const buildHole = (
+  holeNumber: number,
+  records: RoundShotRecord[],
+  par: number | null,
+  autoPutt: boolean,
+  method: ScoringMethod = 'gspro-count',
+): RoundHole => {
+  const hole = buildHoleCurrent(holeNumber, records, par, autoPutt)
+  if (method === 'current' || hole.conceded) return hole
+  // The current rules first; only a hole they don't score the way GSPro counted it is redone.
+  const score = gsproHoleScore(records)
+  if (score == null || (hole.complete && hole.strokes === score)) return hole
+  // A hole that starts on the green is putting practice, as before.
+  const first = records.filter((record) => record.holeShot === 1)
+  if (first.length > 0 && first.every((record) => lieFromSurface(record.startSurface) === 'green')) return hole
+  return holeByGsproCount(holeNumber, records, hole, score, par, autoPutt)
+}
+
+const buildHoleCurrent = (
   holeNumber: number,
   records: RoundShotRecord[],
   par: number | null,
@@ -565,6 +681,94 @@ const buildHole = (
     }
   }
   return buildPlayedHole(holeNumber, records, par, autoPutt)
+}
+
+type HoleMarks = Readonly<{
+  penaltyAfter: ReadonlyMap<RoundShotRecord, { kind: 're-hit' | 'drop'; next: RoundShotRecord }>
+  chargedCopies: ReadonlyMap<RoundShotRecord, number>
+  givenFinishes: ReadonlySet<RoundShotRecord>
+}>
+
+/** The shots of a hole, in order, with lies, distances and strokes gained. */
+const shotsAlongHole = (
+  holeNumber: number,
+  kept: readonly RoundShotRecord[],
+  marks: HoleMarks,
+  pin: WorldPoint | null,
+  startsAtTee: boolean,
+  par: number | null,
+  autoPutt: boolean,
+): RoundShot[] => {
+  const shots: RoundShot[] = []
+  const { penaltyAfter, chargedCopies, givenFinishes } = marks
+  let previousEnd: number | null = null
+  kept.forEach((record, index) => {
+    const startLie = index === 0 && startsAtTee ? 'tee' : lieFromSurface(record.startSurface)
+    const isPutt = startLie === 'green'
+    const landedLie: ShotLie | 'holed' = record.isHoled ? 'holed' : lieFromSurface(record.endSurface)
+    let startYds: number | null = null
+    if (index === 0) {
+      startYds = pin && record.start ? horizontalMeters(record.start, pin) * METERS_TO_YARDS : null
+    } else {
+      startYds = previousEnd
+    }
+    // After a penalty the ball is in play where the next shot starts (the same spot again, or the
+    // drop), and the shot is charged the extra stroke.
+    const penalty = penaltyAfter.get(record) ?? null
+    const copyStrokes = chargedCopies.get(record) ?? 0
+    const playedFromYds = penalty && pin && penalty.next.start
+      ? horizontalMeters(penalty.next.start, pin) * METERS_TO_YARDS
+      : null
+    const endLie: ShotLie | 'holed' = penalty ? lieFromSurface(penalty.next.startSurface) : landedLie
+    const endYds = record.isHoled ? 0 : Math.max(0, playedFromYds ?? record.distanceToPinYds ?? 0)
+    previousEnd = record.isHoled ? 0 : playedFromYds ?? record.distanceToPinYds
+    const provisional = startLie === 'unknown' || endLie === 'unknown'
+    const startValue = startYds != null ? tourExpectedStrokes(startLie, startYds) : null
+    const endValue = endLie === 'holed' ? 0 : tourExpectedStrokes(endLie, endYds)
+    const sg = startValue != null && (!isPutt || !autoPutt) ? startValue - endValue - 1 - (penalty ? 1 : 0) - copyStrokes : null
+    const putterByIndex = record.gsproClubIndex === GSPRO_PUTTER_CLUB_INDEX
+    shots.push({
+      holeNumber,
+      number: record.holeShot,
+      // Inference only knows full swings and labels putter strokes "SW"; a
+      // stroke from the green is a putt unless the player armed another club.
+      club: isPutt && !(record.clubSource === 'armed' && record.club) ? 'Putter' : record.club,
+      clubSource: isPutt && record.clubSource !== 'armed'
+        ? (putterByIndex ? 'gspro-putter' : null)
+        : record.clubSource,
+      clubConfidence: record.clubConfidence,
+      recommendedClub: record.recommendedClub,
+      paperCostStrokes: record.paperCostStrokes ?? null,
+      pickExpectedStrokes: record.pickExpectedStrokes ?? null,
+      modelBasis: record.modelBasis ?? null,
+      isPutt,
+      // An auto putt is given, like a gimme: a stroke, not a putt the player made or missed.
+      conceded: record.isGimme || isAutoPuttRecord(record) || givenFinishes.has(record),
+      holed: record.isHoled,
+      startLie,
+      endLie,
+      startSurfaceRaw: record.startSurface,
+      endSurfaceRaw: record.endSurface,
+      startYds,
+      endYds,
+      carryYards: record.carryYards,
+      spinAxisDegrees: record.spinAxisDegrees,
+      category: categoryFor(isPutt, startLie, startYds, par),
+      sg,
+      penaltyStrokes: (penalty ? 1 : 0) + copyStrokes,
+      penalty: penalty?.kind ?? (copyStrokes > 0 ? 'stroke' : null),
+      provisional,
+      start: record.start,
+      end: record.end,
+      ballSpeedMph: record.ballSpeedMph ?? null,
+      startDirectionDeg: record.startDirectionDeg ?? null,
+      aimDirectionDeg: record.aimDirectionDeg ?? null,
+      cup: record.cup ?? null,
+      passHole: record.passHole ?? null,
+    })
+  })
+
+  return shots
 }
 
 const buildPlayedHole = (
@@ -664,73 +868,7 @@ const buildPlayedHole = (
   const startsAtTee = kept[0]?.holeShot === 1 && firstLie !== 'green'
   const complete = !broken && holedRecord != null && startsAtTee
 
-  const shots: RoundShot[] = []
-  let previousEnd: number | null = null
-  kept.forEach((record, index) => {
-    const startLie = index === 0 && startsAtTee ? 'tee' : lieFromSurface(record.startSurface)
-    const isPutt = startLie === 'green'
-    const landedLie: ShotLie | 'holed' = record.isHoled ? 'holed' : lieFromSurface(record.endSurface)
-    let startYds: number | null = null
-    if (index === 0) {
-      startYds = pin && record.start ? horizontalMeters(record.start, pin) * METERS_TO_YARDS : null
-    } else {
-      startYds = previousEnd
-    }
-    // After a penalty the ball is in play where the next shot starts (the same spot again, or the
-    // drop), and the shot is charged the extra stroke.
-    const penalty = penaltyAfter.get(record) ?? null
-    const copyStrokes = chargedCopies.get(record) ?? 0
-    const playedFromYds = penalty && pin && penalty.next.start
-      ? horizontalMeters(penalty.next.start, pin) * METERS_TO_YARDS
-      : null
-    const endLie: ShotLie | 'holed' = penalty ? lieFromSurface(penalty.next.startSurface) : landedLie
-    const endYds = record.isHoled ? 0 : Math.max(0, playedFromYds ?? record.distanceToPinYds ?? 0)
-    previousEnd = record.isHoled ? 0 : playedFromYds ?? record.distanceToPinYds
-    const provisional = startLie === 'unknown' || endLie === 'unknown'
-    const startValue = startYds != null ? tourExpectedStrokes(startLie, startYds) : null
-    const endValue = endLie === 'holed' ? 0 : tourExpectedStrokes(endLie, endYds)
-    const sg = startValue != null && (!isPutt || !autoPutt) ? startValue - endValue - 1 - (penalty ? 1 : 0) - copyStrokes : null
-    const putterByIndex = record.gsproClubIndex === GSPRO_PUTTER_CLUB_INDEX
-    shots.push({
-      holeNumber,
-      number: record.holeShot,
-      // Inference only knows full swings and labels putter strokes "SW"; a
-      // stroke from the green is a putt unless the player armed another club.
-      club: isPutt && !(record.clubSource === 'armed' && record.club) ? 'Putter' : record.club,
-      clubSource: isPutt && record.clubSource !== 'armed'
-        ? (putterByIndex ? 'gspro-putter' : null)
-        : record.clubSource,
-      clubConfidence: record.clubConfidence,
-      recommendedClub: record.recommendedClub,
-      paperCostStrokes: record.paperCostStrokes ?? null,
-      pickExpectedStrokes: record.pickExpectedStrokes ?? null,
-      modelBasis: record.modelBasis ?? null,
-      isPutt,
-      // An auto putt is given, like a gimme: a stroke, not a putt the player made or missed.
-      conceded: record.isGimme || isAutoPuttRecord(record) || givenFinishes.has(record),
-      holed: record.isHoled,
-      startLie,
-      endLie,
-      startSurfaceRaw: record.startSurface,
-      endSurfaceRaw: record.endSurface,
-      startYds,
-      endYds,
-      carryYards: record.carryYards,
-      spinAxisDegrees: record.spinAxisDegrees,
-      category: categoryFor(isPutt, startLie, startYds, par),
-      sg,
-      penaltyStrokes: (penalty ? 1 : 0) + copyStrokes,
-      penalty: penalty?.kind ?? (copyStrokes > 0 ? 'stroke' : null),
-      provisional,
-      start: record.start,
-      end: record.end,
-      ballSpeedMph: record.ballSpeedMph ?? null,
-      startDirectionDeg: record.startDirectionDeg ?? null,
-      aimDirectionDeg: record.aimDirectionDeg ?? null,
-      cup: record.cup ?? null,
-      passHole: record.passHole ?? null,
-    })
-  })
+  const shots = shotsAlongHole(holeNumber, kept, { penaltyAfter, chargedCopies, givenFinishes }, pin, startsAtTee, par, autoPutt)
 
   return {
     holeNumber,
@@ -758,6 +896,7 @@ export const buildRound = (
   records: RoundShotRecord[],
   course: CourseInfo = {},
   flags: RoundFlags = {},
+  method: ScoringMethod = 'gspro-count',
 ): RoundSummary => {
   const courseKey = records.find((record) => record.courseKey)?.courseKey ?? null
   const playedAt = records
@@ -780,7 +919,7 @@ export const buildRound = (
   })
   const holes = [...byHole.entries()]
     .sort(([a], [b]) => a - b)
-    .map(([holeNumber, list]) => buildHole(holeNumber, list, course.pars?.[holeNumber] ?? null, autoPutt))
+    .map(([holeNumber, list]) => buildHole(holeNumber, list, course.pars?.[holeNumber] ?? null, autoPutt, method))
     .map((hole) => concededHole(hole, flags.holeScores?.[hole.holeNumber]))
   // A hole conceded from the tee has no shots at all, so it isn't in the records.
   Object.entries(flags.holeScores ?? {}).forEach(([key, given]) => {
@@ -812,7 +951,6 @@ export const buildRound = (
 
   let status: RoundStatus
   if (isRangeRound(courseKey, roundId)) status = 'range'
-  else if (brokenHoles > 0 && brokenHoles / Math.max(1, holes.length) >= 0.25) status = 'test'
   else if (complete.length >= 18) status = 'full'
   else if (complete.length < 2) status = 'fragment'
   else status = 'partial'
@@ -841,7 +979,6 @@ export const buildRound = (
     sg: { total: totalShots > 0 ? total : null, categories },
     autoPutt,
     countState: flags.countState ?? null,
-    looksLikeTest: false,
     counts: false,
     unknownLieShots: holes.reduce(
       (sum, hole) => sum + hole.shots.filter((shot) => shot.provisional).length,
@@ -851,7 +988,6 @@ export const buildRound = (
     mulligans: holes.reduce((sum, hole) => sum + hole.mulligans, 0),
     shotCount: records.length,
   }
-  summary.looksLikeTest = roundLooksLikeTest(summary)
   summary.counts = roundCounts(summary, summary.countState)
   return summary
 }
@@ -860,6 +996,8 @@ export const buildRounds = (
   records: RoundShotRecord[],
   courses: Readonly<Record<string, CourseInfo>> = {},
   flags: Readonly<Record<number, RoundFlags>> = {},
+  /** 'current': the rules before GSPro's count was used (15 Dec), to compare. */
+  method: ScoringMethod = 'gspro-count',
 ): RoundSummary[] => {
   const byRound = new Map<number, RoundShotRecord[]>()
   records.forEach((record) => {
@@ -875,7 +1013,7 @@ export const buildRounds = (
   return [...byRound.entries()]
     .map(([roundId, list]) => {
       const courseKey = list.find((record) => record.courseKey)?.courseKey ?? ''
-      return buildRound(roundId, list, courses[courseKey] ?? {}, flags[roundId] ?? {})
+      return buildRound(roundId, list, courses[courseKey] ?? {}, flags[roundId] ?? {}, method)
     })
     .sort((a, b) => (b.playedAt ?? '').localeCompare(a.playedAt ?? ''))
 }

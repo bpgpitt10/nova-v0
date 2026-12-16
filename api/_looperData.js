@@ -51,8 +51,8 @@ Kinds of data
 - caddie_records: Live Caddie's history. record_type is one of round, state, decision, shot_spec, shot_attempt, shot_outcome. A decision's payload.options lists the ranked clubs with expectedStrokes; payload.stateId points at the state it was made for.
 
 What counts (important)
-- Not every round is real golf: some are testing, a hole or two then quit, or messing around. Each round has "counts" (true or false), the same answer the player sees on Looper's Rounds page.
-- "counts_decided_by" says who decided: "player" (they marked the round as counting or not counting, and that always wins), "looper" (Looper's own call: rounds that look like testing don't count), or "estimate" (Looper hasn't saved its call for this round yet, so this is worked out from the holes finished).
+- Each round has "counts" (true or false), the same answer the player sees on Looper's Rounds page. Every round counts unless it was marked as not counting (testing, messing around); the practice range never counts.
+- "counts_decided_by" says who decided: "player" (marked as counting or not counting) or "looper" (not marked, so it counts; the range doesn't).
 - Every course shot and putt has "round_counts": whether its round counts.
 - For scoring, strokes gained, tendencies and anything about "my game", use only what counts: pass counts=true. Say so in the answer. Use everything only when the player asks for it.
 - The summary gives both totals (rounds and rounds_that_count). Deleted rounds are never returned.
