@@ -43,7 +43,7 @@ await send(mcp, { method: 'POST', url: '/api/mcp?key=good', body: rpc(41, 'tools
 // (A rounds read then reads the rounds' shots to add their scores: test-data-api-scores.mjs.)
 assert.deepEqual(calls.filter((call) => call.body.p_resource === 'rounds').at(-1).body.p_args, { counts: 'true' })
 const { GUIDE } = await import('../api/_looperData.js')
-assert.match(GUIDE, /counts=true/); assert.match(GUIDE, /counts_decided_by/); assert.match(GUIDE, /always wins/)
+assert.match(GUIDE, /counts=true/); assert.match(GUIDE, /counts_decided_by/); assert.match(GUIDE, /unless it was marked as not counting/)
 assert.equal(calls[0].headers.apikey, 'public-key')
 assert.match(calls[0].url, /\/rest\/v1\/rpc\/data_api$/)
 // The key can come as a header instead; a bad key is an error the assistant can read.

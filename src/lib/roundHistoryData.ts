@@ -640,9 +640,8 @@ export const loadRangeCarries = (): Map<string, RangeClubNumbers> => {
 
 /**
  * Shots from rounds that count, for anything that learns from course play (club numbers from course
- * shots). Leaves out the range, deleted rounds, rounds the player marked as not counting, and rounds
- * that look like testing or messing around (a hole or two then quit, shots that don't follow on)
- * unless the player said they count. The same rule as Your game.
+ * shots). Leaves out the range, deleted rounds and rounds marked as not counting. The same rule as
+ * Your game.
  */
 export const loadCountedCourseRecords = async (): Promise<RoundShotRecord[]> => {
   const data = await loadRoundRecords()

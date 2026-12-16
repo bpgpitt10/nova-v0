@@ -38,7 +38,7 @@ import {
 } from '../lib/roundHistoryData'
 import { loadHoleMap, type HoleMapGap } from '../lib/roundHoleMap'
 import { BACKDROP_LABEL, BACKDROPS, isBackdrop, pickBackdrop, type Backdrop } from '../lib/roundBackdrop'
-import type { RoundCountChoice, RoundFlags, RoundHoleScores, RoundShotRecord } from '../lib/roundHistory'
+import type { RoundCountChoice, RoundFlags, RoundHoleScores, RoundShotRecord, ScoringMethod } from '../lib/roundHistory'
 import './RoundsPage.css'
 import { LooperTagline } from '../components/LooperTagline'
 import PureplayRoundsCard from '../components/PureplayRoundsCard'
@@ -188,6 +188,13 @@ const holeMarkClass = (hole: RoundHole) => {
   return diff <= -2 ? 'is-eagle' : diff === -1 ? 'is-birdie' : diff === 1 ? 'is-bogey' : diff >= 2 ? 'is-double' : ''
 }
 
+/**
+ * ?scoring=old shows rounds as scored before GSPro's own count was used (15 Dec), to compare the two
+ * on real rounds. Only on this page and only for whoever opens that link; nothing is saved.
+ */
+const SCORING_METHOD: ScoringMethod = typeof window !== 'undefined'
+  && new URLSearchParams(window.location.search).get('scoring') === 'old' ? 'current' : 'gspro-count'
+
 const isLiveCaddieRound = (round: RoundSummary) =>
   round.holes.some((hole) => hole.shots.some((shot) => shot.recommendedClub || shot.clubSource === 'armed'))
 
@@ -204,7 +211,6 @@ const holesLabel = (round: RoundSummary) => {
 const STATUS_LABEL: Record<RoundStatus, string> = {
   full: 'Full round',
   partial: 'Partial',
-  test: 'Test session',
   fragment: 'Fragment',
   range: 'Range',
 }
@@ -304,7 +310,7 @@ export default function RoundsPage({ pathname }: { pathname: string }) {
     ids.forEach((id) => {
       merged[id] = { ...flags[id], countState: id in countChoices ? countChoices[id] : data.countStates.get(id) ?? null, holeScores: data.holeScores.get(id) }
     })
-    return buildRounds(records, toCourseInfoMap(data.courses), merged)
+    return buildRounds(records, toCourseInfoMap(data.courses), merged, SCORING_METHOD)
   }, [data, flags, countChoices, deletedIds])
   // GSPro / Muni / both, for players with rounds in both sims (Brian, 8 Dec). One choice for the round
   // list, Your game and Putting; a round opened by its link shows whatever its sim.
@@ -455,7 +461,7 @@ type ListFilter = 'full' | 'counts' | 'all' | 'live-caddie'
 /** Whether a round is in the stats; in Manage, tap to switch it. */
 function CountChip({ round, managing, onToggle }: { round: RoundSummary; managing: boolean; onToggle: () => void }) {
   const label = round.counts ? 'Counts' : 'Doesn’t count'
-  const why = !round.counts && round.countState == null ? 'looks like a test' : null
+  const why: string | null = null
   const className = `rounds-count-chip ${round.counts ? 'is-counts' : 'is-excluded'}`
   return (
     <span className="rounds-count-cell">
@@ -710,9 +716,7 @@ function RoundsList({
                         <span className="rounds-muted">
                           {round.status === 'full'
                             ? best ? `Best shot: ${keyShotHeadline(best).replace(/^Hole \d+ · /, '').toLowerCase()} on ${best.holeNumber}` : STATUS_LABEL.full
-                            : round.status === 'test'
-                              ? 'Test session, not scored'
-                              : `${STATUS_LABEL[round.status]} · ${round.completeHoles} of ${round.holesPlayed} holes finished`}
+                            : `${STATUS_LABEL[round.status]} · ${round.completeHoles} of ${round.holesPlayed} holes finished`}
                           {isLiveCaddieRound(round) ? ' · Live Caddie' : ''}
                           {isMuniCourseKey(round.courseKey) ? ' · Muni Golf' : ''}
                         </span>
@@ -762,7 +766,7 @@ function RoundsList({
         </div>
       )}
       <p className="rounds-muted rounds-small">
-        Only rounds that count go into your averages, trends and Your game. Rounds that look like tests (conceded holes, shots that don’t follow on, a hole or two then quit) don’t count until you say so; use Manage to change any round or delete it. Partial rounds count toward Your game but not the averages.
+        Every round counts toward your averages, trends and Your game unless you mark it as not counting: use Manage to change any round or delete it. A hole’s score is GSPro’s own count. Partial rounds count toward Your game but not the averages.
       </p>
     </main>
   )
@@ -909,12 +913,6 @@ function RoundDetail({
               {' · '}
               <button className="rounds-meta-toggle" onClick={() => setConfirmDelete(true)} type="button">delete</button>
             </p>
-            {round.countState == null && round.looksLikeTest ? (
-              <p className="rounds-note">
-                This looks like a test (conceded holes, shots that don’t follow on, or a hole or two), so it doesn’t count.{' '}
-                <button className="rounds-link-button" onClick={() => onCountState('counts')} type="button">Count it</button>
-              </p>
-            ) : null}
             {confirmDelete ? (
               <div className="rounds-manage-bar">
                 <span>Delete this round from Looper? Its shots are removed for good, and your sim PC won’t send it back.</span>
@@ -938,7 +936,7 @@ function RoundDetail({
             <div className="rounds-score-main">
               <span className="rounds-label">Score</span>
               <span className="rounds-score-pair">
-                {round.status === 'test' || round.completeHoles === 0 ? (
+                {round.completeHoles === 0 ? (
                   <strong>–</strong>
                 ) : round.status === 'full' || !parKnown ? (
                   <>
@@ -964,9 +962,6 @@ function RoundDetail({
             </div>
           </div>
         </div>
-        {round.status === 'test' ? (
-          <p className="rounds-note">This looks like a test session: {round.brokenHoles} hole{round.brokenHoles === 1 ? '' : 's'} had shots that don’t follow on from each other, so nothing here is scored.</p>
-        ) : null}
       </section>
 
       <section className="rounds-catstrip">
@@ -1103,7 +1098,7 @@ function RoundDetail({
                 <div>
                   <strong>Hole {hole.holeNumber}{hole.par != null ? ` · Par ${hole.par}` : ''}{hole.shots[0]?.startYds != null ? ` · ${Math.round(hole.shots[0].startYds)} yd` : ''}</strong>
                   <span className="rounds-muted">
-                    {hole.conceded ? `Conceded: GSPro gave this hole a ${hole.strokes}` : hole.complete ? (hole.sg != null ? <>SG <span className={tone(hole.sg)}>{signed(hole.sg)}</span></> : 'Strokes gained not available') : hole.broken ? 'Shots don’t follow on from each other; not scored' : 'Hole not finished'}
+                    {hole.conceded ? `Conceded: GSPro gave this hole a ${hole.strokes}` : hole.scoredByGspro ? `GSPro's score: ${hole.strokes}. Its shots can't all be followed from the tee to the cup, so no strokes gained` : hole.complete ? (hole.sg != null ? <>SG <span className={tone(hole.sg)}>{signed(hole.sg)}</span></> : 'Strokes gained not available') : hole.broken ? 'Shots don’t follow on from each other; not scored' : 'Hole not finished'}
                   </span>
                 </div>
               </div>

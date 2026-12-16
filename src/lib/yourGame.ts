@@ -148,7 +148,7 @@ const puttSkillDetail = (skill: PuttSkill, summary: SkillSummary) => {
   return `Your aim alone leaves a typical miss ${feetAndInches(summary.sizeFt ?? 0)} wide of the hole${lean}.`
 }
 
-/** Rounds that count (the player's choice, else not when they look like tests), on complete holes. */
+/** Rounds that count (all but those marked as not counting), on complete holes. */
 const scored = (rounds: readonly RoundSummary[]) =>
   rounds.filter((round) => round.counts && round.completeHoles > 0)
 

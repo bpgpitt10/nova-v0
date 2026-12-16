@@ -89,7 +89,8 @@ const reason = (rows) => {
 const reasons = new Map()
 const samples = new Map()
 
-const totals = { players: 0, rounds: 0, holesGsproFinished: 0, same: 0, thrownOut: 0, differentScore: 0, conceded: 0 }
+const changes = new Map()
+const totals = { regressions: 0, changed: 0, changedScore: 0, players: 0, rounds: 0, holesGsproFinished: 0, same: 0, thrownOut: 0, differentScore: 0, conceded: 0 }
 const patterns = { thrownOut: new Map(), differentScore: new Map() }
 const bump = (map, key) => map.set(key, (map.get(key) ?? 0) + 1)
 
@@ -98,6 +99,8 @@ for (const [userId, playerShots] of byPlayer) {
   if (playerRounds.length === 0) continue
   totals.players += 1
   const scores = scoreRoundsForApi(playerShots, playerRounds)
+  // The rules before GSPro's count was used, on the same shots: every hole whose result differs is listed.
+  const before = scoreRoundsForApi(playerShots, playerRounds, 'current')
   for (const round of playerRounds) {
     const score = scores[String(round.gspro_round_id)]
     if (!score) continue
@@ -108,8 +111,19 @@ for (const [userId, playerShots] of byPlayer) {
       const holed = rows.filter((row) => row.raw_metrics?.isHoled && row.hole_shot > 0)
       if (holed.length === 0) continue
       const gsproStrokes = Math.max(...holed.map((row) => row.hole_shot))
+      if (gsproStrokes > 20) continue // practice logged as a round, not a hole of golf
       totals.holesGsproFinished += 1
       const mine = score.holes.find((entry) => entry.hole === hole)
+      const old = before[String(round.gspro_round_id)]?.holes.find((entry) => entry.hole === hole)
+      const describe = (entry) => (!entry ? 'none' : !entry.finished ? 'thrown out'
+        : `${entry.strokes}${entry.scored_by_gspro ? ' (no SG)' : entry.strokes_gained == null ? ' (no SG)' : ''}`)
+      if (describe(old) !== describe(mine)) {
+        // A hole the rules before already scored as GSPro did must come out exactly the same.
+        if (old?.finished && old.strokes === gsproStrokes) totals.regressions += 1
+        totals.changed += 1
+        if (old?.finished && mine?.finished && old.strokes !== mine.strokes) totals.changedScore += 1
+        bump(changes, `${describe(old)} -> ${describe(mine)}, GSPro ${gsproStrokes}`)
+      }
       if (mine?.conceded && mine.strokes === gsproStrokes) { totals.conceded += 1; continue }
       if (!mine || !mine.finished) { totals.thrownOut += 1; bump(patterns.thrownOut, pattern(rows)); bump(reasons, reason(rows))
         const list = samples.get(reason(rows)) ?? []
@@ -134,6 +148,8 @@ console.log(`  same score:        ${totals.same} (${share(totals.same)})`)
 console.log(`  ended by GSPro, its score kept: ${totals.conceded} (${share(totals.conceded)})`)
 console.log(`  thrown out:        ${totals.thrownOut} (${share(totals.thrownOut)})`)
 console.log(`  different score:   ${totals.differentScore} (${share(totals.differentScore)})`)
+console.log(`\nSide by side with the rules before GSPro's count: ${totals.changed} finished holes differ, ${totals.changedScore} of them already scored and now scored differently`)
+;[...changes.entries()].sort((a, b) => b[1] - a[1]).forEach(([key, count]) => console.log(`  ${String(count).padStart(4)}  ${key}`))
 console.log('\nKey: number = GSPro shot number; lies T tee, F fairway, S semi-rough, R rough, D deep rough, B bunker, G green;')
 console.log('     h holed, g gimme; = the same shot again, ^ again from the same spot, ! does not follow on from the shot before.')
 console.log('\nThrown out, by likely reason')
@@ -144,6 +160,10 @@ console.log('\nThrown out, by likely reason')
 for (const [label, map] of [['Thrown out', patterns.thrownOut], ['Different score', patterns.differentScore]]) {
   console.log(`\n${label}: commonest patterns`)
   ;[...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).forEach(([key, count]) => console.log(`  ${String(count).padStart(4)}  ${key}`))
+}
+if (totals.regressions > 0) {
+  console.log(`\nFAIL: ${totals.regressions} holes the rules before scored as GSPro did came out differently.`)
+  process.exit(1)
 }
 // A failing run is how a regression gets seen: more than 3% of finished holes off is not normal.
 const off = totals.thrownOut + totals.differentScore
