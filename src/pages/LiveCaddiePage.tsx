@@ -4,7 +4,7 @@ import { noteLiveAutoAim, noteLivePickInputs, noteLivePickTiming, noteLivePuttRi
 import { nextWindMemory, type WindMemory } from '../liveCaddie/windAnchor'
 import { GIVE_UP_AFTER_MS, afterWindRead, directionOfFailedRead, roundWindMiddleMph, windReadFailed, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait, type WindDirectionRead } from '../liveCaddie/windWait'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
+import { armClubOnCard, setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
 import {
   connectBrowserGsproCourseStateFolder,
   connectToBrowserGsproCourseState,
@@ -2886,6 +2886,8 @@ export default function LiveCaddiePage() {
     if (armPhase === 'filling' || armPhase === 'aiming') return
     setVoiceArmRequest(null)
     if (!displayedClub) { setVoiceMiss(true); setVoiceNote('Nothing to arm yet.'); return }
+    // A tap saves the armed club through the click bridge; a voice arm has no click, so save it here.
+    if (!isShotStrategy) armClubOnCard()
     pressArmRef.current()
   }, [voiceArmRequest, displayedClub, voiceShownAimOffset, armPhase])
   const voiceBagRef = useRef<string[]>([])

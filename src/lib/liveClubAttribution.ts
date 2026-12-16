@@ -736,6 +736,29 @@ const sampleShownRecommendation = () => {
 }
 
 /**
+ * Save the club on the card as the armed club: what a tap on the arm button does. Voice arms call it
+ * too. Until 15 Dec they didn't: "Looper, arm it" filled the button and aimed GSPro without a click,
+ * so the club was never saved (a player armed 32 shots by voice in one round; none reached his
+ * rounds or his bag). Returns whether there was a club to arm.
+ */
+export const armClubOnCard = (): boolean => {
+  if (typeof document === 'undefined') return false
+  const recommendedClub = recommendedClubFromUi()
+  const displayedClub = clubOnCardFromUi() ?? recommendedClub
+  if (!displayedClub) return false
+  // The safe play (a second option under the arm button) was chosen: tag the arm so
+  // Rounds can compare safe picks with math picks.
+  const safeChosen = document.querySelector('.live-safe-pick.is-chosen') != null
+  armFromCurrentUi(
+    displayedClub,
+    recommendedClub,
+    safeChosen ? 'live-caddie-safe-pick' : 'live-caddie-recommendation',
+    clubOnCardFromUi,
+  )
+  return true
+}
+
+/**
  * Transitional UI bridge: Live Caddie already owns the visible armed state.
  * Capture those existing clicks into the durable attribution state while also
  * keeping the strip visibly synchronized with the persisted armed selection.
@@ -771,20 +794,7 @@ const installLiveCaddieClubClickBridge = () => {
       return
     }
 
-    if (button.classList.contains('live-arm-recommendation')) {
-      const displayedClub = clubOnCardFromUi() ?? recommendedClub
-      if (displayedClub) {
-        // The safe play (a second option under the arm button) was chosen: tag the arm so
-        // Rounds can compare safe picks with math picks.
-        const safeChosen = document.querySelector('.live-safe-pick.is-chosen') != null
-        armFromCurrentUi(
-          displayedClub,
-          recommendedClub,
-          safeChosen ? 'live-caddie-safe-pick' : 'live-caddie-recommendation',
-          clubOnCardFromUi,
-        )
-      }
-    }
+    if (button.classList.contains('live-arm-recommendation')) armClubOnCard()
   })
 
   if (document.readyState === 'loading') {
