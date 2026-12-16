@@ -11,7 +11,7 @@
 // The carry is worked out flat and calm from ball speed, launch and spin, so a downhill or downwind
 // hole doesn't inflate it.
 import { simulateFlight } from '../liveCaddie/flightPhysics'
-import { GSPRO_PUTTER_CLUB_INDEX, median, type RoundShotRecord } from './roundHistory'
+import { GSPRO_PUTTER_CLUB_INDEX, isRangeRound, median, type RoundShotRecord } from './roundHistory'
 
 /** Course shots with a club before Looper asks about its number (step 2 of the plan). */
 export const COURSE_SHOTS_TO_ASK = 5
@@ -89,7 +89,8 @@ export const isFullCourseSwing = (
   // Pureplay's shots never count (its terms, 3.2). Muni's count toward the Muni bag (Brian, 13 Dec);
   // which sim's swings reach a bag is decided by the caller (lib/bagSim).
   if (record.sim === 'pureplay') return false
-  if (record.gsproClubIndex === GSPRO_PUTTER_CLUB_INDEX || record.roundId < 0) return false
+  // Range swings never count; a round GSPro sent with no round id does, once Looper has numbered it.
+  if (record.gsproClubIndex === GSPRO_PUTTER_CLUB_INDEX || isRangeRound(record.courseKey, record.roundId)) return false
   if (!cleanLie(record)) return false
   if (stockCarryYds != null) {
     const carry = flatCarryYds(record)

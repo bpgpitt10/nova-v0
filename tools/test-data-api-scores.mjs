@@ -49,6 +49,19 @@ assert.equal(sameRound(asFours).holes[0].par, 4)
 near(sameRound(asFours).strokes_gained.total, sg.total, 'par moves shots between categories, not the total')
 // (Conceded holes are checked in test-round-history.mjs; this bundle runs the same code.)
 
+// A round GSPro sent with no round id: the API lists it under the number Looper gives its sitting
+// (private.no_round_id_sittings), and its -1 shots are scored as that round, the same 71.
+{
+  const { roundIdsForShotRows } = await import('../api/_roundScores.js')
+  const oldGameId = Number(Object.keys(scores).find((id) => scores[id] === oldGame))
+  const loose = shots.filter((shot) => shot.gspro_round_id === oldGameId).map((shot) => ({ ...shot, gspro_round_id: -1 }))
+  const sittingId = -Math.floor(Date.parse(loose.map((shot) => shot.observed_at).sort()[0]) / 1000)
+  assert.ok(roundIdsForShotRows(loose).every((id) => id === sittingId))
+  const looseScores = scoreRoundsForApi(loose, [{ gspro_round_id: sittingId, course_key: loose[0].course_key, hole_scores: null }])
+  assert.equal(looseScores[String(sittingId)]?.score, 71, 'a round with no GSPro round id scores as the same 71')
+  assert.equal(looseScores[String(sittingId)].strokes_gained.total, oldGame.strokes_gained.total)
+}
+
 // 2. Through the web API: rounds get their scores; the shots are read over the rounds' span, paged.
 process.env.VITE_SUPABASE_URL = 'https://example.supabase.co'
 process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'public-key'

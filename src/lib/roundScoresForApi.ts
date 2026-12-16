@@ -6,7 +6,7 @@
  *
  * Bundled for the API by tools/build-api-round-scores.mjs into api/_roundScores.js.
  */
-import { buildRounds, recordFromCloudRow, type CategoryTotals, type CourseInfo, type LiveCourseShotRow, type RoundFlags, type RoundHoleScores, type ScoringMethod } from './roundHistory'
+import { buildRounds, recordFromCloudRow, splitSessionsWithoutRoundId, type CategoryTotals, type CourseInfo, type LiveCourseShotRow, type RoundFlags, type RoundHoleScores, type ScoringMethod } from './roundHistory'
 
 type RoundRow = Readonly<{
   gspro_round_id: number
@@ -100,7 +100,9 @@ export const scoreRoundsForApi = (
     const pars = parsFrom(row.course_pars)
     if (row.course_key && pars) courses[row.course_key] = { pars }
   })
-  const records = shotRows.filter((row) => wanted.has(Number(row.gspro_round_id))).map(recordFromCloudRow)
+  // Shots GSPro sent with no round id belong to the round Looper numbered for their sitting (the data
+  // API lists those rounds too, numbered the same way: private.no_round_id_sittings).
+  const records = splitSessionsWithoutRoundId(shotRows.map(recordFromCloudRow)).filter((record) => wanted.has(record.roundId))
   const out: Record<string, ApiRoundScore> = {}
   buildRounds(records, courses, flags, method).forEach((round) => {
     const holes = round.holes.map((hole) => ({
@@ -135,3 +137,10 @@ export const scoreRoundsForApi = (
   })
   return out
 }
+
+/**
+ * The round each shot row belongs to, with rounds GSPro sent with no round id numbered the way the
+ * Rounds page numbers them (splitSessionsWithoutRoundId). One player's rows; same order.
+ */
+export const roundIdsForShotRows = (shotRows: readonly LiveCourseShotRow[]): number[] =>
+  splitSessionsWithoutRoundId(shotRows.map(recordFromCloudRow)).map((record) => record.roundId)

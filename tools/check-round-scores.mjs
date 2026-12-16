@@ -9,7 +9,7 @@
 // repo's Actions logs are public, so no player, round or course is ever printed.
 //
 //   SUPABASE_SECRET_KEY=... node tools/check-round-scores.mjs [--days 30]
-import { scoreRoundsForApi } from '../api/_roundScores.js'
+import { roundIdsForShotRows, scoreRoundsForApi } from '../api/_roundScores.js'
 
 const URL_BASE = process.env.SUPABASE_URL || 'https://kdjfdchzfemjpmaqpobn.supabase.co'
 const KEY = process.env.SUPABASE_SECRET_KEY
@@ -35,6 +35,32 @@ const SHOT_COLUMNS = 'user_id,gspro_round_id,course_key,hole_number,hole_shot,ob
 const rounds = (await get(`live_course_rounds?select=user_id,gspro_round_id,course_key,hole_scores,count_state&last_observed_at=gte.${since}&gspro_round_id=gte.0&order=user_id,gspro_round_id`))
   .filter((round) => round.count_state !== 'deleted')
 const shots = await get(`live_course_shots?select=${SHOT_COLUMNS}&observed_at=gte.${new Date(Date.parse(since) - 86400000).toISOString()}&gspro_round_id=gte.0&order=user_id,gspro_round_id,observed_at,global_shot_number`)
+
+// Rounds GSPro sent with no round id (-1, the id of its practice range) on a real course: the Rounds
+// page numbers each sitting as a round of its own (16 Dec). Scored and checked the same way.
+const looseShots = await get(`live_course_shots?select=${SHOT_COLUMNS}&observed_at=gte.${since}&gspro_round_id=eq.-1&order=user_id,observed_at,global_shot_number`)
+const sittingTotals = { sittings: 0, players: new Set() }
+{
+  const loosePlayers = new Map()
+  for (const shot of looseShots) {
+    const list = loosePlayers.get(shot.user_id) ?? []
+    list.push(shot)
+    loosePlayers.set(shot.user_id, list)
+  }
+  for (const [userId, list] of loosePlayers) {
+    const ids = roundIdsForShotRows(list)
+    const seen = new Set()
+    list.forEach((shot, index) => {
+      if (ids[index] === -1) return
+      shots.push({ ...shot, gspro_round_id: ids[index] })
+      if (seen.has(ids[index])) return
+      seen.add(ids[index])
+      rounds.push({ user_id: userId, gspro_round_id: ids[index], course_key: shot.course_key, hole_scores: null, count_state: null })
+      sittingTotals.sittings += 1
+      sittingTotals.players.add(userId)
+    })
+  }
+}
 
 const byPlayer = new Map()
 for (const shot of shots) {
@@ -144,6 +170,7 @@ for (const [userId, playerShots] of byPlayer) {
 const share = (count) => totals.holesGsproFinished ? `${((count / totals.holesGsproFinished) * 100).toFixed(1)}%` : '-'
 console.log(`Round score check, last ${DAYS} days (GSPro rounds)`)
 console.log(`  players ${totals.players}, rounds ${totals.rounds}, holes GSPro finished ${totals.holesGsproFinished}`)
+console.log(`  of the rounds, ${sittingTotals.sittings} on ${sittingTotals.players.size} players came from GSPro with no round id (numbered by Looper)`)
 console.log(`  same score:        ${totals.same} (${share(totals.same)})`)
 console.log(`  ended by GSPro, its score kept: ${totals.conceded} (${share(totals.conceded)})`)
 console.log(`  thrown out:        ${totals.thrownOut} (${share(totals.thrownOut)})`)
