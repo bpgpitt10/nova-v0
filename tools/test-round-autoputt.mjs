@@ -100,6 +100,10 @@ try {
   const teeShot = shot(1, 1, at(0, 0), TEE, at(0, 250), FAIRWAY)
   const doubleWrite = buildRound(901, [teeShot, { ...teeShot, holeShot: 2 }, shot(1, 2, at(0, 250), FAIRWAY, ball, GREEN), given(1, 3, true)], pars)
   assert.deepEqual([doubleWrite.holes[0].complete, doubleWrite.holes[0].strokes, doubleWrite.holes[0].penaltyStrokes], [true, 3, 0])
+  // Practice logged as a round: one hole, GSPro's number in the hundreds. Not scored.
+  const practiceShots = Array.from({ length: 30 }, (_, i) => shot(1, i + 1, at(0, 0), TEE, at(i, 250), FAIRWAY))
+  const practice = buildRound(901, [...practiceShots, shot(1, 206, at(0, 395), GREEN, cup, GREEN, { isHoled: true })], pars)
+  assert.equal(practice.holes[0].complete, false, 'a count over 20 is practice')
   // One number on is not a concede: on the green it is a given putt (below), off it an extra stroke (above).
   const oneOn = buildRound(901, [shot(1, 1, at(0, 0), TEE, at(0, 250), FAIRWAY), approachOn, { ...approachOn, holeShot: 3, isHoled: true }], pars)
   assert.notEqual(oneOn.holes[0].conceded, true)

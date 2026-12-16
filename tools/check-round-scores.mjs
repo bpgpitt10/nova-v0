@@ -111,6 +111,7 @@ for (const [userId, playerShots] of byPlayer) {
       const holed = rows.filter((row) => row.raw_metrics?.isHoled && row.hole_shot > 0)
       if (holed.length === 0) continue
       const gsproStrokes = Math.max(...holed.map((row) => row.hole_shot))
+      if (gsproStrokes > 20) continue // practice logged as a round, not a hole of golf
       totals.holesGsproFinished += 1
       const mine = score.holes.find((entry) => entry.hole === hole)
       const old = before[String(round.gspro_round_id)]?.holes.find((entry) => entry.hole === hole)

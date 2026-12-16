@@ -728,8 +728,12 @@ const gsproEndedHole = (ordered) => {
 const gsproHoleScore = (records) => {
 	if (records.some((record) => record.sim === "muni" || record.sim === "pureplay")) return null;
 	const holed = records.filter((record) => record.isHoled && record.holeShot > 0).map((record) => record.holeShot);
-	return holed.length > 0 ? Math.max(...holed) : null;
+	if (holed.length === 0) return null;
+	const score = Math.max(...holed);
+	return score > MAX_GSPRO_HOLE_SCORE ? null : score;
 };
+/** A GSPro count above this is practice on one hole, not a hole of golf. */
+const MAX_GSPRO_HOLE_SCORE = 20;
 /**
 * Follow the ball from the tee to the cup: each next shot starts where the last one stopped. Shots
 * off that path (mulligans, copies, a hole played twice) are left out; a gap in GSPro's numbering
