@@ -75,6 +75,15 @@ export const nextStateValueForAimCandidate = (candidate: RiskRankableAim): Candi
   return evaluateCandidateNextStateValue(candidate.modeledSamples, candidate.riskProfile)
 }
 
+/** The candidate valued with GSPro's lie costs instead of the tour's (shadow only, never the pick). */
+export const withSimStateValue = <T extends RiskRankableAim>(candidate: T): T => {
+  const value = nextStateValueForAimCandidate(candidate)
+  return {
+    ...candidate,
+    stateValue: value ? { ...value, expectedFutureStrokes: value.simExpectedFutureStrokes ?? null } : null,
+  }
+}
+
 const compareAimValue = <T extends RiskRankableAim>(
   a: { candidate: T; stateValue: CandidateNextStateValue; risk: DecisionRiskProfile },
   b: { candidate: T; stateValue: CandidateNextStateValue; risk: DecisionRiskProfile },

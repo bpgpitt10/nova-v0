@@ -286,6 +286,7 @@ export default function ConditionsMathPanel({
         data-stock-carry-yds={!strategyMode && evaluation ? String(evaluation.stockCarryYds) : undefined}
         data-planned-carry-yds={!strategyMode && evaluation ? String(evaluation.stockCarryYds) : undefined}
         data-modeled-carry-yds={!strategyMode && evaluation ? String(evaluation.modeledCarryYds) : undefined}
+        data-modeled-total-yds={!strategyMode && evaluation ? String(evaluation.modeledTotalYds) : undefined}
         data-decision-options={!strategyMode && decisionOptions ? decisionOptions : undefined}
       >
         <div className="live-expected-shot-heading">
