@@ -30,6 +30,7 @@ import { noteLiveFollow, reportLiveFollowDiagnostic } from '../lib/gsproFollowDi
 import {
   connectToBrowserGsproCourseState as connectCoreCourseState,
   loadGsproCourseStateDirectoryHandle,
+  staleCurrentShotHole,
   type BrowserGsproCourseSnapshot as CoreBrowserGsproCourseSnapshot,
 } from './browserGsproCourseStateCore'
 import {
@@ -412,9 +413,15 @@ const enrichSnapshotLegacy = async (
   snapshot: CoreBrowserGsproCourseSnapshot,
 ): Promise<BrowserGsproCourseSnapshot> => {
   const roundText = await readCurrentRoundText()
-  const preShotStart = roundText == null
+  const parsedPreShot = roundText == null
     ? null
     : parseGsproStartingPosition(roundText, snapshot.holeNumber)
+  // GSPro's CurrentShot naming Shot 1 of a hole already finished is stale (see staleCurrentShotHole):
+  // it must not pull the hole back to the one just played.
+  const staleHole = roundText == null ? null : staleCurrentShotHole(roundText)
+  const preShotStart = parsedPreShot && staleHole != null && parsedPreShot.holeNumber === staleHole
+    ? null
+    : parsedPreShot
   const liveHoleNumber = preShotStart?.holeNumber ?? snapshot.holeNumber
   const selectedCourseId = loadLastSelectedCourseId()
   const teeContext = liveHoleNumber != null
