@@ -1,4 +1,6 @@
 import { refreshGsproVersion } from '../adapters/gsproVersionWatch'
+import { loadGsproDirectoryHandle } from '../adapters/browserGsproAccess'
+import { withGsproClubData } from '../adapters/gsproRoundClubData'
 import { gsproVersionAt } from './gsproVersion'
 import {
   archiveRoundsFromRecords,
@@ -206,12 +208,21 @@ const saveLiveGsproRoundArchive = (state: LiveGsproRoundArchiveState) => {
   }
 }
 
+/** Club data from GSPro.db, once found, survives a later read that couldn't reach GSPro.db. */
+const keepPriorClubData = (
+  incoming: Record<string, unknown>,
+  prior: Record<string, unknown> | undefined,
+): Record<string, unknown> => (
+  incoming.club || !prior?.club ? incoming : { ...incoming, club: prior.club }
+)
+
 const archivedFromIncoming = (
   incoming: BrowserGsproCourseArchiveShot,
   observedAt: string,
   prior: ArchivedGsproCourseShot | undefined,
 ): ArchivedGsproCourseShot => ({
   ...incoming,
+  rawMetrics: keepPriorClubData(incoming.rawMetrics, prior?.rawMetrics),
   observedAt: prior?.observedAt ?? observedAt,
   actualClub: prior?.actualClub ?? null,
   recommendedClub: prior?.recommendedClub ?? null,
@@ -711,12 +722,15 @@ export const ingestCompanionRoundBacklog = async (nowMs = Date.now()) => {
 
     let rounds = 0
     const waitingRounds = new Set<number>()
+    const gsproDbHandle = await loadGsproDirectoryHandle().catch(() => null)
     for (const whole of archiveRoundsFromRecords(usable.map((entry) => entry.record))) {
       // A shared sim: only this account's player. A round waiting on "which one is you?" is re-read next time.
       const part = await myPartOfRound(whole)
       if (part.waiting) waitingRounds.add(whole.roundId)
-      const incoming = part.round
-      if (!incoming) continue
+      const mine = part.round
+      if (!mine) continue
+      // Club data lives in GSPro.db, not the round file; attach it where a row matches.
+      const incoming = { ...mine, shots: await withGsproClubData(gsproDbHandle, mine.shots) }
       const known = new Set(
         loadLiveGsproRoundArchive().rounds
           .find((round) => round.roundId === incoming.roundId)
