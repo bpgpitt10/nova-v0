@@ -67,6 +67,7 @@ const playerIds = [...new Set(shotRows.map((row) => row.user_id))]
 const shots = []
 /** One row per counted round. */
 const rounds = []
+const allFinished = []
 let skipped = { holes: 0, scoredByGspro: 0, conceded: 0, broken: 0, incomplete: 0, unknownLie: 0, checkFailed: 0 }
 
 for (const userId of playerIds) {
@@ -90,6 +91,7 @@ for (const userId of playerIds) {
     for (const hole of round.holes) {
       skipped.holes += 1
       roundPenalties += hole.penaltyStrokes ?? 0
+      if (hole.par != null && (hole.complete || hole.scoredByGspro) && hole.strokes > 0) allFinished.push({ toPar: hole.strokes - hole.par, studied: false, key: `${userId}|${round.roundId}|${hole.holeNumber}` })
       if (hole.scoredByGspro) { skipped.scoredByGspro += 1; continue }
       if (hole.conceded) { skipped.conceded += 1; continue }
       if (hole.broken) { skipped.broken += 1; continue }
@@ -129,6 +131,11 @@ say(`Holes in counted rounds: ${skipped.holes}. Followed tee to cup: ${new Set(s
 say(`Left out: GSPro-scored ${skipped.scoredByGspro}, conceded ${skipped.conceded}, broken ${skipped.broken}, unfinished ${skipped.incomplete}, unknown lie ${skipped.unknownLie}, check failed ${skipped.checkFailed}`)
 say(`Strokes studied: ${shots.length} from ${new Set(shots.map((s) => s.player)).size} players on ${new Set(shots.map((s) => s.course)).size} courses`)
 const lieCounts = groupBy(shots.filter((s) => !s.isPutt), (s) => s.lie)
+{
+  const studiedKeys = new Set(shots.map((s) => `${s.player}|${s.roundId}|${s.hole}`))
+  const studied = allFinished.filter((h) => studiedKeys.has(h.key)); const rest = allFinished.filter((h) => !studiedKeys.has(h.key))
+  say(`Selection check, finished holes with a par: studied ${studied.length} avg to par ${f(mean(studied.map((h) => h.toPar)))}; not studied ${rest.length} avg to par ${f(mean(rest.map((h) => h.toPar)))}`)
+}
 say('Non-putt strokes by lie: ' + [...lieCounts].map(([k, v]) => `${k} ${v.length}`).join(', '))
 const hbPlayers = groupBy([...new Set(shots.map((s) => s.player))].map((p) => ({ p, b: handicapBand(handicapOf.get(p) ?? null) })), (x) => x.b)
 say('Players by stated handicap: ' + [...hbPlayers].map(([k, v]) => `${k} ${v.length}`).join(', '))
@@ -186,6 +193,31 @@ for (const [lo, hi] of BANDS) {
     lieResults.push({ band: `${lo}-${hi}`, lie: l, n: lr.length, players, sim, lo90, hi90, tourCost })
     say(`   ${`${lo}-${hi}`.padEnd(8)} ${l.padEnd(12)} ${String(lr.length).padStart(5)} ${String(players).padStart(5)}   ${f(sim)}   [${f(lo90)},${f(hi90)}]   ${f(tourCost)}      ${f(mean(lr.map((r) => r.left)))}    ${f(mean(lr.map((r) => tourExpectedStrokes(tourLie, r.d))))}${thin}`)
   }
+}
+// Pooled over wider bands (more players per lie), same fit and player resampling.
+say('   pooled:')
+for (const [lo, hi, lie] of [[30, 260, 'rough'], [60, 260, 'sand'], [10, 60, 'sand'], [10, 260, 'deep-rough'], [10, 260, 'semi-rough'], [100, 260, 'rough']]) {
+  const rows = shots.filter((s) => !s.isPutt && s.d >= lo && s.d < hi && ['fairway', lie].includes(lieOf(s))).map((s) => ({ ...s, lie2: lieOf(s), z: s.left - fairwayTour(s.d) }))
+  const beta = fitLieEffects(rows, ['fairway', lie])
+  const byPlayer = groupBy(rows, (r) => r.player); const playerList = [...byPlayer.keys()]
+  const boots = []
+  for (let b = 0; b < 400; b += 1) {
+    const sample = []
+    for (let k = 0; k < playerList.length; k += 1) { const p = playerList[Math.floor(random() * playerList.length)]; for (const r of byPlayer.get(p)) sample.push({ ...r, player: `${p}#${k}` }) }
+    if (!sample.some((r) => r.lie2 === lie)) continue
+    const bb = fitLieEffects(sample, ['fairway', lie]); boots.push(bb.get(lie) - bb.get('fairway'))
+  }
+  const lr = rows.filter((r) => r.lie2 === lie)
+  const tourLie = lie === 'semi-rough' ? 'fairway' : lie
+  say(`   ${`${lo}-${hi}`.padEnd(8)} ${lie.padEnd(12)} ${String(lr.length).padStart(5)} ${String(new Set(lr.map((r) => r.player)).size).padStart(5)}   ${f(beta.get(lie) - beta.get('fairway'))}   [${f(quantile(boots, 0.05))},${f(quantile(boots, 0.95))}]   ${f(mean(lr.map((r) => tourExpectedStrokes(tourLie, r.d) - fairwayTour(r.d))))}`)
+}
+// Why: from 100-200 yd, how often the next shot is on the green, and how close, by lie.
+say('   from 100-200 yd: on the green / median feet left when on it / missed into sand or deep rough')
+for (const l of ['fairway', 'rough', 'deep-rough', 'sand']) {
+  const rows = shots.filter((s) => !s.isPutt && lieOf(s) === l && s.d >= 100 && s.d < 200)
+  if (rows.length < 15) continue
+  const on = rows.filter((r) => r.endLie === 'green' || r.endLie === 'holed')
+  say(`   ${l.padEnd(12)} ${String(rows.length).padStart(4)} shots  on green ${pct(on.length / rows.length)}  ${f(median(on.filter((r) => r.endLie === 'green').map((r) => r.endYds * 3)), 0)} ft  trouble ${pct(mean(rows.map((r) => ['sand', 'deep-rough'].includes(r.endLie) || r.penalty > 0 ? 1 : 0)))}`)
 }
 // Robustness: the same fit without the most-played course.
 {
