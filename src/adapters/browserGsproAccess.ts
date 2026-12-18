@@ -348,3 +348,25 @@ export const readGsproRangeShotsAfter = async (
     database.close()
   }
 }
+
+/** The newest DrivingRangeShot rows, newest first (course-shot club data, see gsproRoundClubData.ts). */
+export const readRecentGsproRangeShots = async (
+  directoryHandle: BrowserDirectoryHandle,
+  limit: number,
+): Promise<BrowserGsproLatestShot[]> => {
+  const safeLimit = Math.max(1, Math.min(50000, Math.floor(limit)))
+  const databaseHandle = await directoryHandle.getFileHandle(GSPRO_DATABASE_NAME)
+  const databaseFile = await databaseHandle.getFile()
+  const bytes = new Uint8Array(await databaseFile.arrayBuffer())
+  const SQL = await loadSqlJs()
+  const database = new SQL.Database(bytes)
+
+  try {
+    const result = database.exec(
+      `SELECT ID, DateCreated, ShotData FROM DrivingRangeShot ORDER BY ID DESC LIMIT ${safeLimit}`,
+    )
+    return (result[0]?.values ?? []).map((row) => parseLatestRow(row, databaseFile))
+  } finally {
+    database.close()
+  }
+}

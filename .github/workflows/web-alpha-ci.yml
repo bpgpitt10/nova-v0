@@ -175,6 +175,8 @@ jobs:
         run: node tools/test-round-penalties.mjs
       - name: Round auto putt
         run: node tools/test-round-autoputt.mjs
+      - name: Club data for course shots from GSPro.db
+        run: node tools/test-gspro-round-club-data.mjs
       - name: What's new note
         run: node tools/test-whats-new.mjs
       - name: Course shots count toward club numbers
