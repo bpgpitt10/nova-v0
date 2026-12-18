@@ -221,6 +221,8 @@ jobs:
         run: node tools/test-voice-lock-number.mjs
       - name: Caddie vs you decision options
         run: node tools/test-decision-options.mjs
+      - name: Shadow pick with GSPro lie costs, and the modeled total
+        run: node tools/test-sim-lie-shadow.mjs
       - name: Quick Bag prior, gapping and blending
         run: node tools/test-quick-bag.mjs
       - name: Screen-only caddie (no map)

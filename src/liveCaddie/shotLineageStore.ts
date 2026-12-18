@@ -771,6 +771,8 @@ const handleArmedClubChanged = () => {
         plannedCarryYds,
         requestedCarryYds: plannedCarryYds,
         modeledCarryYds,
+        /** Carry plus roll Looper modeled; the outcome's totalYards is what GSPro measured. */
+        modeledTotalYds: finite(intent?.modeledTotalYds) ? intent.modeledTotalYds : null,
         carryAdjustmentFromStockYds,
         armedExpectedStrokes: armedOption?.expectedStrokes ?? null,
         armedCatastrophe: armedOption?.catastrophe ?? null,

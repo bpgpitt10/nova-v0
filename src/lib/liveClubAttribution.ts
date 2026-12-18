@@ -26,6 +26,8 @@ export type ArmedLiveShotIntent = {
   plannedCarryYds: number | null
   /** Condition-adjusted carry Looper modeled for the armed shot. */
   modeledCarryYds: number | null
+  /** Where Looper modeled the ball to finish (carry plus roll) for the armed shot (17 Dec 2026). */
+  modeledTotalYds?: number | null
   /** Player-facing aim instruction frozen at arm time. Negative = left, positive = right. */
   aimOffsetYds: number | null
   source: 'live-caddie-recommendation' | 'live-caddie-safe-pick' | 'manual-club-selection'
@@ -93,6 +95,7 @@ const parseIntent = (value: unknown): ArmedLiveShotIntent | null => {
     stockCarryYds: nullableFiniteNumber(candidate.stockCarryYds),
     plannedCarryYds: nullableFiniteNumber(candidate.plannedCarryYds),
     modeledCarryYds: nullableFiniteNumber(candidate.modeledCarryYds),
+    modeledTotalYds: nullableFiniteNumber(candidate.modeledTotalYds),
     aimOffsetYds: nullableFiniteNumber(candidate.aimOffsetYds),
     source,
     options: parseDecisionOptions(candidate.options),
@@ -510,6 +513,7 @@ const shotIntentFromUi = (
   const stockCarryYds = datasetNumber(block, 'stockCarryYds')
   const plannedCarryYds = datasetNumber(block, 'plannedCarryYds')
   const modeledCarryYds = datasetNumber(block, 'modeledCarryYds')
+  const modeledTotalYds = datasetNumber(block, 'modeledTotalYds')
   const aimOffsetYds = aimOffsetFromUi()
   const options = parseDecisionOptions(block.dataset.decisionOptions)
   if (
@@ -525,6 +529,7 @@ const shotIntentFromUi = (
     stockCarryYds,
     plannedCarryYds,
     modeledCarryYds,
+    modeledTotalYds,
     aimOffsetYds,
     source,
     options,
