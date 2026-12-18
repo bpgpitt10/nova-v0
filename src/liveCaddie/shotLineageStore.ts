@@ -1058,6 +1058,29 @@ const createOutcome = (
   })
 }
 
+/**
+ * Where the ball came to rest when no spot names this shot: the spot the next shot on the same hole
+ * was played from (live or rebuilt). GSPro writes a hole's last shots together when the player
+ * doesn't putt it out stroke by stroke (gimmes, auto-putt), so the approach, its putts and the next
+ * tee arrive in the same second and Live Caddie never shows a "ball on the green" spot for the
+ * approach. Its result was then never saved (overnight fix, 17 Dec 2026: 9 of 10 locked-in
+ * approaches that finished on the green that day, 16 of 18 on 13-17 Dec, vs 2 of 26 elsewhere).
+ */
+const nextShotPreState = (
+  store: LiveCaddieLineageStore,
+  shot: ArchivedGsproCourseShot,
+) => {
+  if (shot.holeShot == null) return null
+  const next = orderedRoundShots(shot).find((candidate) => (
+    candidate.holeNumber === shot.holeNumber
+    && candidate.holeShot != null
+    && candidate.holeShot > shot.holeShot!
+  ))
+  if (!next) return null
+  const state = stateForPhysicalPreShot(store, next, null)
+  return state && state.lineageRoundId === store.activeRoundId ? state : null
+}
+
 const processPhysicalShot = (store: LiveCaddieLineageStore, shot: ArchivedGsproCourseShot) => {
   if (!store.activeRoundId) return
   const existingAttempt = newestRecord(store, (record) => (
@@ -1066,11 +1089,12 @@ const processPhysicalShot = (store: LiveCaddieLineageStore, shot: ArchivedGsproC
     && record.gsproRoundId === shot.roundId
     && record.gsproShotId === shot.shotId
   ))
-  const postState = newestRecord(store, (record) => (
+  const keyedPostState = newestRecord(store, (record) => (
     record.lineageRoundId === store.activeRoundId
     && record.recordType === 'state'
     && record.payload.latestShotKey === shot.key
   ))
+  const postState = keyedPostState ?? (existingAttempt ? nextShotPreState(store, shot) : null)
 
   if (existingAttempt) {
     const preState = existingAttempt.stateId

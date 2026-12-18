@@ -374,6 +374,7 @@ jobs:
           node tools/test-gspro-version.mjs
           node tools/test-landing-pass-bag-order.mjs
           node tools/test-lineage-armed-stock.mjs
+          node tools/test-lineage-green-finish-outcome.mjs
           node tools/test-lineage-one-round-per-start.mjs
           node tools/test-lineage-round-scope.mjs
           node tools/test-lineage-shown-stock.mjs
