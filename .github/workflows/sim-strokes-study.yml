@@ -1,0 +1,28 @@
+name: Sim strokes study
+
+# Read-only study: sim golf vs PGA Tour numbers (tools/study/sim-strokes-study.mjs). Prints totals
+# only: these logs are public. Writes nothing. Runs on pushes to its study branch.
+on:
+  workflow_dispatch:
+  push:
+    branches: [web-sim-strokes-study]
+    paths:
+      - tools/study/**
+      - .github/workflows/sim-strokes-study.yml
+
+permissions:
+  contents: read
+
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Study
+        env:
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: node tools/study/sim-strokes-study.mjs
