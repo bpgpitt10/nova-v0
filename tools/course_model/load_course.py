@@ -248,15 +248,19 @@ def load_one(request: dict, *, skip_import: bool = False, on_stage=None) -> dict
     # player asked for it). Package the whole area; GSPro's own course file
     # supplies the holes on the player's PC (build_area_package.py).
     area_mode = request.get('mode') == 'area'
+    # One of two courses in an outline with a hole or two missing from the map: a map of its own greens.
+    part_area = bool((bbox.get('coursePartHoles') or {}).get('area'))
     # The hole importer only fetches USGS 3DEP / NRCan terrain itself. LINZ
     # (New Zealand), the Environment Agency (England) and Copernicus GLO-30
     # (elsewhere) load as areas; the PC
     # corrects coarse Copernicus terrain to GSPro's own heights.
     no_importer_terrain = bbox.get('demProvider') in ('copernicus-30m', 'linz-1m', 'ea-1m', 'ign-1m', 'srsp-1m')
-    if area_mode or no_importer_terrain:
+    if area_mode or no_importer_terrain or part_area:
         area_mode = True
         load.note('import', True, 0, mode='area',
                   note='area package requested' if request.get('mode') == 'area'
+                  else f"the {bbox.get('coursePart')} course is missing a hole or two in OpenStreetMap: "
+                  'packaging its greens and ground' if part_area
                   else f"terrain from {bbox.get('demProvider')}, which the hole importer doesn't take: "
                   'packaging the course area')
     elif not skip_import and not load.stage('import', py, 'tools/import_course_canonical.py',
@@ -309,6 +313,7 @@ def load_one(request: dict, *, skip_import: bool = False, on_stage=None) -> dict
                    '--out', str(ROOT / 'public' / 'course-geometry' / slug / 'course-area-v1.json'),
                    '--course-id', config['courseId'], '--course-name', config['courseName'],
                    '--location', config.get('location') or '', '--slug', slug,
+                   *(['--course-part-holes', str(model / 'course-bbox.json')] if bbox.get('coursePartHoles') else []),
                    *[arg for alias in config.get('gsproAliases') or [] for arg in ('--alias', alias)])
     elif ok and package.exists():
         load.stage('enrich', py, str(HERE / 'build_enriched_package.py'), '--package', str(package),
