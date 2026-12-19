@@ -19,7 +19,7 @@ type BagYardageBookProps = {
   /** Course numbers to show instead of the player's saved shots (page previews and tests). */
   courseOverride?: ReadonlyMap<string, CourseClubNumber>
   /** Which sim's bag this is (lib/bagSim); the toggle shows when the player has both. */
-  bagSim?: { sim: BagSim; both: boolean; pick: (sim: BagSim) => void }
+  bagSim?: BagSimChoiceProps
 }
 
 type CarryScale = { min: number; max: number; ticks: number[] }
@@ -327,6 +327,20 @@ export const ladderExportRows = (book: YardageBook): ReadLadderExportRow[] =>
 
 const pdfDateSlug = (date: Date) => date.toISOString().slice(0, 10)
 
+type BagSimChoiceProps = { sim: BagSim; both: boolean; pick: (sim: BagSim) => void }
+
+/** GSPro / Muni Golf, on the Bag and on its empty state, so an empty bag is never a dead end. */
+export function BagSimToggle({ bagSim }: { bagSim?: BagSimChoiceProps }) {
+  if (!bagSim?.both) return null
+  return (
+    <div className="bagbook-sim-toggle" role="group" aria-label="Which sim's bag">
+      {(['gspro', 'muni'] as const).map((sim) => (
+        <button key={sim} type="button" aria-pressed={bagSim.sim === sim} onClick={() => bagSim.pick(sim)}>{BAG_SIM_LABEL[sim]}</button>
+      ))}
+    </div>
+  )
+}
+
 export default function BagYardageBook({ book, onOpenClub, startingBag = null, courseOverride, bagSim }: BagYardageBookProps) {
   const [showAllVariants, setShowAllVariants] = useState(false)
   const exportRef = useRef<HTMLDivElement | null>(null)
@@ -399,13 +413,7 @@ export default function BagYardageBook({ book, onOpenClub, startingBag = null, c
 
   return (
     <section aria-label="Your bag" className="bagbook">
-      {bagSim?.both ? (
-        <div className="bagbook-sim-toggle" role="group" aria-label="Which sim's bag">
-          {(['gspro', 'muni'] as const).map((sim) => (
-            <button key={sim} type="button" aria-pressed={bagSim.sim === sim} onClick={() => bagSim.pick(sim)}>{BAG_SIM_LABEL[sim]}</button>
-          ))}
-        </div>
-      ) : null}
+      <BagSimToggle bagSim={bagSim} />
       {courseOverride ? null : <BagQuestionCard where="bag" />}
       <div className="bagbook-table-wrap">
         <div aria-label="Club yardages" className="bagbook-table" role="table">
