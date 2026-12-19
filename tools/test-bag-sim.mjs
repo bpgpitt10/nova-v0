@@ -64,6 +64,14 @@ try {
     assert.equal(empty.sessions.length, 1, 'no Muni swings: the GSPro bag')
     assert.equal(B.planningInputsForSim([gspro, muniRange], [], 'gspro').sessions.map((s) => s.id).join(), 'g', 'GSPro has enough of both')
   }
+  {
+    // The toggle (19 Dec): an empty bag is never a dead end.
+    assert.equal(B.bagSimToggleShows({ gspro: 40, muni: 8 }, 'gspro'), true, 'swings in both')
+    assert.equal(B.bagSimToggleShows({ gspro: 40, muni: 0 }, 'gspro'), false, 'GSPro only, GSPro shown: no toggle')
+    assert.equal(B.bagSimToggleShows({ gspro: 40, muni: 0 }, 'muni'), true, 'Muni picked with no Muni swings: a way back')
+    assert.equal(B.bagSimToggleShows({ gspro: 0, muni: 30 }, 'gspro'), true, 'Muni-only player on an empty GSPro bag')
+    assert.equal(B.bagSimToggleShows({ gspro: 0, muni: 30 }, 'muni'), false)
+  }
   console.log('bag sim ok')
 } finally {
   await server.close()

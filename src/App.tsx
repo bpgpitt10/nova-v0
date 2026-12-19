@@ -30,7 +30,7 @@ import {
 } from './adapters/simreadLive'
 import { GSPRO_SESSION_BASELINE_PARAM } from './adapters/browserGsproLive'
 import looperLogoWhite from './assets/LooperLogo.webp'
-import BagYardageBook from './pages/BagYardageBook'
+import BagYardageBook, { BagSimToggle } from './pages/BagYardageBook'
 import { useQuickBagPrior } from './lib/useQuickBag'
 import { courseSessionsFromRecords, isCourseShot, stockCarryLookup } from './lib/courseSessions'
 import type { RoundShotRecord } from './lib/roundHistory'
@@ -6371,7 +6371,8 @@ function App({
               </>
             ) : (
               <div className="dashboard-card">
-                <p>No shots captured.</p>
+                <BagSimToggle bagSim={bagSim} />
+                <p>{bagSim.sim === 'muni' ? 'No Muni Golf swings yet.' : 'No shots captured.'}</p>
               </div>
             )}
           </div>
