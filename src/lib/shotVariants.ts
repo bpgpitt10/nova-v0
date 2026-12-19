@@ -149,6 +149,7 @@ export const saveCustomShotVariants = (
  */
 export const TEE_SHOT_VARIANT_ID = 'tee'
 const TEE_VARIANT_NAME = 'Off the tee'
+const GROUND_VARIANT_NAME = 'Off the ground'
 const hasTeeVariant = (club: Club) => /^\d+(W|H)$/.test(club)
 const namesTee = (name: string) => /\btee\b/i.test(name)
 
@@ -160,7 +161,10 @@ export const getShotVariantsForClub = (club: Club): ShotVariant[] => {
     ? [{ id: TEE_SHOT_VARIANT_ID, name: TEE_VARIANT_NAME, club }]
     : []
 
-  return [stockShotVariant, ...builtInTee, ...storedVariants]
+  // A wood's or hybrid's main shot is off the ground, beside "Off the tee" (Brian, 8 Dec); the
+  // id stays 'stock', so every saved swing keeps its place. Other clubs keep "Full".
+  const stock = hasTeeVariant(club) ? { ...stockShotVariant, name: GROUND_VARIANT_NAME } : stockShotVariant
+  return [stock, ...builtInTee, ...storedVariants]
 }
 
 export const getShotVariantLabel = (club: Club, shotVariantId?: string) => {
