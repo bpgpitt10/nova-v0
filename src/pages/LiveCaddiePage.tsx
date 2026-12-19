@@ -1562,7 +1562,19 @@ export default function LiveCaddiePage() {
   // On the green: the putt's length and its rise or fall, ball to hole, for the putt card. This is
   // never the tee read: the HUD's tee-to-pin height says nothing about a putt. Until GSPro's putting
   // HUD (or the sign over the pin) is confirmed to give ball-to-hole height, only the green map does.
-  const puttDistanceFt = isGreenSurface && pinEstimate ? pointDistance(ball, pinEstimate) * 3 : null
+  // GSPro's own distance to the hole after the shot that reached the green (the round file): the number
+  // on its flag (19 Dec, Calusa 3: 24'1" on the flag, 24.10 ft in the record, 25 ft off Looper's map).
+  // The map's ball-to-pin distance fills in when that record isn't the shot before this putt.
+  const puttGsproDistanceFt = (() => {
+    const last = liveSnapshot?.latestShot
+    if (sim !== 'gspro' || !isGreenSurface || !liveMatchesHole || last?.distanceToPinYds == null) return null
+    if (last.holeNumber !== holeNumber || last.holeShot == null || liveSnapshot?.nextShotNumber !== last.holeShot + 1) return null
+    const feet = last.distanceToPinYds * 3
+    return Number.isFinite(feet) && feet > 0 && feet < 300 ? feet : null
+  })()
+  const puttDistanceFt = isGreenSurface
+    ? puttGsproDistanceFt ?? (pinEstimate ? pointDistance(ball, pinEstimate) * 3 : null)
+    : null
   const puttMapRiseIn = (() => {
     if (!isGreenSurface || !greenDetail || !pinEstimate) return null
     const at = sampleCourseGreenElevation(greenDetail, ball)
