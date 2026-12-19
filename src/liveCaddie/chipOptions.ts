@@ -312,6 +312,11 @@ export type ChipOption = Readonly<{
   ownFlight: boolean
   /** A flight the player almost never hits: GSPro's stock numbers, and not Looper's pick while another works. */
   rarelyHit: boolean
+  /**
+   * From GSPro's rough (19 Dec): how much bigger the swing is than the carry, because the rough takes
+   * about 3% of the ball speed (ROUGH). 1.05 means swing it like 5% more. Null off the rough.
+   */
+  roughSwingRatio?: number | null
 }>
 
 /**
@@ -636,6 +641,13 @@ export const chipOptions = (
       swingFlight,
       ownFlight: playerFit(s.type, setting) != null,
       rarelyHit: rarely.has(s.type),
+      roughSwingRatio: setting.fromRough && !setting.lieFactors && !setting.fromSand && verdict !== 'avoid'
+        ? (() => {
+          const clean = carryForSpeed(s.type, swingFlight.ballSpeedMph)
+          const ratio = clean > 0 ? carryForSpeed(s.type, swingFlight.ballSpeedMph / ROUGH.speed) / clean : 1
+          return Number.isFinite(ratio) && ratio > 1 ? ratio : null
+        })()
+        : null,
     }
   })
 }
