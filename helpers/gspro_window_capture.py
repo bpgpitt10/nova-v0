@@ -84,7 +84,9 @@ def probe_gspro_capture(gspro: dict, *, keep_pixels: bool = False) -> dict:
     if width < 300 or height < 200 or width * height > MAX_CAPTURE_PIXELS:
         return {"status": "unavailable", "method": "PrintWindow", "reason": "invalid_window_dimensions"}
 
-    if not _CAPTURE_LOCK.acquire(blocking=False):
+    # Wait briefly rather than fail: the session capture also reads the window (19 Dec), and a
+    # PrintWindow takes well under this.
+    if not _CAPTURE_LOCK.acquire(timeout=0.75):
         return {"status": "busy", "method": "PrintWindow", "reason": "capture_in_progress"}
     try:
         user32 = ctypes.WinDLL("user32", use_last_error=True)
