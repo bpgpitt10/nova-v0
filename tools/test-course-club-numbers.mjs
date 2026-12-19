@@ -117,7 +117,7 @@ try {
   assert.equal(blendMishits(null, { carryYds: 160, shots: 4, mishits: 1, severe: 0 }).rate, 0.2)
   // A built-in "Off the tee" on the range for every fairway wood and hybrid, not the Driver or irons.
   const { getShotVariantsForClub, TEE_SHOT_VARIANT_ID } = await server.ssrLoadModule('/src/lib/shotVariants.ts')
-  assert.deepEqual(getShotVariantsForClub('3W').map((v) => v.name), ['Full', 'Off the tee'])
+  assert.deepEqual(getShotVariantsForClub('3W').map((v) => v.name), ['Off the ground', 'Off the tee'])
   assert.deepEqual(getShotVariantsForClub('4H').map((v) => v.id), ['stock', TEE_SHOT_VARIANT_ID])
   assert.deepEqual(getShotVariantsForClub('Driver').map((v) => v.name), ['Full'])
   assert.deepEqual(getShotVariantsForClub('7i').map((v) => v.name), ['Full'])
@@ -127,8 +127,8 @@ try {
     const stored = { [SHOT_VARIANTS_STORAGE_KEY]: JSON.stringify([{ id: 'v1', name: 'Off Tee', club: '3W' }, { id: 'v2', name: 'Knockdown' }]) }
     globalThis.window = { localStorage: { getItem: (k) => stored[k] ?? null, setItem() {}, removeItem() {} } }
     try {
-      assert.deepEqual(getShotVariantsForClub('3W').map((v) => v.name), ['Full', 'Off Tee', 'Knockdown'])
-      assert.deepEqual(getShotVariantsForClub('5W').map((v) => v.name), ['Full', 'Off the tee', 'Knockdown'])
+      assert.deepEqual(getShotVariantsForClub('3W').map((v) => v.name), ['Off the ground', 'Off Tee', 'Knockdown'])
+      assert.deepEqual(getShotVariantsForClub('5W').map((v) => v.name), ['Off the ground', 'Off the tee', 'Knockdown'])
     } finally {
       delete globalThis.window
     }
