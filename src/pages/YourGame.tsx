@@ -145,7 +145,7 @@ function GameStack({ columns }: { columns: readonly StackColumn[] }) {
 /** Shots per area on show; "Show more" opens each area to five. */
 const MOMENTS_SHOWN = 3
 
-const LIE_WORDS: Record<string, string> = { rough: 'rough', 'deep-rough': 'deep rough', sand: 'sand', fringe: 'fringe' }
+const LIE_WORDS: Record<string, string> = { rough: 'rough', 'deep-rough': 'deep rough', sand: 'sand', fringe: 'semi-rough' }
 
 const AREA_WORDS: Record<string, string> = { 'off-the-tee': 'Tee', approach: 'Approach', 'around-green': 'Around green', putting: 'Putting' }
 
@@ -164,6 +164,7 @@ const momentLine = ({ shot }: Moment) => {
   const lie = LIE_WORDS[shot.startLie] ? ` in ${LIE_WORDS[shot.startLie]}` : ''
   const result = shot.penalty === 're-hit' ? 'out of bounds'
     : shot.penalty === 'drop' ? 'penalty drop'
+    : shot.penalty === 'stroke' ? 'extra stroke counted'
       : shot.holed ? 'holed'
         : shot.endLie === 'green' ? `to ${feet(shot.endYds)}`
           : `${Math.round(shot.endYds)} yd left${LIE_WORDS[shot.endLie] ? ` in ${LIE_WORDS[shot.endLie]}` : ''}`
@@ -292,6 +293,7 @@ export function YourGame({ rounds, roundWindow, onRoundWindow }: {
             </details>
           </div>
           <p className="rounds-muted">Strokes per round against the tour: lost below the line, gained above.</p>
+          <a className="rounds-ai-link" href="/data">Ask Claude or Gemini about your game →</a>
         </div>
         <div className="yourgame-data">
           <span className="rounds-label">Data behind this page</span>

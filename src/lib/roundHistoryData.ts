@@ -18,17 +18,23 @@ import { isOtherPlayersShot, loadPlayerClaims, notMinePlayerNames } from './gspr
 import { loadLiveGsproRoundArchive, removeRoundsFromLiveGsproArchive } from './liveGsproRoundArchive'
 import {
   buildRounds,
+  isSessionRoundId,
+  NO_GSPRO_ROUND_ID,
   recordFromArchivedShot,
   recordFromCloudRow,
+  roundCounts,
+  splitSessionsWithoutRoundId,
   type CourseInfo,
   type LiveCourseShotRow,
   type RoundCountChoice,
   type RoundFlags,
   type RoundHoleScores,
   type RoundShotRecord,
+  type RoundStatus,
 } from './roundHistory'
 import { isSessionEligibleForAnalysis, loadSavedSessions } from './sessions'
 import { isBackdrop, type Backdrop } from './roundBackdrop'
+import { syncMuniRounds } from '../muni/muniSync'
 
 /**
  * Where round pages get their data: every captured shot from Supabase (all
@@ -70,7 +76,7 @@ export type RoundRecordsResult = {
 }
 
 type RoundCountState = RoundCountChoice | 'deleted'
-type CloudRoundRow = { gspro_round_id: number; count_state?: RoundCountState | null; hole_scores?: Record<string, { score?: unknown; conceded?: unknown }> | null }
+type CloudRoundRow = { gspro_round_id: number; count_state?: RoundCountState | null; looper_counts?: boolean | null; hole_scores?: Record<string, { score?: unknown; conceded?: unknown }> | null }
 
 let cloudRoundRows: CloudRoundRow[] = []
 // Players this account said are not theirs: their shots, saved before that choice, are left out.
@@ -89,7 +95,8 @@ const loadCloudRecords = async (): Promise<RoundShotRecord[] | null> => {
       .eq('user_id', user.id),
   )
   // hole_scores is a newer column: a database without it yet still loads the rounds.
-  const rounds = await roundRows('gspro_round_id, count_state, hole_scores')
+  const rounds = await roundRows('gspro_round_id, count_state, hole_scores, looper_counts')
+    .catch(() => roundRows('gspro_round_id, count_state, hole_scores'))
     .catch(() => roundRows('gspro_round_id, count_state'))
   cloudRoundRows = rounds
   const ids = [...new Set(rounds.filter((row) => row.count_state !== 'deleted').map((row) => row.gspro_round_id))]
@@ -114,7 +121,14 @@ const loadLocalRecords = (): RoundShotRecord[] =>
     round.shots.filter((shot) => !isOtherPlayersShot(shot.rawMetrics, otherPlayers)).map((shot) => recordFromArchivedShot(shot)),
   )
 
+/** EXPERIMENTAL Muni Golf rounds: saved to the account first (at most a few seconds), then read like any round. */
+const MUNI_SYNC_WAIT_MS = 5000
+
 export const loadRoundRecords = async (): Promise<RoundRecordsResult> => {
+  await Promise.race([
+    syncMuniRounds(),
+    new Promise((resolve) => window.setTimeout(resolve, MUNI_SYNC_WAIT_MS)),
+  ])
   let cloud: RoundShotRecord[] | null = null
   let cloudError: string | null = null
   try {
@@ -123,7 +137,10 @@ export const loadRoundRecords = async (): Promise<RoundRecordsResult> => {
     cloudError = error instanceof Error ? error.message : 'Could not load rounds.'
   }
   // After the cloud: it also learns which players are not this account's.
-  let local = loadLocalRecords()
+  // Rounds GSPro sent with no round id are numbered here, so choices and deletes find them.
+  let local = splitSessionsWithoutRoundId(loadLocalRecords())
+  if (cloud) cloud = splitSessionsWithoutRoundId(cloud)
+  noteSittings([...(cloud ?? []), ...local])
   if (!cloud) return { records: local, source: 'local', cloudError, countStates: new Map(), cloudRoundIds: new Set(), holeScores: new Map() }
   const deleted = new Set(cloudRoundRows.filter((row) => row.count_state === 'deleted').map((row) => row.gspro_round_id))
   const countStates = new Map<number, RoundCountChoice>()
@@ -163,6 +180,34 @@ export const loadRoundRecords = async (): Promise<RoundRecordsResult> => {
   return { records: merged, source: preferLocal.size > 0 ? 'cloud+local' : 'cloud', cloudError, countStates, cloudRoundIds, holeScores }
 }
 
+/**
+ * Rounds Looper numbered itself (GSPro sent no round id): their shots are still saved under GSPro's
+ * -1, so a choice or a delete needs the round's course and times.
+ */
+type Sitting = { courseKey: string | null; firstAt: string; lastAt: string; shots: number }
+const sittings = new Map<number, Sitting>()
+const noteSittings = (records: readonly RoundShotRecord[]) => {
+  records.forEach((record) => {
+    if (!isSessionRoundId(record.roundId) || !record.observedAt) return
+    const known = sittings.get(record.roundId)
+    if (!known) {
+      sittings.set(record.roundId, { courseKey: record.courseKey, firstAt: record.observedAt, lastAt: record.observedAt, shots: 1 })
+      return
+    }
+    if (record.observedAt < known.firstAt) known.firstAt = record.observedAt
+    if (record.observedAt > known.lastAt) known.lastAt = record.observedAt
+    known.shots += 1
+  })
+}
+const sittingRow = (userId: string, roundId: number, countState: RoundCountState | null) => {
+  const sitting = sittings.get(roundId)
+  if (!sitting) return null
+  return {
+    user_id: userId, gspro_round_id: roundId, course_key: sitting.courseKey,
+    first_observed_at: sitting.firstAt, last_observed_at: sitting.lastAt, shot_count: sitting.shots, count_state: countState,
+  }
+}
+
 const signedInClient = async () => {
   if (!isSupabaseConfigured()) throw new Error('Sign in to manage rounds.')
   const user = await getCurrentLooperUser()
@@ -170,17 +215,59 @@ const signedInClient = async () => {
   return { user, client: await getSupabaseClient() }
 }
 
+/**
+ * Looper's own call on whether each round counts, saved with the round (12 Dec 2026), so the
+ * player's data read from outside Looper (Your data: /api/data, the AI connector) says the same as
+ * Rounds does. It is the call with no choice made: a round that looks like testing doesn't count.
+ * The player's own choice (count_state) is separate and always wins. Only rounds whose saved call
+ * is missing or has changed are written. Never throws: the pages don't depend on it.
+ */
+export const noteLooperCounts = async (
+  rounds: ReadonlyArray<{ roundId: number; status: RoundStatus; holesPlayed: number; completeHoles: number }>,
+): Promise<void> => {
+  try {
+    const saved = new Map(cloudRoundRows.map((row) => [row.gspro_round_id, row]))
+    const changed = { yes: [] as number[], no: [] as number[] }
+    rounds.forEach((round) => {
+      const row = saved.get(round.roundId)
+      if (!row || row.count_state === 'deleted' || !('looper_counts' in row)) return
+      const call = roundCounts(round, null)
+      if (row.looper_counts !== call) (call ? changed.yes : changed.no).push(round.roundId)
+    })
+    if (changed.yes.length + changed.no.length === 0) return
+    const { user, client } = await signedInClient()
+    for (const [call, ids] of [[true, changed.yes], [false, changed.no]] as const) {
+      if (ids.length === 0) continue
+      await awaitQuery<unknown>(
+        client.from<unknown>('live_course_rounds').update({ looper_counts: call }).eq('user_id', user.id).in('gspro_round_id', ids),
+      )
+      ids.forEach((id) => { const row = saved.get(id); if (row) row.looper_counts = call })
+    }
+  } catch {
+    // The next visit tries again.
+  }
+}
+
 /** Sets whether rounds count (null: back to Looper's call). Account-wide. */
 export const saveRoundCountState = async (roundIds: readonly number[], state: RoundCountChoice | null): Promise<void> => {
   if (roundIds.length === 0) return
   const { user, client } = await signedInClient()
-  await awaitQuery<unknown>(
-    client
-      .from<unknown>('live_course_rounds')
-      .update({ count_state: state })
-      .eq('user_id', user.id)
-      .in('gspro_round_id', [...roundIds]),
-  )
+  const gsproIds = roundIds.filter((id) => !isSessionRoundId(id))
+  if (gsproIds.length > 0) {
+    await awaitQuery<unknown>(
+      client
+        .from<unknown>('live_course_rounds')
+        .update({ count_state: state })
+        .eq('user_id', user.id)
+        .in('gspro_round_id', gsproIds),
+    )
+  }
+  // A round Looper numbered has no row of its own until the player makes a choice on it.
+  const rows = roundIds.filter(isSessionRoundId).map((id) => sittingRow(user.id, id, state)).filter((row) => row != null)
+  if (rows.length > 0) {
+    const result = await client.from<unknown>('live_course_rounds').upsert(rows, { onConflict: 'user_id,gspro_round_id' })
+    if (result.error) throw new Error(result.error.message)
+  }
 }
 
 /**
@@ -219,6 +306,17 @@ export const deleteRounds = async (
     client.from<unknown>('live_course_shots').delete()
       .eq('user_id', user.id).in('gspro_round_id', rounds.map((round) => round.roundId)),
   )
+  // A round Looper numbered: its shots are saved under GSPro's -1, on its course, between its first
+  // and last shot. The tombstone above keeps any copy synced back later out of Rounds and the bag.
+  for (const round of rounds) {
+    const sitting = isSessionRoundId(round.roundId) ? sittings.get(round.roundId) : undefined
+    if (!sitting?.courseKey) continue
+    await awaitQuery<unknown>(
+      client.from<unknown>('live_course_shots').delete()
+        .eq('user_id', user.id).eq('gspro_round_id', NO_GSPRO_ROUND_ID).eq('course_key', sitting.courseKey)
+        .gte('observed_at', sitting.firstAt).lte('observed_at', sitting.lastAt),
+    )
+  }
   removeRoundsFromLiveGsproArchive(rounds.map((round) => round.roundId))
 }
 
@@ -596,9 +694,8 @@ export const loadRangeCarries = (): Map<string, RangeClubNumbers> => {
 
 /**
  * Shots from rounds that count, for anything that learns from course play (club numbers from course
- * shots). Leaves out the range, deleted rounds, rounds the player marked as not counting, and rounds
- * that look like testing or messing around (a hole or two then quit, shots that don't follow on)
- * unless the player said they count. The same rule as Your game.
+ * shots). Leaves out the range, deleted rounds and rounds marked as not counting. The same rule as
+ * Your game.
  */
 export const loadCountedCourseRecords = async (): Promise<RoundShotRecord[]> => {
   const data = await loadRoundRecords()
@@ -607,10 +704,13 @@ export const loadCountedCourseRecords = async (): Promise<RoundShotRecord[]> => 
   new Set(data.records.map((record) => record.roundId)).forEach((id) => {
     flags[id] = { ...local[id], countState: data.countStates.get(id) ?? local[id]?.countState ?? null, holeScores: data.holeScores.get(id) }
   })
-  const counted = new Set(buildRounds(data.records, {}, flags).filter((round) => round.counts && round.status !== 'range').map((round) => round.roundId))
-  // GSPro shots only, for now (Brian, 8 Dec): Muni's flight differs from GSPro's by about 5% either
-  // way with spin, so its shots stay saved and tagged but don't move the Bag's course numbers.
-  return data.records.filter((record) => counted.has(record.roundId) && record.sim !== 'muni')
+  const built = buildRounds(data.records, {}, flags)
+  void noteLooperCounts(built)
+  const counted = new Set(built.filter((round) => round.counts && round.status !== 'range').map((round) => round.roundId))
+  // GSPro and Muni shots, each to its own sim's bag (lib/bagSim, Brian 13 Dec): Muni's flight differs
+  // from GSPro's by about 5% either way with spin, so the two are never mixed in one bag.
+  // Pureplay's shots never move a number: its terms (3.2) rule out using them to tune or compare flight.
+  return data.records.filter((record) => counted.has(record.roundId) && record.sim !== 'pureplay')
 }
 
 /**

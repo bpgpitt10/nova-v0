@@ -221,7 +221,15 @@ export const GSPRO_VIEW_LABELS: Record<string, string> = {
   gotoball: 'Go to ball',
   prevhole: 'Previous hole',
   nexthole: 'Next hole',
+  replay: 'Replay',
+  preview: 'Shot preview',
+  zoom: 'Zoom',
 }
+
+/** The shortcuts Muni Golf has (13 Dec, from its Controls screen). The rest are GSPro's only. */
+/** Muni Golf's keys that GSPro has no match for. */
+export const MUNI_ONLY_KEYS = new Set(['replay', 'preview', 'zoom'])
+export const MUNI_KEYS = new Set(['flyover', 'scorecard', 'heatmap', 'mulligan', 'putt', 'hideui', 'teeleft', 'teeright', 'aimcam', 'ballcam', 'nexthole', 'replay', 'preview', 'zoom'])
 
 /** Shortcuts that change the round: asked for twice ("Looper, confirm"). */
 export const GSPRO_KEYS_NEEDING_CONFIRM = new Set(['mulligan', 'nexthole', 'prevhole'])
@@ -235,12 +243,13 @@ export const clubForNumber = (bag: readonly string[], number: number): { club: s
   return { club: choices.length === 1 ? choices[0] : null, choices }
 }
 
-export const gsproKeyReasonText = (reason: string | undefined) => {
-  if (reason === 'gspro-not-connected') return 'GSPro is not open'
-  if (reason === 'gspro-minimized') return 'GSPro is minimized'
-  if (reason === 'gspro-not-in-front') return "Couldn't bring GSPro to the front"
+export const gsproKeyReasonText = (reason: string | undefined, sim: 'gspro' | 'muni' = 'gspro') => {
+  const name = sim === 'muni' ? 'Muni Golf' : 'GSPro'
+  if (reason === 'gspro-not-connected') return `${name} is not open`
+  if (reason === 'gspro-minimized') return `${name} is minimized`
+  if (reason === 'gspro-not-in-front') return `Couldn't bring ${name} to the front`
   if (reason === 'too-soon') return 'Too fast: say it again'
-  if (reason === 'unknown-key') return 'This companion build does not know that view'
+  if (reason === 'unknown-key') return sim === 'muni' ? 'Muni Golf has no key for that, or this companion is too old' : 'This companion build does not know that view'
   return 'The companion could not press that key'
 }
 
@@ -249,7 +258,7 @@ export const gsproKeyReasonText = (reason: string | undefined) => {
  * accepts names from its own fixed list and presses nothing unless GSPro is
  * the window in front.
  */
-export const pressGsproKey = async (key: string): Promise<{ status: 'sent' | 'blocked'; reason?: string }> => {
+export const pressGsproKey = async (key: string, sim: 'gspro' | 'muni' = 'gspro'): Promise<{ status: 'sent' | 'blocked'; reason?: string }> => {
   const controller = new AbortController()
   const timeoutId = window.setTimeout(() => controller.abort(), 4000)
   try {
@@ -259,7 +268,7 @@ export const pressGsproKey = async (key: string): Promise<{ status: 'sent' | 'bl
       cache: 'no-store',
       signal: controller.signal,
       headers: { 'Content-Type': 'application/json', 'X-Looper-Intent': 'gspro-key' },
-      body: JSON.stringify({ key }),
+      body: JSON.stringify(sim === 'muni' ? { key, sim } : { key }),
       targetAddressSpace: 'loopback',
     } as RequestInit & { targetAddressSpace: 'loopback' }))
     if (!response.ok) return { status: 'blocked', reason: `http-${response.status}` }

@@ -8,11 +8,16 @@ import { addGsproCourseNames } from '../courseGeometry/gsproCourseNames'
 import { isNativePositionsEnabled, loadNativeCourseContext, type NativeCourseStatus } from '../courseGeometry/nativeCourseRuntime'
 import {
   CourseSearchBusyError,
+  cannotLoadFor,
+  loadQuestion,
+  type CourseChoice,
+  cannotLoadMessage,
   courseNameMatchScore,
   courseSlugFromName,
   findGolfCourseFor,
   geocodePlace,
   linkGsproCourse,
+  listCannotLoadLog,
   listCourseLoads,
   refreshGsproLinks,
   refreshLoadedCourses,
@@ -25,6 +30,7 @@ import {
   STAGE_LABELS,
   typicalLoadMinutes,
   unlinkGsproCourse,
+  type CannotLoadLog,
   type CourseLoadRow,
   type GolfCourseSearchResult,
 } from '../courseLoading/courseLoads'
@@ -278,6 +284,8 @@ export default function LoadCoursePage() {
     }
   })
   const [loads, setLoads] = useState<CourseLoadRow[]>([])
+  // Courses whose loads failed for a reason trying again won't fix (Kenai): not loaded again.
+  const [cantLoad, setCantLoad] = useState<CannotLoadLog>(() => new Map())
   const [loadsError, setLoadsError] = useState<string | null>(null)
   const [library, setLibrary] = useState<LooperCompanionInstalledCourse[] | null>(null)
   const [libraryNote, setLibraryNote] = useState<string | null>(null)
@@ -327,6 +335,7 @@ export default function LoadCoursePage() {
     try {
       const rows = await listCourseLoads()
       setLoads(rows)
+      void listCannotLoadLog().then(setCantLoad).catch(() => undefined)
       setLoadsError(null)
       // A load just finished: its course is published, add it now.
       if (rows.some((row) => row.status === 'ready' && row.slug && !loadedSlugs().has(row.slug))) {
@@ -393,6 +402,15 @@ export default function LoadCoursePage() {
   const queue = async (key: string, course: Parameters<typeof requestCourseLoad>[0], note = '') => {
     setBusyKey(key)
     setMessage(null)
+    // Checked against every past load, not just the list on screen: Kenai's earlier failures had scrolled off it.
+    const log = await listCannotLoadLog().catch(() => cantLoad)
+    const known = cannotLoadFor(log, { osmId: course.osmId, slug: courseSlugFromName(course.name) })
+    if (known) {
+      setCantLoad(log)
+      setMessage(cannotLoadMessage(known))
+      setBusyKey(null)
+      return
+    }
     try {
       const { dispatched } = await requestCourseLoad(course)
       setMessage(note + (dispatched
@@ -564,11 +582,43 @@ export default function LoadCoursePage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the name in the link
   }, [initialQuery])
 
-  const rowAction = (slug: string, key: string, onLoad: () => void, label = 'Load') => {
+  const rowAction = (slug: string, key: string, onLoad: () => void, label = 'Load', osmId?: number | null) => {
     if (slugs.has(slug)) return <span className="load-course-ready">Ready to play</span>
     const row = latestFor(slug)
     if (row && ACTIVE.has(row.status)) return <span className="load-course-progress">{statusText(row)}</span>
     if (row?.status === 'ready') return <span className="load-course-ready" title={loadOutcome(row).detail ?? undefined}>{statusText(row)}</span>
+    // The load stopped on a question (two courses in one outline): ask it right here, where the
+    // player is still looking, instead of waiting for the "Your courses" box on their next visit.
+    const question = row ? loadQuestion(row) : null
+    if (row && question && row.error_code === 'multiple_courses') {
+      const start = (choice: CourseChoice) => queue(key, {
+        name: choice.name, location: row.location ?? '', lat: choice.lat, lon: choice.lon,
+        osmType: choice.osmType, osmId: choice.osmId, gsproCourseKey: null,
+      })
+      return (
+        <span className="load-course-actions">
+          <span>{question.prompt}</span>
+          {question.choices.map((choice) => (
+            <button type="button" key={`${choice.osmId}/${choice.name}`} disabled={busyKey !== null} onClick={() => { void start(choice) }}>
+              {choice.part ? choice.part[0].toUpperCase() + choice.part.slice(1) : choice.name}
+            </button>
+          ))}
+          {question.choices.length === 2 && question.choices.every((choice) => choice.part) ? (
+            <button type="button" disabled={busyKey !== null} onClick={() => { void (async () => { for (const choice of question.choices) await start(choice) })() }}>Both</button>
+          ) : null}
+        </span>
+      )
+    }
+    // In the "can't load" log: say so instead of offering Load.
+    const known = cannotLoadFor(cantLoad, { osmId, slug })
+    if (known) {
+      return (
+        <span className="load-course-actions">
+          <span className="load-course-failed" title={cannotLoadMessage(known)}>{known.label}</span>
+          <button type="button" className="load-course-unlink" onClick={() => setMessage(cannotLoadMessage(known))}>Why?</button>
+        </span>
+      )
+    }
     // A course OpenStreetMap can't supply yet: trying again won't help until someone maps it.
     if (row?.status === 'failed' && loadOutcome(row).basicCaddie) {
       return <span className="load-course-failed" title={loadOutcome(row).detail ?? undefined}>{loadOutcome(row).label}</span>
@@ -736,7 +786,7 @@ export default function LoadCoursePage() {
                     gsproCourseKey: linkedGspro?.courseKey ?? yours?.courseKey ?? null })
                   // One link, one load.
                   setLinkedGspro(null)
-                })}
+                }, 'Load', result.osmId)}
               </li>
             )
           })}

@@ -150,7 +150,7 @@ def main() -> int:
 
     raw_payload, map_endpoint, raw_element_count = fetch_core_map_golf(boundary.bounds, args.timeout)
     payload = fetcher.filter_to_boundary(raw_payload, boundary)
-    holes = fetcher.validate_holes(payload)
+    holes = fetcher.validate_holes(payload, config.get("coursePart"))
 
     _, source_type, osm_id = fetcher.source_clause(config)
     payload["looperSnapshot"] = {

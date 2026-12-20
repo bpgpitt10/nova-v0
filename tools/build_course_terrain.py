@@ -136,8 +136,9 @@ def build(
     if course.get("schemaVersion") != "looper-static-course-package-v1":
         raise SystemExit(f"Unsupported course package schema: {course.get('schemaVersion')!r}")
     holes = course.get("holes") or {}
-    if sorted(int(key) for key in holes) != list(range(1, 19)):
-        raise SystemExit("Canonical course package must contain holes 1-18")
+    hole_count = 9 if course.get("holeCount") == 9 else 18
+    if sorted(int(key) for key in holes) != list(range(1, hole_count + 1)):
+        raise SystemExit(f"Canonical course package must contain holes 1-{hole_count}")
     if spacing_yds <= 0 or spacing_yds > 20:
         raise SystemExit("Runtime terrain spacing must be >0 and <=20 yards")
 
@@ -175,8 +176,10 @@ def build(
             },
             "holes": {},
         }
+        if hole_count == 9:
+            package["holeCount"] = 9
 
-        for hole_number in range(1, 19):
+        for hole_number in range(1, hole_count + 1):
             hole = holes[str(hole_number)]
             bounds = hole.get("viewBounds") or {}
             if not all(finite(bounds.get(key)) for key in ("minX", "minY", "maxX", "maxY")):

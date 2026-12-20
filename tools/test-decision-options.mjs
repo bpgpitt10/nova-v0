@@ -47,7 +47,7 @@ try {
 
   // Round trip through the DOM dataset string.
   const json = serializeDecisionOptions(evaluations, 'PW')
-  assert.ok(json.length < 900, `stays small: ${json.length} bytes`)
+  assert.ok(json.length < 1600, `stays small: ${json.length} bytes`) // room for the total and the shadow fields (17 Dec)
   const parsed = parseDecisionOptions(json)
   assert.deepEqual(parsed.map((o) => o.club), ['7i', '6i', '8i', '5i', 'PW'])
   assert.equal(parsed[1].expectedStrokes, 2.955)

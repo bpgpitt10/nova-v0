@@ -42,6 +42,9 @@ try {
     assert.ok(Math.abs(close.gapStrokes - 0.01) < 1e-9)
     assert.equal(describeCloseCall(close), 'just as good (0.01 strokes behind) · lands 2 short · more water or penalty (1 in 5 vs 1 in 16)')
     assert.equal(describeCloseCallPick(close), 'lands 9 past · less water or penalty (1 in 16 vs 1 in 5)')
+    // Off a tee or on a layup each club has its own target: no "lands short / past" (Muni, Pebble 1, 7 Dec).
+    assert.equal(describeCloseCall(close, false), 'just as good (0.01 strokes behind) · more water or penalty (1 in 5 vs 1 in 16)')
+    assert.equal(describeCloseCallPick(close, false), 'less water or penalty (1 in 16 vs 1 in 5)')
   }
   // 2. A clear pick (0.12 strokes) is not a close call.
   assert.equal(pickCloseCall([

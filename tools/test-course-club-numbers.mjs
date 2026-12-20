@@ -25,7 +25,13 @@ try {
   assert.equal(isFullCourseSwing(shot({}), undefined, 240), true)
   assert.equal(isFullCourseSwing(shot({ clubSource: 'inferred' }), undefined, 240), false, 'only a locked-in club')
   assert.equal(isFullCourseSwing(shot({ roundId: -1 }), undefined, 240), false, 'not the range')
-  assert.equal(isFullCourseSwing(shot({ sim: 'muni' }), undefined, 240), false, 'GSPro only for now: Muni shots are saved, not counted')
+  // 13 Dec: Muni swings count toward the Muni bag (callers keep the sims apart, lib/bagSim), with a club
+  // armed in Looper, at Muni's own calm, flat carry. Pureplay's never count.
+  assert.equal(isFullCourseSwing(shot({ sim: 'muni' }), undefined, 240), true, 'an armed Muni swing counts')
+  assert.equal(isFullCourseSwing(shot({ sim: 'muni', clubSource: 'inferred' }), undefined, 240), false, "Muni's own club is a guess")
+  assert.equal(isFullCourseSwing(shot({ sim: 'pureplay' }), undefined, 240), false, 'Pureplay never')
+  assert.equal(courseClubNumbers([shot({ sim: 'muni', simFlatCarryYds: 251.3 })], () => 240).get('Driver').carryYds, 251, "Muni's flat carry, not Looper's flight model")
+  assert.equal(courseClubNumbers([shot({ sim: 'muni', simFlatCarryYds: null })], () => 240).get('Driver'), undefined, 'no Muni flat carry: not counted')
   assert.equal(isFullCourseSwing(shot({ club: 'Putter', recommendedClub: 'Putter' }), undefined, 10), false)
   // From rough, or with speed taken off by the lie: no.
   assert.equal(isFullCourseSwing(shot({ holeShot: 2, startSurface: 1 }), shot({ distanceToPinYds: 260 }), 240), false, 'rough')
@@ -40,6 +46,19 @@ try {
   const far = { start: { x: 0, y: 0, z: 0 }, end: { x: 0, y: 0, z: 137 }, distanceToPinYds: 10 }
   assert.equal(isFullCourseSwing(shot({ ...seven, ...far }), undefined, 155), true)
   assert.equal(isFullCourseSwing(shot({ ...seven, ...far, end: { x: 0, y: 0, z: 110 } }), undefined, 155), false)
+  // A locked-in club that wasn't the one swung (American Dunes 2, 10 Dec): LW locked in on a 420 yd
+  // tee, then a 143 mph drive carrying 240. Not a LW swing, so it can't move the LW's number.
+  const wrongLw = { club: 'LW', recommendedClub: 'LW', ballSpeedMph: 143.2, rawBallSpeedMph: 143.2, launchDeg: 12, spinRpm: 2700, ...far, end: { x: 0, y: 0, z: 250 } }
+  assert.equal(isFullCourseSwing(shot(wrongLw), undefined, 80), false, 'a 240 yd LW')
+  assert.equal(courseClubNumbers([shot(wrongLw)], () => 80).size, 0)
+  // ...the same check off a tee with a Driver locked in and a pitch-length bag number (never in practice, but no free pass).
+  assert.equal(isFullCourseSwing(shot({}), undefined, 120), false)
+  // A typed number that is just short still learns: a 150 yd 6i that really carries about 186 (1 Dec, fixes-handoff §8).
+  const six = { club: '6i', recommendedClub: '6i', holeShot: 2, ballSpeedMph: 124, rawBallSpeedMph: 124, launchDeg: 15, spinRpm: 5600 }
+  const sixCarry = courseClubNumbers([shot(six)], () => 150)
+  assert.equal(isFullCourseSwing(shot(six), shot({ distanceToPinYds: 190 }), 150), true, `6i carry ${JSON.stringify([...sixCarry.values()])}`)
+  // And every real Driver from section 1 still counts against a 240 yd number.
+  real.forEach(([speed, launch, spin]) => assert.equal(isFullCourseSwing(shot({ ballSpeedMph: speed, rawBallSpeedMph: speed, launchDeg: launch, spinRpm: spin }), undefined, 240), true))
 
   // 3. Mishits are dropped, and the number is the median of the rest.
   const drives = [147, 146, 148, 145, 149].map((speed, hole) => shot({ holeNumber: hole + 1, ballSpeedMph: speed, rawBallSpeedMph: speed }))
@@ -98,7 +117,7 @@ try {
   assert.equal(blendMishits(null, { carryYds: 160, shots: 4, mishits: 1, severe: 0 }).rate, 0.2)
   // A built-in "Off the tee" on the range for every fairway wood and hybrid, not the Driver or irons.
   const { getShotVariantsForClub, TEE_SHOT_VARIANT_ID } = await server.ssrLoadModule('/src/lib/shotVariants.ts')
-  assert.deepEqual(getShotVariantsForClub('3W').map((v) => v.name), ['Full', 'Off the tee'])
+  assert.deepEqual(getShotVariantsForClub('3W').map((v) => v.name), ['Off the ground', 'Off the tee'])
   assert.deepEqual(getShotVariantsForClub('4H').map((v) => v.id), ['stock', TEE_SHOT_VARIANT_ID])
   assert.deepEqual(getShotVariantsForClub('Driver').map((v) => v.name), ['Full'])
   assert.deepEqual(getShotVariantsForClub('7i').map((v) => v.name), ['Full'])
@@ -108,8 +127,8 @@ try {
     const stored = { [SHOT_VARIANTS_STORAGE_KEY]: JSON.stringify([{ id: 'v1', name: 'Off Tee', club: '3W' }, { id: 'v2', name: 'Knockdown' }]) }
     globalThis.window = { localStorage: { getItem: (k) => stored[k] ?? null, setItem() {}, removeItem() {} } }
     try {
-      assert.deepEqual(getShotVariantsForClub('3W').map((v) => v.name), ['Full', 'Off Tee', 'Knockdown'])
-      assert.deepEqual(getShotVariantsForClub('5W').map((v) => v.name), ['Full', 'Off the tee', 'Knockdown'])
+      assert.deepEqual(getShotVariantsForClub('3W').map((v) => v.name), ['Off the ground', 'Off Tee', 'Knockdown'])
+      assert.deepEqual(getShotVariantsForClub('5W').map((v) => v.name), ['Off the ground', 'Off the tee', 'Knockdown'])
     } finally {
       delete globalThis.window
     }

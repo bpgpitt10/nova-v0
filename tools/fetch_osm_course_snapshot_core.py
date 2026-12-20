@@ -208,7 +208,7 @@ def main() -> int:
     }
     if source_key not in existing_keys:
         payload.setdefault("elements", []).append(source_element)
-    holes = fetcher.validate_holes(payload)
+    holes = fetcher.validate_holes(payload, config.get("coursePart"))
 
     osm_clause, source_type, osm_id = fetcher.source_clause(config)
     payload["looperSnapshot"] = {

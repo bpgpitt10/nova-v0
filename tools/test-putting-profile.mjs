@@ -180,7 +180,8 @@ try {
     actual_club: row[index.actual_club], club_source: row[index.club_source], inferred_club: row[index.inferred_club],
     inference_confidence: row[index.inference_confidence], recommended_club: row[index.recommended_club],
   }))
-  const rounds = history.buildRounds(rows.map(history.recordFromCloudRow), { Links_v1: { name: 'The Old Game' } })
+  // The FarmLinks Live Caddie test session marked "doesn't count", as a player would (15 Dec).
+  const rounds = history.buildRounds(rows.map(history.recordFromCloudRow), { Links_v1: { name: 'The Old Game' } }, { 269: { countState: 'excluded' } })
   const profile = buildPuttingProfile(rounds)
   assert.equal(profile.rounds, 1)
   assert.equal(profile.holes, 18)

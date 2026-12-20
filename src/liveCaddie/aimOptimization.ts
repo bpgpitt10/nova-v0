@@ -1,3 +1,4 @@
+import type { GivenSurfaceFactors } from './surfaceResponse'
 import { classifyPoint, fairwayCorridorAtForwardY } from '../courseGeometry/geometry'
 import { classifyTacticalLandingPoint } from '../courseGeometry/tacticalClassification'
 import { makeRollLandingTransform } from './rollModel'
@@ -104,6 +105,8 @@ export type AimLabEnvironment = {
   airAltitudeSource?: string
   /** Authoritative current GSPro lie surface. OSM remains the landing-outcome classifier. */
   surfaceOverride?: string | null
+  /** The sim's own lie penalty for the ball's lie (Muni Golf), in place of GSPro's measured ones. */
+  surfaceLaunchFactors?: GivenSurfaceFactors | null
   /** Driver and Mini Driver are eligible ONLY when the tee shot is affirmed.
    * Live callers MUST pass the actual GSPro tee/shot state explicitly. */
   shotOrigin?: ShotOriginEligibility
@@ -500,6 +503,7 @@ const modelClubCarryAt = (
     {
       targetDistanceYds,
       surface: ballSurface,
+      surfaceFactors: environment.surfaceLaunchFactors ?? null,
       windMph: environment.windMph ?? 0,
       windRelativeDeg: environment.windRelativeDeg ?? 0,
       elevationDeltaFt: environment.elevationDeltaFt ?? 0,
@@ -565,6 +569,26 @@ export const shortestSupportedModeledCarryYds = (
   }
   return shortest
 }
+
+/**
+ * One club run again with the whole bag behind it: the landing-height pass in
+ * the Live Caddie worker. Only the shots of one club used to be passed, so the
+ * starting bag lost the measured clubs it is fitted around (#288) and the
+ * player's bag answers (#361, rescale): a starting-bag GW sat at its typed 110 yd
+ * over a measured PW at 99 (Chambers Bay, 14 Dec). Same numbers as the club gets
+ * in a whole-bag run at the same height.
+ */
+export const evaluateClubAimLab = (
+  sessions: SavedSession[],
+  hole: CourseHoleGeometry,
+  ball: CoursePointYds,
+  target: CoursePointYds,
+  environment: AimLabEnvironment,
+  nowMs: number,
+  club: string,
+): ClubAimEvaluation | null =>
+  evaluateAimLab(sessions, hole, ball, target, { ...environment, onlyClubs: [club] }, nowMs)
+    .find((evaluation) => evaluation.club === club) ?? null
 
 export const evaluateAimLab = (
   sessions: SavedSession[],

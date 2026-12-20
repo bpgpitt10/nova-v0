@@ -12,7 +12,7 @@ try {
   const {loadGsproSurfaceEvidenceSamples,recordGsproSurfaceHudConfirmation}=
     await server.ssrLoadModule('/src/adapters/gsproSurfaceEvidenceStore.ts')
   // Round 269 paired evidence: code + GSPro minimap label for the same shot.
-  const expected=['rough','fairway','deep-rough','green','sand','rough','tee']
+  const expected=['rough','fairway','deep-rough','green','sand','semi-rough','rough','tee']
   assert.deepEqual(GSProSurfaceCodeEvidenceLibrary.map(x=>x.operationalLabel),expected)
   assert.ok(GSProSurfaceCodeEvidenceLibrary.every(x=>x.state==='paired-confirmed'))
   assert.equal(surfaceFromGsproRaw(3),'deep-rough','3 is Deep Rough (R269 H3), not sand')

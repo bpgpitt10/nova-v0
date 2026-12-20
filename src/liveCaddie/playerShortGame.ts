@@ -11,7 +11,9 @@
  * tenth of a mph and a tenth of a degree, and often repeat to the last digit. A launch monitor gives
  * launch to a thousandth and speed to many places, so a real swing almost never lands on both tenths.
  */
+import { PUREPLAY_ROUND_ID_BASE } from '../pureplay/pureplayRound'
 import { getCurrentLooperUser, getSupabaseClient, isSupabaseConfigured } from '../cloud/supabaseClient'
+import { MUNI_ROUND_ID_BASE } from '../muni/muniRounds'
 import { CHIP_LAUNCH_DEG, CHIP_TYPES, WEDGE_TYPES, type ChipType, type ShotFamily } from './chipOptions'
 
 export type PlayerShortGameShot = Readonly<{
@@ -155,9 +157,13 @@ export const loadPlayerShortGame = async (userId?: string): Promise<PlayerShortG
       .from<ShotRow[]>('live_course_shots')
       .select('gspro_round_id, hole_number, hole_shot, observed_at, starting_surface_raw, ball_speed_mph, vertical_launch_angle_degrees, total_spin_rpm')
       .eq('user_id', user.id)
+      // Pureplay rounds are recorded only: their shots never fit a model (its terms, 3.2).
+      .lt('gspro_round_id', PUREPLAY_ROUND_ID_BASE)
       .gt('ball_speed_mph', 8)
       .lt('ball_speed_mph', WEDGE_TOP_MPH + 0.01)
       .gt('vertical_launch_angle_degrees', 3)
+      // GSPro rounds only: another sim's chips may fly differently (Muni rounds sit above this id).
+      .lt('gspro_round_id', MUNI_ROUND_ID_BASE)
       .order('observed_at', { ascending: false })
       .limit(SHOTS_READ)
     if (error) throw new Error(error.message)

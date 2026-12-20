@@ -366,3 +366,8 @@
     gap: 12px;
   }
 }
+
+/* Link to Your data (Brian, 15 Dec). */
+.data-management-header .dm-ai-link { margin-top: 4px; font-size: 13px; }
+.dm-ai-link a { color: #9be7a8; font-weight: 600; text-decoration: none; }
+.dm-ai-link a:hover { text-decoration: underline; }

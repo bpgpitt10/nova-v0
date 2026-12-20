@@ -51,3 +51,28 @@ export const resolveLiveFirstTeeDisplay = (
     distanceToPinYds: acceptable?.distanceYds ?? snapshot.distanceToPinYds,
   }
 }
+
+/**
+ * Where the ball is for the pick, from one live snapshot. Null keeps the
+ * position Live Caddie already has (a shot in flight, a record not read yet).
+ *
+ * Before shot 1 the ball is on the tee. When GSPro's files name no ball for
+ * that tee (ballSource 'unavailable'), keeping the last position kept the
+ * previous hole's ball: Old Town 13 Dec, hole 10 tee (403 yd) was picked from
+ * hole 9's drive spot 112 yd from the new pin, so PW headlined. Every tee of
+ * that player's 4 rounds with no ball named (44 of 44) ran on a stale spot.
+ */
+export const liveBallForSnapshot = (
+  snapshot: Readonly<{
+    nextShotNumber: number | null
+    ballLocalYds: CoursePointYds | null
+    ballSource?: string | null
+  }>,
+  firstTeeBall: CoursePointYds | null,
+  teeMarker: CoursePointYds,
+): CoursePointYds | null => {
+  if (firstTeeBall) return firstTeeBall
+  if (snapshot.ballSource === 'cached-tee') return teeMarker
+  if (snapshot.nextShotNumber === 1 && !snapshot.ballLocalYds) return teeMarker
+  return null
+}

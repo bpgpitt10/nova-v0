@@ -85,3 +85,46 @@
 
 .looper-notice__aside { color: #a9b6a8; font-size: 13px; }
 .looper-notice__body a { color: #8fd3a6; }
+
+/* The arming card (14 Dec): the Arm button before and after, in its real colors. */
+.looper-notice__arm {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0;
+  padding: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.28);
+}
+.looper-notice__arm-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+}
+.looper-notice__arm-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid rgba(234, 179, 8, 0.46);
+  border-radius: 10px;
+  background: rgba(234, 179, 8, 0.12);
+  color: #f8dc70;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+.looper-notice__arm-button.is-armed {
+  border-color: #eab308;
+  background: #eab308;
+  color: #12180f;
+}
+.looper-notice__arm-says { font-size: 13px; color: #c9d3c8; }
+.looper-notice__arm-says strong { color: #f3f6f1; }
+.looper-notice__body .looper-notice__list { margin: 0 0 12px; padding-left: 18px; }
+@media (max-width: 560px) {
+  .looper-notice__arm-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}

@@ -1,3 +1,4 @@
+import { recordsForSim, sessionsForSim, useBagSim } from '../lib/bagSim'
 import { useEffect, useMemo, useState } from 'react'
 import { buildLiveCaddieProfileSet } from '../liveCaddie/profileProvider'
 import { measuredClubsOf } from '../liveCaddie/quickBagProfiles'
@@ -40,6 +41,7 @@ export default function BagQuestionCard({ where }: Readonly<{ where: 'bag' | 'ro
     }
   }, [])
 
+  const bagSim = useBagSim(sessions, records)
   const [orderDone, setOrderDone] = useState<string | null>(null)
   const [shotName, setShotName] = useState('Half')
 
@@ -52,9 +54,11 @@ export default function BagQuestionCard({ where }: Readonly<{ where: 'bag' | 'ro
     if (!prior) return { question: null, orderFlag: null, whereFor: none }
     // Course full swings count like range swings (Brian, 9 Dec): they reach the picks on their own,
     // so the question is the range one: move the untested clubs, only when range swings would ask.
-    const merged = withCourseSessions(sessions, records, stockCarryLookup(sessions, prior), prior.input.rescale?.kept ?? [])
-    const rangeMeasured = measuredClubsOf(buildLiveCaddieProfileSet(sessions, Date.now()))
-    const measured = merged.length === sessions.length ? rangeMeasured : measuredClubsOf(buildLiveCaddieProfileSet(merged, Date.now()))
+    // The bag of the sim shown on the Bag (lib/bagSim): one sim's swings only.
+    const simSessions = sessionsForSim(sessions, bagSim.sim)
+    const merged = withCourseSessions(simSessions, recordsForSim(records, bagSim.sim), stockCarryLookup(simSessions, prior), prior.input.rescale?.kept ?? [])
+    const rangeMeasured = measuredClubsOf(buildLiveCaddieProfileSet(simSessions, Date.now()))
+    const measured = merged.length === simSessions.length ? rangeMeasured : measuredClubsOf(buildLiveCaddieProfileSet(merged, Date.now()))
     // Out of loft order is about range swings: those are the swings the card can move or skip.
     const flags = bagOrderFlags(prior, rangeMeasured)
     // A club out of order doesn't move the rest of the bag while it waits for an answer.
@@ -77,7 +81,7 @@ export default function BagQuestionCard({ where }: Readonly<{ where: 'bag' | 'ro
         return count.range === 0 ? 'on the course' : 'on the range and course'
       },
     }
-  }, [prior, sessions, records])
+  }, [prior, sessions, records, bagSim.sim])
 
   const switched = prior?.input.rescale?.switched ?? []
 

@@ -13,6 +13,7 @@ import { nextStateValueForAimCandidate } from '../liveCaddie/aimDecisionRanking'
 import { rerankClubs } from '../liveCaddie/clubRerank'
 import {
   evaluateAimLab,
+  evaluateClubAimLab,
   shortestSupportedModeledCarryYds as shortestBagCarryYds,
   type AimCandidateEvaluation,
   type AimLabEnvironment,
@@ -304,12 +305,6 @@ const resolveLandingElevation = (
   }
 }
 
-const sessionsForClub = (sessions: SavedSession[], club: string): SavedSession[] =>
-  sessions.map((session) => ({
-    ...session,
-    shots: session.shots.filter((shot) => shot.club === club),
-  }))
-
 const rerankCorrectedClubs = (
   evaluations: LandingElevationAwareEvaluation[],
 ): LandingElevationAwareEvaluation[] => rerankClubs(evaluations)
@@ -368,13 +363,13 @@ const resolveClubLandingElevations = (
       }
     }
 
-    const clubSessions = sessionsForClub(sessions, current.club)
     let appliedResolution = resolution
 
     for (let iteration = 0; iteration < 2; iteration += 1) {
       appliedResolution = resolution
-      const reevaluated = evaluateAimLab(
-        clubSessions,
+      // The whole bag's shots, so a starting-bag club keeps its fit around the measured ones.
+      const reevaluated = evaluateClubAimLab(
+        sessions,
         hole,
         ball,
         target,
@@ -384,7 +379,8 @@ const resolveClubLandingElevations = (
           elevationSource: appliedResolution.source ?? environment.elevationSource,
         },
         nowMs,
-      ).find((evaluation) => evaluation.club === current.club)
+        current.club,
+      )
 
       if (!reevaluated) break
       current = reevaluated
@@ -545,6 +541,8 @@ const buildEvaluationCacheKey = ({
       elevationDeltaFt: finiteKeyNumber(environment.elevationDeltaFt),
       airAltitudeFt: finiteKeyNumber(environment.airAltitudeFt),
       surfaceOverride: environment.surfaceOverride ?? null,
+      surfaceLaunchFactors: environment.surfaceLaunchFactors
+        ? [environment.surfaceLaunchFactors.speed, environment.surfaceLaunchFactors.spin] : null,
       shotOrigin: environment.shotOrigin ?? null,
       lieUpDownDeg: finiteKeyNumber(environment.lieUpDownDeg),
       lieLeftRightDeg: finiteKeyNumber(environment.lieLeftRightDeg),

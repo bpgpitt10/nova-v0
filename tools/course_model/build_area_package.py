@@ -101,6 +101,8 @@ def main() -> int:
     ap.add_argument('--slug', required=True)
     ap.add_argument('--alias', action='append', default=[])
     ap.add_argument('--terrain-spacing-yds', type=float, default=2.0)
+    # One of two courses in one outline (find_course's coursePartHoles): only its own greens are matched.
+    ap.add_argument('--course-part-holes', type=Path, default=None)
     args = ap.parse_args()
     t0 = time.time()
 
@@ -190,6 +192,12 @@ def main() -> int:
                 context['woods-heights'] = heights
             lidar_woods = True
 
+    if args.course_part_holes is not None:
+        import split_courses  # noqa: PLC0415
+        part = json.loads(args.course_part_holes.read_text()).get('coursePartHoles') or {}
+        keep = split_courses.greens_of_part(osm.get('elements', []), set(part.get('part') or []), set(part.get('other') or []))
+        print(f"one of two courses in the outline: {len(keep)} of {len(greens)} greens are its own")
+        greens = [g for g in greens if g['id'] in keep]
     if not greens:
         raise SystemExit('No greens mapped in this area: nothing to match GSPro\'s greens against.')
 
