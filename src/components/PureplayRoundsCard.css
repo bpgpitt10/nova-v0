@@ -1,0 +1,95 @@
+/* Rounds page: the switch for recording Pureplay rounds. Quiet until opened. */
+.pureplay-card {
+  margin: 0 0 18px;
+  padding: 10px 14px;
+  border: 1px solid rgba(159, 176, 159, 0.28);
+  border-radius: 12px;
+  color: #e7ece6;
+  font-size: 14px;
+}
+
+.pureplay-card summary {
+  cursor: pointer;
+  color: #9fb09f;
+  font-weight: 600;
+}
+
+.pureplay-card__tag {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border: 1px solid rgba(234, 179, 8, 0.5);
+  border-radius: 999px;
+  color: #eab308;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.pureplay-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+}
+
+.pureplay-card__switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+}
+
+.pureplay-card__status,
+.pureplay-card__choose,
+.pureplay-card__note {
+  margin: 0;
+}
+
+.pureplay-card__note {
+  color: #9fb09f;
+  font-size: 13px;
+}
+
+.pureplay-card__choose button {
+  margin-right: 8px;
+  padding: 4px 12px;
+  border: 1px solid rgba(159, 176, 159, 0.5);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* The one question, on any page (13 Dec). */
+.pureplay-ask {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 60;
+  width: min(560px, calc(100vw - 24px));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  align-items: center;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #14261c;
+  color: #f3f6f2;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.pureplay-ask p { margin: 0; flex: 1 1 100%; }
+.pureplay-ask small { display: block; opacity: 0.75; margin-top: 2px; }
+.pureplay-ask button {
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.pureplay-ask button:first-of-type { background: #f3f6f2; color: #14261c; border-color: #f3f6f2; }

@@ -38,13 +38,20 @@ export function CourseLoadsNotice() {
   useEffect(() => {
     if (hidden) return undefined
     let alive = true
-    void (async () => {
-      const user = await getCurrentLooperUser()
-      if (!user) return
-      const mine = await listMyUnseenCourseLoads(user.id)
-      if (alive) setRows(mine)
-    })().catch((error: unknown) => console.warn('[Looper] Your course loads could not be read.', error))
-    return () => { alive = false }
+    const look = () => {
+      if (document.visibilityState === 'hidden') return
+      void (async () => {
+        const user = await getCurrentLooperUser()
+        if (!user) return
+        const mine = await listMyUnseenCourseLoads(user.id)
+        if (alive) setRows(mine)
+      })().catch((error: unknown) => console.warn('[Looper] Your course loads could not be read.', error))
+    }
+    look()
+    // Kept fresh while the site is open (14 Dec): a load asked for a minute ago can come back with a
+    // question ("which course do you play?") after the player has moved on to their Bag or Live Caddie.
+    const timer = window.setInterval(look, 30000)
+    return () => { alive = false; window.clearInterval(timer) }
   }, [hidden])
 
   // A course that failed once but plays with a full map now (loaded another way since) needs no line.
@@ -65,6 +72,33 @@ export function CourseLoadsNotice() {
       console.warn('[Looper] Course load request failed.', error)
       setAnswers((current) => ({ ...current, [row.id]: `Couldn't start ${choice.name}. Try it from the Load page.` }))
     }
+  }
+
+  // Both courses of a two-course outline (a club's North and South), one load each.
+  const pickCourses = async (row: MyCourseLoad, choices: readonly CourseChoice[]) => {
+    setAnswers((current) => ({ ...current, [row.id]: 'Starting both…' }))
+    const started: string[] = []
+    for (const choice of choices) {
+      try {
+        await requestCourseLoad({
+          name: choice.name, location: row.location ?? '', lat: choice.lat, lon: choice.lon,
+          osmType: choice.osmType, osmId: choice.osmId, gsproCourseKey: null,
+        })
+        started.push(choice.name)
+      } catch (error) {
+        console.warn('[Looper] Course load request failed.', error)
+      }
+    }
+    if (started.length) await acknowledgeCourseLoads([row.id, ...(row.olderIds ?? [])]).catch(() => undefined)
+    setAnswers((current) => ({ ...current, [row.id]: started.length
+      ? `⏳ Loading ${started.join(' and ')}. Each usually takes about 10 minutes; this box tells you how it went next time.`
+      : "Couldn't start those. Try them from the Load page." }))
+  }
+
+  /** "Never mind": this one question goes away for good; nothing is loaded. */
+  const neverMind = async (row: MyCourseLoad) => {
+    setAnswers((current) => ({ ...current, [row.id]: 'OK, nothing loaded.' }))
+    await acknowledgeCourseLoads([row.id, ...(row.olderIds ?? [])]).catch(() => undefined)
   }
 
   const gotIt = async () => {
@@ -102,11 +136,15 @@ export function CourseLoadsNotice() {
                     <span className="course-loads-notice__question">
                       <span>{question.prompt}</span>
                       {question.choices.map((choice) => (
-                        <button type="button" key={`${choice.osmType}/${choice.osmId}`} onClick={() => { void pickCourse(row, choice) }}>
+                        <button type="button" key={`${choice.osmType}/${choice.osmId}/${choice.name}`} onClick={() => { void pickCourse(row, choice) }}>
                           {choice.name}
                         </button>
                       ))}
+                      {question.choices.length === 2 && question.choices.every((choice) => choice.part) ? (
+                        <button type="button" onClick={() => { void pickCourses(row, question.choices) }}>Both</button>
+                      ) : null}
                       <a href={`/courses?q=${encodeURIComponent(row.course_name)}`}>Something else</a>
+                      <button type="button" onClick={() => { void neverMind(row) }}>Never mind</button>
                     </span>
                   ) : null}
                   {answer ? <span className="course-loads-notice__answer">{answer}</span> : null}

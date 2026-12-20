@@ -9,6 +9,9 @@ import LiveCaddiePage from './pages/LiveCaddiePage.tsx'
 import RoundSetupPage from './pages/RoundSetupPage.tsx'
 import LoadCoursePage from './pages/LoadCoursePage.tsx'
 import FaqPage, { LooperFooter } from './pages/FaqPage'
+import YourDataPage from './pages/YourDataPage'
+import OAuthConsentPage from './pages/OAuthConsentPage'
+import { notePendingOAuthConsent, pendingOAuthConsentPath } from './lib/oauthConsent'
 import InsightsPage from './pages/InsightsPage.tsx'
 import IntroTour, { introTourSeen, markIntroTourSeen } from './components/IntroTour.tsx'
 import DataManagementPage from './pages/DataManagementPage.tsx'
@@ -47,6 +50,9 @@ import { deactivateLocalUserScope } from './lib/localUserScope.ts'
 import { clearActiveSessionDraft, loadActiveSessionDraft } from './lib/sessions.ts'
 import { startLiveGsproCourseRoundArchiver } from './lib/liveGsproRoundArchive.ts'
 import { startLiveCaddieShotLineage } from './liveCaddie/shotLineageStore.ts'
+import { startPureplayRecorder } from './pureplay/pureplayRecorder.ts'
+import { isPureplayEnabled } from './pureplay/pureplayEnabled.ts'
+import { MuniProfileAsk, PureplayAsk } from './components/PureplayRoundsCard.tsx'
 import { refreshGsproCourseNames, refreshGsproLinks, refreshLoadedCourses } from './courseLoading/courseLoads.ts'
 import { refreshGsproOnlyCourses } from './courseGeometry/gsproOnlyCourses.ts'
 import { startLiveCaddieRoundTeeValidator } from './liveCaddie/roundTeeValidator.ts'
@@ -66,9 +72,24 @@ type UpdateStatus =
   | 'installed'
   | 'error'
 
-const normalizePath = (value: string) => value.replace(/\/+$/, '') || '/'
+// Trailing slashes, and the punctuation a pasted or typed link picks up ("thelooper.golf/data."
+// opened the old range page, 14 Dec), are not part of the address.
+const normalizePath = (value: string) => value.replace(/[/.,;:!?)\]'"]+$/, '') || '/'
+if (typeof window !== 'undefined' && normalizePath(window.location.pathname) !== window.location.pathname.replace(/\/+$/, '') && window.location.pathname !== '/') {
+  window.history.replaceState(window.history.state, '', `${normalizePath(window.location.pathname)}${window.location.search}${window.location.hash}`)
+}
 
 // The Bag page's address is /bag (was /dashboard; old links still work).
+// An AI assistant's sign-in request (lib/oauthConsent.ts): noted on arrival; back on the home page
+// after signing in with Google, reopened.
+if (typeof window !== 'undefined') {
+  const here = normalizePath(window.location.pathname)
+  if (here === '/oauth/consent') notePendingOAuthConsent(window.location.search)
+  else if (here === '/') {
+    const pending = pendingOAuthConsentPath()
+    if (pending) window.history.replaceState(window.history.state, '', `${pending}${window.location.hash}`)
+  }
+}
 if (typeof window !== 'undefined' && normalizePath(window.location.pathname) === '/dashboard') {
   window.history.replaceState(window.history.state, '', `/bag${window.location.search}${window.location.hash}`)
 }
@@ -157,6 +178,8 @@ function LiveGsproRoundArchiveBridge() {
     const stopArchive = startLiveGsproCourseRoundArchiver()
     const stopLineage = startLiveCaddieShotLineage()
     const stopTeeValidator = startLiveCaddieRoundTeeValidator()
+    // Pureplay rounds, for players who turned that on (Rounds page). Does nothing otherwise.
+    const stopPureplay = isPureplayEnabled() ? startPureplayRecorder() : () => undefined
     // GSPro → Looper course links made on the Load page ("DPC Pebble" is
     // Pebble Beach). A cached copy is used until this arrives.
     void refreshGsproLinks().catch(() => undefined)
@@ -177,6 +200,7 @@ function LiveGsproRoundArchiveBridge() {
     }, 20_000)
     return () => {
       window.clearTimeout(fileSummaryTimer)
+      stopPureplay()
       stopTeeValidator()
       stopLineage()
       stopArchive()
@@ -278,6 +302,9 @@ function RootRouter() {
 
       const rawHref = anchor.getAttribute('href')
       if (!rawHref || !rawHref.startsWith('/')) return
+      // The web API and plain files aren't pages of the app: let the browser load them (14 Dec: a link
+      // to /api/data opened the old range page).
+      if (/^\/api(\/|$)/.test(rawHref) || /\.[a-z0-9]+([?#]|$)/i.test(rawHref.split('?')[0])) return
 
       const url = new URL(rawHref, window.location.origin)
       const next = `${url.pathname}${url.search}${url.hash}`
@@ -329,6 +356,9 @@ function RootRouter() {
   const showPuttReadPreview = pathname === '/dev/putt-read'
   const showChipLabPreview = pathname === '/dev/chip-lab'
   const showFaq = pathname === '/faq' || pathname === '/help'
+  // Your data, live: a personal key for the player's own AI assistant or charts.
+  const showYourData = pathname === '/data'
+  const showOAuthConsent = pathname === '/oauth/consent'
   // Public: GSPro physics, measured. No account, so it sits outside the sign-in gate.
   const showInsights = pathname === '/insights' || pathname.startsWith('/insights/')
   // Public: how Looper works, five cards. Linked from Insights and the sign-in card.
@@ -372,6 +402,8 @@ function RootRouter() {
     if (showPuttReadPreview) return <PuttReadPreviewPage />
     if (showChipLabPreview) return <ChipLabPreviewPage />
     if (showFaq) return <FaqPage />
+    if (showYourData) return <YourDataPage />
+    if (showOAuthConsent) return <OAuthConsentPage />
     if (showSignOut) return <SignOutPage />
     if (showAdminUsers) return <AdminUsersPage />
     if (showAdminCourses) return <AdminCoursesPage />
@@ -387,7 +419,9 @@ function RootRouter() {
     if (showSessionIntelligence) return <SessionIntelligencePage />
     if (showTheRead) return <TheReadPage />
     if (showRounds) return <RoundsPage pathname={pathname} />
-    if (showLooperLanding) {
+    // Any address Looper doesn't know opens the home page (it used to open the old Nova range
+    // validation page, which nothing links to any more).
+    if (showLooperLanding || !showDashboardRoute) {
       return (
         <InterruptedSessionGate>
           <LooperLandingPage
@@ -399,7 +433,7 @@ function RootRouter() {
         </InterruptedSessionGate>
       )
     }
-    return <App forceDashboardRoute={showDashboardRoute} />
+    return <App forceDashboardRoute />
   }, [
     checkForUpdates,
     hasBagConfig,
@@ -415,6 +449,8 @@ function RootRouter() {
     showDecisionAudit,
     showDecisionReplay,
     showFaq,
+    showYourData,
+    showOAuthConsent,
     showGsproReplay,
     showLiveCaddie,
     showOcrTest,
@@ -447,7 +483,7 @@ function RootRouter() {
       <LiveGsproRoundArchiveBridge />
       <GsproPlayerQuestion />
       {/* The starting-bag question lives on the Bag and Rounds pages now (BagQuestionCard), not here. */}
-      {(showDevPage || showFaq) && !showLiveCaddie
+      {(showDevPage || showFaq || showYourData || showOAuthConsent) && !showLiveCaddie
         ? view
         : <BrowserGsproSetupGate>{normalContent}</BrowserGsproSetupGate>}
       {showDevPage ? null : <LooperFooter />}
@@ -474,5 +510,7 @@ window.addEventListener('vite:preloadError', (event) => {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <RootRouter />
+    {isPureplayEnabled() ? <PureplayAsk /> : null}
+    <MuniProfileAsk />
   </StrictMode>,
 )

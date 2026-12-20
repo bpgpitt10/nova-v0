@@ -28,6 +28,8 @@ type SupabaseQueryBuilder<T> = PromiseLike<SupabaseQueryResult<T>> & {
   in(column: string, values: readonly unknown[]): SupabaseQueryBuilder<T>
   gt(column: string, value: unknown): SupabaseQueryBuilder<T>
   lt(column: string, value: unknown): SupabaseQueryBuilder<T>
+  gte(column: string, value: unknown): SupabaseQueryBuilder<T>
+  lte(column: string, value: unknown): SupabaseQueryBuilder<T>
   order(column: string, options?: { ascending?: boolean }): SupabaseQueryBuilder<T>
   limit(count: number): SupabaseQueryBuilder<T>
   insert(values: Record<string, unknown> | Array<Record<string, unknown>>): SupabaseQueryBuilder<T>
@@ -55,6 +57,16 @@ type SupabaseAuthResult = {
     session: SupabaseAuthSession | null
   }
   error: SupabaseError | null
+}
+
+/** What an assistant asking to sign a player in is (or, when they agreed before, where to go back to). */
+export type OAuthAuthorizationDetails = {
+  authorization_id?: string
+  redirect_uri?: string
+  redirect_url?: string
+  scope?: string
+  client?: { id?: string; client_id?: string; name?: string; client_name?: string; uri?: string; logo_uri?: string }
+  user?: { id?: string; email?: string }
 }
 
 type SupabaseClientLike = {
@@ -100,6 +112,12 @@ type SupabaseClientLike = {
       error: SupabaseError | null
     }>
     signOut(): Promise<{ error: SupabaseError | null }>
+    /** Supabase's OAuth server, consent side (supabase-js 2.115): AI assistants signing a player in. */
+    oauth?: {
+      getAuthorizationDetails(id: string, options?: { skipBrowserRedirect?: boolean }): Promise<{ data: OAuthAuthorizationDetails | null; error: SupabaseError | null }>
+      approveAuthorization(id: string, options?: { skipBrowserRedirect?: boolean }): Promise<{ data: { redirect_url?: string } | null; error: SupabaseError | null }>
+      denyAuthorization(id: string, options?: { skipBrowserRedirect?: boolean }): Promise<{ data: { redirect_url?: string } | null; error: SupabaseError | null }>
+    }
     onAuthStateChange(
       callback: (event: string, session: SupabaseAuthSession | null) => void,
     ): { data: { subscription: AuthSubscription } }
@@ -440,4 +458,24 @@ export const markGsproConnectedOnAccount = async () => {
   } catch {
     // the prompt simply shows again next visit
   }
+}
+
+/** An AI assistant asking to sign this player in to The Looper (the /oauth/consent page). */
+export const readOAuthRequest = async (authorizationId: string) => {
+  const client = await getSupabaseClient()
+  if (!client.auth.oauth) throw new Error('This version of Looper\'s sign-in can\'t connect assistants yet.')
+  const result = await client.auth.oauth.getAuthorizationDetails(authorizationId, { skipBrowserRedirect: true })
+  if (result.error || !result.data) throw new Error(result.error?.message ?? 'That sign-in request has expired. Start again from your assistant.')
+  return result.data
+}
+
+/** The player's answer. Returns where to send the browser back to (the assistant). */
+export const answerOAuthRequest = async (authorizationId: string, allow: boolean) => {
+  const client = await getSupabaseClient()
+  if (!client.auth.oauth) throw new Error('This version of Looper\'s sign-in can\'t connect assistants yet.')
+  const result = allow
+    ? await client.auth.oauth.approveAuthorization(authorizationId, { skipBrowserRedirect: true })
+    : await client.auth.oauth.denyAuthorization(authorizationId, { skipBrowserRedirect: true })
+  if (result.error || !result.data?.redirect_url) throw new Error(result.error?.message ?? 'That sign-in request has expired. Start again from your assistant.')
+  return result.data.redirect_url
 }

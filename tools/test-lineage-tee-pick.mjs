@@ -41,7 +41,9 @@ const load = globalThis.__looperTestLoad ?? (async (path) => {
 
 const ARCHIVE_KEY = 'looper-live-gspro-round-archive-v1'
 const settle = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms))
-const t = (m) => new Date(Date.UTC(2026, 10, 29, 18, m, 0)).toISOString()
+// Shot times sit around now, so the lock-in below (stamped now) comes just before its tee shot at t(18).
+const T0 = Date.now() - 18 * 60000 + 30000
+const t = (m) => new Date(T0 + m * 60000).toISOString()
 const COURSE = 'WildwoodGreen_GSP'
 
 const shot = (shotId, holeNumber, holeShot, observedAt, extra = {}) => ({

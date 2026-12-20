@@ -144,6 +144,15 @@ try {
   const firstCabot = records.find((r) => r.recordType === 'shot_attempt' && r.gsproShotId === 'cc-11-2')
   assert.equal(retry?.supersedesId, firstCabot.id, 'a retake in the same round still replaces the earlier one')
 
+  // An arm or pick goes with a shot only when it was made in the half hour before it (15 Dec: an arm
+  // on the opening spot, which has no GSPro round, was attached to first tee shots for days after).
+  const { madeForShot } = await load('/src/liveCaddie/shotLineageStore.ts')
+  const hit = '2026-12-15T13:15:00.000Z'
+  assert.equal(madeForShot('2026-12-15T13:13:00.000Z', hit), true, 'two minutes before')
+  assert.equal(madeForShot('2026-12-15T12:40:00.000Z', hit), false, '35 minutes before')
+  assert.equal(madeForShot('2026-12-08T23:19:00.000Z', hit), false, 'a week before')
+  assert.equal(madeForShot('2026-12-15T13:16:00.000Z', hit), false, 'after the shot')
+
   stop()
   console.warn = warn
   console.log('lineage round scope: ok')

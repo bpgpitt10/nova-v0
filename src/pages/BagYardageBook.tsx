@@ -1,3 +1,4 @@
+import { BAG_SIM_LABEL, recordsForSim, type BagSim } from '../lib/bagSim'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Club } from '../lib/bagConfig'
 import { formatMiss, type YardageBook, type YardageBookRow } from '../lib/bagYardageBook'
@@ -17,6 +18,8 @@ type BagYardageBookProps = {
   startingBag?: QuickBagPrior | null
   /** Course numbers to show instead of the player's saved shots (page previews and tests). */
   courseOverride?: ReadonlyMap<string, CourseClubNumber>
+  /** Which sim's bag this is (lib/bagSim); the toggle shows when the player has both. */
+  bagSim?: BagSimChoiceProps
 }
 
 type CarryScale = { min: number; max: number; ticks: number[] }
@@ -324,7 +327,21 @@ export const ladderExportRows = (book: YardageBook): ReadLadderExportRow[] =>
 
 const pdfDateSlug = (date: Date) => date.toISOString().slice(0, 10)
 
-export default function BagYardageBook({ book, onOpenClub, startingBag = null, courseOverride }: BagYardageBookProps) {
+type BagSimChoiceProps = { sim: BagSim; both: boolean; pick: (sim: BagSim) => void }
+
+/** GSPro / Muni Golf, on the Bag and on its empty state, so an empty bag is never a dead end. */
+export function BagSimToggle({ bagSim }: { bagSim?: BagSimChoiceProps }) {
+  if (!bagSim?.both) return null
+  return (
+    <div className="bagbook-sim-toggle" role="group" aria-label="Which sim's bag">
+      {(['gspro', 'muni'] as const).map((sim) => (
+        <button key={sim} type="button" aria-pressed={bagSim.sim === sim} onClick={() => bagSim.pick(sim)}>{BAG_SIM_LABEL[sim]}</button>
+      ))}
+    </div>
+  )
+}
+
+export default function BagYardageBook({ book, onOpenClub, startingBag = null, courseOverride, bagSim }: BagYardageBookProps) {
   const [showAllVariants, setShowAllVariants] = useState(false)
   const exportRef = useRef<HTMLDivElement | null>(null)
   const [exportGeneratedAt, setExportGeneratedAt] = useState(() => new Date())
@@ -375,8 +392,8 @@ export default function BagYardageBook({ book, onOpenClub, startingBag = null, c
         : entry.row.stock.carry
       if (carry != null) stock.set(entry.club, carry)
     })
-    return courseOverride ?? courseClubNumbers(courseRecords, (club) => stock.get(club) ?? null)
-  }, [book, courseRecords, startingBag, courseOverride])
+    return courseOverride ?? courseClubNumbers(recordsForSim(courseRecords, bagSim?.sim ?? 'gspro'), (club) => stock.get(club) ?? null)
+  }, [book, courseRecords, startingBag, courseOverride, bagSim?.sim])
   const keptClubs = new Set(startingBag?.input.rescale?.kept ?? [])
   const keepNumber = (club: string, on: boolean) => {
     const input = loadQuickBagInput()
@@ -396,6 +413,7 @@ export default function BagYardageBook({ book, onOpenClub, startingBag = null, c
 
   return (
     <section aria-label="Your bag" className="bagbook">
+      <BagSimToggle bagSim={bagSim} />
       {courseOverride ? null : <BagQuestionCard where="bag" />}
       <div className="bagbook-table-wrap">
         <div aria-label="Club yardages" className="bagbook-table" role="table">

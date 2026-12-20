@@ -88,6 +88,15 @@ jobs:
       - name: Lay-up rules (par 3s play to the green; close calls go long)
         run: node tools/test-layup-rules.mjs
 
+      - name: Your data API (connector and web API)
+        run: node tools/test-data-api.mjs
+      - name: Connector sign-in (OAuth)
+        run: node tools/test-mcp-sign-in.mjs
+      - name: Data API rounds carry their scores
+        run: node tools/test-data-api-scores.mjs
+      - name: Data API score bundle is current
+        run: node tools/build-api-round-scores.mjs --check
+
       - name: Shot shape from your own shots (flushed and thin at their real frequency)
         run: node tools/test-empirical-shot-shape.mjs
 
@@ -102,6 +111,21 @@ jobs:
 
       - name: Live Caddie records survive a full browser
         run: node tools/test-lineage-durable.mjs
+
+      - name: GSPro / Muni / both on Rounds and Your game
+        run: node tools/test-round-sim-filter.mjs
+
+      - name: Muni Golf (experimental) - rounds, course match, built-in courses, conditions
+        run: |
+          node tools/test-muni-rounds.mjs
+          node tools/test-known-gspro-keys.mjs
+          node tools/test-muni-wanted-course.mjs
+          node tools/test-muni-course-match.mjs
+          node tools/test-muni-built-in-osm.mjs
+          node tools/test-muni-conditions.mjs
+
+      - name: Close call wording
+        run: node tools/test-close-call.mjs
 
       - name: Multiplayer - follow your own ball, whose turn it is
         run: node tools/test-multiplayer-turn.mjs
@@ -156,10 +180,16 @@ jobs:
         run: node tools/test-round-penalties.mjs
       - name: Round auto putt
         run: node tools/test-round-autoputt.mjs
+      - name: Club data for course shots from GSPro.db
+        run: node tools/test-gspro-round-club-data.mjs
       - name: What's new note
         run: node tools/test-whats-new.mjs
       - name: Course shots count toward club numbers
         run: node tools/test-course-club-numbers.mjs
+      - name: One bag per sim
+        run: node tools/test-bag-sim.mjs
+      - name: Muni carry and green release against GSPro
+        run: node tools/test-muni-flight.mjs
       - name: Course full swings count in the bag like range swings
         run: node tools/test-course-sessions.mjs
       - name: Player.log kept for the admin account
@@ -198,6 +228,8 @@ jobs:
         run: node tools/test-voice-lock-number.mjs
       - name: Caddie vs you decision options
         run: node tools/test-decision-options.mjs
+      - name: Shadow pick with GSPro lie costs, and the modeled total
+        run: node tools/test-sim-lie-shadow.mjs
       - name: Quick Bag prior, gapping and blending
         run: node tools/test-quick-bag.mjs
       - name: Screen-only caddie (no map)
@@ -276,6 +308,9 @@ jobs:
           python3 -m pip install --quiet --break-system-packages numpy || python3 -m pip install --quiet numpy
           python3 tools/course_model/test_grid_io.py
 
+      - name: Two courses in one outline are told apart
+        run: python3 tools/course_model/test_split_courses.py
+
       - name: Canadian elevation (NRCan HRDEM) reads
         run: |
           python3 -m pip install --quiet --break-system-packages rasterio affine numpy pytest || python3 -m pip install --quiet rasterio affine numpy pytest
@@ -324,6 +359,48 @@ jobs:
 
       - name: Bag is range data only
         run: node tools/test-range-only-bag.mjs
+
+      - name: Courses that can't load aren't loaded again
+        run: node tools/test-cannot-load-log.mjs
+
+      - name: Pureplay rounds are saved like every other round, and never reach the bag
+        run: node tools/test-pureplay-rounds.mjs
+
+      # 31 test scripts were written with their fixes but never added here (found 15 Dec).
+      - name: Tests that were never in CI
+        run: |
+          node tools/test-area-green-detail.mjs
+          node tools/test-arm-other-hole.mjs
+          node tools/test-auto-aim-saved.mjs
+          node tools/test-bag-order-check.mjs
+          node tools/test-bag-rescale.mjs
+          node tools/test-club-inference-bag-gaps.mjs
+          node tools/test-club-inference-lies.mjs
+          node tools/test-course-loads-notice.mjs
+          node tools/test-crosswalk-outline-link.mjs
+          node tools/test-farmlinks-hd.mjs
+          node tools/test-gspro-course-names.mjs
+          node tools/test-gspro-version.mjs
+          node tools/test-landing-pass-bag-order.mjs
+          node tools/test-lineage-armed-stock.mjs
+          node tools/test-lineage-green-finish-outcome.mjs
+          node tools/test-lineage-one-round-per-start.mjs
+          node tools/test-lineage-round-scope.mjs
+          node tools/test-lineage-shown-stock.mjs
+          node tools/test-lineage-surface-codes.mjs
+          node tools/test-lineage-tee-pick.mjs
+          node tools/test-live-ball-for-snapshot.mjs
+          node tools/test-load-outcome.mjs
+          node tools/test-looper-native-aim-preview.mjs
+          node tools/test-pick-timing.mjs
+          node tools/test-player-change.mjs
+          node tools/test-putt-read.mjs
+          node tools/test-rerank-decision-value.mjs
+          node tools/test-rough-unmapped.mjs
+          node tools/test-shot-landing-and-card.mjs
+          node tools/test-surface-grid.mjs
+          node tools/test-wind-anchor.mjs
+          node tools/test-wind-wait.mjs
 
       - name: Build web app
         run: npm run build

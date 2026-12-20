@@ -19,6 +19,11 @@ try {
     'Raw 3 is Deep Rough (paired R269), never sand carry physics')
   assert.notEqual(surfaceFromGsproRaw(3),'sand')
   assert.equal(surfaceFromGsproRaw(11),'sand','Raw 11 is Sand (paired R269 bunker)')
+  // 14 Dec 2026: GSPro's player box said "Semi" for a code 12 ball. The first cut costs 1.5% of the speed.
+  assert.equal(surfaceFromGsproRaw(12),'semi-rough')
+  const semi=getSurfaceResponse('semi-rough')
+  assert.equal(semi.modeled,true)
+  assert.deepEqual(semi.factors,{speed:0.985,spin:0.95,vla:1})
   assert.equal(surfaceFromGsproRaw(777),null)
   const shot2=liveShotLieKey('farmlinks',1,255,2,'shot1')
   const saved={shotKey:shot2,surface:'deep-rough'}

@@ -1,0 +1,34 @@
+name: Round score check
+
+# Nightly: does Looper score every finished hole the way GSPro counted it
+# (tools/check-round-scores.mjs)? Prints totals and anonymous shot patterns only: these logs are
+# public. Reads only; writes nothing.
+#
+# Secrets: SUPABASE_SECRET_KEY (service-role secret key). Without it, the run exits in seconds.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 9 * * *'
+  pull_request:
+    paths:
+      - tools/check-round-scores.mjs
+      - .github/workflows/round-score-check.yml
+      - src/lib/roundHistory.ts
+      - api/_roundScores.js
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compare Looper's hole scores with GSPro's count
+        env:
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: node tools/check-round-scores.mjs --days 30

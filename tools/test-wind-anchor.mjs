@@ -9,11 +9,11 @@ try {
   const stale = (w) => ({ ...w, status: 'STALE' })
   const H1 = 'r|c|1', H2 = 'r|c|2'
   let m = { shot: null, hole: null }
-  const step = (shotKey, holeKey, fresh, { isTee = false, canAnchor = true, nowMs = T0 } = {}) => {
+  const step = (shotKey, holeKey, fresh, { isTee = false, canAnchor = true, nowMs = T0, shotBearingDegTrue = null } = {}) => {
     const before = m
-    m = nextWindMemory(m, { shotKey, holeKey, fresh, isTee, canAnchor, nowMs })
+    m = nextWindMemory(m, { shotKey, holeKey, fresh, isTee, canAnchor, nowMs, shotBearingDegTrue })
     // The same input twice changes nothing (no render loop).
-    assert.equal(nextWindMemory(m, { shotKey, holeKey, fresh, isTee, canAnchor, nowMs }), m)
+    assert.equal(nextWindMemory(m, { shotKey, holeKey, fresh, isTee, canAnchor, nowMs, shotBearingDegTrue }), m)
     void before
     return m.shot
   }
@@ -53,12 +53,39 @@ try {
   // Not following GSPro: nothing kept.
   assert.equal(nextWindMemory({ shot: null, hole: null }, { shotKey: null, holeKey: null, fresh: w8, isTee: false, canAnchor: true, nowMs: T0 }).shot, null)
   // A shot-relative read (GSPro 4's arrow, from the aim line) is used for its own shot
-  // (dropped from 2 to 5 Dec: no GSPro 4 wind reached a pick), but never kept as a hole's wind.
+  // (dropped from 2 to 5 Dec: no GSPro 4 wind reached a pick). With no true bearing for the aim
+  // line it can't be kept as a hole's wind.
   m = { shot: null, hole: null }
   const rel = wind(7, 0, { referenceFrame: 'shot-relative' })
   assert.equal(step('5-1', 'r|c|5', rel, { isTee: true }).wind, rel)
   assert.equal(step('5-1', 'r|c|5', rel, { isTee: true }).basis, 'read')
   assert.equal(step('5-2', 'r|c|5', null).wind, null)
+  // With the aim line's true bearing (11 Dec), the arrow becomes a compass wind for the hole:
+  // 30 deg right of an aim line pointing 100 deg true = from 130 deg true. No scene match needed.
+  m = { shot: null, hole: null }
+  const arrow = wind(8, 30, { referenceFrame: 'shot-relative' })
+  assert.equal(step('6-1', 'r|c|6', arrow, { isTee: true, canAnchor: false, shotBearingDegTrue: 100 }).wind, arrow, 'the shot itself uses its own read')
+  // The aim moving during the shot doesn't move the kept wind.
+  step('6-1', 'r|c|6', arrow, { isTee: true, canAnchor: false, shotBearingDegTrue: 140 })
+  // Next shot, wind box not read (the dogleg turns the line to 160 deg true): the hole's wind is used.
+  let kept = step('6-2', 'r|c|6', wind(null, null, { status: 'UNKNOWN' }), { canAnchor: false, shotBearingDegTrue: 160 })
+  assert.equal(kept.basis, 'same-hole')
+  assert.equal(kept.wind.referenceFrame, 'compass')
+  assert.equal(kept.wind.directionDegrees, 130)
+  assert.equal(kept.wind.speedMph, 8)
+  const { projectWindObservation } = await server.ssrLoadModule('/src/liveState/windProjection.ts')
+  assert.equal(Math.round(projectWindObservation(kept.wind, 0, 160).projection.relativeFromDegrees), 330, 'from 30 deg left of the new line')
+  // This shot's own read still replaces it.
+  const arrow2 = wind(6, 350, { referenceFrame: 'shot-relative' })
+  kept = step('6-2', 'r|c|6', arrow2, { canAnchor: false, shotBearingDegTrue: 160 })
+  assert.equal(kept.wind, arrow2); assert.equal(kept.basis, 'read')
+  // A 'toward' arrow is turned round first; without this shot's bearing the kept wind can't be used.
+  m = { shot: null, hole: null }
+  step('7-1', 'r|c|7', wind(5, 10, { referenceFrame: 'shot-relative', convention: 'toward' }), { isTee: true, canAnchor: false, shotBearingDegTrue: 350 })
+  assert.equal(step('7-2', 'r|c|7', null, { canAnchor: false, shotBearingDegTrue: 20 }).wind.directionDegrees, 180)
+  assert.equal(step('7-3', 'r|c|7', null, { canAnchor: false, shotBearingDegTrue: null }).wind, null)
+  // Still never on a tee.
+  assert.equal(step('7-x', 'r|c|7', null, { isTee: true, canAnchor: false, shotBearingDegTrue: 20 }).wind, null)
   console.log('PASS: the last wind on a hole starts the next shot until its own read; tees, new holes, old or unmatched winds never carry over.')
 } finally {
   await server.close()

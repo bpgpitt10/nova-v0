@@ -75,6 +75,9 @@ def holes_mapped_twice(errors: list[str] | None) -> list[int]:
 def multiple_courses_message(choices: list[dict]) -> str:
     names = [c['name'] for c in choices if c.get('name')]
     which = f" ({', '.join(names)})" if names else ''
+    # Looper sorted the holes into two courses itself: the player picks one of them.
+    if choices and all(c.get('part') for c in choices):
+        return f"This outline holds two courses{which}. Pick the one you play and load that."
     return (f'This outline holds more than one course{which}: each hole number is mapped twice. '
             'Search for the one course you play and load that.')
 
@@ -87,7 +90,8 @@ def early_reject(bbox: dict) -> dict | None:
         return None
     numbered, twice = counts.get('holesNumbered') or [], counts.get('holesTwice') or []
     greens = counts.get('greensNearby') or 0
-    if len(twice) >= 9:
+    # Two courses in one outline is fine once the load says which one (find_course's coursePart).
+    if len(twice) >= 9 and not bbox.get('coursePart'):
         return {'errorCode': 'multiple_courses', 'errorMessage': multiple_courses_message(bbox.get('courseChoices') or []),
                 'osmCounts': counts, 'courseChoices': bbox.get('courseChoices') or []}
     complete = numbered == list(range(1, 19)) or numbered == list(range(1, 10))
@@ -166,6 +170,8 @@ def write_config(slug: str, request: dict, bbox: dict) -> Path:
         'slug': slug,
         'gsproAliases': aliases,
         'osmCourseElement': {'type': osm['type'], 'id': osm['id']},
+        # One of two courses drawn inside this outline (split_courses.py).
+        **({'coursePart': bbox['coursePart']} if bbox.get('coursePart') else {}),
         'osmCenter': [round((s + n) / 2, 5), round((w + e) / 2, 5)],
         'landcoverContext': {'enabled': True, 'provider': 'ESA WorldCover 2021 v200'},
         # Outside USGS coverage the find stage picked NRCan HRDEM (Canada).
@@ -214,6 +220,7 @@ def load_one(request: dict, *, skip_import: bool = False, on_stage=None) -> dict
     if not load.stage('find', py, str(HERE / 'find_course.py'), '--name-regex', regex,
                       '--lat', str(request['lat']), '--lon', str(request['lon']),
                       '--radius-m', str(request.get('radiusM', 8000)), '--out', str(model),
+                      '--course-name', request.get('name') or '',
                       *(['--osm-id', str(request['osmId'])] if request.get('osmId') else []),
                       *(['--osm-type', request['osmType']] if request.get('osmType') in ('way', 'relation') else [])):
         return load.finish(request, extra)
@@ -241,15 +248,19 @@ def load_one(request: dict, *, skip_import: bool = False, on_stage=None) -> dict
     # player asked for it). Package the whole area; GSPro's own course file
     # supplies the holes on the player's PC (build_area_package.py).
     area_mode = request.get('mode') == 'area'
+    # One of two courses in an outline with a hole or two missing from the map: a map of its own greens.
+    part_area = bool((bbox.get('coursePartHoles') or {}).get('area'))
     # The hole importer only fetches USGS 3DEP / NRCan terrain itself. LINZ
     # (New Zealand), the Environment Agency (England) and Copernicus GLO-30
     # (elsewhere) load as areas; the PC
     # corrects coarse Copernicus terrain to GSPro's own heights.
     no_importer_terrain = bbox.get('demProvider') in ('copernicus-30m', 'linz-1m', 'ea-1m', 'ign-1m', 'srsp-1m')
-    if area_mode or no_importer_terrain:
+    if area_mode or no_importer_terrain or part_area:
         area_mode = True
         load.note('import', True, 0, mode='area',
                   note='area package requested' if request.get('mode') == 'area'
+                  else f"the {bbox.get('coursePart')} course is missing a hole or two in OpenStreetMap: "
+                  'packaging its greens and ground' if part_area
                   else f"terrain from {bbox.get('demProvider')}, which the hole importer doesn't take: "
                   'packaging the course area')
     elif not skip_import and not load.stage('import', py, 'tools/import_course_canonical.py',
@@ -302,6 +313,7 @@ def load_one(request: dict, *, skip_import: bool = False, on_stage=None) -> dict
                    '--out', str(ROOT / 'public' / 'course-geometry' / slug / 'course-area-v1.json'),
                    '--course-id', config['courseId'], '--course-name', config['courseName'],
                    '--location', config.get('location') or '', '--slug', slug,
+                   *(['--course-part-holes', str(model / 'course-bbox.json')] if bbox.get('coursePartHoles') else []),
                    *[arg for alias in config.get('gsproAliases') or [] for arg in ('--alias', alias)])
     elif ok and package.exists():
         load.stage('enrich', py, str(HERE / 'build_enriched_package.py'), '--package', str(package),
@@ -310,6 +322,10 @@ def load_one(request: dict, *, skip_import: bool = False, on_stage=None) -> dict
     # failures fail the load, soft ones ride along in the report.)
     built = [p for p in ((ROOT / 'public' / 'course-geometry' / slug).glob('course-*.json')) if p.is_file()] \
         if ok and (ROOT / 'public' / 'course-geometry' / slug).exists() else []
+    # A hole package this time: an area package left from an earlier load (before OpenStreetMap had
+    # the holes, or before nine-hole courses loaded) isn't this load's output, so don't judge it.
+    if not area_mode:
+        built = [p for p in built if p.name != 'course-area-v1.json']
     if ok and built:
         report_path = report_dir / 'validate-report.json'
         load.stage('validate', py, str(HERE / 'validate_package.py'), '--report', str(report_path), *map(str, built))

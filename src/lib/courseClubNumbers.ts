@@ -11,7 +11,7 @@
 // The carry is worked out flat and calm from ball speed, launch and spin, so a downhill or downwind
 // hole doesn't inflate it.
 import { simulateFlight } from '../liveCaddie/flightPhysics'
-import { GSPRO_PUTTER_CLUB_INDEX, median, type RoundShotRecord } from './roundHistory'
+import { GSPRO_PUTTER_CLUB_INDEX, isRangeRound, median, type RoundShotRecord } from './roundHistory'
 
 /** Course shots with a club before Looper asks about its number (step 2 of the plan). */
 export const COURSE_SHOTS_TO_ASK = 5
@@ -46,6 +46,8 @@ export type CourseClubNumber = CourseCarry & Readonly<{ club: string; tee?: Cour
 export const splitsByTee = (club: string) => /^\d+(W|H)$/.test(club)
 
 const flatCarryYds = (record: RoundShotRecord): number | null => {
+  // Muni: its own calm, flat carry (13 Dec), so a Muni bag is Muni's flight, not Looper's GSPro model.
+  if (record.sim === 'muni') return record.simFlatCarryYds != null && record.simFlatCarryYds > 0 ? record.simFlatCarryYds : null
   const speed = record.rawBallSpeedMph ?? record.ballSpeedMph
   if (speed == null || record.launchDeg == null || record.spinRpm == null) return null
   if (!(speed > 30) || !(record.launchDeg > 0) || !(record.spinRpm > 0)) return null
@@ -70,15 +72,30 @@ const yardsBefore = (record: RoundShotRecord, previous: RoundShotRecord | undefi
   return travelled + record.distanceToPinYds
 }
 
+/**
+ * Farthest a club's swing can carry, flat and calm, and still be that club: 40 yd or 35% past the
+ * bag's number, whichever is more. Past that the locked-in club wasn't the one swung (American Dunes,
+ * 10 Dec: LW locked in, then a 143 mph, 240 yd drive), and one such swing would drag the club's
+ * number a third of the way toward it. Typed numbers that are merely short (a 150 yd 6i that
+ * carries 186) stay well inside.
+ */
+export const wrongClubCarryYds = (stockCarryYds: number) => stockCarryYds + Math.max(40, stockCarryYds * 0.35)
+
 /** Was this a full swing with a locked-in club from a clean lie? `stockCarryYds`: the bag's number for the club. */
 export const isFullCourseSwing = (
   record: RoundShotRecord, previous: RoundShotRecord | undefined, stockCarryYds: number | null,
 ): boolean => {
   if (record.clubSource !== 'armed' || !record.club || record.club === 'Putter') return false
-  // GSPro only for now: Muni shots are saved and tagged, not counted (see loadCountedCourseRecords).
-  if (record.sim === 'muni') return false
-  if (record.gsproClubIndex === GSPRO_PUTTER_CLUB_INDEX || record.roundId < 0) return false
+  // Pureplay's shots never count (its terms, 3.2). Muni's count toward the Muni bag (Brian, 13 Dec);
+  // which sim's swings reach a bag is decided by the caller (lib/bagSim).
+  if (record.sim === 'pureplay') return false
+  // Range swings never count; a round GSPro sent with no round id does, once Looper has numbered it.
+  if (record.gsproClubIndex === GSPRO_PUTTER_CLUB_INDEX || isRangeRound(record.courseKey, record.roundId)) return false
   if (!cleanLie(record)) return false
+  if (stockCarryYds != null) {
+    const carry = flatCarryYds(record)
+    if (carry != null && carry > wrongClubCarryYds(stockCarryYds)) return false
+  }
   if (record.holeShot === 1 && TEE_WOODS.has(record.club)) return true
   if (record.recommendedClub !== record.club || stockCarryYds == null) return false
   const before = yardsBefore(record, previous)

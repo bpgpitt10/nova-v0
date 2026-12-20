@@ -36,6 +36,8 @@ const summary = (evaluations) => evaluations.map((e) => ({
   club: e.club, rank: e.decisionRank, aim: e.bestCandidate?.aimOffsetYds ?? null,
   strokes: nextStateValueForAimCandidate(e.bestCandidate)?.expectedFutureStrokes ?? null,
   reason: e.decisionReason,
+  strength: e.decisionValue?.decisionStrength ?? null,
+  evDelta: e.decisionValue?.evDeltaToRawBest ?? null,
 }))
 
 const single = rerankClubs(evaluateAimLab(sessions, hole, tee, target, environment, now))

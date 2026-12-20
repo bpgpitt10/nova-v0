@@ -15,7 +15,7 @@ import { buildLiveCaddieProfileSet } from '../liveCaddie/profileProvider'
 import type { SavedSession, Shot } from '../types'
 import type { Club } from './bagConfig'
 import { fullCourseSwings } from './courseClubNumbers'
-import { GSPRO_SIMREAD_MEASUREMENT_PROFILE } from './measurementProfiles'
+import { GSPRO_SIMREAD_MEASUREMENT_PROFILE, MUNI_SIM_MEASUREMENT_PROFILE } from './measurementProfiles'
 import type { QuickBagPrior } from './quickBag'
 import type { RoundShotRecord } from './roundHistory'
 import { TEE_SHOT_VARIANT_ID } from './shotVariants'
@@ -35,6 +35,12 @@ const DEG = Math.PI / 180
  * direction. Null when the launch numbers aren't all there.
  */
 export const flatCourseFlight = (record: RoundShotRecord): { carryYds: number; offlineYds: number | null } | null => {
+  // Muni writes its own calm, flat carry and left/right on each shot (13 Dec): its flight, not ours.
+  if (record.sim === 'muni') {
+    return record.simFlatCarryYds != null && record.simFlatCarryYds > 0
+      ? { carryYds: record.simFlatCarryYds, offlineYds: record.simFlatOfflineYds ?? null }
+      : null
+  }
   const speed = record.rawBallSpeedMph ?? record.ballSpeedMph
   if (speed == null || record.launchDeg == null || record.spinRpm == null) return null
   if (!(speed > 30) || !(record.launchDeg > 0) || !(record.spinRpm > 0)) return null
@@ -102,7 +108,8 @@ export const courseSessionsFromRecords = (
       ...(flight.offlineYds != null ? { offlineYards: flight.offlineYds } : {}),
       ...(tee ? { shotVariantId: TEE_SHOT_VARIANT_ID } : {}),
     }
-    const day = localDay(record.observedAt)
+    // One session per day and sim: a Muni day is a Muni session (lib/bagSim).
+    const day = record.sim === 'muni' ? `muni-${localDay(record.observedAt)}` : localDay(record.observedAt)
     const list = byDay.get(day) ?? []
     list.push(shot)
     byDay.set(day, list)
@@ -118,8 +125,8 @@ export const courseSessionsFromRecords = (
         metadata: {
           app: 'nova-validation',
           schemaVersion: 1,
-          source: 'gspro',
-          measurementProfile: GSPRO_SIMREAD_MEASUREMENT_PROFILE,
+          source: day.startsWith('muni-') ? 'muni' : 'gspro',
+          measurementProfile: day.startsWith('muni-') ? MUNI_SIM_MEASUREMENT_PROFILE : GSPRO_SIMREAD_MEASUREMENT_PROFILE,
           includeInAnalysis: true,
           origin: 'course',
         },

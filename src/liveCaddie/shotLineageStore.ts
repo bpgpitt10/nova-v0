@@ -1,3 +1,4 @@
+import { reportStorageFull } from '../lib/storageFullReport'
 import {
   getAllowedUserRecord,
   getCurrentLooperUser,
@@ -92,7 +93,7 @@ export const pickTimingBetween = (fromIso: string, toIso: string): LivePickTimin
 
 /** The wind the pick used: read from GSPro, taken as calm because the round has none, or not read. */
 /** `same-hole`: the pick used the last wind read on this hole (windAnchor.ts); no read for this shot agreed or differed yet. */
-export type LiveShotWind = { mph: number; relativeFromDeg: number | null; basis: 'read' | 'same-hole' | 'calm-round' | 'not-read' }
+export type LiveShotWind = { mph: number; relativeFromDeg: number | null; basis: 'read' | 'same-hole' | 'band' | 'calm-round' | 'light-round' | 'not-read' }
 const shotWinds: (LiveShotWind & { notedAt: string })[] = []
 
 export const noteLiveShotWind = (wind: LiveShotWind, notedAt = new Date().toISOString()) => {
@@ -160,7 +161,7 @@ export const pickInputsBetween = (fromIso: string, toIso: string): LivePickInput
  * the green map (what the card shows first) and GSPro's own files. Saved with the putt so the two
  * can be compared with what GSPro's records show once the ball is holed, before the order changes.
  */
-export type LivePuttRise = { mapIn: number | null; gsproIn: number | null; shown: 'green map' | 'GSPro' | null; lengthFt: number | null }
+export type LivePuttRise = { mapIn: number | null; gsproIn: number | null; shown: 'green map' | 'GSPro' | 'Muni' | null; lengthFt: number | null }
 const puttRises: (LivePuttRise & { notedAt: string })[] = []
 const tenth = (value: number | null) => (value == null || !Number.isFinite(value) ? null : Math.round(value * 10) / 10)
 
@@ -376,6 +377,7 @@ const saveStore = (store: LiveCaddieLineageStore) => {
   } catch (error) {
     if (!storeInMemory) {
       console.warn('[Live Caddie lineage] browser storage is full; records go to the cloud and are kept in this page.', error)
+      reportStorageFull('lineage')
     }
   }
   storeInMemory = { userId: getActiveLocalUserId(), store: { ...store, records: [...store.records] } }
@@ -404,6 +406,26 @@ const archivePhysicalKeys = () => loadLiveGsproRoundArchive().rounds.flatMap(
 const pendingCloud = new Map<string, LiveCaddieLineageRecord>()
 let cloudTimer: number | null = null
 
+type CloudAttemptRow = Readonly<{ id: string; gspro_round_id: number | null; gspro_shot_id: string | number | null }>
+
+/**
+ * Shot attempts the cloud already has for the same GSPro shot under another id: a page reload that
+ * couldn't keep the local records (browser storage full) makes them again with new ids. Sending
+ * them failed with 409 and then retried every record one at a time, on every page load (Brian's
+ * console, 8 Dec). They are dropped before sending; the cloud keeps its own.
+ */
+export const dropCloudDuplicateAttempts = (
+  records: readonly LiveCaddieLineageRecord[],
+  cloud: readonly CloudAttemptRow[],
+): LiveCaddieLineageRecord[] => {
+  const cloudIdFor = new Map(cloud.map((row) => [`${row.gspro_round_id}:${row.gspro_shot_id}`, row.id]))
+  return records.filter((record) => {
+    if (record.recordType !== 'shot_attempt' || record.gsproRoundId == null || record.gsproShotId == null) return true
+    const cloudId = cloudIdFor.get(`${record.gsproRoundId}:${record.gsproShotId}`)
+    return cloudId == null || cloudId === record.id
+  })
+}
+
 const syncRecordsToCloud = async (records: readonly LiveCaddieLineageRecord[]) => {
   if (!isSupabaseConfigured() || records.length === 0) return
   const user = await getCurrentLooperUser()
@@ -411,6 +433,21 @@ const syncRecordsToCloud = async (records: readonly LiveCaddieLineageRecord[]) =
   const allowed = await getAllowedUserRecord(user)
   if (!allowed) return
   const client = await getSupabaseClient()
+  const attemptRounds = [...new Set(records
+    .filter((record) => record.recordType === 'shot_attempt' && record.gsproRoundId != null && record.gsproShotId != null)
+    .map((record) => record.gsproRoundId as number))]
+  if (attemptRounds.length > 0) {
+    const existing = await client.from<CloudAttemptRow>('live_caddie_lineage_records')
+      .select('id,gspro_round_id,gspro_shot_id')
+      .eq('user_id', user.id)
+      .eq('record_type', 'shot_attempt')
+      .in('gspro_round_id', attemptRounds)
+    // If the check fails, send everything: the 409 path below still drops duplicates.
+    if (!existing.error && Array.isArray(existing.data)) {
+      records = dropCloudDuplicateAttempts(records, existing.data)
+      if (records.length === 0) return
+    }
+  }
   const result = await client.from<unknown>('live_caddie_lineage_records').upsert(
     records.map((record) => ({
       id: record.id,
@@ -475,6 +512,11 @@ const queueCloudRecord = (record: LiveCaddieLineageRecord) => {
 
 const STAMPED_RECORDS = new Set<string>(['decision', 'shot_spec', 'shot_attempt'])
 
+// The sim Live Caddie is beside, stamped on every record (Brian, 8 Dec: save and tag everything,
+// filter by sim later). Muni records don't always carry a round id to join to its tagged round.
+let lineageSim: 'gspro' | 'muni' | 'other' = 'gspro'
+export const setLineageSim = (sim: 'gspro' | 'muni' | 'other') => { lineageSim = sim }
+
 const appendRecord = (
   store: LiveCaddieLineageStore,
   input: Omit<LiveCaddieLineageRecord, 'id'> & { id?: string },
@@ -483,9 +525,11 @@ const appendRecord = (
     ...input,
     // Picks and locked-in shots carry the site build that made them, so a change to the
     // caddie can be judged by the shots hit before and after it.
-    ...(STAMPED_RECORDS.has(input.recordType)
-      ? { payload: { ...input.payload, siteBuild: SITE_BUILD } }
-      : {}),
+    payload: {
+      sim: lineageSim,
+      ...input.payload,
+      ...(STAMPED_RECORDS.has(input.recordType) ? { siteBuild: SITE_BUILD } : {}),
+    },
     id: input.id ?? uuid(),
   }
   store.records.push(record)
@@ -668,7 +712,7 @@ const handleArmedClubChanged = () => {
       shotSpecId: null,
       attemptId: null,
       outcomeId: null,
-      gsproRoundId: null,
+      gsproRoundId: stateGsproRoundId(currentState),
       gsproShotId: null,
       payload: {
         ...decisionPayload,
@@ -714,7 +758,7 @@ const handleArmedClubChanged = () => {
       shotSpecId: null,
       attemptId: null,
       outcomeId: null,
-      gsproRoundId: null,
+      gsproRoundId: stateGsproRoundId(currentState),
       gsproShotId: null,
       payload: {
         stateId: currentState.id,
@@ -727,6 +771,8 @@ const handleArmedClubChanged = () => {
         plannedCarryYds,
         requestedCarryYds: plannedCarryYds,
         modeledCarryYds,
+        /** Carry plus roll Looper modeled; the outcome's totalYards is what GSPro measured. */
+        modeledTotalYds: finite(intent?.modeledTotalYds) ? intent.modeledTotalYds : null,
         carryAdjustmentFromStockYds,
         armedExpectedStrokes: armedOption?.expectedStrokes ?? null,
         armedCatastrophe: armedOption?.catastrophe ?? null,
@@ -801,6 +847,7 @@ const shownDecisionForState = (
     record.lineageRoundId === store.activeRoundId
     && record.recordType === 'decision'
     && record.stateId === preState.id
+    && madeForShot(record.createdAt, observedAt)
   ))
   if (existing) return existing
   // Only what was shown after the ball came to rest here, not the previous spot's pick.
@@ -837,21 +884,45 @@ const shownDecisionForState = (
     shotSpecId: null,
     attemptId: null,
     outcomeId: null,
-    gsproRoundId: null,
+    gsproRoundId: stateGsproRoundId(preState),
     gsproShotId: null,
     payload: { ...payload, fingerprint: decisionFingerprint(payload) },
   })
 }
 
+/**
+ * An arm or a pick belongs to a shot only when it was made shortly before it: the same 30 minutes an
+ * armed club lasts (liveGsproRoundArchive). A record round only ends at the next Start Round, and
+ * its opening state ("manual-start:1:1") has no GSPro round, so without this an arm made there was
+ * attached to every later first tee shot, range swings included (15 Dec: 37 shots in 8 days marked
+ * armed from an arm 34 hours old on average, 6.5 days at most).
+ */
+const DECISION_MAX_AGE_MS = 30 * 60 * 1000
+export const madeForShot = (createdAt: string, shotObservedAt: string) => {
+  const made = Date.parse(createdAt)
+  const hit = Date.parse(shotObservedAt)
+  if (!Number.isFinite(made) || !Number.isFinite(hit)) return false
+  return made <= hit + 1000 && hit - made <= DECISION_MAX_AGE_MS
+}
+
 const latestArmedSpecForState = (
   store: LiveCaddieLineageStore,
   stateId: string,
+  shotObservedAt: string,
 ) => newestRecord(store, (record) => (
   record.lineageRoundId === store.activeRoundId
   && record.recordType === 'shot_spec'
   && record.stateId === stateId
   && record.payload.status === 'armed'
+  && madeForShot(record.createdAt, shotObservedAt)
 ))
+
+/** The GSPro round a state belongs to, for the picks and arms made on it (null before GSPro says). */
+const stateGsproRoundId = (state: LiveCaddieLineageRecord | null): number | null => {
+  if (!state) return null
+  if (finite(state.gsproRoundId)) return state.gsproRoundId
+  return finite(state.payload.roundId) ? state.payload.roundId : null
+}
 
 const stateDistanceYds = (state: LiveCaddieLineageRecord | null) => {
   const value = state?.payload.distanceToPinYds
@@ -989,6 +1060,29 @@ const createOutcome = (
   })
 }
 
+/**
+ * Where the ball came to rest when no spot names this shot: the spot the next shot on the same hole
+ * was played from (live or rebuilt). GSPro writes a hole's last shots together when the player
+ * doesn't putt it out stroke by stroke (gimmes, auto-putt), so the approach, its putts and the next
+ * tee arrive in the same second and Live Caddie never shows a "ball on the green" spot for the
+ * approach. Its result was then never saved (overnight fix, 17 Dec 2026: 9 of 10 locked-in
+ * approaches that finished on the green that day, 16 of 18 on 13-17 Dec, vs 2 of 26 elsewhere).
+ */
+const nextShotPreState = (
+  store: LiveCaddieLineageStore,
+  shot: ArchivedGsproCourseShot,
+) => {
+  if (shot.holeShot == null) return null
+  const next = orderedRoundShots(shot).find((candidate) => (
+    candidate.holeNumber === shot.holeNumber
+    && candidate.holeShot != null
+    && candidate.holeShot > shot.holeShot!
+  ))
+  if (!next) return null
+  const state = stateForPhysicalPreShot(store, next, null)
+  return state && state.lineageRoundId === store.activeRoundId ? state : null
+}
+
 const processPhysicalShot = (store: LiveCaddieLineageStore, shot: ArchivedGsproCourseShot) => {
   if (!store.activeRoundId) return
   const existingAttempt = newestRecord(store, (record) => (
@@ -997,11 +1091,12 @@ const processPhysicalShot = (store: LiveCaddieLineageStore, shot: ArchivedGsproC
     && record.gsproRoundId === shot.roundId
     && record.gsproShotId === shot.shotId
   ))
-  const postState = newestRecord(store, (record) => (
+  const keyedPostState = newestRecord(store, (record) => (
     record.lineageRoundId === store.activeRoundId
     && record.recordType === 'state'
     && record.payload.latestShotKey === shot.key
   ))
+  const postState = keyedPostState ?? (existingAttempt ? nextShotPreState(store, shot) : null)
 
   if (existingAttempt) {
     const preState = existingAttempt.stateId
@@ -1053,7 +1148,7 @@ const processPhysicalShot = (store: LiveCaddieLineageStore, shot: ArchivedGsproC
     })
   }
 
-  const spec = isPutt ? null : latestArmedSpecForState(store, preState.id)
+  const spec = isPutt ? null : latestArmedSpecForState(store, preState.id, shot.observedAt)
   const decision = spec?.decisionId
     ? store.records.find((record) => record.id === spec.decisionId) ?? null
     : isPutt ? null : shownDecisionForState(store, preState, shot.observedAt)

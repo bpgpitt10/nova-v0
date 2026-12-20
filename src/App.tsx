@@ -1,4 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { readLooperCompanionMuniRounds } from './adapters/looperCompanion'
+import { muniRangeShots } from './muni/muniRange'
+import { recordsForSim, sessionsForSim, useBagSim } from './lib/bagSim'
+import type { MuniPayload } from './muni/muniRounds'
 import {
   type NovaConnection,
   type NovaConnectionStatus,
@@ -26,7 +30,7 @@ import {
 } from './adapters/simreadLive'
 import { GSPRO_SESSION_BASELINE_PARAM } from './adapters/browserGsproLive'
 import looperLogoWhite from './assets/LooperLogo.webp'
-import BagYardageBook from './pages/BagYardageBook'
+import BagYardageBook, { BagSimToggle } from './pages/BagYardageBook'
 import { useQuickBagPrior } from './lib/useQuickBag'
 import { courseSessionsFromRecords, isCourseShot, stockCarryLookup } from './lib/courseSessions'
 import type { RoundShotRecord } from './lib/roundHistory'
@@ -926,7 +930,7 @@ function App({
   const [selectedSessionSource, setSelectedSessionSource] = useState<SessionSource>(() =>
     forceSessionIntelligenceRoute
       ? sessionSourceFromMetadata(resumedDraft?.metadata) ?? routeSessionSource
-      : 'nova',
+      : 'gspro',
   )
   const [selectedClub, setSelectedClub] = useState<Club>(() =>
     forceSessionIntelligenceRoute ? routeClub : fallbackClub,
@@ -1302,6 +1306,48 @@ function App({
       webSocketSource: selectedSessionSource === 'nova' ? novaEndpoint.source : null,
       webSocketUrl: selectedSessionSource === 'nova' ? resolvedWsUrl : null,
     })
+
+    if (selectedSessionSource === 'muni') {
+      // EXPERIMENTAL (13 Dec): Muni Golf's range. Muni keeps each range shot in its own store as it is
+      // hit; the companion hands that store over, and each shot hit since this session began is added.
+      setActiveSessionSource(selectedSessionSource)
+      setConnectionStatus('connecting')
+      setGsproSessionAlert(null)
+      const sinceMs = Date.now() - 5_000
+      let timer: ReturnType<typeof setTimeout> | null = null
+      let misses = 0
+      const poll = async () => {
+        try {
+          const payload = await readLooperCompanionMuniRounds(6000) as unknown as MuniPayload
+          if (!isActive) return
+          misses = 0
+          setConnectionStatus('connected')
+          const seen = new Set(shotsRef.current.map((shot) => shot.id))
+          const fresh = muniRangeShots(payload, sinceMs, {
+            selectedClub: selectedClubRef.current,
+            selectedShotVariantId: selectedShotVariantIdRef.current,
+          }).filter((shot) => !seen.has(shot.id))
+          if (fresh.length > 0) {
+            setShots((currentShots) => {
+              const next = [...fresh.reverse(), ...currentShots]
+              shotsRef.current = next
+              return next
+            })
+          }
+        } catch {
+          if (!isActive) return
+          misses += 1
+          if (misses >= 3) setConnectionStatus('error')
+        } finally {
+          if (isActive) timer = setTimeout(() => void poll(), 2_500)
+        }
+      }
+      void poll()
+      return () => {
+        isActive = false
+        if (timer) clearTimeout(timer)
+      }
+    }
 
     if (selectedSessionSource === 'gspro') {
       setActiveSessionSource(selectedSessionSource)
@@ -1744,22 +1790,27 @@ function App({
       .catch(() => undefined)
     return () => { active = false }
   }, [])
+  // One bag per sim (lib/bagSim, 13 Dec): the Bag shows one sim's swings, range and course.
+  const bagSim = useBagSim(savedSessions, courseRecords)
+  const bagSimSessions = useMemo(() => sessionsForSim(savedSessions, bagSim.sim), [savedSessions, bagSim.sim])
   const courseSessions = useMemo(() => {
-    if (courseRecords.length === 0) return []
+    const records = recordsForSim(courseRecords, bagSim.sim)
+    if (records.length === 0) return []
     const course = courseSessionsFromRecords(
-      courseRecords, stockCarryLookup(savedSessions, quickBagPrior), quickBagPrior?.input.rescale?.kept ?? [],
+      records, stockCarryLookup(bagSimSessions, quickBagPrior), quickBagPrior?.input.rescale?.kept ?? [],
     )
     // The mishit classifier sorts course swings with the club's range swings.
-    if (course.length) installMishitPlanningState([...savedSessions, ...course])
+    if (course.length) installMishitPlanningState([...bagSimSessions, ...course])
     return course
-  }, [courseRecords, savedSessions, quickBagPrior])
+  }, [courseRecords, bagSimSessions, bagSim.sim, quickBagPrior])
   const profileSessions = useMemo(() => {
+    const range = sessionsForSim(analysisSessions, bagSim.sim)
     const course = courseSessions.filter((session) => isSessionEligibleForAnalysis(session, historicalModelNowMs))
-    if (course.length === 0) return analysisSessions
-    return [...analysisSessions, ...course].sort(
+    if (course.length === 0) return range
+    return [...range, ...course].sort(
       (left, right) => new Date(right.endedAt).getTime() - new Date(left.endedAt).getTime(),
     )
-  }, [analysisSessions, courseSessions, historicalModelNowMs])
+  }, [analysisSessions, courseSessions, historicalModelNowMs, bagSim.sim])
 
   const dashboardShots = useMemo(
     () => profileSessions.flatMap((savedSession) => savedSession.shots),
@@ -5501,7 +5552,7 @@ function App({
               onChange={(event) => setSelectedSessionSource(event.target.value as SessionSource)}
             >
               <option value="mock">Mock</option>
-              <option value="nova">Live Nova</option>
+              <option value="gspro">GSPro</option>
             </select>
           </label>
 
@@ -5768,7 +5819,7 @@ function App({
                 )}
 
                 {reviewView === 'dashboard' && yardageBook && (
-                  <BagYardageBook book={yardageBook} onOpenClub={openYardageBookClub} startingBag={quickBagPrior} />
+                  <BagYardageBook book={yardageBook} onOpenClub={openYardageBookClub} startingBag={quickBagPrior} bagSim={bagSim} />
                 )}
 
                 {reviewView === 'dashboard' && !yardageBook && (
@@ -6320,7 +6371,8 @@ function App({
               </>
             ) : (
               <div className="dashboard-card">
-                <p>No shots captured.</p>
+                <BagSimToggle bagSim={bagSim} />
+                <p>{bagSim.sim === 'muni' ? 'No Muni Golf swings yet.' : 'No shots captured.'}</p>
               </div>
             )}
           </div>

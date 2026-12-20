@@ -44,7 +44,8 @@ export type CourseLoadRow = {
 }
 
 /** A course on OpenStreetMap the player may have meant: loadable as it stands. */
-export type CourseChoice = Readonly<{ name: string; osmType: 'way' | 'relation'; osmId: number; lat: number; lon: number }>
+/** `part`: one of two courses drawn inside the same outline ('north', 'south', ...). */
+export type CourseChoice = Readonly<{ name: string; osmType: 'way' | 'relation'; osmId: number; lat: number; lon: number; part?: string }>
 
 export type LoadOutcome = Readonly<{
   /** Short chip text. */
@@ -124,6 +125,99 @@ export const loadOutcome = (row: Pick<CourseLoadRow, 'status' | 'error' | 'mode'
       : { label: 'Ready to play', tone: 'ok', detail: null, basicCaddie: false }
   }
   return explainLoadFailure(row.error, row.error_code)
+}
+
+/**
+ * The "can't load" log (Brian, 12 Dec: "keep a log of courses that fail so we don't keep trying.
+ * Kenai just won't work for us."). Kenai was tried 3 times by 3 players (24 Nov, 25 Nov, 11 Dec),
+ * Mountain Valley 4 times in one evening, all failing the same way, because the page only knew the
+ * latest 40 loads. Every past load is the log: a course whose latest load failed for a reason that
+ * won't change by trying again (the map data isn't there, or the outline holds several courses)
+ * isn't loaded again. Busy servers and failures on Looper's side don't count: those are worth a retry.
+ * After CANNOT_LOAD_RECHECK_DAYS one new try is allowed, in case OpenStreetMap has been filled in.
+ */
+export const CANNOT_LOAD_RECHECK_DAYS = 60
+
+export type CannotLoadEntry = Readonly<{
+  courseName: string
+  /** Short chip text, e.g. "Not fully on OpenStreetMap". */
+  label: string
+  /** The plain-words reason, as the failed load gave it. */
+  detail: string
+  /** The outline holds more than one course: one of them, asked for by name, can still load. */
+  severalCourses?: boolean
+  /** How many loads of it failed for that reason. */
+  tries: number
+  lastTriedAt: string
+}>
+
+export type CannotLoadLog = ReadonlyMap<string, CannotLoadEntry>
+
+type LogRow = Pick<CourseLoadRow, 'created_at' | 'course_name' | 'slug' | 'osm_id' | 'status' | 'error' | 'error_code'>
+
+/** A failure that trying again won't fix. */
+export const isLastingLoadFailure = (row: Pick<CourseLoadRow, 'status' | 'error' | 'error_code'>): boolean => {
+  if (row.status !== 'failed') return false
+  if (row.error_code === 'multiple_courses') return true
+  return explainLoadFailure(row.error, row.error_code).basicCaddie
+}
+
+const logKeys = (row: Pick<CourseLoadRow, 'slug' | 'osm_id'>): string[] => [
+  ...(row.osm_id ? [`osm:${row.osm_id}`] : []),
+  ...(row.slug ? [`slug:${row.slug}`] : []),
+]
+
+/** Builds the log from load rows (any order). A later ready or running load clears a course. */
+export const buildCannotLoadLog = (rows: readonly LogRow[], nowMs = Date.now()): CannotLoadLog => {
+  const byKey = new Map<string, LogRow[]>()
+  for (const row of rows) for (const key of logKeys(row)) byKey.set(key, [...(byKey.get(key) ?? []), row])
+  const log = new Map<string, CannotLoadEntry>()
+  const recheckMs = CANNOT_LOAD_RECHECK_DAYS * 86_400_000
+  for (const [key, list] of byKey) {
+    const sorted = [...list].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+    const latest = sorted[0]
+    if (!latest || !isLastingLoadFailure(latest)) continue
+    if (nowMs - Date.parse(latest.created_at) > recheckMs) continue
+    // Count the run of lasting failures since the last load that wasn't one.
+    let tries = 0
+    for (const row of sorted) { if (!isLastingLoadFailure(row)) break; tries += 1 }
+    const outcome = latest.error_code === 'multiple_courses'
+      ? loadOutcome(latest)
+      : explainLoadFailure(latest.error, latest.error_code)
+    log.set(key, { courseName: latest.course_name, label: outcome.label, detail: outcome.detail ?? '', tries, lastTriedAt: latest.created_at,
+      ...(latest.error_code === 'multiple_courses' ? { severalCourses: true } : {}) })
+  }
+  return log
+}
+
+/** The log entry for a course about to be loaded, by its OpenStreetMap id or its slug. */
+export const cannotLoadFor = (log: CannotLoadLog, course: Readonly<{ osmId?: number | null; slug?: string | null }>): CannotLoadEntry | null =>
+{
+  const bySlug = course.slug ? log.get(`slug:${course.slug}`) : undefined
+  const byOutline = course.osmId ? log.get(`osm:${course.osmId}`) : undefined
+  // Two courses in one outline share its OpenStreetMap id (Antelope Hills, 14 Dec): the outline's
+  // "more than one course here" doesn't stop a load that names one of them ("... (North)").
+  const namesOne = /-(north|south|east|west)$/.test(course.slug ?? '')
+  return (byOutline?.severalCourses && namesOne ? undefined : byOutline) ?? bySlug ?? null
+}
+
+/**
+ * What the player reads when they try to load a course in the log: a plain state and the reason
+ * (Brian, 12 Dec: no count of tries, no dates; "this is not able to be loaded").
+ */
+export const cannotLoadMessage = (entry: CannotLoadEntry): string =>
+  `${entry.courseName} can't be loaded. ${entry.detail}`.trim()
+
+/** Every load's outcome, for the log. The table is small; the newest 1,000 are plenty. */
+export const listCannotLoadLog = async (nowMs = Date.now()): Promise<CannotLoadLog> => {
+  const client = await getSupabaseClient()
+  const { data, error } = await client
+    .from<LogRow[]>('course_load_requests')
+    .select('created_at, course_name, slug, osm_id, status, error, error_code:report->>errorCode')
+    .order('created_at', { ascending: false })
+    .limit(1000)
+  if (error) throw new Error(error.message)
+  return buildCannotLoadLog(data ?? [], nowMs)
 }
 
 export type GolfCourseSearchResult = Readonly<{
@@ -560,7 +654,15 @@ export const refreshGsproLinks = async (): Promise<void> => {
 }
 
 /** "DPC Pebble is Pebble Beach": link a GSPro course to a loaded course, for everyone. */
+// A link another player made can only be changed or removed by them or an admin (RLS, 16 Dec).
+const notYourLink = (message: string) => /row-level security|permission denied/i.test(message)
+const NOT_YOUR_LINK = 'another player linked this GSPro course, so only they or an admin can change it.'
+
 export const linkGsproCourse = async (link: Readonly<{ gsproCourseKey: string; gsproCourseName: string; courseSlug: string }>) => {
+  // Already linked to this course: nothing to save (and saving would be a change, refused when
+  // someone else made the link).
+  const key = link.gsproCourseKey.slice(0, 120).toLowerCase()
+  if (gsproLinks().some((l) => l.gsproCourseKey.toLowerCase() === key && l.courseSlug === link.courseSlug)) return
   const client = await getSupabaseClient()
   const { error } = await client.from('course_gspro_links').upsert({
     gspro_course_key: link.gsproCourseKey.slice(0, 120),
@@ -568,7 +670,7 @@ export const linkGsproCourse = async (link: Readonly<{ gsproCourseKey: string; g
     course_slug: link.courseSlug,
     linked_at: new Date().toISOString(),
   }, { onConflict: 'gspro_course_key' })
-  if (error) throw new Error(error.message)
+  if (error) throw new Error(notYourLink(error.message) ? NOT_YOUR_LINK : error.message)
   setGsproLinks([
     ...gsproLinks().filter((l) => l.gsproCourseKey !== link.gsproCourseKey),
     { gsproCourseKey: link.gsproCourseKey, gsproCourseName: link.gsproCourseName, courseSlug: link.courseSlug },
@@ -577,8 +679,11 @@ export const linkGsproCourse = async (link: Readonly<{ gsproCourseKey: string; g
 
 export const unlinkGsproCourse = async (gsproCourseKey: string) => {
   const client = await getSupabaseClient()
-  const { error } = await client.from('course_gspro_links').delete().eq('gspro_course_key', gsproCourseKey)
-  if (error) throw new Error(error.message)
+  const { data, error } = await client.from<{ gspro_course_key: string }[]>('course_gspro_links')
+    .delete().eq('gspro_course_key', gsproCourseKey).select('gspro_course_key')
+  if (error) throw new Error(notYourLink(error.message) ? NOT_YOUR_LINK : error.message)
+  // A delete the rules refuse removes nothing and says nothing: tell the player.
+  if ((data ?? []).length === 0 && gsproLinks().some((l) => l.gsproCourseKey === gsproCourseKey)) throw new Error(NOT_YOUR_LINK)
   setGsproLinks(gsproLinks().filter((l) => l.gsproCourseKey !== gsproCourseKey))
 }
 

@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -328,12 +329,20 @@ FIT_GREEN_MAX_M = 40.0
 FIT_MARGIN_M = 25.0
 
 
-def validate_holes(payload: dict[str, Any]) -> dict[int, tuple[str, int]]:
+def validate_holes(payload: dict[str, Any], course_part: str | None = None) -> dict[int, tuple[str, int]]:
     """Exactly one golf=hole route per ref 1-18. A hole mapped twice along the
     same line (Payne's Valley: every hole drawn by two mappers) keeps the more
     detailed / newer copy and drops the other. Copies in different places keep
     the one that runs from a mapped tee to a mapped green when it clearly fits
     better; otherwise the course is rejected."""
+    # Two courses in one outline (Antelope Hills, 14 Dec): the load names the one it wants
+    # ("north"), and the other course's hole lines are dropped before anything else.
+    if course_part:
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "course_model"))
+        import split_courses
+        kept = split_courses.keep_one_course(payload, course_part)
+        print(f"Two courses in this outline: kept the {course_part} one, holes {kept}." if kept
+              else f"Asked for the {course_part} course, but the outline doesn't hold two courses with one there.", flush=True)
     by_ref: dict[int, list[dict[str, Any]]] = {}
     for element in payload.get("elements", []):
         tags = element.get("tags") or {}
@@ -375,12 +384,14 @@ def validate_holes(payload: dict[str, Any]) -> dict[int, tuple[str, int]]:
     if dropped:
         payload["elements"] = [e for e in payload.get("elements", [])
                                if (str(e.get("type")), int(e.get("id") or 0)) not in dropped]
-    missing = [hole for hole in range(1, 19) if hole not in by_ref]
+    # A nine-hole course (29 Nov): holes 1-9 each drawn and nothing numbered 10-18.
+    expected = 9 if by_ref and all(h in by_ref for h in range(1, 10)) and not any(h in by_ref for h in range(10, 19)) else 18
+    missing = [hole for hole in range(1, expected + 1) if hole not in by_ref]
     duplicates = {hole: [(str(e.get("type")), int(e.get("id"))) for e in values]
                   for hole, values in by_ref.items() if len(values) != 1}
     if missing or duplicates:
         raise ValueError(
-            "OpenStreetMap doesn't have exactly one route per hole 1-18 inside the course boundary"
+            f"OpenStreetMap doesn't have exactly one route per hole 1-{expected} inside the course boundary"
             + (f"; holes missing: {missing}" if missing else "")
             + (f"; holes mapped twice in different places: {sorted(duplicates)}" if duplicates else "")
             + f". (missing={missing}; duplicates={duplicates})"
@@ -396,7 +407,7 @@ def main() -> int:
 
     raw_payload, feature_endpoints, feature_queries = fetch_bbox_features(boundary.bounds, args.timeout)
     payload = filter_to_boundary(raw_payload, boundary)
-    holes = validate_holes(payload)
+    holes = validate_holes(payload, config.get("coursePart"))
 
     osm_clause, source_type, osm_id = source_clause(config)
     payload["looperSnapshot"] = {

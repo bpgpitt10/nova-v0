@@ -1,4 +1,6 @@
 import { refreshGsproVersion } from '../adapters/gsproVersionWatch'
+import { loadGsproDirectoryHandle } from '../adapters/browserGsproAccess'
+import { withGsproClubData } from '../adapters/gsproRoundClubData'
 import { gsproVersionAt } from './gsproVersion'
 import {
   archiveRoundsFromRecords,
@@ -39,6 +41,7 @@ import {
   LIVE_GSPRO_ROUND_ARCHIVE_STORAGE_KEY,
   persistWorkingCacheValueForActiveUser,
 } from './localUserScope'
+import { reportStorageFull } from './storageFullReport'
 
 const finiteOrNull = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null
@@ -200,9 +203,18 @@ const saveLiveGsproRoundArchive = (state: LiveGsproRoundArchiveState) => {
       persistWorkingCacheValueForActiveUser(LIVE_GSPRO_ROUND_ARCHIVE_STORAGE_KEY, smaller)
     } catch {
       console.warn('[GSPro course archive] local safety cache could not be updated.', error)
+      reportStorageFull('round-archive')
     }
   }
 }
+
+/** Club data from GSPro.db, once found, survives a later read that couldn't reach GSPro.db. */
+const keepPriorClubData = (
+  incoming: Record<string, unknown>,
+  prior: Record<string, unknown> | undefined,
+): Record<string, unknown> => (
+  incoming.club || !prior?.club ? incoming : { ...incoming, club: prior.club }
+)
 
 const archivedFromIncoming = (
   incoming: BrowserGsproCourseArchiveShot,
@@ -210,6 +222,7 @@ const archivedFromIncoming = (
   prior: ArchivedGsproCourseShot | undefined,
 ): ArchivedGsproCourseShot => ({
   ...incoming,
+  rawMetrics: keepPriorClubData(incoming.rawMetrics, prior?.rawMetrics),
   observedAt: prior?.observedAt ?? observedAt,
   actualClub: prior?.actualClub ?? null,
   recommendedClub: prior?.recommendedClub ?? null,
@@ -485,8 +498,8 @@ const syncRoundToCloud = async (
  * its own storage, so a tab that never saw the arm must not overwrite the club
  * another tab recorded (2 Nov: a preview tab erased 23 armed clubs). Columns
  * left out of an upsert keep their stored values, and supabase-js turns a key
- * missing from one row of a batch into NULL, so attributed and unattributed
- * rows go in separate requests.
+ * missing from one row of a batch into NULL, so armed, shown-only (Looper's
+ * pick, no club armed) and plain rows go in separate requests.
  */
 export const shotUploadBatches = (
   round: ArchivedGsproRound,
@@ -529,7 +542,11 @@ export const shotUploadBatches = (
     updated_at: now,
   })
   const attributed = preserveAttribution ? [] : round.shots.filter(isArmedAttribution)
-  const unattributed = round.shots.filter((shot) => !attributed.includes(shot))
+  // No club armed, but Live Caddie was on screen: "Looper said X" (recorded since 20 Nov) goes up
+  // too, without the club columns, so the round shows as a Live Caddie round and Caddie vs you can
+  // use it (15 Dec: a player's 31 picks never reached his account). Only the tab that showed it.
+  const shownOnly = preserveAttribution ? [] : round.shots.filter((shot) => !attributed.includes(shot) && shot.recommendedClub != null)
+  const unattributed = round.shots.filter((shot) => !attributed.includes(shot) && !shownOnly.includes(shot))
   return [
     attributed.map((shot) => ({
       ...baseRow(shot),
@@ -541,6 +558,12 @@ export const shotUploadBatches = (
       armed_expected_strokes: shot.armedExpectedStrokes ?? null,
       recommended_expected_strokes: shot.recommendedExpectedStrokes ?? null,
       paper_cost_strokes: shot.paperCostStrokes ?? null,
+      model_basis: shot.modelBasis ?? null,
+    })),
+    shownOnly.map((shot) => ({
+      ...baseRow(shot),
+      recommended_club: shot.recommendedClub,
+      recommended_expected_strokes: shot.recommendedExpectedStrokes ?? null,
       model_basis: shot.modelBasis ?? null,
     })),
     unattributed.map(baseRow),
@@ -699,12 +722,15 @@ export const ingestCompanionRoundBacklog = async (nowMs = Date.now()) => {
 
     let rounds = 0
     const waitingRounds = new Set<number>()
+    const gsproDbHandle = await loadGsproDirectoryHandle().catch(() => null)
     for (const whole of archiveRoundsFromRecords(usable.map((entry) => entry.record))) {
       // A shared sim: only this account's player. A round waiting on "which one is you?" is re-read next time.
       const part = await myPartOfRound(whole)
       if (part.waiting) waitingRounds.add(whole.roundId)
-      const incoming = part.round
-      if (!incoming) continue
+      const mine = part.round
+      if (!mine) continue
+      // Club data lives in GSPro.db, not the round file; attach it where a row matches.
+      const incoming = { ...mine, shots: await withGsproClubData(gsproDbHandle, mine.shots) }
       const known = new Set(
         loadLiveGsproRoundArchive().rounds
           .find((round) => round.roundId === incoming.roundId)

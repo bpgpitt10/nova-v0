@@ -1,0 +1,21 @@
+{
+  "completedAt": "2026-11-29T12:28:30.057024Z",
+  "configPath": "config/course-geometry/jefferson-district-v1.json",
+  "courseId": "jefferson-district-golf-course-falls-church-va",
+  "courseName": "Jefferson District Golf Course",
+  "greenDetailReady": true,
+  "gsproAliases": [
+    "Jefferson District Golf Course"
+  ],
+  "location": "Falls Church, VA",
+  "packagePath": "public/course-geometry/jefferson-district/course-v1.json",
+  "packageSha256": "0332b41c603edcfa5534fe2e9d6270a083167422f14f3cbb45c4843d5d6c5569",
+  "reason": "one-click-course-load",
+  "runtimeReady": true,
+  "schemaVersion": "looper-course-runtime-ready-v1",
+  "slug": "jefferson-district",
+  "staticReady": true,
+  "terrainProvider": "usgs-3dep",
+  "terrainReady": true,
+  "validationPath": "artifacts/course-geometry/jefferson-district/validation-v1.json"
+}

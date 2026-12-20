@@ -30,10 +30,14 @@ try {
     inference_confidence: row[index.inference_confidence], recommended_club: row[index.recommended_club],
   }))
   const records = rows.map(history.recordFromCloudRow)
-  const rounds = history.buildRounds(records, { Links_v1: { name: 'The Old Game' } })
+  // The FarmLinks Live Caddie test session is marked "doesn't count", as a player would (Looper no longer
+  // guesses which rounds are tests, 15 Dec). Unmarked it counts.
+  const unmarked = buildYourGame(history.buildRounds(records, { Links_v1: { name: 'The Old Game' } }))
+  assert.equal(unmarked.rounds, 2, 'every round counts until marked')
+  const rounds = history.buildRounds(records, { Links_v1: { name: 'The Old Game' } }, { 269: { countState: 'excluded' } })
 
   const game = buildYourGame(rounds)
-  assert.equal(game.rounds, 1, 'the FarmLinks test session is left out')
+  assert.equal(game.rounds, 1, 'the FarmLinks test session, marked, is left out')
   assert.equal(game.holes, 18)
   assert.deepEqual(game.courses, ['The Old Game'])
   assert.ok(game.typical != null && game.typical < 0.5 && game.typical > -1, `typical ${game.typical}`)

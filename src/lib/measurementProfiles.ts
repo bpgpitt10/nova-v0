@@ -5,6 +5,8 @@ export const LEGACY_IMPORT_MEASUREMENT_PROFILE = 'legacy/import-v1'
 export const GSPRO_SIMREAD_MEASUREMENT_PROFILE = 'gspro/simread-v1'
 export const NOVA_DIRECT_MEASUREMENT_PROFILE = 'nova/direct-v1'
 export const MOCK_MEASUREMENT_PROFILE = 'mock/v1'
+// Muni Golf's range (13 Dec): its own flight model, so its numbers are kept apart from GSPro's.
+export const MUNI_SIM_MEASUREMENT_PROFILE = 'muni/sim-v1'
 
 const normalizeMeasurementProfile = (value: string | undefined) => {
   const normalized = value?.trim()
@@ -17,6 +19,8 @@ export const defaultMeasurementProfileForSessionSource = (
   switch (source) {
     case 'gspro':
       return GSPRO_SIMREAD_MEASUREMENT_PROFILE
+    case 'muni':
+      return MUNI_SIM_MEASUREMENT_PROFILE
     case 'nova':
       return NOVA_DIRECT_MEASUREMENT_PROFILE
     case 'mock':
@@ -38,6 +42,9 @@ export const resolveMeasurementProfile = (
   const explicit = normalizeMeasurementProfile(session.metadata?.measurementProfile)
   if (explicit) {
     return explicit
+  }
+  if (session.metadata?.source === 'muni') {
+    return MUNI_SIM_MEASUREMENT_PROFILE
   }
 
   const shotSources = new Set(

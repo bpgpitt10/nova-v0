@@ -38,6 +38,12 @@ export type NextStateValueResult = {
 export type CandidateNextStateValue = {
   modelId: 'broadie-2012-next-state-v1'
   expectedFutureStrokes: number | null
+  /**
+   * Shadow only, never used to rank (17 Dec 2026): the same outcomes valued with what rough and
+   * sand cost GSPro players (SIM_LIE_COST_SHARE). Saved beside each pick to see which picks would
+   * change. Null when the tour value is.
+   */
+  simExpectedFutureStrokes?: number | null
   valuedProbability: number
   unresolvedProbability: number
   provisionalProbability: number
@@ -136,6 +142,32 @@ export const PGA_TOUR_PUTTING_TABLE: readonly PuttingRow[] = [
 ] as const
 
 export const UNKNOWN_GEOMETRY_EXPECTED_STROKES_PENALTY = 0.25
+
+/**
+ * What a lie costs GSPro players over the fairway at the same distance, as a share of what it costs
+ * on the PGA Tour (claude/sim-vs-real-golf-study-2026-12-17: 8,262 strokes, 40 players, compared
+ * within each player). Rough 0.07 vs tour 0.22 (30-260 yd); sand from 60 yd and out 0.13 vs 0.38
+ * (fairway bunkers); greenside sand under 60 yd 0.22 vs 0.17. Recovery (trees, Looper's mapped deep
+ * rough), the green and penalties keep the tour value. Shadow only: see simExpectedFutureStrokes.
+ */
+export const SIM_LIE_COST_SHARE = { rough: 0.35, fairwayBunker: 0.35, greensideBunker: 1.3 } as const
+export const SIM_GREENSIDE_BUNKER_MAX_YDS = 60
+
+let fairwayRows: { x: number; y: number }[] | null = null
+
+/** The sim value of one valued landing: the lie's cost over the fairway scaled by SIM_LIE_COST_SHARE. */
+export const simValueOfLanding = (value: NextStateValueResult): number | null => {
+  if (value.expectedStrokes == null) return null
+  const base = value.baseExpectedStrokes
+  const distance = value.distanceToPinYds
+  if (base == null || distance == null || (value.condition !== 'rough' && value.condition !== 'sand')) return value.expectedStrokes
+  const share = value.condition === 'rough'
+    ? SIM_LIE_COST_SHARE.rough
+    : distance < SIM_GREENSIDE_BUNKER_MAX_YDS ? SIM_LIE_COST_SHARE.greensideBunker : SIM_LIE_COST_SHARE.fairwayBunker
+  fairwayRows ??= BROADIE_2012_OFF_GREEN_TABLE.map((row) => ({ x: row.distanceYds, y: row.fairway }))
+  const fairway = interpolate(distance, fairwayRows).value
+  return value.expectedStrokes - base + fairway + share * (base - fairway)
+}
 
 const interpolate = (
   x: number,
@@ -409,6 +441,7 @@ export const evaluateCandidateNextStateValue = (
   let unresolvedProbability = 0
   let provisionalProbability = 0
   let expectedContribution = 0
+  let simContribution = 0
   let coreContribution = 0
   let tailContribution = 0
   let weightedDistance = 0
@@ -426,6 +459,7 @@ export const evaluateCandidateNextStateValue = (
     if (value.assumption !== 'none') provisionalProbability += item.weight
     const contribution = value.expectedStrokes * item.weight
     expectedContribution += contribution
+    simContribution += (simValueOfLanding(value) ?? value.expectedStrokes) * item.weight
     if (item.source === 'core') coreContribution += contribution
     else tailContribution += contribution
 
@@ -447,6 +481,7 @@ export const evaluateCandidateNextStateValue = (
   return {
     modelId: 'broadie-2012-next-state-v1',
     expectedFutureStrokes: complete ? expectedContribution : null,
+    simExpectedFutureStrokes: complete ? simContribution : null,
     valuedProbability,
     unresolvedProbability,
     provisionalProbability,

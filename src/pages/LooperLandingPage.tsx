@@ -150,6 +150,17 @@ export default function LooperLandingPage({
   useEffect(() => {
     void fetchLatestCompanionRelease().then(setCompanionLatest)
   }, [])
+  // EXPERIMENTAL (13 Dec): Muni Golf open and GSPro not: the Practice Range reads Muni's range.
+  const [muniRange, setMuniRange] = useState(false)
+  useEffect(() => {
+    let live = true
+    const look = () => void readLooperCompanionStatus(2500)
+      .then((status) => { if (live) setMuniRange(status.muniRunning === true && status.gspro.status !== 'connected') })
+      .catch(() => { if (live) setMuniRange(false) })
+    look()
+    const timer = window.setInterval(look, 5_000)
+    return () => { live = false; window.clearInterval(timer) }
+  }, [])
   const [isStartingSession, setIsStartingSession] = useState(false)
   const [sessionStartError, setSessionStartError] = useState<string | null>(null)
   const shotVariants = useMemo(() => getShotVariantsForClub(selectedClub), [selectedClub])
@@ -248,7 +259,7 @@ export default function LooperLandingPage({
 
   const choosePracticeRange = () => {
     setSessionStartError(null)
-    if (gsproState !== 'connected') {
+    if (gsproState !== 'connected' && !muniRange) {
       connectGspro(true)
       return
     }
@@ -258,6 +269,17 @@ export default function LooperLandingPage({
   const startSession = async () => {
     setIsStartingSession(true)
     setSessionStartError(null)
+
+    if (muniRange) {
+      const params = new URLSearchParams({
+        [SESSION_SOURCE_PARAM]: 'muni',
+        [LEGACY_SESSION_FEED_PARAM]: legacyFeedModeForSessionSource('muni'),
+        club: selectedClub,
+        variant: resolveShotVariantId(selectedShotVariantId),
+      })
+      navigateWithinApp(`/session-intelligence?${params.toString()}`)
+      return
+    }
 
     try {
       const prepared = isBrowserGsproRuntimePrepared() || (await prepareBrowserGsproRuntime())
@@ -427,7 +449,7 @@ export default function LooperLandingPage({
               onClick={choosePracticeRange}
               type="button"
             >
-              <span className="looper-landing-mode-kicker">GSPro</span>
+              <span className="looper-landing-mode-kicker">GSPro · Muni Golf</span>
               <strong>Practice Range</strong>
               <span className="looper-landing-mode-copy">
                 Capture shots, build your club data, and review the session live.
@@ -442,7 +464,7 @@ export default function LooperLandingPage({
               onClick={() => navigateWithinApp('/round-setup')}
               type="button"
             >
-              <span className="looper-landing-mode-kicker">GSPro</span>
+              <span className="looper-landing-mode-kicker">GSPro · Muni Golf</span>
               <strong>Live Caddie</strong>
               <span className="looper-landing-mode-copy">
                 Start a round for live club, target, and risk guidance.
@@ -472,12 +494,12 @@ export default function LooperLandingPage({
             </div>
           </div>
 
-          {rangeOpen && gsproState === 'connected' ? (
+          {rangeOpen && (gsproState === 'connected' || muniRange) ? (
             <section className="looper-landing-range-setup" aria-label="Practice Range setup">
               <div className="looper-landing-range-heading">
                 <div>
-                  <span>Practice Range</span>
-                  <strong>Choose what you’re working on.</strong>
+                  <span>Practice Range{muniRange ? ' · Muni Golf' : ''}</span>
+                  <strong>{muniRange ? "Open Muni's range, then choose what you’re working on." : 'Choose what you’re working on.'}</strong>
                 </div>
                 <button onClick={() => setRangeOpen(false)} type="button">Close</button>
               </div>
@@ -556,6 +578,7 @@ export default function LooperLandingPage({
           <nav className="looper-landing-links" aria-label="More">
             <a href="/bag-setup?returnTo=%2Flooper">Edit Bag</a>
             <a href="/data-management">Manage Data</a>
+            <a href="/data">Your data + AI</a>
           </nav>
 
           {updateStatusContent ? (

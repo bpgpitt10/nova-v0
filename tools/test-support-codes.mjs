@@ -57,6 +57,16 @@ try {
   assert.equal(supportLine({ '': 'C1B', G: 'con', B: 'gkd', P: null, O: 'RRU', v: '1.0.1', H: 4 }), 'C1B · G con · B gkd · O RRU · v 1.0.1 · H 4')
   assert.equal(ocrLetter('READY') + ocrLetter('UNKNOWN') + ocrLetter('UNAVAILABLE') + ocrLetter(undefined), 'RUX-')
 
+  // Whether the companion sees GSPro's window (14 Dec).
+  {
+    const { gsproWindowToken } = await server.ssrLoadModule('/src/lib/supportCodes.ts')
+    assert.equal(gsproWindowToken(null), '-')
+    assert.equal(gsproWindowToken({ status: 'connected', window: { minimized: false } }), 'con')
+    assert.equal(gsproWindowToken({ status: 'connected', window: { minimized: false, bounds: { left: -8, top: -8, width: 3856, height: 2176 } } }), 'con 3856x2176')
+    assert.equal(gsproWindowToken({ status: 'connected', window: { minimized: true } }), 'con-min')
+    assert.equal(gsproWindowToken({ status: 'waiting' }), 'wai')
+    assert.equal(gsproWindowToken({ status: 'ambiguous', processCount: 2 }), 'amb2')
+  }
   console.log('support codes: ok')
 } finally {
   if (server) await server.close()

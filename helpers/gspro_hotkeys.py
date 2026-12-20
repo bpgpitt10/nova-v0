@@ -47,6 +47,25 @@ HOTKEYS: dict[str, tuple[int, bool]] = {
     "nexthole": (0x30, False),   # 0
 }
 
+# EXPERIMENTAL (13 Dec): Muni Golf's own keys, from its Controls screen (F1, Brian's screenshot).
+# Same names as GSPro's where Muni has the same thing; a GSPro-only name is "unknown-key" here.
+MUNI_HOTKEYS: dict[str, tuple[int, bool]] = {
+    "flyover": (0x48, False),    # H
+    "scorecard": (0x53, False),  # S  toggle scorecard
+    "heatmap": (0x47, False),    # G  toggle green heat map
+    "mulligan": (0x4D, False),   # M  (no Ctrl in Muni)
+    "putt": (0x55, False),       # U  putter
+    "hideui": (0x58, False),     # X  hide HUD
+    "teeleft": (0xDB, False),    # [  tee shift left
+    "teeright": (0xDD, False),   # ]  tee shift right
+    "aimcam": (0x59, False),     # Y  aim view
+    "ballcam": (0x42, False),    # B  ball view
+    "nexthole": (0x4E, False),   # N  next hole
+    "replay": (0x56, False),     # V  trigger replay
+    "preview": (0x50, False),    # P  toggle shot preview
+    "zoom": (0x09, False),       # Tab  toggle zoom
+}
+
 
 def _send_keys(vk: int, ctrl: bool) -> None:
     """One real key press (hardware-style scan codes, which Unity reads)."""
@@ -84,11 +103,13 @@ def press_hotkey(
     find_window: Callable[[], dict],
     front: Callable[[int], bool] | None = None,
     send: Callable[[int, bool], None] | None = None,
+    keys: dict[str, tuple[int, bool]] | None = None,
 ) -> dict:
-    """Press the named GSPro shortcut. Returns {"status": "sent" | "blocked", ...}."""
-    if not isinstance(name, str) or name not in HOTKEYS:
+    """Press the named shortcut (GSPro's keys, or `keys` for another sim). Returns {"status": "sent" | "blocked", ...}."""
+    table = HOTKEYS if keys is None else keys
+    if not isinstance(name, str) or name not in table:
         return {"status": "blocked", "reason": "unknown-key"}
-    vk, ctrl = HOTKEYS[name]
+    vk, ctrl = table[name]
     window = find_window() or {}
     if window.get("status") != "connected":
         return {"status": "blocked", "reason": "gspro-not-connected", "key": name}

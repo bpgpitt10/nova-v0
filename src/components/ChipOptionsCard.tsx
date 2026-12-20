@@ -20,6 +20,8 @@ type Props = {
   /** False: no green map here, so no break. */
   hasGreenMap: boolean
   fromSand?: boolean
+  /** The sim's own penalty for this lie (Muni Golf), shown in place of GSPro's wording. */
+  lieFactors?: Readonly<{ speed: number; spin: number }> | null
   /** GSPro's lie: + starts the ball left, + uphill. Null when it hasn't been read. */
   lieLeftRightDeg?: number | null
   lieUpDownDeg?: number | null
@@ -31,7 +33,7 @@ type Props = {
   breakScaled?: boolean
   /** Height of the hole above (+) or below (-) the ball, feet, and where it was read. */
   riseFt?: number | null
-  riseSource?: 'GSPro' | 'green map' | null
+  riseSource?: 'GSPro' | 'Muni' | 'green map' | null
   /** Aim GSPro for this chip (Auto Aim). */
   onAim?: (type: ChipType) => void
   aim?: { type: ChipType; state: ChipAimState; message: string } | null
@@ -74,7 +76,7 @@ const feet = (value: number) => (Math.abs(value) >= 9.5 ? `${Math.round(Math.abs
  * Tap a row to put its landing on the map.
  */
 export default function ChipOptionsCard({
-  distanceYds, options, shown, onShow, hasGreenMap, fromSand = false,
+  distanceYds, options, shown, onShow, hasGreenMap, fromSand = false, lieFactors = null,
   lieLeftRightDeg = null, lieUpDownDeg = null, surface = '', onAim, aim = null,
   pinNotes = [], greenEdgeUncertain = false, riseFt = null, riseSource = null, breakLeftFt = null,
   playRatio = 1, windAimLeftFt = null, inTrees = false,
@@ -115,13 +117,19 @@ export default function ChipOptionsCard({
   const heightCounts = current != null && Math.abs(current.levelCarryYds - current.flight.carryYds) >= 1
   // A wedge card leads with the carry to swing for, always: wind, height and air are in it.
   // The same number on the row as in the heading: the carry to swing for.
-  const playsFor = (option: ChipOption) => (wedge ? option.levelCarryYds * playRatio : option.swingLikeYds ?? option.levelCarryYds)
+  // From the rough a wedge needs a slightly bigger swing for the same carry (19 Dec, Brian).
+  const playsFor = (option: ChipOption) => (wedge
+    ? option.levelCarryYds * playRatio * (option.roughSwingRatio ?? 1)
+    : option.swingLikeYds ?? option.levelCarryYds)
+  const roughAdds = (option: ChipOption) => (wedge && option.roughSwingRatio
+    ? option.levelCarryYds * playRatio * (option.roughSwingRatio - 1) : 0)
   const swingYds = current == null ? null
     : playsFor(current)
   // From sand, or landing well above or below the ball, the swing differs from the flight: the line
   // under the number says why. Same name and colour either way (Brian, 23 Nov).
   const swingDiffers = !wedge && current != null && (current.swingLikeYds != null || heightCounts)
-  const playsDelta = current && wedge ? playsFor(current) - current.flight.carryYds : 0
+  const playsDelta = current && wedge ? playsFor(current) - roughAdds(current) - current.flight.carryYds : 0
+  const roughYds = current ? roughAdds(current) : 0
   // Which flights are the player's own (from their rounds) and which are still GSPro's test shots.
   const own = options.filter((o) => o.ownFlight)
   const listNames = (names: string[]) => (names.length <= 1 ? names.join('')
@@ -156,6 +164,7 @@ export default function ChipOptionsCard({
                 {wedge && Math.abs(playsDelta) >= 1
                   ? ` · lands ${Math.round(current.flight.carryYds)} out: wind, height and air ${playsDelta > 0 ? 'take off' : 'add'} ${Math.round(Math.abs(playsDelta))}`
                   : ''}
+                {roughYds >= 1 ? ` · the rough takes off ${Math.round(roughYds)}` : ''}
                 {!swingDiffers ? '' : <>
                 {heightCounts && current.landingRiseFt != null
                   ? ` · lands ${heightText(current.landingRiseFt)} ${current.landingRiseFt > 0 ? 'above' : 'below'} you`
@@ -181,7 +190,7 @@ export default function ChipOptionsCard({
           ) : null}
           {greenEdgeUncertain ? (
             <p className="chip-options__edge">
-              Check where GSPro&rsquo;s green starts. Confirm your aim.
+              Check where the green starts on your screen. Confirm your aim.
             </p>
           ) : null}
         </div>
@@ -257,10 +266,15 @@ export default function ChipOptionsCard({
         </div>
         <div className="chip-conditions__row">
           <span>Lie</span>
-          <b>{fromSand ? 'sand' : /rough/.test(surface) ? 'rough' : 'clean'}</b>
+          <b>{fromSand ? 'sand' : /semi/.test(surface) ? 'semi-rough' : /rough/.test(surface) ? 'rough' : 'clean'}</b>
           <em>
-            {fromSand ? 'about a quarter of the speed gone: bigger swing, pitch or flop only'
-              : /rough/.test(surface) ? 'about a third less spin: runs a little more' : 'no change'}
+            {lieFactors
+              ? `keeps ${Math.round(lieFactors.speed * 100)}% of the speed and ${Math.round(lieFactors.spin * 100)}% of the spin${fromSand ? ': pitch or flop only' : ''}`
+              : fromSand ? 'about a quarter of the speed gone: bigger swing, pitch or flop only'
+                : /rough/.test(surface)
+                  ? wedge ? 'a little speed and a third of the spin gone: swing a bit bigger, runs a little more'
+                    : 'about a third less spin: runs a little more'
+                  : 'no change'}
           </em>
         </div>
         {wedge ? (
@@ -284,7 +298,7 @@ export default function ChipOptionsCard({
               : current?.runGrade != null ? 'level from where it lands: no change'
               : riseFt == null ? '—'
               : Math.abs(riseFt) < 0.25 ? 'no change'
-                : `${(Math.abs(riseFt) / (distanceYds * 3) * 100).toFixed(1)}% ${riseFt > 0 ? 'uphill: runs less' : 'downhill: runs more'}${hasGreenMap || riseSource === 'GSPro' ? ' · included in Run' : ''}`}
+                : `${(Math.abs(riseFt) / (distanceYds * 3) * 100).toFixed(1)}% ${riseFt > 0 ? 'uphill: runs less' : 'downhill: runs more'}${hasGreenMap || riseSource === 'GSPro' || riseSource === 'Muni' ? ' · included in Run' : ''}`}
           </em>
         </div>
         <div className="chip-conditions__row">
