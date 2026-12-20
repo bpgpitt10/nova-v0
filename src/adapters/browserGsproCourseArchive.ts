@@ -3,6 +3,7 @@ import {
   queryGsproDirectoryPermission,
   type BrowserDirectoryHandle,
 } from './browserGsproAccess'
+import { withGsproClubData } from './gsproRoundClubData'
 import { loadGsproCourseStateDirectoryHandle } from './browserGsproCourseState'
 
 type Vec3 = {
@@ -486,11 +487,13 @@ export const readBrowserGsproCourseRoundArchive = async (): Promise<BrowserGspro
   })
 
   if (shots.length === 0) return null
+  // Club data lives in GSPro.db, not the round file; attach it where a row matches.
+  const shotsWithClubData = await withGsproClubData(handle, shots)
   return {
     roundId,
     courseKey: asString(activeRoundRecords[activeRoundRecords.length - 1]?.CourseKey),
-    players: gsproPlayersOf(shots),
-    shots,
+    players: gsproPlayersOf(shotsWithClubData),
+    shots: shotsWithClubData,
     puttDetails: buildPuttDetails(activeRoundRecords),
   }
 }
