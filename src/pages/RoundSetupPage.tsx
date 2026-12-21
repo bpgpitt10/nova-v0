@@ -81,16 +81,23 @@ export default function RoundSetupPage() {
   const [simSeen, setSimSeen] = useState<LooperCompanionStatus | null>(null)
   useEffect(() => {
     let active = true
+    let timer = 0
+    // Every 3 s until a sim is running, then every 15 s: someone who opens Looper before GSPro or
+    // Muni sees the right one within seconds (20 Dec).
     const look = () => void readLooperCompanionStatus().then((status) => {
-      if (!active) return
+      if (!active) return null
       setSimSeen(status)
       if (status) noteSimSeen({ muniRunning: status.muniRunning === true, gsproRunning: status.gspro.status === 'connected' })
-    }).catch(() => undefined)
+      return status
+    }).catch(() => null).then((status) => {
+      if (!active) return
+      const running = status != null && (status.muniRunning === true || status.gspro.status === 'connected')
+      timer = window.setTimeout(look, running ? 15000 : 3000)
+    })
     look()
-    const timer = window.setInterval(look, 15000)
     const onChoice = () => setSimChoice(loadSimChoice())
     window.addEventListener(SIM_CHOICE_EVENT, onChoice)
-    return () => { active = false; window.clearInterval(timer); window.removeEventListener(SIM_CHOICE_EVENT, onChoice) }
+    return () => { active = false; window.clearTimeout(timer); window.removeEventListener(SIM_CHOICE_EVENT, onChoice) }
   }, [])
   const sim = resolveSim(simChoice, { muniRunning: simSeen?.muniRunning === true, gsproRunning: simSeen?.gspro.status === 'connected', lastSeen: loadLastSimSeen() })
   const pickSim = (choice: 'gspro' | 'muni') => {
