@@ -1,7 +1,7 @@
 {
   "note": "Last SGT event The Looper handled, per tour id. Updated by the weekly check.",
   "lastProcessed": {
-    "3446": {"tournamentId": 90560, "courseName": "Ross Bridge HD", "handledAt": "2026-12-21", "outcome": "needs Brian: course is loaded (RTJ Ross Bridge Golf, full map) new HD file name is rossbridge_hd (from a player's GSPro library), not yet added to the course's aliases; waiting for Brian's go"},
-    "3458": {"tournamentId": 90562, "courseName": "Ross Bridge HD", "handledAt": "2026-12-21", "outcome": "needs Brian: course is loaded (RTJ Ross Bridge Golf, full map) new HD file name is rossbridge_hd (from a player's GSPro library), not yet added to the course's aliases; waiting for Brian's go"}
+    "3446": {"tournamentId": 90560, "courseName": "Ross Bridge HD", "handledAt": "2026-12-21", "outcome": "already loaded (RTJ Ross Bridge Golf); HD file name rossbridge_hd added to its aliases on Brian's go"},
+    "3458": {"tournamentId": 90562, "courseName": "Ross Bridge HD", "handledAt": "2026-12-21", "outcome": "already loaded (RTJ Ross Bridge Golf); HD file name rossbridge_hd added to its aliases on Brian's go"}
   }
 }
