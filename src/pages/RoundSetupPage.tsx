@@ -50,7 +50,7 @@ import {
   type RoundConditions,
 } from '../liveCaddie/roundConditions'
 import type { CourseTeeCandidate } from '../courseGeometry/types'
-import { courseWorksIn, loadSimChoice, resolveSim, saveSimChoice, SIM_CHOICE_EVENT, type SimChoice } from '../muni/simChoice'
+import { courseWorksIn, loadLastSimSeen, loadSimChoice, noteSimSeen, resolveSim, saveSimChoice, SIM_CHOICE_EVENT, type SimChoice } from '../muni/simChoice'
 import { looperCourseForMuni, type MuniLivePayload } from '../muni/muniLiveState'
 import { saveMuniWantedCourse } from '../muni/muniWantedCourse'
 import looperLogoWhite from '../assets/LooperLogo.webp'
@@ -81,14 +81,25 @@ export default function RoundSetupPage() {
   const [simSeen, setSimSeen] = useState<LooperCompanionStatus | null>(null)
   useEffect(() => {
     let active = true
-    const look = () => void readLooperCompanionStatus().then((status) => { if (active) setSimSeen(status) }).catch(() => undefined)
+    let timer = 0
+    // Every 3 s until a sim is running, then every 15 s: someone who opens Looper before GSPro or
+    // Muni sees the right one within seconds (20 Dec).
+    const look = () => void readLooperCompanionStatus().then((status) => {
+      if (!active) return null
+      setSimSeen(status)
+      if (status) noteSimSeen({ muniRunning: status.muniRunning === true, gsproRunning: status.gspro.status === 'connected' })
+      return status
+    }).catch(() => null).then((status) => {
+      if (!active) return
+      const running = status != null && (status.muniRunning === true || status.gspro.status === 'connected')
+      timer = window.setTimeout(look, running ? 15000 : 3000)
+    })
     look()
-    const timer = window.setInterval(look, 15000)
     const onChoice = () => setSimChoice(loadSimChoice())
     window.addEventListener(SIM_CHOICE_EVENT, onChoice)
-    return () => { active = false; window.clearInterval(timer); window.removeEventListener(SIM_CHOICE_EVENT, onChoice) }
+    return () => { active = false; window.clearTimeout(timer); window.removeEventListener(SIM_CHOICE_EVENT, onChoice) }
   }, [])
-  const sim = resolveSim(simChoice, { muniRunning: simSeen?.muniRunning === true, gsproRunning: simSeen?.gspro.status === 'connected' })
+  const sim = resolveSim(simChoice, { muniRunning: simSeen?.muniRunning === true, gsproRunning: simSeen?.gspro.status === 'connected', lastSeen: loadLastSimSeen() })
   const pickSim = (choice: 'gspro' | 'muni') => {
     saveSimChoice(choice)
     setSimChoice(choice)

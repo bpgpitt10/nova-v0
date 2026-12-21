@@ -172,7 +172,7 @@ import { muniConditions, muniLieFactors, type MuniConditions } from '../muni/mun
 import { muniGreenYards, muniLieObservation, muniScreenMissWords, muniScreenShowsLie, muniWindNow, type MuniScreenRead, type SimGreenYards } from '../muni/muniScreen'
 import { noteMuniArm, noteMuniPick } from '../muni/muniPickLog'
 import { mapLieSlope } from '../liveCaddie/mapLieSlope'
-import { SIM_LABEL, loadSimChoice, resolveSim, saveSimChoice, type SimChoice } from '../muni/simChoice'
+import { SIM_LABEL, loadLastSimSeen, loadSimChoice, noteSimSeen, resolveSim, saveSimChoice, type SimChoice } from '../muni/simChoice'
 import { outcomeTiles } from '../liveCaddie/outcomeShares'
 import { aimClickPoint } from '../liveCaddie/aimClickPoint'
 import { reconcilePinWithHud } from '../liveCaddie/pinReconcile'
@@ -410,7 +410,9 @@ export default function LiveCaddiePage() {
   const sim = resolveSim(bothSimsRunning || !companionStatus ? simChoice : 'auto', {
     muniRunning: companionStatus?.muniRunning === true,
     gsproRunning: companionStatus?.gspro.status === 'connected',
+    lastSeen: loadLastSimSeen(),
   })
+  if (companionStatus) noteSimSeen({ muniRunning: companionStatus.muniRunning === true, gsproRunning: companionStatus.gspro.status === 'connected' })
   const simRef = useRef(sim)
   simRef.current = sim
   // Every record this page saves says which sim it was beside.
@@ -671,6 +673,10 @@ export default function LiveCaddiePage() {
   useEffect(() => {
     let alive = true
     let pending = false
+    // Every 3 s until GSPro or Muni is running, then every 8 s (20 Dec: opening Looper before the
+    // sim showed "not connected" for up to a full wait).
+    let simRunning = false
+    let timer = 0
     const refresh = async () => {
       if (pending || !alive || document.hidden) return
       const pathname = window.location.pathname.endsWith('/')
@@ -680,16 +686,21 @@ export default function LiveCaddiePage() {
       pending = true
       try {
         const status = await readLooperCompanionStatus(2000)
+        simRunning = status != null && (status.muniRunning === true || status.gspro.status === 'connected')
         if (alive) setCompanionStatus(status)
       } catch {
+        simRunning = false
         if (alive) setCompanionStatus(null)
       } finally {
         pending = false
       }
     }
-    void refresh()
-    const interval = window.setInterval(() => { void refresh() }, 8000)
-    return () => { alive = false; window.clearInterval(interval) }
+    const loop = async () => {
+      await refresh()
+      if (alive) timer = window.setTimeout(() => { void loop() }, simRunning ? 8000 : 3000)
+    }
+    void loop()
+    return () => { alive = false; window.clearTimeout(timer) }
   }, [])
 
   useEffect(() => {

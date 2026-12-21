@@ -28,9 +28,43 @@ export const saveSimChoice = (choice: SimChoice) => {
   window.dispatchEvent(new CustomEvent(SIM_CHOICE_EVENT, { detail: { choice } }))
 }
 
-/** The sim in use: the player's pick, else Muni when it is running and GSPro isn't, else GSPro. */
-export const resolveSim = (choice: SimChoice, seen: Readonly<{ muniRunning: boolean; gsproRunning: boolean }>): Sim =>
-  choice !== 'auto' ? choice : seen.muniRunning && !seen.gsproRunning ? 'muni' : 'gspro'
+const LAST_SEEN_KEY = 'looper.sim-last-seen.v1'
+
+/** The sim last seen running on its own on this PC (remembered in this browser). */
+export const loadLastSimSeen = (): 'gspro' | 'muni' | null => {
+  try {
+    const stored = window.localStorage.getItem(LAST_SEEN_KEY)
+    return stored === 'gspro' || stored === 'muni' ? stored : null
+  } catch {
+    return null
+  }
+}
+
+/** Remember which sim is running, when exactly one is. */
+export const noteSimSeen = (seen: Readonly<{ muniRunning: boolean; gsproRunning: boolean }>) => {
+  const only = seen.muniRunning && !seen.gsproRunning ? 'muni' : seen.gsproRunning && !seen.muniRunning ? 'gspro' : null
+  if (!only) return
+  try {
+    if (window.localStorage.getItem(LAST_SEEN_KEY) !== only) window.localStorage.setItem(LAST_SEEN_KEY, only)
+  } catch {
+    // Convenience only.
+  }
+}
+
+/**
+ * The sim in use: the player's pick, else whichever one is running (GSPro when both are), else the
+ * one last seen running on this PC, else GSPro. The last-seen step (20 Dec): a Muni player who opened
+ * Looper before Muni got told GSPro wasn't connected.
+ */
+export const resolveSim = (
+  choice: SimChoice,
+  seen: Readonly<{ muniRunning: boolean; gsproRunning: boolean; lastSeen?: 'gspro' | 'muni' | null }>,
+): Sim => {
+  if (choice !== 'auto') return choice
+  if (seen.gsproRunning) return 'gspro'
+  if (seen.muniRunning) return 'muni'
+  return seen.lastSeen ?? 'gspro'
+}
 
 /**
  * Which sims a course can be played beside, worked out rather than tagged by hand (Brian, 8 Dec).
