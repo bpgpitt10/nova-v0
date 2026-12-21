@@ -1,7 +1,7 @@
 {
   "note": "Last SGT event The Looper handled, per tour id. Updated by the weekly check.",
   "lastProcessed": {
-    "3446": {"tournamentId": 89073, "courseName": "Sable Oaks Golf Club", "handledAt": "2026-12-14", "outcome": "load failed: course closed in 2019 and is no longer on the public map (no outline or greens near 43.6404,-70.3414); needs Brian"},
-    "3458": {"tournamentId": 89075, "courseName": "Sable Oaks Golf Club", "handledAt": "2026-12-14", "outcome": "load failed: course closed in 2019 and is no longer on the public map (no outline or greens near 43.6404,-70.3414); needs Brian"}
+    "3446": {"tournamentId": 90560, "courseName": "Ross Bridge HD", "handledAt": "2026-12-21", "outcome": "needs Brian: course is loaded (RTJ Ross Bridge Golf, full map) but the new HD GSPro file name isn't known or listed yet"},
+    "3458": {"tournamentId": 90562, "courseName": "Ross Bridge HD", "handledAt": "2026-12-21", "outcome": "needs Brian: course is loaded (RTJ Ross Bridge Golf, full map) but the new HD GSPro file name isn't known or listed yet"}
   }
 }
