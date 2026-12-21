@@ -50,7 +50,7 @@ import {
   type RoundConditions,
 } from '../liveCaddie/roundConditions'
 import type { CourseTeeCandidate } from '../courseGeometry/types'
-import { courseWorksIn, loadSimChoice, resolveSim, saveSimChoice, SIM_CHOICE_EVENT, type SimChoice } from '../muni/simChoice'
+import { courseWorksIn, loadLastSimSeen, loadSimChoice, noteSimSeen, resolveSim, saveSimChoice, SIM_CHOICE_EVENT, type SimChoice } from '../muni/simChoice'
 import { looperCourseForMuni, type MuniLivePayload } from '../muni/muniLiveState'
 import { saveMuniWantedCourse } from '../muni/muniWantedCourse'
 import looperLogoWhite from '../assets/LooperLogo.webp'
@@ -81,14 +81,18 @@ export default function RoundSetupPage() {
   const [simSeen, setSimSeen] = useState<LooperCompanionStatus | null>(null)
   useEffect(() => {
     let active = true
-    const look = () => void readLooperCompanionStatus().then((status) => { if (active) setSimSeen(status) }).catch(() => undefined)
+    const look = () => void readLooperCompanionStatus().then((status) => {
+      if (!active) return
+      setSimSeen(status)
+      if (status) noteSimSeen({ muniRunning: status.muniRunning === true, gsproRunning: status.gspro.status === 'connected' })
+    }).catch(() => undefined)
     look()
     const timer = window.setInterval(look, 15000)
     const onChoice = () => setSimChoice(loadSimChoice())
     window.addEventListener(SIM_CHOICE_EVENT, onChoice)
     return () => { active = false; window.clearInterval(timer); window.removeEventListener(SIM_CHOICE_EVENT, onChoice) }
   }, [])
-  const sim = resolveSim(simChoice, { muniRunning: simSeen?.muniRunning === true, gsproRunning: simSeen?.gspro.status === 'connected' })
+  const sim = resolveSim(simChoice, { muniRunning: simSeen?.muniRunning === true, gsproRunning: simSeen?.gspro.status === 'connected', lastSeen: loadLastSimSeen() })
   const pickSim = (choice: 'gspro' | 'muni') => {
     saveSimChoice(choice)
     setSimChoice(choice)

@@ -172,7 +172,7 @@ import { muniConditions, muniLieFactors, type MuniConditions } from '../muni/mun
 import { muniGreenYards, muniLieObservation, muniScreenMissWords, muniScreenShowsLie, muniWindNow, type MuniScreenRead, type SimGreenYards } from '../muni/muniScreen'
 import { noteMuniArm, noteMuniPick } from '../muni/muniPickLog'
 import { mapLieSlope } from '../liveCaddie/mapLieSlope'
-import { SIM_LABEL, loadSimChoice, resolveSim, saveSimChoice, type SimChoice } from '../muni/simChoice'
+import { SIM_LABEL, loadLastSimSeen, loadSimChoice, noteSimSeen, resolveSim, saveSimChoice, type SimChoice } from '../muni/simChoice'
 import { outcomeTiles } from '../liveCaddie/outcomeShares'
 import { aimClickPoint } from '../liveCaddie/aimClickPoint'
 import { reconcilePinWithHud } from '../liveCaddie/pinReconcile'
@@ -410,7 +410,9 @@ export default function LiveCaddiePage() {
   const sim = resolveSim(bothSimsRunning || !companionStatus ? simChoice : 'auto', {
     muniRunning: companionStatus?.muniRunning === true,
     gsproRunning: companionStatus?.gspro.status === 'connected',
+    lastSeen: loadLastSimSeen(),
   })
+  if (companionStatus) noteSimSeen({ muniRunning: companionStatus.muniRunning === true, gsproRunning: companionStatus.gspro.status === 'connected' })
   const simRef = useRef(sim)
   simRef.current = sim
   // Every record this page saves says which sim it was beside.
