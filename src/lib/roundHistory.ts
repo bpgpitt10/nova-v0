@@ -53,6 +53,11 @@ export type RoundShotRecord = {
   pickExpectedStrokes?: number | null
   /** 'starting-bag' | 'learning' | 'measured': what the recommendation rested on. */
   modelBasis?: string | null
+  /**
+   * A practice shot (GSPro's On Course Practice): GSPro didn't count it toward the round, so its
+   * running shot number for the round is 0. A round counts from 1.
+   */
+  practice?: boolean
   /** The sim the shot was played in ('muni' or 'pureplay' when its raw numbers say so, else GSPro). */
   sim?: 'gspro' | 'muni' | 'pureplay'
   /** Muni only: its own carry and left/right with no wind, slope or lie ("raw"), for the Muni bag. */
@@ -1058,7 +1063,12 @@ export const buildRounds = (
   method: ScoringMethod = 'gspro-count',
 ): RoundSummary[] => {
   const byRound = new Map<number, RoundShotRecord[]>()
+  // An On Course Practice session is not a round (Brian, 22 Dec: one showed up in Rounds with
+  // nothing in it). It is one when GSPro counted none of its shots toward a round. A round id that
+  // holds both a round and practice shots is left as it was.
+  const countedRounds = new Set<number>()
   splitSessionsWithoutRoundId(records).forEach((record) => {
+    if (!record.practice) countedRounds.add(record.roundId)
     // GSPro numbers a hole's strokes from 1. Shot 0 is not a stroke: range swings hit just before a
     // round can be logged under it as hole 1, shot 0 (Woodbridge, 15 Dec: 22 range swings, LW up to
     // Driver from one spot 140 yd from the tee, threw out hole 1 and showed as 22 "mulligans").
@@ -1071,7 +1081,10 @@ export const buildRounds = (
   return [...byRound.entries()]
     .map(([roundId, list]) => {
       const courseKey = list.find((record) => record.courseKey)?.courseKey ?? ''
-      return buildRound(roundId, list, courses[courseKey] ?? {}, flags[roundId] ?? {}, method)
+      const round = buildRound(roundId, list, courses[courseKey] ?? {}, flags[roundId] ?? {}, method)
+      // Filed with the range: never in Rounds, scores or Your game. Its locked-in swings still
+      // count toward the bag, the same as a round's.
+      return countedRounds.has(roundId) ? round : { ...round, status: 'range' as const, counts: false }
     })
     .sort((a, b) => (b.playedAt ?? '').localeCompare(a.playedAt ?? ''))
 }
@@ -1224,6 +1237,8 @@ export type LiveCourseShotRow = {
   course_key: string | null
   hole_number: number
   hole_shot: number | null
+  /** GSPro's running shot number for the round; 0 on a practice shot. */
+  global_shot_number?: number | null
   observed_at: string | null
   starting_surface_raw: number | null
   ending_surface_raw: number | null
@@ -1254,6 +1269,7 @@ export const recordFromCloudRow = (row: LiveCourseShotRow): RoundShotRecord => {
     courseKey: row.course_key,
     holeNumber: row.hole_number,
     holeShot: row.hole_shot ?? 0,
+    practice: row.global_shot_number === 0,
     observedAt: row.observed_at,
     startSurface: num(row.starting_surface_raw),
     endSurface: num(row.ending_surface_raw),
@@ -1283,6 +1299,7 @@ export type ArchivedShotLike = {
   courseKey: string | null
   holeNumber: number
   holeShot: number | null
+  globalShotNumber?: number | null
   observedAt?: string | null
   startingSurfaceRaw: number | null
   endingSurfaceRaw: number | null
@@ -1311,6 +1328,7 @@ export const recordFromArchivedShot = (shot: ArchivedShotLike): RoundShotRecord 
     courseKey: shot.courseKey,
     holeNumber: shot.holeNumber,
     holeShot: shot.holeShot ?? 0,
+    practice: shot.globalShotNumber === 0,
     observedAt: shot.observedAt ?? null,
     startSurface: shot.startingSurfaceRaw,
     endSurface: shot.endingSurfaceRaw,

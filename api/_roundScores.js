@@ -1138,14 +1138,21 @@ const buildRound = (roundId, records, course = {}, flags = {}, method = "gspro-c
 };
 const buildRounds = (records, courses = {}, flags = {}, method = "gspro-count") => {
 	const byRound = /* @__PURE__ */ new Map();
+	const countedRounds = /* @__PURE__ */ new Set();
 	splitSessionsWithoutRoundId(records).forEach((record) => {
+		if (!record.practice) countedRounds.add(record.roundId);
 		if (record.holeShot === 0) return;
 		const list = byRound.get(record.roundId) ?? [];
 		list.push(record);
 		byRound.set(record.roundId, list);
 	});
 	return [...byRound.entries()].map(([roundId, list]) => {
-		return buildRound(roundId, list, courses[list.find((record) => record.courseKey)?.courseKey ?? ""] ?? {}, flags[roundId] ?? {}, method);
+		const round = buildRound(roundId, list, courses[list.find((record) => record.courseKey)?.courseKey ?? ""] ?? {}, flags[roundId] ?? {}, method);
+		return countedRounds.has(roundId) ? round : {
+			...round,
+			status: "range",
+			counts: false
+		};
 	}).sort((a, b) => (b.playedAt ?? "").localeCompare(a.playedAt ?? ""));
 };
 const finite = (value) => typeof value === "number" && Number.isFinite(value);
@@ -1195,6 +1202,7 @@ const recordFromCloudRow = (row) => {
 		courseKey: row.course_key,
 		holeNumber: row.hole_number,
 		holeShot: row.hole_shot ?? 0,
+		practice: row.global_shot_number === 0,
 		observedAt: row.observed_at,
 		startSurface: num(row.starting_surface_raw),
 		endSurface: num(row.ending_surface_raw),

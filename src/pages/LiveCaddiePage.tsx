@@ -523,7 +523,8 @@ export default function LiveCaddiePage() {
   }, [confirmEndRound])
   const endRound = () => {
     clearActiveLiveCaddieRound()
-    window.location.assign('/rounds')
+    // A practice session isn't a round: back to the bag, where its locked-in swings went.
+    window.location.assign(liveSnapshot?.practice ? '/bag' : '/rounds')
   }
   const lastCaptureRoundIdRef = useRef(captureRoundId)
   const [teeCaptureProgress, setTeeCaptureProgress] = useState<TeeCaptureProgress | null>(null)

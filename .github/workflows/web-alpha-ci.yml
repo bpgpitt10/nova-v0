@@ -130,6 +130,12 @@ jobs:
       - name: On Course Practice, the ball goes back to where the shot was hit from
         run: node tools/test-practice-mode.mjs
 
+      - name: On Course Practice is not a round
+        run: node tools/test-practice-not-a-round.mjs
+
+      - name: Manage Data, a delete stays deleted
+        run: node tools/test-range-deletes.mjs
+
       - name: Close call wording
         run: node tools/test-close-call.mjs
 
