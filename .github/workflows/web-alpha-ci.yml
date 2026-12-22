@@ -130,6 +130,9 @@ jobs:
       - name: On Course Practice, the ball goes back to where the shot was hit from
         run: node tools/test-practice-mode.mjs
 
+      - name: Settings, Looper's voice and Aim for me
+        run: node tools/test-caddie-settings.mjs
+
       - name: Close call wording
         run: node tools/test-close-call.mjs
 

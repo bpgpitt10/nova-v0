@@ -34,6 +34,7 @@ import gspro_native_lie_ocr as native_lie
 import gspro_native_wind_ocr as native_wind  # HWND-only wind OCR; no desktop screenshot
 import gspro_file_bridge as file_bridge  # read-only GSPro files + round recorder
 import looper_voice as voice  # EXPERIMENTAL: local voice commands; reports only, no input
+import looper_speaker as speaker  # EXPERIMENTAL (21 Dec): Looper talks through the pick, offline
 import gspro_hotkeys as hotkeys  # EXPERIMENTAL: one named GSPro shortcut per request
 import pureplay_listener  # EXPERIMENTAL: Pureplay rounds, listened to here (13 Dec)
 import muni_files  # EXPERIMENTAL: Muni Golf's local round store, read from a copy (no locks, no writes)
@@ -90,6 +91,8 @@ COMPANION_READ_PATHS = (*COMPANION_READ_PATHS, COMPANION_MUNI_LIVE_PATH)
 # POST only, explicit intent header, allowlisted Origin: the aim-click rules.
 COMPANION_GSPRO_KEY_PATH = "/companion/v1/gspro-key"
 GSPRO_KEY_INTENT = "gspro-key"
+COMPANION_SPEAK_PATH = "/companion/v1/speak"
+SPEAK_INTENT = "speak"
 GSPRO_KEY_LOCK = threading.Lock()
 LAST_GSPRO_KEY_AT = float("-inf")
 
@@ -339,6 +342,33 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
                     LAST_GSPRO_KEY_AT = time.monotonic()
         self._send_companion(200, {**base_payload, **result}, **cors)
 
+    def _handle_speak(self) -> None:
+        """EXPERIMENTAL: say one short line in a Piper voice (Looper's site only)."""
+        cors = {"methods": "POST, OPTIONS", "headers": "Content-Type, X-Looper-Intent"}
+        if not self._input_authorized(SPEAK_INTENT):
+            self._send_companion(403, {"error": "origin_or_intent_forbidden"}, **cors)
+            return
+        base_payload = {"service": "looper-companion", "version": COMPANION_VERSION,
+                        "schemaVersion": speaker.SCHEMA_VERSION}
+        problem = speaker.engine_error()
+        if problem:
+            self._send_companion(200, {**base_payload, "status": "unavailable", "reason": problem}, **cors)
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        try:
+            if not 0 < length <= 2048:
+                raise ValueError("length")
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            result = speaker.speaker().speak(body.get("text"), body.get("voice"))
+        except (ValueError, AttributeError, UnicodeDecodeError):
+            result = {"status": "blocked", "reason": "invalid-request"}
+        except Exception as error:  # never let a voice crash the server
+            result = {"status": "unavailable", "reason": type(error).__name__}
+        self._send_companion(200, {**base_payload, **result}, **cors)
+
     def _handle_aim_click(self) -> None:
         if not self._aim_click_authorized():
             self._send_companion(403, {"error": "origin_or_intent_forbidden"}, methods="POST, OPTIONS",
@@ -411,7 +441,7 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
         reply(result)
 
     def do_OPTIONS(self) -> None:
-        if urlsplit(self.path).path in (COMPANION_AIM_CLICK_PATH, COMPANION_GSPRO_KEY_PATH):
+        if urlsplit(self.path).path in (COMPANION_AIM_CLICK_PATH, COMPANION_GSPRO_KEY_PATH, COMPANION_SPEAK_PATH):
             if not (self._is_loopback_host() and self.headers.get("Origin")
                     and is_allowed_origin(self.headers.get("Origin"))):
                 self._send_companion(403, {"error": "origin_or_host_forbidden"})
@@ -472,6 +502,8 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
                     "autoAim": False,
                     "aimClick": True,
                     "voice": voice.available(),
+                    # EXPERIMENTAL (21 Dec): speaks a line from the site in a Piper voice.
+                    "speak": speaker.available(),
                     "gsproKeys": sorted(hotkeys.HOTKEYS),
                     "muniRounds": True,
                     "muniAimClick": True,
@@ -726,6 +758,9 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
             return
         if urlsplit(self.path).path == COMPANION_GSPRO_KEY_PATH:
             self._handle_gspro_key()
+            return
+        if urlsplit(self.path).path == COMPANION_SPEAK_PATH:
+            self._handle_speak()
             return
         if urlsplit(self.path).path.startswith("/companion/"):
             self._send_companion(405, {"error": "actuation_not_implemented"})

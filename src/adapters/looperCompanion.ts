@@ -53,6 +53,8 @@ export type LooperCompanionStatus = {
     muniAimClick?: boolean
     /** EXPERIMENTAL: this build can listen for voice commands. */
     voice?: boolean
+    /** EXPERIMENTAL (21 Dec): this build can say the pick in a Piper voice. */
+    speak?: boolean
   }
 }
 

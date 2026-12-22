@@ -95,6 +95,14 @@ jobs:
           python -m pip install pyinstaller opengolfcoach numpy opencv-python-headless
           # EXPERIMENTAL voice commands: offline speech recognition + microphone.
           python -m pip install vosk sounddevice
+          # EXPERIMENTAL (21 Dec): Looper talks through the pick (Piper, offline, MIT).
+          python -m pip install "piper-tts>=1.2,<2"
+
+      - name: Check a Piper voice really speaks (experimental)
+        shell: pwsh
+        run: |
+          $env:LOOPER_COMPANION_VOICES_DIR = Join-Path $env:RUNNER_TEMP "looper-voices"
+          python -c "import sys; sys.path.insert(0, 'helpers'); import looper_speaker as s, pathlib; err = s.engine_error(); assert err is None, err; sp = s.Speaker(play=lambda wav: None); [sp._fetch(v) for v in s.VOICES]; bad = {v: st for v, st in sp.voice_states().items() if st != 'ready'}; assert not bad, bad; wav = sp._synthesize('Seven iron, one fifty two to the pin.', sp.model_path('scottish')); assert wav[:4] == b'RIFF' and len(wav) > 20000, len(wav); print('piper ok', len(wav), 'bytes')"
 
       - name: Fetch the offline speech model (experimental voice commands)
         shell: pwsh
@@ -235,6 +243,8 @@ jobs:
             --collect-all vosk `
             --collect-all sounddevice `
             --collect-all _sounddevice_data `
+            --collect-all piper_tts `
+            --collect-all onnxruntime `
             helpers/looper_companion.py
 
       - name: Smoke test companion executable
@@ -271,6 +281,10 @@ jobs:
             $capture = Invoke-RestMethod -Uri "http://127.0.0.1:8787/companion/v1/capture-check" -Headers $headers -TimeoutSec 3
             if ($capture.windowCapture.status -ne "not-connected") {
               throw "Capture check without GSPro must fail closed."
+            }
+            # EXPERIMENTAL voice: the packaged build must carry Piper, or the setting would do nothing.
+            if ($companion.capabilities.speak -ne $true) {
+              throw "Packaged companion cannot speak (Piper missing from the build)."
             }
             if ($companion.capabilities.liveObservations -ne $true) {
               throw "Unified observation diagnostic capability missing."
