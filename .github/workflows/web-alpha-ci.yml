@@ -127,6 +127,9 @@ jobs:
       - name: Which sim (GSPro or Muni) when neither is running yet
         run: node tools/test-sim-choice.mjs
 
+      - name: A Muni round draws on the real hole in Rounds
+        run: node tools/test-muni-round-map.mjs
+
       - name: Manage Data, a delete stays deleted
         run: node tools/test-range-deletes.mjs
 
