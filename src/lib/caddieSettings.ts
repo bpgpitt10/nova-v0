@@ -6,16 +6,19 @@ import { useEffect, useState } from 'react'
 
 export type CaddieVoice = 'off' | 'american' | 'english' | 'scottish' | 'northern'
 export type CaddieVoiceDetail = 'club' | 'full'
+/** Plain facts, or a caddie who gives you a hard time (Brian, 21 Dec). The club and number are said either way. */
+export type CaddieVoiceStyle = 'facts' | 'cheeky'
 /** When Looper clicks GSPro's or Muni's minimap for you. 'arm' is how it has always worked. */
 export type CaddieAutoAim = 'arm' | 'every-shot' | 'never'
 
 export type CaddieSettings = {
   voice: CaddieVoice
   voiceDetail: CaddieVoiceDetail
+  voiceStyle: CaddieVoiceStyle
   autoAim: CaddieAutoAim
 }
 
-export const DEFAULT_CADDIE_SETTINGS: CaddieSettings = { voice: 'off', voiceDetail: 'full', autoAim: 'arm' }
+export const DEFAULT_CADDIE_SETTINGS: CaddieSettings = { voice: 'off', voiceDetail: 'full', voiceStyle: 'facts', autoAim: 'arm' }
 
 export const VOICE_CHOICES: readonly { id: Exclude<CaddieVoice, 'off'>; label: string; note: string }[] = [
   { id: 'american', label: 'American', note: 'Calm and clear' },
@@ -37,6 +40,7 @@ export const parseCaddieSettings = (raw: string | null): CaddieSettings => {
   return {
     voice: pick(data.voice, ['off', 'american', 'english', 'scottish', 'northern'], DEFAULT_CADDIE_SETTINGS.voice),
     voiceDetail: pick(data.voiceDetail, ['club', 'full'], DEFAULT_CADDIE_SETTINGS.voiceDetail),
+    voiceStyle: pick(data.voiceStyle, ['facts', 'cheeky'], DEFAULT_CADDIE_SETTINGS.voiceStyle),
     autoAim: pick(data.autoAim, ['arm', 'every-shot', 'never'], DEFAULT_CADDIE_SETTINGS.autoAim),
   }
 }
@@ -106,8 +110,71 @@ export type PickSpeech = {
   inTrees: boolean
 }
 
+// Cheeky: a jab after the facts, never instead of them. Picked from the shot's key, so the same
+// shot always gets the same line and the next shot usually a different one.
+const ROAST = {
+  trees: [
+    'In the trees. Again. Punch it out and we never speak of this.',
+    'Lovely spot for a picnic. Punch it back to the short grass.',
+    'The trees called. They want you to leave. Punch it out.',
+  ],
+  driver: [
+    'Grip it and rip it. Or grip it and find the trees, your call.',
+    'Big stick. Try to keep it on the property.',
+    'Swing easy. Your ego isn\u2019t on the scorecard.',
+  ],
+  wood: [
+    'Bold. Let\u2019s see it.',
+    'Sweep it. Don\u2019t dig to China.',
+  ],
+  layup: [
+    'Lay it up. Heroes go home early.',
+    'The smart play. I know, it\u2019s not your style.',
+  ],
+  wedge: [
+    'Just a wedge. Don\u2019t overthink it. You will, but don\u2019t.',
+    'Smooth tempo. This isn\u2019t a long drive contest.',
+    'Get it close. Your putting needs all the help it can get.',
+  ],
+  any: [
+    'Try to hit it this time.',
+    'Commit to it. Unlike your last swing thought.',
+    'Trust the number. Trust yourself a bit less.',
+    'Nice and smooth. No hero stuff.',
+    'Middle of the green is fine. Nobody\u2019s watching. Probably.',
+    'Same swing as the range. You know, the good one.',
+  ],
+} as const
+
+const seedOf = (key: string) => {
+  let hash = 0
+  for (let i = 0; i < key.length; i += 1) hash = (hash * 31 + key.charCodeAt(i)) >>> 0
+  return hash
+}
+const choose = (lines: readonly string[], seed: number) => lines[seed % lines.length]
+
+const roastFor = (pick: PickSpeech, seed: number): string => {
+  const lower = pick.club.toLowerCase()
+  if (pick.inTrees) return choose(ROAST.trees, seed)
+  if (lower === 'driver' || lower === 'mini driver') return choose(ROAST.driver, seed)
+  if (pick.playsLikeYds == null && pick.leavesYds != null && pick.leavesYds >= 15) return choose(ROAST.layup, seed)
+  if (/^\d+[wh]$/.test(lower)) return choose(ROAST.wood, seed)
+  if (/^(pw|aw|gw|sw|lw|\d{2})$/.test(lower)) return choose(ROAST.wedge, seed)
+  return choose(ROAST.any, seed)
+}
+
 /** One short line, said once per shot: the club, then the number that matters. */
-export const pickSpeechLine = (pick: PickSpeech, detail: CaddieVoiceDetail): string => {
+export const pickSpeechLine = (
+  pick: PickSpeech, detail: CaddieVoiceDetail, style: CaddieVoiceStyle = 'facts', shotKey = '',
+): string => {
+  const facts = factsLine(pick, detail)
+  if (style !== 'cheeky') return facts
+  const seed = seedOf(`${shotKey}|${pick.club}`)
+  // In the trees the jab already says what to do.
+  return pick.inTrees ? roastFor(pick, seed) : `${facts} ${roastFor(pick, seed)}`
+}
+
+const factsLine = (pick: PickSpeech, detail: CaddieVoiceDetail): string => {
   if (pick.inTrees) return 'In the trees. Punch it back out.'
   const club = spokenClub(pick.club)
   const head = `${club.charAt(0).toUpperCase()}${club.slice(1)}.`

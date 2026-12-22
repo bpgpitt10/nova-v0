@@ -63,6 +63,8 @@ class SpeakerTest(unittest.TestCase):
         self.assertEqual(self.speaker.speak(None, "american")["reason"], "no-text")
         self.assertEqual(sp.clean_text("Seven <b>iron</b> {now}"), "Seven b iron b now")
         self.assertEqual(len(sp.clean_text("x" * 1000)), sp.MAX_TEXT)
+        # The cheeky lines' apostrophes survive.
+        self.assertEqual(sp.clean_text("Don\u2019t overthink it."), "Don\u2019t overthink it.")
 
     def test_states(self):
         self.assertEqual(set(self.speaker.voice_states()), set(sp.VOICES))

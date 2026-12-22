@@ -2704,7 +2704,7 @@ export default function LiveCaddiePage() {
       leavesYds: simpleRow?.finishShort ?? null,
       aimSideYds: (inspectedCandidate ?? viewedBestCandidate)?.aimOffsetYds ?? null,
       inTrees,
-    }, caddieSettings.voiceDetail)
+    }, caddieSettings.voiceDetail, caddieSettings.voiceStyle, shotConditionsKey)
     : null
   const spokenShotRef = useRef<string | null>(null)
   const pickSpeechRef = useRef(pickSpeech)

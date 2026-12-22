@@ -3,7 +3,7 @@ import looperLogoWhite from '../assets/LooperLogo.webp'
 import { readLooperCompanionStatus } from '../adapters/looperCompanion'
 import {
   VOICE_CHOICES, pickSpeechLine, sayLine, useCaddieSettings,
-  type CaddieAutoAim, type CaddieVoice, type CaddieVoiceDetail,
+  type CaddieAutoAim, type CaddieVoice, type CaddieVoiceDetail, type CaddieVoiceStyle,
 } from '../lib/caddieSettings'
 import './FaqPage.css'
 import './SettingsPage.css'
@@ -23,6 +23,12 @@ const DETAIL_CHOICES: readonly { id: CaddieVoiceDetail; label: string; example: 
   { id: 'full', label: 'Club, number and aim', example: pickSpeechLine({ club: '7i', playsLikeYds: 158, leavesYds: null, aimSideYds: 4, inTrees: false }, 'full') },
 ]
 
+const SAMPLE = { club: '7i', playsLikeYds: 158, leavesYds: null, aimSideYds: 4, inTrees: false }
+const STYLE_CHOICES: readonly { id: CaddieVoiceStyle; label: string; example: string }[] = [
+  { id: 'facts', label: 'Just the facts', example: pickSpeechLine(SAMPLE, 'full', 'facts') },
+  { id: 'cheeky', label: 'Cheeky', example: pickSpeechLine(SAMPLE, 'full', 'cheeky', 'sample') },
+]
+
 export default function SettingsPage() {
   const [settings, update] = useCaddieSettings()
   // Can the companion on this PC speak? null while checking.
@@ -38,7 +44,7 @@ export default function SettingsPage() {
   }, [])
 
   const tryVoice = async (voice: CaddieVoice) => {
-    const line = pickSpeechLine({ club: '7i', playsLikeYds: 158, leavesYds: null, aimSideYds: 4, inTrees: false }, settings.voiceDetail)
+    const line = pickSpeechLine(SAMPLE, settings.voiceDetail, settings.voiceStyle, String(Date.now()))
     const result = await sayLine(line, voice, companionSpeaks === true)
     setTried(result.by === 'companion'
       ? null
@@ -82,6 +88,15 @@ export default function SettingsPage() {
           {tried ? <p className="settings-hint" role="status">{tried}</p> : null}
           {settings.voice !== 'off' ? (
             <>
+              <h3>Style</h3>
+              <div className="settings-choices" role="radiogroup" aria-label="Voice style">
+                {STYLE_CHOICES.map((choice) => (
+                  <button type="button" role="radio" key={choice.id} aria-checked={settings.voiceStyle === choice.id}
+                    className="settings-choice" onClick={() => update({ voiceStyle: choice.id })}>
+                    <strong>{choice.label}</strong><small>&ldquo;{choice.example}&rdquo;</small>
+                  </button>
+                ))}
+              </div>
               <h3>What it says</h3>
               <div className="settings-choices" role="radiogroup" aria-label="What Looper says">
                 {DETAIL_CHOICES.map((choice) => (

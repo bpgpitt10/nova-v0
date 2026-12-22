@@ -27,7 +27,7 @@ VOICES: dict[str, tuple[str, str]] = {
     "northern": ("en_GB/northern_english_male/medium", "en_GB-northern_english_male-medium"),
 }
 MAX_TEXT = 300
-_SAFE = re.compile(r"[^A-Za-z0-9 ,.'!?\-:;%°]")
+_SAFE = re.compile(r"[^A-Za-z0-9 ,.'\u2019!?\-:;%°]")
 
 
 def voices_dir() -> Path:
