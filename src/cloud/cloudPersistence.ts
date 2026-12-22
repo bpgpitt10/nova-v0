@@ -15,7 +15,7 @@ export type CloudSyncResult =
   | { status: 'synced' }
   | { status: 'failed'; error: string }
 
-const getAllowedSignedInUser = async (): Promise<LooperAuthUser | null> => {
+export const getAllowedSignedInUser = async (): Promise<LooperAuthUser | null> => {
   if (!isSupabaseConfigured()) {
     return null
   }

@@ -23,6 +23,13 @@ import {
   syncSavedSessionToCloud,
 } from './cloudPersistence'
 import {
+  deletedElsewhere,
+  flushPendingRangeDeletes,
+  loadCloudSeen,
+  saveCloudSeen,
+  withoutDeleted,
+} from './rangeDeletes'
+import {
   loadShotVariantsForUser,
   syncShotVariantsToCloud,
 } from './shotVariantCloud'
@@ -104,13 +111,24 @@ export const bootstrapLooperCloudData = async (
   // The auth gate has already resolved this exact user. Hydrate by that stable
   // user id rather than re-checking auth inside the read path and potentially
   // mistaking a startup timing gap for a genuinely empty account.
-  const cloudSessions = await hydrateSessionsForUser(userId)
-  const mergedSessions = mergeSessions(localSessions, cloudSessions)
+  // Deletes (22 Dec): the merge below adds every cloud session this browser doesn't have, which
+  // used to bring deleted range data straight back. A delete the cloud hasn't confirmed yet is
+  // finished first and kept out of what's loaded; and what the account deleted on another browser
+  // (in the cloud last time this one loaded, gone now) is dropped here too.
+  const pendingDeletes = await flushPendingRangeDeletes(userId)
+  const accountSessions = await hydrateSessionsForUser(userId)
+  const cloudSessions = withoutDeleted(accountSessions, pendingDeletes)
+  const localKept = withoutDeleted(
+    withoutDeleted(localSessions, pendingDeletes),
+    deletedElsewhere(localSessions, loadCloudSeen(userId), accountSessions),
+  )
+  const mergedSessions = mergeSessions(localKept, cloudSessions)
   const sessionHistoryChanged =
     JSON.stringify(mergedSessions) !== JSON.stringify(localSessions)
   if (sessionHistoryChanged) {
     saveSessionHistory(mergedSessions)
   }
+  saveCloudSeen(userId, cloudSessions)
 
   const cloudBag = await hydrateDefaultBagForUser(userId)
   let loadedCloudBag = false
