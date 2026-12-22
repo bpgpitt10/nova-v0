@@ -1880,6 +1880,8 @@ export default function LiveCaddiePage() {
   const teeNoBallLogRef = useRef<Set<string>>(new Set())
   useEffect(() => {
     if (sim === 'muni' || !liveSnapshot || liveSnapshot.nextShotNumber !== 1 || liveSnapshot.ballSource !== 'unavailable') return
+    // A dropped ball in practice that couldn't be placed is not a tee with no ball.
+    if (liveSnapshot.practice?.ball === 'spot') return
     const key = `${liveSnapshot.roundId ?? ''}|${liveSnapshot.holeNumber ?? ''}|${liveSnapshot.preShotStart?.recordKey ?? ''}`
     if (teeNoBallLogRef.current.has(key) || teeNoBallLogRef.current.size >= 40) return
     teeNoBallLogRef.current.add(key)

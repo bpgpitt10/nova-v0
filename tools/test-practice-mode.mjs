@@ -173,6 +173,13 @@ try {
   assert.equal(newRound.holeNumber, 1)
   assert.equal(newRound.ballSource, 'cached-tee')
 
+  // ---- 9. A practice spot that couldn't be placed is never shown as the tee. ----
+  const { liveBallForSnapshot } = await load('/src/courseGeometry/liveFirstUseTeeState.ts')
+  const teeMarker = [0, 0]
+  assert.deepEqual(liveBallForSnapshot({ nextShotNumber: 1, ballLocalYds: null, ballSource: 'unavailable' }, null, teeMarker), teeMarker, 'a round: the tee')
+  assert.equal(liveBallForSnapshot({ nextShotNumber: 1, ballLocalYds: null, ballSource: 'unavailable', practice: { ball: 'spot' } }, null, teeMarker), null)
+  assert.deepEqual(liveBallForSnapshot({ nextShotNumber: 1, ballLocalYds: null, ballSource: 'unavailable', practice: { ball: 'tee' } }, null, teeMarker), teeMarker)
+
   console.log('practice mode: ok')
 } finally {
   await server?.close()
