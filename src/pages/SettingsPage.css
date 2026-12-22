@@ -29,3 +29,6 @@
 .settings-slider-ends { display: flex; justify-content: space-between; color: #aab8a7; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
 .settings-slider strong { margin-top: 6px; font-size: 15.5px; font-weight: 600; }
 .settings-example { margin: 2px 0 0; padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); color: #dbe4d9; font-size: 14.5px; line-height: 1.5; min-height: 66px; }
+/* Speed: three short choices side by side. */
+.settings-choices.settings-choices-row { grid-template-columns: repeat(3, 1fr); }
+.settings-choices-row .settings-choice { text-align: center; box-shadow: none; }

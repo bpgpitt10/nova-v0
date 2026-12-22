@@ -3194,10 +3194,10 @@ export default function LiveCaddiePage() {
       if (now.practice && lastSpokenFactsRef.current === `${now.hole}|${spokenFacts}`) return
       lastSpokenFactsRef.current = `${now.hole}|${spokenFacts}`
       const line = pickSpeechLine({ ...now.pick, lastShot }, caddieSettings.voiceDetail, caddieSettings.voiceStyle, speakTrigger)
-      void sayLine(line, caddieSettings.voice, companionCanSpeak)
+      void sayLine(line, caddieSettings.voice, companionCanSpeak, caddieSettings.voiceSpeed)
     }, 900)
     return () => window.clearTimeout(timer)
-  }, [speakTrigger, caddieSettings.voice, caddieSettings.voiceDetail, caddieSettings.voiceStyle, companionCanSpeak])
+  }, [speakTrigger, caddieSettings.voice, caddieSettings.voiceDetail, caddieSettings.voiceStyle, caddieSettings.voiceSpeed, companionCanSpeak])
 
   useEffect(() => {
     setInspectedAimOffset(null)

@@ -17,6 +17,7 @@ class SpeakerTest(unittest.TestCase):
         self.folder = Path(self.tmp.name)
         self.played: list[bytes] = []
         self.said: list[tuple[str, str]] = []
+        self.speeds: list[float] = []
         self.downloads: list[str] = []
         self.done = threading.Event()
 
@@ -24,8 +25,9 @@ class SpeakerTest(unittest.TestCase):
             self.downloads.append(url)
             target.write_bytes(b"model")
 
-        def synthesize(text, model):
+        def synthesize(text, model, speed):
             self.said.append((text, model.name))
+            self.speeds.append(speed)
             return b"RIFF" + text.encode()
 
         def play(wav):
@@ -66,6 +68,20 @@ class SpeakerTest(unittest.TestCase):
         # The cheeky lines' apostrophes survive.
         self.assertEqual(sp.clean_text("Don\u2019t overthink it."), "Don\u2019t overthink it.")
 
+    def test_speed(self):
+        # 15% faster unless the site asks otherwise; a silly value is the default; kept in a sane range.
+        self.assertEqual(sp.clean_speed(None), 1.15)
+        self.assertEqual(sp.clean_speed("fast"), 1.15)
+        self.assertEqual(sp.clean_speed(True), 1.15)
+        self.assertEqual(sp.clean_speed(1.3), 1.3)
+        self.assertEqual(sp.clean_speed(9), sp.MAX_SPEED)
+        self.assertEqual(sp.clean_speed(0.1), sp.MIN_SPEED)
+        (self.folder / "en_US-lessac-medium.onnx").write_bytes(b"m")
+        (self.folder / "en_US-lessac-medium.onnx.json").write_bytes(b"{}")
+        self.assertEqual(self.speaker.speak("Driver.", "american", 1.3)["speed"], 1.3)
+        self.assertTrue(self.done.wait(3))
+        self.assertEqual(self.speeds, [1.3])
+
     def test_states(self):
         self.assertEqual(set(self.speaker.voice_states()), set(sp.VOICES))
         self.assertEqual(self.speaker.voice_states()["american"], "not-downloaded")
@@ -95,7 +111,7 @@ class SpeakEndpointTest(unittest.TestCase):
         said = []
 
         class FakeSpeaker:
-            def speak(self, text, voice):
+            def speak(self, text, voice, speed=None):
                 said.append((text, voice))
                 return {"status": "speaking", "voice": voice}
 
