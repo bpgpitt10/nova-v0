@@ -30,6 +30,15 @@ const CARD_VIEWS: readonly { id: CardView; label: string; note: string }[] = [
 
 export default function SettingsPage() {
   const [settings, update] = useCaddieSettings()
+  const [fromLiveCaddie] = useState(() => {
+    try { return new URLSearchParams(window.location.search).get('from') === 'live-caddie' } catch { return false }
+  })
+  const [cantClose, setCantClose] = useState(false)
+  const closeTab = () => {
+    window.close()
+    // A browser that won't let the page close its own tab: say what to do, and don't open a second Live Caddie.
+    window.setTimeout(() => setCantClose(true), 400)
+  }
   const [cardView, setCardView] = useState<CardView>(() => loadCardView())
   // Can the companion on this PC speak? null while checking.
   const [companionSpeaks, setCompanionSpeaks] = useState<boolean | null>(null)
@@ -193,7 +202,20 @@ export default function SettingsPage() {
           ) : null}
         </section>
 
-        <p className="settings-back"><a href="/live-caddie">← Back to Live Caddie</a></p>
+        <p className="settings-note">
+          Looper listens too: <a href="/faq#voice" rel="noopener" target="_blank">everything you can say to it</a>.
+        </p>
+
+        {/* Opened from Live Caddie, this is a second tab and Live Caddie is still open in the first.
+            A link back would open Live Caddie twice (a tester, 22 Dec: two tabs, every line said twice). */}
+        {fromLiveCaddie ? (
+          <p className="settings-back">
+            <button className="settings-done" onClick={closeTab} type="button">Done: back to Live Caddie</button>
+            {cantClose ? <span className="settings-hint"> Live Caddie is still open in your other tab. You can close this one.</span> : null}
+          </p>
+        ) : (
+          <p className="settings-back"><a href="/live-caddie">← Back to Live Caddie</a></p>
+        )}
       </div>
     </main>
   )
