@@ -838,6 +838,7 @@ function DataManagementPage() {
           <h1>Data Management</h1>
           <p>Review sessions, select rows for deletion, and clean shot history.</p>
           <p className="dm-ai-link">Want to dig into all of it with Claude or Gemini? <a href="/data">Your data + AI →</a></p>
+          {deleteNote ? <p className="dm-ai-link" role="status">{deleteNote}</p> : null}
           <div className="data-management-controls">
             <label className="dm-master-toggle">
               <input
