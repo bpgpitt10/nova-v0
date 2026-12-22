@@ -1357,6 +1357,9 @@ export const startLiveCaddieShotLineage = () => {
           ballLocalYds: detail.ballLocalYds ?? null,
           source: detail.source,
           latestShotKey: detail.latestShotKey ?? null,
+          // On-course practice only: this spot is where the last shot was hit from ('same-spot'), a
+          // drop the sim named ('sim-current-shot') or a hole not hit on yet. Absent in a round.
+          ...(detail.practice ? { practice: detail.practice } : {}),
         },
       })
     }

@@ -404,6 +404,8 @@ const enrichSnapshotWithStartingPosition = async (
   const preShotStart = legacy.preShotStart?.holeNumber === legacy.holeNumber ? legacy.preShotStart : null
   const teeContext = legacy.holeNumber != null
     && snapshot.nextShotNumber === 1
+    // On Course Practice numbers shots its own way: "shot 1" can be from a dropped ball.
+    && snapshot.practice?.ball !== 'spot'
     && (preShotStart == null || preShotStart.surface === 'tee' || preShotStart.shotNumber === 1)
   return withRoundLayoutTee(await applyNativeIfReady(legacy, teeContext), teeContext)
 }
@@ -412,13 +414,18 @@ const enrichSnapshotLegacy = async (
   snapshot: CoreBrowserGsproCourseSnapshot,
 ): Promise<BrowserGsproCourseSnapshot> => {
   const roundText = await readCurrentRoundText()
-  const preShotStart = roundText == null
+  const readPreShotStart = roundText == null
     ? null
     : parseGsproStartingPosition(roundText, snapshot.holeNumber)
+  // On Course Practice: GSPro's "shot coming up" record can be left over from another hole; the
+  // core already took what it could trust from it.
+  const preShotStart = snapshot.practice && readPreShotStart?.holeNumber !== snapshot.holeNumber
+    ? null : readPreShotStart
   const liveHoleNumber = preShotStart?.holeNumber ?? snapshot.holeNumber
   const selectedCourseId = loadLastSelectedCourseId()
   const teeContext = liveHoleNumber != null
     && snapshot.nextShotNumber === 1
+    && snapshot.practice?.ball !== 'spot'
     && (preShotStart == null || preShotStart.surface === 'tee' || preShotStart.shotNumber === 1)
   const teeDistanceToPinYds = teeContext
     ? preShotStart?.distanceToPinYds ?? snapshot.distanceToPinYds
@@ -615,6 +622,9 @@ export const connectToBrowserGsproCourseState = ({
     const key = source === 'manual-start'
       ? 'manual-start:1:1'
       : `${snapshot.roundId ?? 'round'}:${snapshot.holeNumber ?? 'hole'}:${snapshot.nextShotNumber ?? 'shot'}:${snapshot.latestShotKey ?? 'none'}`
+        // On-course practice: a ball dropped somewhere new is a new spot, with no new shot to say so.
+        + (snapshot.practice?.from === 'sim-current-shot'
+          ? `:drop:${snapshot.distanceToPinYds == null ? 'spot' : Math.round(snapshot.distanceToPinYds)}` : '')
     if (key === lastPublishedShotStateKey) return
     lastPublishedShotStateKey = key
     dispatchLiveCaddieShotStateChanged({
@@ -629,6 +639,7 @@ export const connectToBrowserGsproCourseState = ({
       ballLocalYds: snapshot.ballLocalYds,
       latestShotKey: snapshot.latestShotKey,
       source,
+      practice: snapshot.practice?.from ?? null,
     })
   }
 

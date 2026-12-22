@@ -1619,3 +1619,12 @@
 }
 
 .live-club-hero[hidden] { display: none !important; }
+
+/* On-course practice (22 Dec): a quiet gold tag beside the sim's name. */
+span.live-sim-tag.live-practice-tag {
+  color: #f4d15d;
+  font-weight: 500;
+  border: 1px solid rgba(244, 209, 93, 0.45);
+  border-radius: 999px;
+  padding: 1px 8px;
+}

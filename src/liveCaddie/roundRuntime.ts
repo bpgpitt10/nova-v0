@@ -51,6 +51,8 @@ export type LiveCaddieShotStateChangedDetail = {
   ballLocalYds?: readonly [number, number] | null
   latestShotKey?: string | null
   source: 'manual-start' | 'gspro'
+  /** On-course practice: how Looper knows where the next shot is from (gsproPracticeMode.ts). Null in a round. */
+  practice?: 'no-shot-yet' | 'same-spot' | 'sim-current-shot' | null
 }
 
 const normalizeTeeSet = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase()

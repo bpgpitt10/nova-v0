@@ -1205,12 +1205,16 @@ export default function LiveCaddiePage() {
   const hudReading = nativeObservations?.ocr?.hud?.status === 'READY'
     && Math.abs(Date.now() - Date.parse(nativeObservations.observedAt ?? '')) < 30_000
     ? nativeObservations.ocr.hud : null
-  const freshHudShotOneYds = liveMatchesHole && liveSnapshot?.nextShotNumber === 1
+  // On-course practice (22 Dec): the sim puts the ball back where the last shot was hit from, or the
+  // player drops it. Its shots are numbered their own way, so "shot 1" there needn't be a tee shot.
+  const practiceOn = liveMatchesHole && liveSnapshot?.practice != null
+  const practiceSpot = liveMatchesHole && liveSnapshot?.practice?.ball === 'spot'
+  const freshHudShotOneYds = liveMatchesHole && liveSnapshot?.nextShotNumber === 1 && !practiceSpot
     && hudReading?.shotNumber === 1 && hudReading.distanceToPinYds != null
     ? hudReading.distanceToPinYds : null
   // Keep the last reading for this tee: the player box can drop out of a
   // screenshot for a moment, and the pin must not flip back and forth.
-  const hudTeeKey = liveMatchesHole && liveSnapshot?.nextShotNumber === 1
+  const hudTeeKey = liveMatchesHole && liveSnapshot?.nextShotNumber === 1 && !practiceSpot
     ? `${courseId}|${holeNumber}|${liveSnapshot.roundId ?? 'round'}` : null
   if (hudTeeKey && freshHudShotOneYds != null) lastHudShotOneYds.set(hudTeeKey, freshHudShotOneYds)
   const hudShotOneYds = freshHudShotOneYds ?? (hudTeeKey ? lastHudShotOneYds.get(hudTeeKey) ?? null : null)
@@ -1402,9 +1406,11 @@ export default function LiveCaddiePage() {
     : surface === 'tee'
       ? 1
       : null
-  const shotContext = nextShotNumber != null
-    ? `Shot ${nextShotNumber} · ${surface}`
-    : surface
+  const shotContext = practiceOn
+    ? `Practice · ${surface}`
+    : nextShotNumber != null
+      ? `Shot ${nextShotNumber} · ${surface}`
+      : surface
   // The final surface code belongs to the COMPLETED prior shot. Never pair a
   // screen label with an old round, another hole or another shot.
   const latestShot = liveMatchesHole ? liveSnapshot?.latestShot : null
@@ -1412,6 +1418,8 @@ export default function LiveCaddiePage() {
     && latestShot?.roundId === liveSnapshot?.roundId
     && nextShotNumber != null
     && latestShot?.holeShot === nextShotNumber - 1
+    // A practice shot's finish isn't where the next one is played from.
+    && !latestShot?.practice
   const currentRawEndingSurface = matchedPreviousShot
     && Number.isInteger(latestShot?.endingSurfaceRaw)
     ? latestShot?.endingSurfaceRaw ?? null : null
@@ -1448,7 +1456,7 @@ export default function LiveCaddiePage() {
       liveSnapshot.distanceToPinYds ?? null,
     )
   const spatialPositionUnavailable = teeMapMismatch || (liveMatchesHole
-    && nextShotNumber != null && nextShotNumber > 1
+    && nextShotNumber != null && (nextShotNumber > 1 || practiceSpot)
     && !liveSnapshot?.ballLocalYds
     && liveSnapshot?.ballSource !== 'cached-tee')
   const spatialPositionProvisional = liveMatchesHole
@@ -1541,7 +1549,7 @@ export default function LiveCaddiePage() {
     ? `${captureRoundId ?? 'round'}|${courseId}|${holeNumber}|${nextShotNumber ?? '?'}|${liveSnapshot?.latestShotKey ?? 'start'}`
     : null
   const windHoleKey = liveMatchesHole ? `${captureRoundId ?? 'round'}|${courseId}|${holeNumber}` : null
-  const windIsTee = nextShotNumber == null || nextShotNumber <= 1
+  const windIsTee = (nextShotNumber == null || nextShotNumber <= 1) && !practiceSpot
   const windCanAnchor = sceneTurn != null
   const [windMemory, setWindMemory] = useState<WindMemory>({ shot: null, hole: null })
   // A shot in a Calm-wind round (1 to 3 mph) that went ahead without waiting for its wind: the pick
@@ -1580,6 +1588,7 @@ export default function LiveCaddiePage() {
     const last = liveSnapshot?.latestShot
     if (sim !== 'gspro' || !isGreenSurface || !liveMatchesHole || last?.distanceToPinYds == null) return null
     if (last.holeNumber !== holeNumber || last.holeShot == null || liveSnapshot?.nextShotNumber !== last.holeShot + 1) return null
+    if (liveSnapshot.practice?.from === 'sim-current-shot') return null
     const feet = last.distanceToPinYds * 3
     return Number.isFinite(feet) && feet > 0 && feet < 300 ? feet : null
   })()
@@ -1606,10 +1615,13 @@ export default function LiveCaddiePage() {
       const rise = (pinY - ballY) * 39.3701
       return Number.isFinite(rise) && Math.abs(rise) <= 96 ? rise : null
     }
-    if (!isGreenSurface || !liveMatchesHole || !last?.endWorld || typeof pinY !== 'number') return null
+    // Where the ball is now: where that shot stopped, or in practice where it was hit from.
+    const lastSpot = last?.practice ? last.startWorld : last?.endWorld
+    if (!isGreenSurface || !liveMatchesHole || !last || !lastSpot || typeof pinY !== 'number') return null
     if (last.holeNumber !== holeNumber || liveSnapshot?.pinSource !== 'native-gkd') return null
     if (last.holeShot == null || liveSnapshot.nextShotNumber !== last.holeShot + 1) return null
-    const rise = (pinY - last.endWorld.y) * 39.3701
+    if (liveSnapshot.practice?.from === 'sim-current-shot') return null
+    const rise = (pinY - lastSpot.y) * 39.3701
     // A putt doesn't climb or drop more than a few feet: anything else is a mismatched pin or ball.
     return Number.isFinite(rise) && Math.abs(rise) <= 96 ? rise : null
   })()
@@ -1757,7 +1769,8 @@ export default function LiveCaddiePage() {
   // Only an explicit GSPro Shot 1 + TEE state may authorize tee-only
   // clubs. Unknown/unsynchronized live state is NOT a tee authorization.
   const shotOrigin: ShotOriginEligibility = liveMatchesHole
-    && nextShotNumber === 1 && isTeeSurface
+    // In practice every ball on a tee box is a tee shot, whatever number the sim gives it.
+    && (nextShotNumber === 1 || practiceOn) && isTeeSurface
       ? 'tee'
       : liveMatchesHole && nextShotNumber != null
         ? 'non-tee' : 'unknown'
@@ -3260,6 +3273,13 @@ export default function LiveCaddiePage() {
             ) : (
               <span className="live-sim-tag" title="The sim Live Caddie is following: the one that's running.">{SIM_LABEL[sim]}{sim === 'muni' ? ' · Experimental' : ''}</span>
             )}
+            {/* On-course practice: Looper follows the spot the next ball is hit from, not where the last one finished. */}
+            {practiceOn ? (
+              <span className="live-sim-tag live-practice-tag" data-practice-ball={liveSnapshot?.practice?.from ?? ''}
+                title="On Course Practice. Looper keeps the ball where your last shot was hit from. After you drop a ball somewhere new, the first pick there can be from the old spot.">
+                Practice
+              </span>
+            ) : null}
           </div>
 
           <div className="live-caddie-header-actions">
