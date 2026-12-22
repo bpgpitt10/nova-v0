@@ -5,7 +5,8 @@
 import { useEffect, useState } from 'react'
 
 export type CaddieVoice = 'off' | 'american' | 'english' | 'scottish' | 'northern'
-export type CaddieVoiceDetail = 'club' | 'full'
+/** How much Looper explains: the club; club, number and aim; plus the main reason; the full read. */
+export type CaddieVoiceDetail = 'club' | 'full' | 'more' | 'read'
 /** Plain facts, or a caddie who gives you a hard time (Brian, 21 Dec). The club and number are said either way. */
 export type CaddieVoiceStyle = 'facts' | 'cheeky'
 /** When Looper clicks GSPro's or Muni's minimap for you. 'arm' is how it has always worked. */
@@ -39,7 +40,7 @@ export const parseCaddieSettings = (raw: string | null): CaddieSettings => {
   if (typeof data !== 'object' || Array.isArray(data)) data = {}
   return {
     voice: pick(data.voice, ['off', 'american', 'english', 'scottish', 'northern'], DEFAULT_CADDIE_SETTINGS.voice),
-    voiceDetail: pick(data.voiceDetail, ['club', 'full'], DEFAULT_CADDIE_SETTINGS.voiceDetail),
+    voiceDetail: pick(data.voiceDetail, ['club', 'full', 'more', 'read'], DEFAULT_CADDIE_SETTINGS.voiceDetail),
     voiceStyle: pick(data.voiceStyle, ['facts', 'cheeky'], DEFAULT_CADDIE_SETTINGS.voiceStyle),
     autoAim: pick(data.autoAim, ['arm', 'every-shot', 'never'], DEFAULT_CADDIE_SETTINGS.autoAim),
   }
@@ -99,16 +100,35 @@ export const spokenClub = (club: string): string => {
   return name
 }
 
+/** Yards that count as worth saying out loud. */
+const SAY_YDS = 3
+
 export type PickSpeech = {
   club: string
+  /** Yards to the pin, for the full read. */
+  toPinYds?: number | null
   /** What the pin plays like on a shot meant to reach; null on a tee shot or layup. */
   playsLikeYds: number | null
   /** What a shot not meant to reach leaves to the pin. */
   leavesYds: number | null
   /** Aim off the line in yards, + right; null when straight at it. */
   aimSideYds: number | null
+  /** Looper's aim in landmark words ("Aim 9 yd left of the right bunker"); null when it has none it trusts. */
+  aimText?: string | null
   inTrees: boolean
+  /** What changes the carry today, in yards of carry: + flies farther. */
+  carry?: { wind: number; elevation: number; altitude: number; lie: number } | null
+  /** What moves the ball sideways, in yards: + right. Shape is the player's own average finish with this club. */
+  side?: { wind: number; lie: number; shape: number } | null
+  /** Where the ball sits when it isn't a clean lie: 'rough', 'deep rough', 'sand'. */
+  lie?: string | null
+  /** Share of this shot's outcomes that finish in water (0 to 1). */
+  waterShare?: number | null
+  /** Cheeky only: the shot before this one went badly, and how. */
+  lastShot?: LastShotTrouble | null
 }
+
+export type LastShotTrouble = 'penalty' | 'sand' | 'deep-rough' | 'duff'
 
 // Cheeky: a jab after the facts, never instead of them. Picked from the shot's key, so the same
 // shot always gets the same line and the next shot usually a different one.
@@ -136,6 +156,14 @@ const ROAST = {
     'Smooth tempo. This isn\u2019t a long drive contest.',
     'Get it close. Your putting needs all the help it can get.',
   ],
+  water: [
+    'There\u2019s water out there. Don\u2019t think about it. You\u2019re thinking about it.',
+    'Water\u2019s in play. Maybe use an old ball.',
+  ],
+  windInto: [
+    'Swinging harder won\u2019t beat the wind. You\u2019ll try anyway.',
+    'Into the wind. Smooth, not angry.',
+  ],
   any: [
     'Try to hit it this time.',
     'Commit to it. Unlike your last swing thought.',
@@ -145,6 +173,14 @@ const ROAST = {
     'Same swing as the range. You know, the good one.',
   ],
 } as const
+
+// Cheeky, after a bad one (Brian, 21 Dec): a very quick word on the last shot, then the facts. No jab after.
+const LAST_SHOT: Record<LastShotTrouble, readonly string[]> = {
+  penalty: ['Well, that one\u2019s gone.', 'Expensive swing, that.', 'We don\u2019t talk about that one.'],
+  sand: ['Found the beach.', 'Bunker. Naturally.', 'Sandcastle time.'],
+  'deep-rough': ['Deep stuff. Bring a machete.', 'Lovely lie. Said nobody.'],
+  duff: ['Well, it went forward.', 'Call that one a practice swing.', 'That counted, sadly.'],
+}
 
 const seedOf = (key: string) => {
   let hash = 0
@@ -156,6 +192,9 @@ const choose = (lines: readonly string[], seed: number) => lines[seed % lines.le
 const roastFor = (pick: PickSpeech, seed: number): string => {
   const lower = pick.club.toLowerCase()
   if (pick.inTrees) return choose(ROAST.trees, seed)
+  // The shot's own trouble first, one time in two, so it isn't the same joke on every windy hole.
+  if ((pick.waterShare ?? 0) >= 0.1 && seed % 2 === 0) return choose(ROAST.water, seed >>> 1)
+  if ((pick.carry?.wind ?? 0) <= -8 && seed % 2 === 1) return choose(ROAST.windInto, seed >>> 1)
   if (lower === 'driver' || lower === 'mini driver') return choose(ROAST.driver, seed)
   if (pick.playsLikeYds == null && pick.leavesYds != null && pick.leavesYds >= 15) return choose(ROAST.layup, seed)
   if (/^\d+[wh]$/.test(lower)) return choose(ROAST.wood, seed)
@@ -163,7 +202,154 @@ const roastFor = (pick: PickSpeech, seed: number): string => {
   return choose(ROAST.any, seed)
 }
 
-/** One short line, said once per shot: the club, then the number that matters. */
+const cap = (text: string) => (text ? `${text.charAt(0).toUpperCase()}${text.slice(1)}` : text)
+const yds = (value: number) => Math.max(1, Math.round(Math.abs(value)))
+
+const lieWords = (lie: string | null | undefined) =>
+  (lie === 'sand' ? 'the sand' : lie === 'deep rough' ? 'the deep rough' : lie === 'rough' ? 'the rough' : 'the lie')
+
+type Reason = { size: number; short: string; long: string }
+
+/** Why the shot plays longer or shorter than its yardage, biggest first. */
+const carryReasons = (pick: PickSpeech): Reason[] => {
+  const c = pick.carry
+  if (!c) return []
+  const reasons: Reason[] = []
+  // Yards of carry lost cost you; yards gained are given. The same words work on a tee shot with no plays-like number.
+  if (Math.abs(c.wind) >= SAY_YDS) reasons.push({
+    size: Math.abs(c.wind),
+    short: c.wind < 0 ? 'into the wind' : 'downwind',
+    long: c.wind < 0 ? `the wind costs you ${yds(c.wind)}` : `the wind gives you ${yds(c.wind)}`,
+  })
+  if (Math.abs(c.elevation) >= SAY_YDS) reasons.push({
+    size: Math.abs(c.elevation),
+    short: c.elevation < 0 ? 'uphill' : 'downhill',
+    long: c.elevation < 0 ? `uphill costs you ${yds(c.elevation)}` : `downhill gives you ${yds(c.elevation)}`,
+  })
+  if (Math.abs(c.lie) >= SAY_YDS) reasons.push({
+    size: Math.abs(c.lie),
+    short: `out of ${lieWords(pick.lie)}`,
+    long: c.lie < 0 ? `${lieWords(pick.lie)} costs you ${yds(c.lie)}` : `${lieWords(pick.lie)} gives you ${yds(c.lie)}`,
+  })
+  if (Math.abs(c.altitude) >= SAY_YDS) reasons.push({
+    size: Math.abs(c.altitude),
+    short: c.altitude > 0 ? 'in thin air' : 'in heavy air',
+    long: c.altitude > 0 ? `the thin air gives you ${yds(c.altitude)}` : `the heavy air costs you ${yds(c.altitude)}`,
+  })
+  return reasons.sort((a, b) => b.size - a.size)
+}
+
+/** What moves the ball left or right, already allowed for in the aim, biggest first. */
+const sideReasons = (pick: PickSpeech): Reason[] => {
+  const s = pick.side
+  if (!s) return []
+  const club = spokenClub(pick.club)
+  const way = (value: number) => (value > 0 ? 'right' : 'left')
+  const reasons: Reason[] = []
+  if (Math.abs(s.wind) >= SAY_YDS) {
+    // A ball pushed right has the wind off the left.
+    const from = s.wind > 0 ? 'left' : 'right'
+    reasons.push({ size: Math.abs(s.wind), short: `the wind off the ${from}`, long: `${yds(s.wind)} ${way(s.wind)} for the wind off the ${from}` })
+  }
+  if (Math.abs(s.shape) >= SAY_YDS) reasons.push({
+    size: Math.abs(s.shape),
+    short: `your usual ${club}, which finishes ${way(s.shape)}`,
+    long: `${yds(s.shape)} ${way(s.shape)} for your usual ${club}`,
+  })
+  if (Math.abs(s.lie) >= SAY_YDS) reasons.push({
+    size: Math.abs(s.lie),
+    short: 'the slope under the ball',
+    long: `${yds(s.lie)} ${way(s.lie)} for the slope under the ball`,
+  })
+  return reasons.sort((a, b) => b.size - a.size)
+}
+
+/** "Aim 9 yd left of the right bunker" → said out loud. */
+const spokenAim = (text: string) => text.trim()
+  .replace(/\byd\b/g, 'yards')
+  .replace(/\b1 yards\b/g, '1 yard')
+  .replace(/\bcenter line\b/i, 'the center line')
+  .replace(/^Aim (left|right) side (fairway|green)$/i, 'Aim down the $1 side of the $2')
+  .replace(/^Aim ([a-z]+(?:-[a-z]+)?) (fairway|green)$/i, 'Aim at the $1 of the $2')
+  .replace(/[.]$/, '')
+
+const aimBySide = (pick: PickSpeech) => (pick.aimSideYds != null && Math.abs(pick.aimSideYds) >= 2
+  ? `aim ${Math.round(Math.abs(pick.aimSideYds))} yards ${pick.aimSideYds > 0 ? 'right' : 'left'}` : null)
+
+const numberPart = (pick: PickSpeech) => (pick.playsLikeYds != null
+  ? `Plays like ${Math.round(pick.playsLikeYds)}`
+  : pick.leavesYds != null && pick.leavesYds >= 15 ? `Leaves about ${Math.round(pick.leavesYds)}` : null)
+
+const factsLine = (pick: PickSpeech, detail: CaddieVoiceDetail): string => {
+  if (pick.inTrees) return 'In the trees. Punch it back out.'
+  const head = `${cap(spokenClub(pick.club))}.`
+  if (detail === 'club') return head
+  const number = numberPart(pick)
+
+  // Basic: the club, the number that matters, the aim off the line.
+  if (detail === 'full') {
+    const parts = [number, aimBySide(pick)].filter((part): part is string => part != null)
+    return parts.length ? `${head} ${parts.join(', ')}.` : head
+  }
+
+  const why = carryReasons(pick)
+  const moves = sideReasons(pick)
+  const aim = pick.aimText ? spokenAim(pick.aimText) : aimBySide(pick) ? cap(aimBySide(pick) as string) : null
+  const sentences: string[] = [head]
+
+  // More: one reason for the number and one for the aim, no extra yardages.
+  if (detail === 'more') {
+    if (number) sentences.push(`${number}${why[0] ? `, ${why[0].short}` : ''}.`)
+    if (aim) sentences.push(`${aim}${moves[0] ? `, allowing for ${moves[0].short}` : ''}.`)
+    return sentences.join(' ')
+  }
+
+  // The full read: the yardage, what changes it and by how much, the aim, and what the aim allows for.
+  const toPin = pick.toPinYds != null ? Math.round(pick.toPinYds) : null
+  if (number && toPin != null && pick.playsLikeYds != null && Math.round(pick.playsLikeYds) !== toPin) {
+    sentences.push(`${toPin} to the pin, plays like ${Math.round(pick.playsLikeYds)}.`)
+  } else if (number && toPin != null && pick.playsLikeYds != null) {
+    sentences.push(`${toPin} to the pin, and it plays its number.`)
+  } else if (number) {
+    sentences.push(`${toPin != null ? `${toPin} to the pin. ` : ''}${number}.`)
+  }
+  if (why.length) sentences.push(`${cap(why.slice(0, 2).map((reason) => reason.long).join(' and '))}.`)
+  if (aim) sentences.push(`${aim}.`)
+  if (moves.length) sentences.push(`That allows ${moves.slice(0, 2).map((reason) => reason.long).join(' and ')}.`)
+  if ((pick.waterShare ?? 0) >= 0.1) sentences.push('Water is in play.')
+  return sentences.join(' ')
+}
+
+/**
+ * Did the shot before this one go badly? Only what Looper can tell for sure: it finished in water
+ * on Looper's map, the ball is now in sand or deep rough, or a full shot went under a third of the
+ * way it was meant to. Null on a tee shot and whenever it can't tell.
+ */
+export const lastShotTrouble = (input: {
+  /** The last shot on this hole came to rest in water or a penalty area on Looper's map. */
+  finishedInWater: boolean
+  lie: string | null
+  shotNumber: number
+  /** What Looper expected of the shot before: yards to the pin then, and how far its pick was meant to go. */
+  before: { toPinYds: number; expectedYds: number } | null
+  toPinYds: number | null
+}): LastShotTrouble | null => {
+  if (input.shotNumber <= 1) return null
+  if (input.finishedInWater) return 'penalty'
+  if (input.lie === 'sand') return 'sand'
+  if (input.lie === 'deep rough') return 'deep-rough'
+  if (input.before && input.toPinYds != null) {
+    const meant = Math.min(input.before.expectedYds, input.before.toPinYds)
+    const gained = input.before.toPinYds - input.toPinYds
+    if (meant >= 80 && gained < meant * 0.33) return 'duff'
+  }
+  return null
+}
+
+/** The companion says up to 300 characters; a line is kept inside that. */
+const MAX_LINE = 290
+
+/** What Looper says, once per shot. `detail` is how much it explains; `style` is whether it gives you a hard time. */
 export const pickSpeechLine = (
   pick: PickSpeech, detail: CaddieVoiceDetail, style: CaddieVoiceStyle = 'facts', shotKey = '',
 ): string => {
@@ -171,22 +357,27 @@ export const pickSpeechLine = (
   if (style !== 'cheeky') return facts
   const seed = seedOf(`${shotKey}|${pick.club}`)
   // In the trees the jab already says what to do.
-  return pick.inTrees ? roastFor(pick, seed) : `${facts} ${roastFor(pick, seed)}`
+  if (pick.inTrees) return roastFor(pick, seed)
+  // After a bad one: a quick word on it, the facts, and nothing more.
+  if (pick.lastShot) return `${choose(LAST_SHOT[pick.lastShot], seed)} ${facts}`
+  const withJab = `${facts} ${roastFor(pick, seed)}`
+  return withJab.length <= MAX_LINE ? withJab : facts
 }
 
-const factsLine = (pick: PickSpeech, detail: CaddieVoiceDetail): string => {
-  if (pick.inTrees) return 'In the trees. Punch it back out.'
-  const club = spokenClub(pick.club)
-  const head = `${club.charAt(0).toUpperCase()}${club.slice(1)}.`
-  if (detail === 'club') return head
-  const parts: string[] = []
-  if (pick.playsLikeYds != null) parts.push(`Plays like ${Math.round(pick.playsLikeYds)}`)
-  else if (pick.leavesYds != null && pick.leavesYds >= 15) parts.push(`Leaves about ${Math.round(pick.leavesYds)}`)
-  if (pick.aimSideYds != null && Math.abs(pick.aimSideYds) >= 2) {
-    const yds = Math.round(Math.abs(pick.aimSideYds))
-    parts.push(`aim ${yds} yards ${pick.aimSideYds > 0 ? 'right' : 'left'}`)
-  }
-  return parts.length ? `${head} ${parts.join(', ')}.` : head
+/** The steps of the "How much it explains" slider, least to most. */
+export const VOICE_DETAIL_STEPS: readonly { id: CaddieVoiceDetail; label: string }[] = [
+  { id: 'club', label: 'Just the club' },
+  { id: 'full', label: 'Club, number and aim' },
+  { id: 'more', label: 'Plus the main reason' },
+  { id: 'read', label: 'The full read' },
+]
+
+/** A made-up shot for the Settings page's examples and "Hear it". */
+export const SAMPLE_PICK: PickSpeech = {
+  club: 'PW', toPinYds: 132, playsLikeYds: 140, leavesYds: null, aimSideYds: -4,
+  aimText: 'Aim 9 yd left of the right bunker', inTrees: false,
+  carry: { wind: -6, elevation: -3, altitude: 0, lie: 0 },
+  side: { wind: 6, lie: 0, shape: -3 },
 }
 
 // ---- Saying it ----
