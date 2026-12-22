@@ -1101,8 +1101,12 @@ export const banterLineCount = () => Object.values(BANTER).reduce((sum, lines) =
 // ---- Not saying the same line again for a long while ----
 
 const SAID_KEY = 'looper.caddie-banter-said.v1'
-/** A line isn't repeated until this many others have been said (or its whole group has gone round). */
-const SAID_MEMORY = 400
+/**
+ * How many said lines are remembered: more than the whole book, so every group's order is known.
+ * (This was a 400-line window with a borrowed general line when a group ran out. Brian, 22 Dec:
+ * that makes the comment less relevant. A group now goes all the way round instead.)
+ */
+const SAID_MEMORY = 1200
 
 export const loadSaidBanter = (): string[] => {
   try {
@@ -1121,10 +1125,12 @@ export const noteSaidBanter = (lines: readonly string[]) => {
 }
 
 /**
- * A line from a group. The shot's seed says where to start, so the same shot gets the same line;
- * lines said lately are skipped, and when the whole group has been said, the one said longest ago.
+ * A line from a group. The situation picks the group; this only picks which of its lines. The shot's
+ * seed says where to start, so the same shot gets the same line. A line said before is skipped until
+ * every line in the group has been said; then the one said longest ago comes back. So a line always
+ * fits the moment, and never repeats until its whole group has gone round.
  */
-export const banterLine = (group: BanterGroup, seed: number, said: readonly string[] = [], spare: BanterGroup | null = null): string => {
+export const banterLine = (group: BanterGroup, seed: number, said: readonly string[] = []): string => {
   const lines = BANTER[group] as readonly string[]
   const start = seed % lines.length
   let oldest = lines[start]
@@ -1134,15 +1140,6 @@ export const banterLine = (group: BanterGroup, seed: number, said: readonly stri
     const at = said.lastIndexOf(line)
     if (at === -1) return line
     if (at < oldestAt) { oldestAt = at; oldest = line }
-  }
-  // The whole group has been said lately (the same club all day): a fresh line from the spare group first.
-  if (spare && spare !== group) {
-    const other = BANTER[spare] as readonly string[]
-    const from = seed % other.length
-    for (let step = 0; step < other.length; step += 1) {
-      const line = other[(from + step) % other.length]
-      if (!said.includes(line)) return line
-    }
   }
   return oldest
 }

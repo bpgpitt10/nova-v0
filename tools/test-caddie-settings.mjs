@@ -125,14 +125,28 @@ try {
   assert.notEqual(b.banterLine('afterWater', 3, [first]), first)
   const wholeGroup = [...b.BANTER.punchOut]
   assert.equal(b.banterLine('punchOut', 2, wholeGroup), wholeGroup[0], 'all said: the oldest')
-  // A round's worth of shots without the same jab twice, when what was said is remembered.
+  assert.equal(b.banterLine('punchOut', 2, [...wholeGroup, ...b.BANTER.any]), wholeGroup[0], 'still a punch-out line, never a borrowed one')
+  // The situation picks the group, so a line always fits; and a line only comes back once every
+  // line in its group has been said (22 Dec: no borrowing a general line when a group runs out).
   const saidSoFar = []
-  for (let i = 0; i < 30; i += 1) {
+  const groupOf = (line) => Object.entries(b.BANTER).find(([, lines]) => lines.includes(line))[0]
+  let comeBacks = 0
+  for (let i = 0; i < 120; i += 1) {
     const built = s.buildPickSpeech(pick, 'full', 'cheeky', `round|${i}`, saidSoFar)
     assert.equal(built.banter.length, 1)
-    assert.ok(!saidSoFar.includes(built.banter[0]), `repeated on shot ${i}: ${built.banter[0]}`)
-    saidSoFar.push(...built.banter)
+    const line = built.banter[0]
+    const group = groupOf(line)
+    assert.ok(group === 'midIron' || group === 'any', `a seven iron from a clean lie: ${group}`)
+    if (saidSoFar.includes(line)) {
+      comeBacks += 1
+      assert.ok(b.BANTER[group].every((other) => saidSoFar.includes(other)), `${line} came back before ${group} had gone round`)
+      // ...and it is the one said longest ago.
+      const lastSaid = (other) => saidSoFar.lastIndexOf(other)
+      assert.ok(b.BANTER[group].every((other) => lastSaid(other) >= lastSaid(line)), `${line} was not the oldest in ${group}`)
+    }
+    saidSoFar.push(line)
   }
+  assert.ok(comeBacks > 0, '120 seven irons is more than the two groups hold')
 
   // Cheeky after a bad one: a quick word on it, then the facts.
   const after = s.pickSpeechLine({ ...rough, lastShot: 'penalty' }, 'full', 'cheeky', 'k1')
