@@ -133,6 +133,9 @@ jobs:
       - name: Settings, Looper's voice and Aim for me
         run: node tools/test-caddie-settings.mjs
 
+      - name: On Course Practice is not a round
+        run: node tools/test-practice-not-a-round.mjs
+
       - name: Manage Data, a delete stays deleted
         run: node tools/test-range-deletes.mjs
 
