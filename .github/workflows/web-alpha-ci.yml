@@ -136,6 +136,9 @@ jobs:
       - name: On Course Practice is not a round
         run: node tools/test-practice-not-a-round.mjs
 
+      - name: A 9-hole course has hole headings, so its wind is used
+        run: node tools/test-nine-hole-headings.mjs
+
       - name: Manage Data, a delete stays deleted
         run: node tools/test-range-deletes.mjs
 
