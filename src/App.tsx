@@ -1314,6 +1314,7 @@ function App({
       setConnectionStatus('connecting')
       setGsproSessionAlert(null)
       const sinceMs = Date.now() - 5_000
+      const muniTaken = new Set<string>()
       let timer: ReturnType<typeof setTimeout> | null = null
       let misses = 0
       // What a Muni range session saw, so "nothing happens" can be told apart from here (a Muni tester,
@@ -1355,7 +1356,10 @@ function App({
           const fresh = muniRangeShots(payload, sinceMs, {
             selectedClub: selectedClubRef.current,
             selectedShotVariantId: selectedShotVariantIdRef.current,
-          }).filter((shot) => !seen.has(shot.id))
+          }).filter((shot) => !seen.has(shot.id) && !muniTaken.has(shot.id))
+          // Every ball taken this session, kept even after it is deleted or undone: Muni's store still
+          // has it, so the next look put a deleted shot straight back (Brian, 22 Dec).
+          for (const shot of fresh) muniTaken.add(shot.id)
           note('start', payload, fresh.length)
           if (fresh.length > 0) note('first-ball', payload, fresh.length)
           else if (!noted.has('first-ball') && Date.now() - sinceMs > 90_000) note('no-ball-90s', payload, 0)
