@@ -18,16 +18,19 @@ globalThis.window = globalThis.window ?? {
 try {
   const s = await load('/src/lib/caddieSettings.ts')
   // Defaults: silent, aim on Arm, like before.
-  assert.deepEqual(s.parseCaddieSettings(null), { voice: 'off', voiceDetail: 'full', voiceStyle: 'facts', autoAim: 'arm' })
+  assert.deepEqual(s.parseCaddieSettings(null), { voice: 'off', voiceDetail: 'full', voiceStyle: 'facts', voiceSpeed: 'normal', autoAim: 'arm' })
   assert.deepEqual(s.parseCaddieSettings('not json'), s.DEFAULT_CADDIE_SETTINGS)
   assert.deepEqual(s.parseCaddieSettings('[1,2]'), s.DEFAULT_CADDIE_SETTINGS)
   assert.deepEqual(s.parseCaddieSettings('{"voice":"elvis","autoAim":"always"}'), s.DEFAULT_CADDIE_SETTINGS)
   assert.deepEqual(s.parseCaddieSettings('{"voice":"scottish","voiceDetail":"club","voiceStyle":"cheeky","autoAim":"every-shot"}'),
-    { voice: 'scottish', voiceDetail: 'club', voiceStyle: 'cheeky', autoAim: 'every-shot' })
+    { voice: 'scottish', voiceDetail: 'club', voiceStyle: 'cheeky', voiceSpeed: 'normal', autoAim: 'every-shot' })
+  assert.equal(s.parseCaddieSettings('{"voiceSpeed":"quick"}').voiceSpeed, 'quick')
+  assert.equal(s.voiceSpeedTimes('normal'), 1.15, '15% faster than the voice itself is the usual pace')
+  assert.equal(s.voiceSpeedTimes('relaxed'), 1)
   assert.equal(s.parseCaddieSettings('{"voiceStyle":"savage"}').voiceStyle, 'facts')
   // Saved and read back.
-  s.saveCaddieSettings({ voice: 'english', voiceDetail: 'full', voiceStyle: 'cheeky', autoAim: 'never' })
-  assert.deepEqual(s.loadCaddieSettings(), { voice: 'english', voiceDetail: 'full', voiceStyle: 'cheeky', autoAim: 'never' })
+  s.saveCaddieSettings({ voice: 'english', voiceDetail: 'full', voiceStyle: 'cheeky', voiceSpeed: 'quick', autoAim: 'never' })
+  assert.deepEqual(s.loadCaddieSettings(), { voice: 'english', voiceDetail: 'full', voiceStyle: 'cheeky', voiceSpeed: 'quick', autoAim: 'never' })
 
   // Every club in a Looper bag has a spoken name.
   const clubs = ['Driver', 'Mini Driver', '2W', '3W', '4W', '5W', '7W', '9W', '2H', '3H', '4H', '5H', '6H', '7H',

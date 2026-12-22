@@ -12,14 +12,25 @@ export type CaddieVoiceStyle = 'facts' | 'cheeky'
 /** When Looper clicks GSPro's or Muni's minimap for you. 'arm' is how it has always worked. */
 export type CaddieAutoAim = 'arm' | 'every-shot' | 'never'
 
+/** How fast Looper talks. 'normal' is 15% faster than the voice's own pace (Brian, 22 Dec: the voices are slow). */
+export type CaddieVoiceSpeed = 'relaxed' | 'normal' | 'quick'
+export const VOICE_SPEEDS: readonly { id: CaddieVoiceSpeed; label: string; times: number }[] = [
+  { id: 'relaxed', label: 'Relaxed', times: 1 },
+  { id: 'normal', label: 'Normal', times: 1.15 },
+  { id: 'quick', label: 'Quick', times: 1.3 },
+]
+export const voiceSpeedTimes = (speed: CaddieVoiceSpeed) =>
+  VOICE_SPEEDS.find((choice) => choice.id === speed)?.times ?? 1.15
+
 export type CaddieSettings = {
   voice: CaddieVoice
   voiceDetail: CaddieVoiceDetail
   voiceStyle: CaddieVoiceStyle
+  voiceSpeed: CaddieVoiceSpeed
   autoAim: CaddieAutoAim
 }
 
-export const DEFAULT_CADDIE_SETTINGS: CaddieSettings = { voice: 'off', voiceDetail: 'full', voiceStyle: 'facts', autoAim: 'arm' }
+export const DEFAULT_CADDIE_SETTINGS: CaddieSettings = { voice: 'off', voiceDetail: 'full', voiceStyle: 'facts', voiceSpeed: 'normal', autoAim: 'arm' }
 
 export const VOICE_CHOICES: readonly { id: Exclude<CaddieVoice, 'off'>; label: string; note: string }[] = [
   { id: 'american', label: 'American', note: 'Calm and clear' },
@@ -42,6 +53,7 @@ export const parseCaddieSettings = (raw: string | null): CaddieSettings => {
     voice: pick(data.voice, ['off', 'american', 'english', 'scottish', 'northern'], DEFAULT_CADDIE_SETTINGS.voice),
     voiceDetail: pick(data.voiceDetail, ['club', 'full', 'more', 'read'], DEFAULT_CADDIE_SETTINGS.voiceDetail),
     voiceStyle: pick(data.voiceStyle, ['facts', 'cheeky'], DEFAULT_CADDIE_SETTINGS.voiceStyle),
+    voiceSpeed: pick(data.voiceSpeed, ['relaxed', 'normal', 'quick'], DEFAULT_CADDIE_SETTINGS.voiceSpeed),
     autoAim: pick(data.autoAim, ['arm', 'every-shot', 'never'], DEFAULT_CADDIE_SETTINGS.autoAim),
   }
 }
@@ -386,12 +398,14 @@ const SPEAK_URL = 'http://127.0.0.1:8787/companion/v1/speak'
 
 export type SpeakResult = { by: 'companion' | 'browser' | 'none'; status: string }
 
-const browserSay = (text: string): SpeakResult => {
+const browserSay = (text: string, speed: CaddieVoiceSpeed = 'normal'): SpeakResult => {
   try {
     const synth = window.speechSynthesis
     if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return { by: 'none', status: 'no-speech' }
     synth.cancel()
-    synth.speak(new SpeechSynthesisUtterance(text))
+    const words = new SpeechSynthesisUtterance(text)
+    words.rate = voiceSpeedTimes(speed)
+    synth.speak(words)
     return { by: 'browser', status: 'speaking' }
   } catch {
     return { by: 'none', status: 'no-speech' }
@@ -402,7 +416,9 @@ const browserSay = (text: string): SpeakResult => {
 export type CompanionSpeakStatus = 'speaking' | 'downloading' | 'unavailable' | 'blocked' | 'no-answer'
 
 /** Ask the companion on the sim PC to say a line in one of its voices. Never falls back to anything. */
-export const askCompanionToSpeak = async (text: string, voice: Exclude<CaddieVoice, 'off'>): Promise<CompanionSpeakStatus> => {
+export const askCompanionToSpeak = async (
+  text: string, voice: Exclude<CaddieVoice, 'off'>, speed: CaddieVoiceSpeed = 'normal',
+): Promise<CompanionSpeakStatus> => {
   const controller = new AbortController()
   const timeoutId = window.setTimeout(() => controller.abort(), 4000)
   try {
@@ -412,7 +428,8 @@ export const askCompanionToSpeak = async (text: string, voice: Exclude<CaddieVoi
       cache: 'no-store',
       signal: controller.signal,
       headers: { 'Content-Type': 'application/json', 'X-Looper-Intent': 'speak' },
-      body: JSON.stringify({ text, voice }),
+      // An older companion ignores the speed and talks at the voice's own pace.
+      body: JSON.stringify({ text, voice, speed: voiceSpeedTimes(speed) }),
       targetAddressSpace: 'loopback',
     } as RequestInit & { targetAddressSpace: 'loopback' }))
     if (!response.ok) return 'no-answer'
@@ -430,8 +447,10 @@ export const askCompanionToSpeak = async (text: string, voice: Exclude<CaddieVoi
  * Say a line in the chosen voice on the sim PC (the companion, with Piper). When the companion
  * can't (too old, or the voice is still downloading the first time), the browser's own voice says it.
  */
-export const sayLine = async (text: string, voice: CaddieVoice, companionCanSpeak: boolean): Promise<SpeakResult> => {
+export const sayLine = async (
+  text: string, voice: CaddieVoice, companionCanSpeak: boolean, speed: CaddieVoiceSpeed = 'normal',
+): Promise<SpeakResult> => {
   if (voice === 'off' || !text) return { by: 'none', status: 'off' }
-  if (companionCanSpeak && await askCompanionToSpeak(text, voice) === 'speaking') return { by: 'companion', status: 'speaking' }
-  return browserSay(text)
+  if (companionCanSpeak && await askCompanionToSpeak(text, voice, speed) === 'speaking') return { by: 'companion', status: 'speaking' }
+  return browserSay(text, speed)
 }

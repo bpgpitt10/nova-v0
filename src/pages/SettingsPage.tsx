@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import looperLogoWhite from '../assets/LooperLogo.webp'
 import { readLooperCompanionStatus } from '../adapters/looperCompanion'
 import {
-  SAMPLE_PICK, VOICE_CHOICES, VOICE_DETAIL_STEPS, askCompanionToSpeak, pickSpeechLine, sayLine, useCaddieSettings,
+  SAMPLE_PICK, VOICE_CHOICES, VOICE_DETAIL_STEPS, VOICE_SPEEDS, askCompanionToSpeak, pickSpeechLine, sayLine, useCaddieSettings,
   type CaddieAutoAim, type CaddieVoice, type CaddieVoiceStyle,
 } from '../lib/caddieSettings'
 import './FaqPage.css'
@@ -51,14 +51,14 @@ export default function SettingsPage() {
     const label = VOICE_CHOICES.find((choice) => choice.id === voice)?.label ?? 'This'
     const line = pickSpeechLine(SAMPLE_PICK, settings.voiceDetail, settings.voiceStyle, String(Date.now()))
     if (companionSpeaks !== true) {
-      await sayLine(line, voice, false)
+      await sayLine(line, voice, false, settings.voiceSpeed)
       setTried('That was your browser\u2019s stand-in voice, so every choice sounds the same. The real voices play through the Looper companion on your sim PC: update it, then reload this page.')
       return
     }
     setTrying(voice)
     // The first use of a voice downloads it (about 60 MB): keep asking until it plays, up to 4 minutes.
     for (let attempt = 0; attempt < 80; attempt += 1) {
-      const status = await askCompanionToSpeak(line, voice)
+      const status = await askCompanionToSpeak(line, voice, settings.voiceSpeed)
       if (tryRun.current !== run) return
       if (status === 'speaking') { setTried(null); setTrying(null); return }
       if (status !== 'downloading') {
@@ -115,6 +115,15 @@ export default function SettingsPage() {
                   <button type="button" role="radio" key={choice.id} aria-checked={settings.voiceStyle === choice.id}
                     className="settings-choice" onClick={() => update({ voiceStyle: choice.id })}>
                     <strong>{choice.label}</strong><small>{choice.note}</small>
+                  </button>
+                ))}
+              </div>
+              <h3>Speed</h3>
+              <div className="settings-choices settings-choices-row" role="radiogroup" aria-label="How fast it talks">
+                {VOICE_SPEEDS.map((choice) => (
+                  <button type="button" role="radio" key={choice.id} aria-checked={settings.voiceSpeed === choice.id}
+                    className="settings-choice" onClick={() => update({ voiceSpeed: choice.id })}>
+                    <strong>{choice.label}</strong>
                   </button>
                 ))}
               </div>

@@ -27,6 +27,9 @@ VOICES: dict[str, tuple[str, str]] = {
     "northern": ("en_GB/northern_english_male/medium", "en_GB-northern_english_male-medium"),
 }
 MAX_TEXT = 300
+#: How much faster than the voice's own pace Looper talks. Brian, 22 Dec: "slow, like 15% faster".
+DEFAULT_SPEED = 1.15
+MIN_SPEED, MAX_SPEED = 0.8, 1.6
 _SAFE = re.compile(r"[^A-Za-z0-9 ,.'\u2019!?\-:;%°]")
 
 
@@ -44,6 +47,13 @@ def clean_text(text: object) -> str:
     if not isinstance(text, str):
         return ""
     return re.sub(r"\s+", " ", _SAFE.sub(" ", text)).strip()[:MAX_TEXT]
+
+
+def clean_speed(speed: object) -> float:
+    """A pace the voices still sound right at; anything else is the default."""
+    if isinstance(speed, bool) or not isinstance(speed, (int, float)) or speed != speed:
+        return DEFAULT_SPEED
+    return min(MAX_SPEED, max(MIN_SPEED, float(speed)))
 
 
 def engine_error() -> str | None:
@@ -64,6 +74,14 @@ def _piper_voice_class():
     except ImportError:
         from piper import PiperVoice  # noqa: PLC0415
     return PiperVoice
+
+
+def _synthesis_config(length_scale: float):
+    try:
+        from piper_tts import SynthesisConfig  # noqa: PLC0415
+    except ImportError:
+        from piper import SynthesisConfig  # noqa: PLC0415
+    return SynthesisConfig(length_scale=length_scale)
 
 
 def _download(url: str, target: Path) -> None:
@@ -88,7 +106,7 @@ class Speaker:
 
     def __init__(self, folder: Path | None = None,
                  play: Callable[[bytes], None] | None = None,
-                 synthesize: Callable[[str, Path], bytes] | None = None,
+                 synthesize: Callable[[str, Path, float], bytes] | None = None,
                  download: Callable[[str, Path], None] = _download) -> None:
         self.folder = folder or voices_dir()
         self._play = play or _play_windows
@@ -98,7 +116,7 @@ class Speaker:
         self._loaded: dict[str, object] = {}
         self._downloading: set[str] = set()
         self._failed: dict[str, str] = {}
-        self._waiting: tuple[str, str] | None = None
+        self._waiting: tuple[str, str, float] | None = None
         self._wake = threading.Event()
         self.spoken = 0
         threading.Thread(target=self._run, name="looper-speaker", daemon=True).start()
@@ -132,7 +150,7 @@ class Speaker:
             with self._lock:
                 self._downloading.discard(voice)
 
-    def speak(self, text: object, voice: object) -> dict:
+    def speak(self, text: object, voice: object, speed: object = None) -> dict:
         line = clean_text(text)
         if not line:
             return {"status": "blocked", "reason": "no-text"}
@@ -144,12 +162,13 @@ class Speaker:
                     self._downloading.add(voice)
                     threading.Thread(target=self._fetch, args=(voice,), name="looper-voice-download", daemon=True).start()
             return {"status": "downloading", "voice": voice}
+        pace = clean_speed(speed)
         with self._lock:
-            self._waiting = (line, voice)
+            self._waiting = (line, voice, pace)
         self._wake.set()
-        return {"status": "speaking", "voice": voice}
+        return {"status": "speaking", "voice": voice, "speed": pace}
 
-    def _piper_wav(self, text: str, model: Path) -> bytes:
+    def _piper_wav(self, text: str, model: Path, speed: float = DEFAULT_SPEED) -> bytes:
         PiperVoice = _piper_voice_class()  # noqa: N806
 
         key = str(model)
@@ -157,13 +176,16 @@ class Speaker:
         if piper_voice is None:
             piper_voice = PiperVoice.load(str(model))
             self._loaded[key] = piper_voice
+        # Piper's pace is a length scale: under 1 is faster. Each voice has its own normal pace.
+        own_pace = getattr(getattr(piper_voice, "config", None), "length_scale", None) or 1.0
+        length_scale = float(own_pace) / speed
         buffer = io.BytesIO()
         with wave.open(buffer, "wb") as wav:
-            # piper-tts 1.3 calls it synthesize_wav; 1.2 wrote WAV from synthesize.
+            # piper-tts 1.3 calls it synthesize_wav and takes a SynthesisConfig; 1.2 wrote WAV from synthesize.
             if hasattr(piper_voice, "synthesize_wav"):
-                piper_voice.synthesize_wav(text, wav)
+                piper_voice.synthesize_wav(text, wav, syn_config=_synthesis_config(length_scale))
             else:
-                piper_voice.synthesize(text, wav)
+                piper_voice.synthesize(text, wav, length_scale=length_scale)
         return buffer.getvalue()
 
     def _run(self) -> None:
@@ -174,9 +196,9 @@ class Speaker:
                 self._wake.clear()
             if job is None:
                 continue
-            line, voice = job
+            line, voice, pace = job
             try:
-                wav = self._synthesize(line, self.model_path(voice))
+                wav = self._synthesize(line, self.model_path(voice), pace)
                 self._play(wav)
                 self.spoken += 1
             except Exception:

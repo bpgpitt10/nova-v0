@@ -362,7 +362,7 @@ class LooperCompanionHandler(base.OpenGolfCoachHandler):
             if not 0 < length <= 2048:
                 raise ValueError("length")
             body = json.loads(self.rfile.read(length).decode("utf-8"))
-            result = speaker.speaker().speak(body.get("text"), body.get("voice"))
+            result = speaker.speaker().speak(body.get("text"), body.get("voice"), body.get("speed"))
         except (ValueError, AttributeError, UnicodeDecodeError):
             result = {"status": "blocked", "reason": "invalid-request"}
         except Exception as error:  # never let a voice crash the server
