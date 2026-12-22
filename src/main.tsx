@@ -10,6 +10,7 @@ import RoundSetupPage from './pages/RoundSetupPage.tsx'
 import LoadCoursePage from './pages/LoadCoursePage.tsx'
 import FaqPage, { LooperFooter } from './pages/FaqPage'
 import YourDataPage from './pages/YourDataPage'
+import SettingsPage from './pages/SettingsPage'
 import OAuthConsentPage from './pages/OAuthConsentPage'
 import { notePendingOAuthConsent, pendingOAuthConsentPath } from './lib/oauthConsent'
 import InsightsPage from './pages/InsightsPage.tsx'
@@ -358,6 +359,7 @@ function RootRouter() {
   const showFaq = pathname === '/faq' || pathname === '/help'
   // Your data, live: a personal key for the player's own AI assistant or charts.
   const showYourData = pathname === '/data'
+  const showSettings = pathname === '/settings'
   const showOAuthConsent = pathname === '/oauth/consent'
   // Public: GSPro physics, measured. No account, so it sits outside the sign-in gate.
   const showInsights = pathname === '/insights' || pathname.startsWith('/insights/')
@@ -403,6 +405,7 @@ function RootRouter() {
     if (showChipLabPreview) return <ChipLabPreviewPage />
     if (showFaq) return <FaqPage />
     if (showYourData) return <YourDataPage />
+    if (showSettings) return <SettingsPage />
     if (showOAuthConsent) return <OAuthConsentPage />
     if (showSignOut) return <SignOutPage />
     if (showAdminUsers) return <AdminUsersPage />
@@ -450,6 +453,7 @@ function RootRouter() {
     showDecisionReplay,
     showFaq,
     showYourData,
+    showSettings,
     showOAuthConsent,
     showGsproReplay,
     showLiveCaddie,
@@ -483,7 +487,7 @@ function RootRouter() {
       <LiveGsproRoundArchiveBridge />
       <GsproPlayerQuestion />
       {/* The starting-bag question lives on the Bag and Rounds pages now (BagQuestionCard), not here. */}
-      {(showDevPage || showFaq || showYourData || showOAuthConsent) && !showLiveCaddie
+      {(showDevPage || showFaq || showYourData || showSettings || showOAuthConsent) && !showLiveCaddie
         ? view
         : <BrowserGsproSetupGate>{normalContent}</BrowserGsproSetupGate>}
       {showDevPage ? null : <LooperFooter />}

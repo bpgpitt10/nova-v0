@@ -194,7 +194,8 @@ export const puttRiseBetween = (fromIso: string, toIso: string): LivePuttRise | 
  */
 export type LiveShotAutoAim = {
   outcome: 'aimed' | 'clicked-unverified' | 'clicked-mismatch' | 'not-sent'
-  kind: 'full-shot' | 'chip'
+  /** every-shot: Settings → Aim for me → Every shot aimed Looper's pick with no Arm (21 Dec). */
+  kind: 'full-shot' | 'chip' | 'every-shot'
   /** The companion's or Looper's short reason when it wasn't a clean aim. */
   reason: string | null
   /** How many times Looper went to aim for this shot. */

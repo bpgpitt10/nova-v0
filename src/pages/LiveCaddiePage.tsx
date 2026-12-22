@@ -175,6 +175,9 @@ import { mapLieSlope } from '../liveCaddie/mapLieSlope'
 import { SIM_LABEL, loadLastSimSeen, loadSimChoice, noteSimSeen, resolveSim, saveSimChoice, type SimChoice } from '../muni/simChoice'
 import { outcomeTiles } from '../liveCaddie/outcomeShares'
 import { aimClickPoint } from '../liveCaddie/aimClickPoint'
+import {
+  CARD_VIEW_KEY, lastShotTrouble, loadCardView, pickSpeechLine, saveCardView, sayLine, useCaddieSettings, type PickSpeech,
+} from '../lib/caddieSettings'
 import { reconcilePinWithHud } from '../liveCaddie/pinReconcile'
 import { mapDistanceDisagrees } from '../liveCaddie/mapDistanceCheck'
 
@@ -1870,12 +1873,18 @@ export default function LiveCaddiePage() {
     if (typeof window === 'undefined') return false
     const asked = new URLSearchParams(window.location.search).get('view')
     if (asked === 'simple' || asked === 'full') return asked === 'simple'
-    try { return window.localStorage.getItem('looper-live-caddie-view') === 'simple' } catch { return false }
+    return loadCardView() === 'simple'
   })
   const chooseSimpleView = (simple: boolean) => {
     setSimpleView(simple)
-    try { window.localStorage.setItem('looper-live-caddie-view', simple ? 'simple' : 'full') } catch { /* this page only */ }
+    saveCardView(simple ? 'simple' : 'full')
   }
+  // The base view is also set in Settings (opened in another tab from the account menu).
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => { if (event.key === CARD_VIEW_KEY) setSimpleView(loadCardView() === 'simple') }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
   const [windMinWaitKey, setWindMinWaitKey] = useState<string | null>(null)
   const [windReadReadyKey, setWindReadReadyKey] = useState<string | null>(null)
   const windWaitStartRef = useRef<{ key: string | null; atMs: number }>({ key: null, atMs: 0 })
@@ -2567,6 +2576,13 @@ export default function LiveCaddiePage() {
   const aimChanged = armedHere && aimResult?.outcome !== 'not-sent'
     && armedAimKey != null && currentAimKey != null && armedAimKey !== currentAimKey
 
+  // Settings (21 Dec): Looper's voice, and whether it aims every shot, only on Arm, or never.
+  const [caddieSettings] = useCaddieSettings()
+  const autoAimSetting = caddieSettings.autoAim
+  // "Every shot": the aim Looper made for this shot without an Arm, so Arm on the same aim doesn't click twice.
+  const everyShotAimRef = useRef<{ shotKey: string; aimKey: string | null; result: AimInGsproResult } | null>(null)
+  const [everyShotAim, setEveryShotAim] = useState<{ shotKey: string; result: AimInGsproResult } | null>(null)
+
   const pressArm = () => {
     if (isShotStrategy || !displayedClub) return
     if (armPhase === 'aiming') return
@@ -2599,6 +2615,17 @@ export default function LiveCaddiePage() {
       }
       if (snap.inTrees) {
         finish({ outcome: 'not-sent', message: PUNCH_OUT_AIM_NOTE, reason: 'punch-out' })
+        return
+      }
+      // Settings → Aim for me → Never: Arm locks in the club and nothing is clicked.
+      if (autoAimSetting === 'never') {
+        finish({ outcome: 'not-sent', message: 'Club locked in. Aim for me is off in Settings.', reason: 'aim-off' })
+        return
+      }
+      // Already aimed for this exact pick on "every shot": keep that aim, don't click again.
+      const already = everyShotAimRef.current
+      if (already && already.shotKey === snap.shotKey && already.aimKey === snap.aimKey && already.result.outcome !== 'not-sent') {
+        finish(already.result)
         return
       }
       // Auto Aim lines GSPro's minimap up on the ball and the pin. A pin Looper
@@ -2662,6 +2689,42 @@ export default function LiveCaddiePage() {
       ))
     }, ARM_FILL_MS)
   }
+
+  // Settings → Aim for me → Every shot (21 Dec): Looper aims its own pick, once a shot, with no Arm.
+  // Only an exact pin (GSPro reports it after the first shot on a hole; Muni saves it with the round),
+  // a full shot (not Shot Strategy, the chip or wedge lab, or the trees), and the player not
+  // looking at another club. It waits for the pick to sit still for 1.5 s, then clicks once.
+  // Nothing is locked in: Arm is still how a club counts toward the bag.
+  const everyShotTrigger = autoAimSetting === 'every-shot' && !isShotStrategy && !chipLab && !pickPending
+    && !evaluationPending && recommendation != null && !chosenClub && armPhase === 'idle' && !inTrees
+    && shotConditionsKey != null && currentAimKey != null && (sim === 'muni' || trustedLivePin != null) && companionCanAim
+    ? `${shotConditionsKey}#${currentAimKey}` : null
+  useEffect(() => {
+    if (!everyShotTrigger) return
+    const timer = window.setTimeout(() => {
+      const snap = latestAimRef.current
+      const shotKey = snap.shotKey
+      if (!shotKey || everyShotAimRef.current?.shotKey === shotKey) return
+      if (!snap.ball || !snap.pin || !snap.target) return
+      const aimKey = snap.aimKey
+      everyShotAimRef.current = { shotKey, aimKey, result: { outcome: 'not-sent', message: 'Aiming…', reason: 'pending' } }
+      const done = (result: AimInGsproResult) => {
+        everyShotAimRef.current = { shotKey, aimKey, result }
+        noteLiveAutoAim({ outcome: result.outcome, kind: 'every-shot', reason: result.outcome === 'aimed' ? null : result.reason ?? null })
+        setEveryShotAim({ shotKey, result })
+      }
+      const aiming = snap.sim === 'muni'
+        ? aimInMuni({ ball: snap.ball, pin: snap.pin, target: snap.target, shotKey })
+        : aimInGspro({
+          courseId: snap.courseId, courseKey: snap.courseKey, holeNumber: snap.holeNumber,
+          ball: snap.ball, pin: snap.pin, target: snap.target, shotKey,
+        })
+      void aiming.then(done, () => done({ outcome: 'not-sent', message: 'Aim by hand: the companion did not answer.', reason: 'companion-error' }))
+    }, 1500)
+    return () => window.clearTimeout(timer)
+  }, [everyShotTrigger])
+  const everyShotNote = everyShotAim && everyShotAim.shotKey === shotConditionsKey && !armedHere && !chipLab
+    ? everyShotAim.result : null
 
   // Chip lab: aim GSPro for the chip on show. The line is the pin, moved to cancel a side slope
   // under the ball. Break on the green isn't in it yet.
@@ -3069,6 +3132,82 @@ export default function LiveCaddiePage() {
     : aimWidthFact && otherAimFacts.length === 0
       ? ''
       : buildAimContextSentence({ ...aimDescriptor, contextFacts: otherAimFacts })
+
+  // Settings → Voice (21 Dec): Looper says its pick once a shot, when the pick first shows.
+  // Only Looper's own pick for this player's ball; a club the player is looking at isn't read out.
+  // How much it explains is the player's choice: what it says comes from the same numbers as the card
+  // (plays like, the "Why this shot" rows, the aim line), never a second opinion.
+  const companionCanSpeak = companionStatus?.capabilities?.speak === true
+  const speechOn = caddieSettings.voice !== 'off' && !isShotStrategy && !chipLab && !pickPending && !evaluationPending
+    && shotConditionsKey != null && recommendation != null && displayedClub === recommendation.club
+    && viewedEvaluation?.club === recommendation.club
+  const speechPick: PickSpeech | null = speechOn && viewedEvaluation ? {
+    club: viewedEvaluation.club,
+    toPinYds: simpleRow ? Number(simpleRow.toPin) : null,
+    playsLikeYds: simpleRow?.playsLike != null ? Number(simpleRow.playsLike) : null,
+    leavesYds: simpleRow?.finishShort ?? null,
+    aimSideYds: (inspectedCandidate ?? viewedBestCandidate)?.aimOffsetYds ?? null,
+    aimText: aimDescriptor && aimDescriptor.confidence !== 'low' ? aimDescriptor.text : null,
+    inTrees,
+    carry: {
+      wind: hasLiveWind ? viewedEvaluation.windCarryDeltaYds ?? 0 : 0,
+      // The same split as the card's Elevation row: what's left of the flight change after the wind.
+      elevation: viewedEvaluation.airborneCarryDeltaYds - (viewedEvaluation.windCarryDeltaYds ?? 0),
+      altitude: viewedEvaluation.altitudeCarryDeltaYds,
+      lie: viewedEvaluation.surfaceCarryDeltaYds,
+    },
+    side: {
+      wind: hasLiveWind ? viewedEvaluation.windLateralDeltaYds ?? 0 : 0,
+      lie: viewedEvaluation.surfaceLateralDeltaYds,
+      shape: viewedEvaluation.lateralBiasYds,
+    },
+    lie: normalizedCurrentSurface === 'sand' ? 'sand'
+      : normalizedCurrentSurface === 'deep-rough' ? 'deep rough'
+        : normalizedCurrentSurface === 'rough' || normalizedCurrentSurface === 'semi-rough' ? 'rough' : null,
+    waterShare: viewedBestCandidate?.riskProfile?.bySurface.water ?? null,
+  } : null
+  // For the cheeky voice's quick word after a bad one: what Looper expected of each shot on this hole.
+  const shotNumberNow = liveMatchesHole ? liveSnapshot?.nextShotNumber ?? null : null
+  const lastGsproShot = liveMatchesHole ? liveSnapshot?.latestShot ?? null : null
+  const shotExpectRef = useRef<{ hole: number; shot: number; toPinYds: number; expectedYds: number; inTrees: boolean }[]>([])
+  const speechNow = speechPick && shotNumberNow != null ? {
+    pick: speechPick, hole: holeNumber, shot: shotNumberNow, expectedYds: simpleRow?.total ?? null,
+    // The last shot on this hole came to rest in water or a penalty area on Looper's map.
+    finishedInWater: Boolean(hole && lastGsproShot && lastGsproShot.holeNumber === holeNumber && lastGsproShot.endLocalYds
+      && ['water', 'penalty'].includes(classifyPoint(hole, lastGsproShot.endLocalYds).kind)),
+  } : null
+  const speechNowRef = useRef(speechNow)
+  useEffect(() => { speechNowRef.current = speechNow })
+  const spokenShotRef = useRef<string | null>(null)
+  const [spokenShot, setSpokenShot] = useState<string | null>(null)
+  const speakTrigger = speechNow && shotConditionsKey && spokenShot !== shotConditionsKey ? shotConditionsKey : null
+  useEffect(() => {
+    if (!speakTrigger) return
+    // A short wait so a pick that settles in the first second is said once, in its final form.
+    const timer = window.setTimeout(() => {
+      const now = speechNowRef.current
+      if (!now || spokenShotRef.current === speakTrigger) return
+      spokenShotRef.current = speakTrigger
+      setSpokenShot(speakTrigger)
+      const before = shotExpectRef.current.find((row) => row.hole === now.hole && row.shot === now.shot - 1) ?? null
+      const lastShot = lastShotTrouble({
+        finishedInWater: now.finishedInWater,
+        lie: now.pick.lie ?? null,
+        shotNumber: now.shot,
+        before: before && !before.inTrees ? { toPinYds: before.toPinYds, expectedYds: before.expectedYds } : null,
+        toPinYds: now.pick.toPinYds ?? null,
+      })
+      if (now.pick.toPinYds != null && now.expectedYds != null) {
+        shotExpectRef.current = [
+          ...shotExpectRef.current.filter((row) => row.hole === now.hole && row.shot !== now.shot).slice(-6),
+          { hole: now.hole, shot: now.shot, toPinYds: now.pick.toPinYds, expectedYds: now.expectedYds, inTrees: now.pick.inTrees },
+        ]
+      }
+      const line = pickSpeechLine({ ...now.pick, lastShot }, caddieSettings.voiceDetail, caddieSettings.voiceStyle, speakTrigger)
+      void sayLine(line, caddieSettings.voice, companionCanSpeak, caddieSettings.voiceSpeed)
+    }, 900)
+    return () => window.clearTimeout(timer)
+  }, [speakTrigger, caddieSettings.voice, caddieSettings.voiceDetail, caddieSettings.voiceStyle, caddieSettings.voiceSpeed, companionCanSpeak])
 
   useEffect(() => {
     setInspectedAimOffset(null)
@@ -3988,6 +4127,12 @@ export default function LiveCaddiePage() {
                     </span>
                   </button>
                   )}
+                  {everyShotNote && everyShotNote.reason !== 'pending' ? (
+                    <p className={`live-arm-note${everyShotNote.outcome === 'not-sent' || everyShotNote.outcome === 'clicked-mismatch' ? ' is-failed' : ''}`}
+                      data-every-shot-aim={everyShotNote.outcome}>
+                      {everyShotNote.outcome === 'aimed' ? `Aimed ${sim === 'muni' ? 'Muni' : 'GSPro'} for Looper’s pick. Arm to lock in the club.` : everyShotNote.message}
+                    </p>
+                  ) : null}
                   {!chipLab && armedHere && aimResult && aimResult.outcome !== 'aimed' ? (
                     <p className={`live-arm-note${aimResult.outcome === 'not-sent' || aimResult.outcome === 'clicked-mismatch' ? ' is-failed' : ''}`}>{aimResult.message}</p>
                   ) : null}
