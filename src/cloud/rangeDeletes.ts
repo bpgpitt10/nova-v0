@@ -101,7 +101,7 @@ export const seenFrom = (cloud: readonly SavedSession[]): CloudSeen => ({
 /**
  * What this browser still holds that the account deleted somewhere else: it was in the cloud the
  * last time this browser loaded and isn't now. Something never seen in the cloud (saved here while
- * offline) is never in this list. A cut-short cloud read proves nothing, so it names nothing.
+ * offline) is never in this list. A cut-short or empty cloud read proves nothing, so it names nothing.
  */
 export const deletedElsewhere = (
   local: readonly SavedSession[],
@@ -109,6 +109,9 @@ export const deletedElsewhere = (
   cloudNow: readonly SavedSession[],
 ): RangeDeletes => {
   if (!seenBefore) return { sessions: [], shots: [] }
+  // An account that reads back empty is far more likely a sign-in that lapsed than a player who
+  // deleted everything elsewhere: drop nothing, and let the next good load decide.
+  if (cloudNow.length === 0) return { sessions: [], shots: [] }
   const cloudShotCount = cloudNow.reduce((count, session) => count + session.shots.length, 0)
   const sessionsComplete = cloudNow.length < CLOUD_PAGE_ROWS
   const shotsComplete = cloudShotCount < CLOUD_PAGE_ROWS

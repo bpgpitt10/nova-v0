@@ -45,6 +45,8 @@ try {
   assert.deepEqual(d.deletedElsewhere([grown], d.seenFrom([A]), [A]), { sessions: [], shots: [] }, 'a new shot not yet uploaded stays')
   // The first load with this fix has nothing to compare with: nothing is dropped.
   assert.deepEqual(d.deletedElsewhere([A, B], null, []), { sessions: [], shots: [] })
+  // An account that reads back empty (a lapsed sign-in) drops nothing.
+  assert.deepEqual(d.deletedElsewhere([A, B], d.seenFrom([A, B]), []), { sessions: [], shots: [] })
   // A cloud read that may have been cut short proves nothing is gone.
   const many = Array.from({ length: d.CLOUD_PAGE_ROWS }, (_, i) => shot(`m-${String(i).padStart(4, '0')}`))
   const big = { ...session('sess-big', []), shots: many }
