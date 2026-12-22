@@ -93,7 +93,11 @@ try {
   assert.ok(state.includes('lastPublishedSnapshotSignature = null'))
   assert.ok(state.includes('lastPublishedShotStateKey = null'))
   assert.ok(state.includes('lastManuallyArmedLooperRoundId = armedRound.id'))
-  assert.ok(landing.includes("onClick={() => navigateWithinApp('/round-setup')}"))
+  // 22 Dec: Live Caddie has two doors on the front page, a round and On Course Practice. Both go
+  // through Start a Round (never straight to /live-caddie).
+  assert.ok(landing.includes('<a className="looper-landing-mode-action" href="/round-setup">'))
+  assert.ok(landing.includes('<a className="looper-landing-mode-action" href="/round-setup?practice=1">'))
+  assert.ok(!/looper-landing-mode-card--caddie[\s\S]{0,900}href="\/live-caddie"/.test(landing))
   assert.ok(!landing.includes('looper-landing-mode-card--caddie is-disabled'))
   console.log('PASS: homepage entry, unique Looper-round capture, duplicate bootstrap suppression, manual fallback gate, GSPro snapshot dedupe reset.')
 } finally {
