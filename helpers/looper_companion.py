@@ -16,9 +16,11 @@ so the web app can place native positions without a browser folder grant.
 
 import json
 import math
+import os
 import re
 import threading
 import time
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import open_golf_coach_helper_lie_footer as lie_footer
@@ -33,6 +35,7 @@ import gspro_live_observations as observations  # read-only diagnostic; no deskt
 import gspro_native_lie_ocr as native_lie
 import gspro_native_wind_ocr as native_wind  # HWND-only wind OCR; no desktop screenshot
 import gspro_file_bridge as file_bridge  # read-only GSPro files + round recorder
+import gspro_session_capture as session_capture  # EXPERIMENTAL: keep every GSPro file change (19 Dec)
 import looper_voice as voice  # EXPERIMENTAL: local voice commands; reports only, no input
 import looper_speaker as speaker  # EXPERIMENTAL (21 Dec): Looper talks through the pick, offline
 import gspro_hotkeys as hotkeys  # EXPERIMENTAL: one named GSPro shortcut per request
@@ -789,6 +792,38 @@ def start_round_recorder() -> "threading.Event":
     return stop
 
 
+SESSION_CAPTURE = None
+
+
+def _gspro_install_dir() -> "Path | None":
+    image = _gspro_image_path()
+    return Path(image).parent if image else None
+
+
+def start_session_capture() -> "threading.Event":
+    """EXPERIMENTAL (19 Dec): keep every GSPro file change, log line and a screen every 10 s on this PC."""
+    global SESSION_CAPTURE
+    stop = threading.Event()
+    try:
+        captures = session_capture.default_captures_dir()
+        cap = session_capture.MAX_SESSION_BYTES
+        if session_capture.captures_total_bytes(captures) > session_capture.MAX_CAPTURES_BYTES:
+            cap = 0  # all sessions together are past 20 GB: write nothing new
+        SESSION_CAPTURE = session_capture.SessionCapture(
+            captures,
+            GSPRO_DATA_FOLDER.directory,
+            _gspro_install_dir,
+            screenshot=session_capture.gspro_window_jpeg if os.name == "nt" else None,
+            max_session_bytes=cap,
+        )
+    except Exception:
+        SESSION_CAPTURE = None  # never stop the companion over the capture
+        return stop
+    threading.Thread(target=SESSION_CAPTURE.run_forever, args=(stop,),
+                     name="looper-session-capture", daemon=True).start()
+    return stop
+
+
 def start_pureplay_listener() -> "threading.Event":
     """Listen to Pureplay from Windows start, once the player has said yes on Looper's Rounds page."""
     global PUREPLAY_LISTENER
@@ -811,6 +846,7 @@ if __name__ == "__main__":
         sys.exit(0)
     start_round_recorder()
     start_pureplay_listener()
+    start_session_capture()
     # Force loopback even if OPEN_GOLF_COACH_HOST is overridden.
     server = base.ThreadingHTTPServer(("127.0.0.1", base.PORT), LooperCompanionHandler)
     server.serve_forever()
