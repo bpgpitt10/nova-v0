@@ -39,6 +39,19 @@ export const VOICE_CHOICES: readonly { id: Exclude<CaddieVoice, 'off'>; label: s
   { id: 'northern', label: 'Northern English', note: 'Plain-spoken' },
 ]
 
+/**
+ * Live Caddie's card: Simple (to the pin, plays like, the club, the odds) or Detailed (everything).
+ * The same saved choice as the Simple / Detailed switch on the card itself.
+ */
+export type CardView = 'simple' | 'full'
+export const CARD_VIEW_KEY = 'looper-live-caddie-view'
+export const loadCardView = (): CardView => {
+  try { return window.localStorage.getItem(CARD_VIEW_KEY) === 'simple' ? 'simple' : 'full' } catch { return 'full' }
+}
+export const saveCardView = (view: CardView) => {
+  try { window.localStorage.setItem(CARD_VIEW_KEY, view) } catch { /* this page only */ }
+}
+
 const KEY = 'looper.caddie-settings.v1'
 const EVENT = 'looper:caddie-settings'
 

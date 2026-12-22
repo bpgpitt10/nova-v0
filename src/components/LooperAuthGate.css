@@ -476,3 +476,11 @@
 
 .looper-auth__tour strong { color: #f4d15d; }
 .looper-auth__tour:hover { border-color: #f4d15d; }
+
+/* Settings, in the account menu: the same row as Log out. */
+a.looper-account-control__link {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  text-decoration: none;
+}

@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import looperLogoWhite from '../assets/LooperLogo.webp'
 import { readLooperCompanionStatus } from '../adapters/looperCompanion'
 import {
-  SAMPLE_PICK, VOICE_CHOICES, VOICE_DETAIL_STEPS, VOICE_SPEEDS, askCompanionToSpeak, pickSpeechLine, sayLine, useCaddieSettings,
-  type CaddieAutoAim, type CaddieVoice, type CaddieVoiceStyle,
+  SAMPLE_PICK, VOICE_CHOICES, VOICE_DETAIL_STEPS, VOICE_SPEEDS, askCompanionToSpeak, loadCardView, saveCardView, pickSpeechLine, sayLine, useCaddieSettings,
+  type CaddieAutoAim, type CaddieVoice, type CaddieVoiceStyle, type CardView,
 } from '../lib/caddieSettings'
 import './FaqPage.css'
 import './SettingsPage.css'
@@ -23,8 +23,14 @@ const STYLE_CHOICES: readonly { id: CaddieVoiceStyle; label: string; note: strin
   { id: 'cheeky', label: 'Cheeky', note: 'The same facts, then a jab. A quick word after a bad one.' },
 ]
 
+const CARD_VIEWS: readonly { id: CardView; label: string; note: string }[] = [
+  { id: 'simple', label: 'Simple', note: 'To the pin, plays like, the club and the odds.' },
+  { id: 'full', label: 'Detailed', note: 'Everything: every club, the map, and why.' },
+]
+
 export default function SettingsPage() {
   const [settings, update] = useCaddieSettings()
+  const [cardView, setCardView] = useState<CardView>(() => loadCardView())
   // Can the companion on this PC speak? null while checking.
   const [companionSpeaks, setCompanionSpeaks] = useState<boolean | null>(null)
   const [tried, setTried] = useState<string | null>(null)
@@ -84,6 +90,19 @@ export default function SettingsPage() {
         </header>
         <h1 className="settings-title">Settings</h1>
         <p className="settings-lead">For Live Caddie. Saved on this browser.</p>
+
+        <section className="settings-section" aria-labelledby="settings-view">
+          <h2 id="settings-view">Card view</h2>
+          <p className="settings-note">How Live Caddie&rsquo;s card opens. You can still switch on the card during a round.</p>
+          <div className="settings-choices" role="radiogroup" aria-labelledby="settings-view">
+            {CARD_VIEWS.map((choice) => (
+              <button type="button" role="radio" key={choice.id} aria-checked={cardView === choice.id}
+                className="settings-choice" onClick={() => { saveCardView(choice.id); setCardView(choice.id) }}>
+                <strong>{choice.label}</strong><small>{choice.note}</small>
+              </button>
+            ))}
+          </div>
+        </section>
 
         <section className="settings-section" aria-labelledby="settings-voice">
           <h2 id="settings-voice">Voice</h2>
