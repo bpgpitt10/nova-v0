@@ -6,7 +6,16 @@ import { createServer } from 'vite'
 const server = await createServer({ appType: 'custom', logLevel: 'silent', server: { middlewareMode: true } })
 try {
   const { muniConditions, muniLieFactors, muniLieLabel } = await server.ssrLoadModule('/src/muni/muniConditions.ts')
-  const { muniLieForNextShot, muniRawLieForNextShot } = await server.ssrLoadModule('/src/muni/muniLiveState.ts')
+  const { muniLieForNextShot, muniRawLieForNextShot, muniRoundIsOver } = await server.ssrLoadModule('/src/muni/muniLiveState.ts')
+
+  // The round being followed ended in Muni (22 Dec: a gimme on the last hole, and Live Caddie sat on the putt).
+  assert.equal(muniRoundIsOver('a', { status: 'idle' }), true, 'Muni has no round now')
+  assert.equal(muniRoundIsOver('a', { status: 'live', sessionId: 'old', leftOver: true }), true, 'only an older unfinished round is left')
+  assert.equal(muniRoundIsOver('a', { status: 'live', sessionId: 'a', leftOver: false }), false, 'still this round')
+  assert.equal(muniRoundIsOver('a', { status: 'live', sessionId: 'b', leftOver: false }), false, 'a new round started: follow it, no notice')
+  assert.equal(muniRoundIsOver('a', { status: 'busy' }), false, "Muni's store was mid-write")
+  assert.equal(muniRoundIsOver('a', { status: 'error' }), false)
+  assert.equal(muniRoundIsOver(null, { status: 'idle' }), false, 'no round was being followed')
   const { surfaceResponseFromFactors, getSurfaceResponse } = await server.ssrLoadModule('/src/liveCaddie/surfaceResponse.ts')
   const { modelShotContext } = await server.ssrLoadModule('/src/liveCaddie/shotContextModel.ts')
   const { chipOptions } = await server.ssrLoadModule('/src/liveCaddie/chipOptions.ts')

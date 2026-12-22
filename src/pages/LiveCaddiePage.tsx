@@ -520,6 +520,22 @@ export default function LiveCaddiePage() {
   )
   // End the round from here (Brian, 24 Nov: quitting meant going home and back). Two taps, no dialog.
   const [confirmEndRound, setConfirmEndRound] = useState(false)
+  // Muni finished the round Looper was following: say so in the middle of the screen, then go to the
+  // round by itself (Brian, 22 Dec: "we have nothing that automatically takes you to your round").
+  const [muniRoundOver, setMuniRoundOver] = useState(false)
+  const [muniOverSeconds, setMuniOverSeconds] = useState(8)
+  const finishedRoundIdRef = useRef<number | null>(null)
+  const openFinishedRound = () => {
+    const roundId = finishedRoundIdRef.current
+    clearActiveLiveCaddieRound()
+    window.location.assign(roundId != null ? `/rounds/${roundId}` : '/rounds')
+  }
+  useEffect(() => {
+    if (!muniRoundOver) { setMuniOverSeconds(8); return undefined }
+    if (muniOverSeconds <= 0) { openFinishedRound(); return undefined }
+    const timer = window.setTimeout(() => setMuniOverSeconds((seconds) => seconds - 1), 1000)
+    return () => window.clearTimeout(timer)
+  }, [muniRoundOver, muniOverSeconds])
   useEffect(() => {
     if (!confirmEndRound) return undefined
     const timer = window.setTimeout(() => setConfirmEndRound(false), 6000)
@@ -832,6 +848,7 @@ export default function LiveCaddiePage() {
     let windSent: string | null = null
     let roundSeen: string | null = null
     const connection = connectToMuniCourseState({
+      onRoundOver: () => setMuniRoundOver(true),
       onStatusChange: setLiveStatus,
       onError: (error) => setLiveError(error instanceof Error ? error.message : String(error)),
       onCourse: (state) => {
@@ -860,6 +877,8 @@ export default function LiveCaddiePage() {
       },
       onSnapshot: (snapshot) => {
         if (courseIdRef.current === UNSELECTED_COURSE_ID) return
+        setMuniRoundOver(false)
+        if (typeof snapshot.roundId === 'number') finishedRoundIdRef.current = snapshot.roundId
         setLiveSnapshot(snapshot)
         if (snapshot.holeNumber && snapshot.holeNumber !== holeNumberRef.current) setHoleNumber(snapshot.holeNumber)
         if (snapshot.latestShotKey) {
@@ -1655,6 +1674,12 @@ export default function LiveCaddiePage() {
   // The map's ball-to-pin distance fills in when that record isn't the shot before this putt.
   const puttGsproDistanceFt = (() => {
     const last = liveSnapshot?.latestShot
+    // Muni: its own ball-to-hole distance, measured in its own world, the number on its flag (22 Dec,
+    // Jefferson District: 22'1" on the flag, 23 ft off Looper's map).
+    if (sim === 'muni') {
+      const feet = isGreenSurface && liveMatchesHole && liveSnapshot?.distanceToPinYds != null ? liveSnapshot.distanceToPinYds * 3 : null
+      return feet != null && Number.isFinite(feet) && feet > 0 && feet < 300 ? feet : null
+    }
     if (sim !== 'gspro' || !isGreenSurface || !liveMatchesHole || last?.distanceToPinYds == null) return null
     if (last.holeNumber !== holeNumber || last.holeShot == null || liveSnapshot?.nextShotNumber !== last.holeShot + 1) return null
     if (liveSnapshot.practice?.from === 'sim-current-shot') return null
@@ -3442,6 +3467,12 @@ export default function LiveCaddiePage() {
           <p>{practiceShown
             ? 'Your shots are saved. You\u2019ll go to your bag. Practice doesn\u2019t show in Rounds.'
             : 'Your shots are saved. You\u2019ll go to Rounds, where this round is ready to review.'}</p>
+        </LooperNoticeModal>
+      ) : null}
+      {muniRoundOver && !confirmEndRound ? (
+        <LooperNoticeModal title="Round finished" action="Open it now" cancel="Stay here"
+          onAction={openFinishedRound} onClose={() => setMuniRoundOver(false)}>
+          <p>Muni Golf has finished this round and your shots are saved. Opening your round{muniOverSeconds > 0 ? ` in ${muniOverSeconds}` : ''}…</p>
         </LooperNoticeModal>
       ) : null}
       {/* One pop-up at a time: a course heads-up goes first. */}
