@@ -653,3 +653,45 @@ a.looper-welcome-secondary {
   line-height: 1.55;
   color: #b4bfb3;
 }
+
+/* Practice Range: which sim, the same choice as Start a Round. */
+.looper-landing-range-sims {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.looper-landing-range-sims button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  border: 1px solid rgba(185, 217, 191, 0.32);
+  border-radius: 999px;
+  background: rgba(8, 18, 11, 0.55);
+  color: #d8e2d6;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.looper-landing-range-sims button.is-on {
+  border-color: #eab308;
+  background: rgba(234, 179, 8, 0.16);
+  color: #f5f7f4;
+}
+
+.looper-landing-range-sims small {
+  color: #93a393;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.looper-landing-range-note {
+  margin: 0;
+  color: #c9d4c8;
+  font-size: 13px;
+  line-height: 1.45;
+}
