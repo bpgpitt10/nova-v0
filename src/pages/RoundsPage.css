@@ -2072,22 +2072,29 @@ button.rounds-count-chip:focus-visible {
   align-items: last baseline;
 }
 
-/* Which rounds a stats page looks at: Last 6 months / Last 5 / Last 15 / All. */
-.round-window-pills { display: flex; flex-wrap: wrap; gap: 8px; }
-.round-window-pills button {
+/* Which rounds a stats page looks at (Last 6 months / Last 5 / Last 15 / All) and which sim: one
+   drop-down each. They were rows of pills, which pushed Edit Bag onto a second line (22 Dec). */
+.round-window-pills { position: relative; display: inline-flex; align-items: center; flex: 0 0 auto; }
+.round-window-pills select {
   min-height: 38px;
-  padding: 0 16px;
+  padding: 0 34px 0 16px;
   border: 1px solid var(--rounds-line);
   border-radius: 999px;
   background: transparent;
-  color: var(--rounds-secondary);
+  color: var(--rounds-text);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  color-scheme: dark;
 }
-.round-window-pills button.active { border-color: var(--rounds-text); background: var(--rounds-text); color: var(--rounds-bg); }
+.round-window-pills select:hover,
+.round-window-pills select:focus-visible { border-color: var(--rounds-text); outline: none; }
+.round-window-pills select option { background: #10201a; color: #f3f5f1; }
+.round-window-pills svg { position: absolute; right: 14px; color: var(--rounds-secondary); pointer-events: none; }
 .round-window-all {
   border: 0;
   padding: 0;
@@ -2099,8 +2106,8 @@ button.rounds-count-chip:focus-visible {
   cursor: pointer;
 }
 /* In the top ribbon: right of the tabs, a touch smaller, beside Edit Bag. */
-.bagbook-topbar .round-window-pills { margin-left: auto; gap: 6px; }
-.bagbook-topbar .round-window-pills button { min-height: 34px; padding: 0 13px; }
+.bagbook-topbar .round-window-pills { margin-left: auto; }
+.bagbook-topbar .round-window-pills select { min-height: 34px; padding-left: 13px; }
 .bagbook-topbar .round-window-pills + .bagbook-topbar-actions { margin-left: 0; }
 .bagbook-topbar .sim-filter-pills + .round-window-pills { margin-left: 0; }
 
