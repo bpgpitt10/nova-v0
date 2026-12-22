@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   isGsproAccessAvailable,
   loadGsproDirectoryHandle,
@@ -6,6 +6,7 @@ import {
 } from '../adapters/browserGsproAccess'
 import { isCompanionGsproDirectoryHandle } from '../adapters/companionGsproFiles'
 import { readLooperCompanionStatus } from '../adapters/looperCompanion'
+import { loadLastSimSeen, loadSimChoice, noteSimSeen, resolveSim, saveSimChoice, type SimChoice } from '../muni/simChoice'
 import { markGsproConnectedOnAccount, readGsproConnectedOnAccount } from '../cloud/supabaseClient'
 import { CompanionDownloadLinks, CompanionInstallSteps } from '../components/CompanionChip'
 import { companionSeenBefore } from '../lib/companionPresence'
@@ -150,17 +151,38 @@ export default function LooperLandingPage({
   useEffect(() => {
     void fetchLatestCompanionRelease().then(setCompanionLatest)
   }, [])
-  // EXPERIMENTAL (13 Dec): Muni Golf open and GSPro not: the Practice Range reads Muni's range.
-  const [muniRange, setMuniRange] = useState(false)
+  // EXPERIMENTAL (13 Dec): the Practice Range reads Muni's range. Which sim: the same rule as Start a
+  // Round (the player's pick, else the one running, else the one last seen), and the same GSPro / Muni
+  // Golf choice on the panel (Brian, 22 Dec: "you should just be choosing Muni for the range too").
+  const [simSeen, setSimSeen] = useState<{ muniRunning: boolean; gsproRunning: boolean } | null>(null)
+  const [simChoice, setSimChoice] = useState<SimChoice>(() => loadSimChoice())
   useEffect(() => {
     let live = true
     const look = () => void readLooperCompanionStatus(2500)
-      .then((status) => { if (live) setMuniRange(status.muniRunning === true && status.gspro.status !== 'connected') })
-      .catch(() => { if (live) setMuniRange(false) })
+      .then((status) => {
+        if (!live) return
+        const seen = { muniRunning: status.muniRunning === true, gsproRunning: status.gspro.status === 'connected' }
+        noteSimSeen(seen)
+        setSimSeen(seen)
+      })
+      .catch(() => { if (live) setSimSeen(null) })
     look()
     const timer = window.setInterval(look, 5_000)
     return () => { live = false; window.clearInterval(timer) }
   }, [])
+  const rangeSim: 'gspro' | 'muni' = resolveSim(simChoice, {
+    muniRunning: simSeen?.muniRunning === true, gsproRunning: simSeen?.gsproRunning === true, lastSeen: loadLastSimSeen(),
+  }) === 'muni' ? 'muni' : 'gspro'
+  const muniRange = rangeSim === 'muni'
+  const pickRangeSim = (choice: 'gspro' | 'muni') => {
+    saveSimChoice(choice)
+    setSimChoice(choice)
+    setSessionStartError(null)
+    if (choice === 'gspro' && gsproState !== 'connected') connectGspro(true)
+  }
+  // The panel opens under the three cards, which sit at the bottom of a big screen: bring it into
+  // view, or all that shows is its first line (a Muni tester read that line as the answer, 22 Dec).
+  const rangeSetupRef = useRef<HTMLElement | null>(null)
   const [isStartingSession, setIsStartingSession] = useState(false)
   const [sessionStartError, setSessionStartError] = useState<string | null>(null)
   const shotVariants = useMemo(() => getShotVariantsForClub(selectedClub), [selectedClub])
@@ -265,6 +287,12 @@ export default function LooperLandingPage({
     }
     setRangeOpen(true)
   }
+
+  const rangeSetupShown = rangeOpen && (gsproState === 'connected' || muniRange)
+  useEffect(() => {
+    if (!rangeSetupShown) return
+    rangeSetupRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+  }, [rangeSetupShown])
 
   const startSession = async () => {
     setIsStartingSession(true)
@@ -497,11 +525,11 @@ export default function LooperLandingPage({
           </div>
 
           {rangeOpen && (gsproState === 'connected' || muniRange) ? (
-            <section className="looper-landing-range-setup" aria-label="Practice Range setup">
+            <section className="looper-landing-range-setup" aria-label="Practice Range setup" ref={rangeSetupRef}>
               <div className="looper-landing-range-heading">
                 <div>
                   <span>Practice{muniRange ? ' · Muni Golf' : ''}</span>
-                  <strong>{muniRange ? "Open Muni's range, then choose what you’re working on." : 'Choose what you’re working on.'}</strong>
+                  <strong>{muniRange ? 'Pick your club, then press Start Practice.' : 'Choose what you’re working on.'}</strong>
                 </div>
                 <button onClick={() => setRangeOpen(false)} type="button">Close</button>
               </div>
@@ -514,6 +542,23 @@ export default function LooperLandingPage({
                   On course <span aria-hidden="true">→</span>
                 </button>
               </div>
+
+              <div className="looper-landing-range-sims" role="radiogroup" aria-label="Sim">
+                {(['gspro', 'muni'] as const).map((choice) => (
+                  <button aria-checked={rangeSim === choice} className={rangeSim === choice ? 'is-on' : ''} key={choice}
+                    onClick={() => pickRangeSim(choice)} role="radio" type="button">
+                    {choice === 'gspro' ? 'GSPro' : 'Muni Golf'}
+                    {choice === 'muni' ? <small>Experimental</small> : null}
+                  </button>
+                ))}
+              </div>
+              {muniRange ? (
+                <p className="looper-landing-range-note">
+                  {simSeen && !simSeen.muniRunning
+                    ? 'Looper doesn’t see Muni Golf running on this PC yet. Open Muni’s range, then start.'
+                    : 'Looper picks up each ball you hit in Muni’s range after you press Start Practice. Leave that page open.'}
+                </p>
+              ) : null}
 
               {import.meta.env.DEV ? (
                 <button
