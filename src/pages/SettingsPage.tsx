@@ -105,8 +105,12 @@ export default function SettingsPage() {
         </section>
 
         <section className="settings-section" aria-labelledby="settings-voice">
-          <h2 id="settings-voice">Voice</h2>
-          <p className="settings-note">Looper says its pick once, when it&rsquo;s your shot.</p>
+          {/* Brian, 22 Dec: a big Experimental tag on everything voice. */}
+          <h2 id="settings-voice">Voice <span className="settings-experimental">Experimental</span></h2>
+          <p className="settings-note">
+            Looper says its pick once, when it&rsquo;s your shot. Still being tested: the voices, what they say and how
+            they sound may change.
+          </p>
           <div className="settings-choices" role="radiogroup" aria-labelledby="settings-voice">
             <button type="button" role="radio" aria-checked={settings.voice === 'off'}
               className="settings-choice" onClick={() => update({ voice: 'off' })}>
