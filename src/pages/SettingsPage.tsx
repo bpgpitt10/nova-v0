@@ -104,6 +104,10 @@ export default function SettingsPage() {
           </div>
         </section>
 
+        {/* Voice shows only where the companion on this PC can speak (the test build, for now). Everyone
+            else would get the browser's stand-in voice, which Brian called "pure robot" (22 Dec), and the
+            voice build isn't out to all players yet. */}
+        {companionSpeaks === true ? (
         <section className="settings-section" aria-labelledby="settings-voice">
           {/* Brian, 22 Dec: a big Experimental tag on everything voice. */}
           <h2 id="settings-voice">Voice <span className="settings-experimental">Experimental</span></h2>
@@ -169,6 +173,7 @@ export default function SettingsPage() {
                 : 'Your browser’s voice for now. The companion’s voices come in a coming update.'}
           </p>
         </section>
+        ) : null}
 
         <section className="settings-section" aria-labelledby="settings-aim">
           <h2 id="settings-aim">Aim for me</h2>
