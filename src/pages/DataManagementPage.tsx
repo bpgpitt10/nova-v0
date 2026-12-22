@@ -14,6 +14,7 @@ import {
   saveSessionHistory,
 } from '../lib/sessions'
 import type { OpenGolfCoachPayload, SavedSession, Shot } from '../types'
+import { deleteRangeDataEverywhere, removedBetween, type RangeDeletes } from '../cloud/rangeDeletes'
 import './DataManagementPage.css'
 
 const formatDecimal = (value: number | undefined, unit = '') => {
@@ -488,6 +489,20 @@ function DataManagementPage() {
     saveSessionHistory(sessions)
   }
 
+  // Delete means deleted from the account, not only from this browser (22 Dec): the account's copy
+  // used to come back on the next page load. Only the Delete buttons below call this, each with
+  // exactly what the player chose.
+  const [deleteNote, setDeleteNote] = useState<string | null>(null)
+  const deleteFromAccount = (deletes: RangeDeletes) => {
+    if (deletes.sessions.length === 0 && deletes.shots.length === 0) return
+    setDeleteNote(null)
+    void deleteRangeDataEverywhere(deletes).then((result) => {
+      if (result.status === 'pending') {
+        setDeleteNote('Deleted on this browser. Looper couldn\u2019t reach your account just now, so it will finish removing it there the next time this page loads.')
+      }
+    })
+  }
+
   useEffect(() => {
     if (visibleSessions.length === 0) {
       if (allExpanded) {
@@ -657,6 +672,7 @@ function DataManagementPage() {
           : session,
       ),
     )
+    deleteFromAccount({ sessions: [], shots: [shotId] })
     setSelectedShotKeys((current) => {
       const next = new Set(current)
       next.delete(shotSelectionKey(sessionId, shotId))
@@ -671,6 +687,7 @@ function DataManagementPage() {
     }
 
     persistSessions(savedSessions.filter((session) => session.id !== sessionId))
+    deleteFromAccount({ sessions: [sessionId], shots: [] })
     setSelectedSessionIds((current) => {
       const next = new Set(current)
       next.delete(sessionId)
@@ -715,6 +732,7 @@ function DataManagementPage() {
         .filter((session): session is SavedSession => Boolean(session))
 
       persistSessions(nextSessions)
+      deleteFromAccount(removedBetween(persistedSessions, nextSessions))
       setSelectedSessionIds(new Set())
       setSelectedShotKeys(new Set())
       return
@@ -737,6 +755,7 @@ function DataManagementPage() {
       .filter((session): session is SavedSession => Boolean(session))
 
     persistSessions(nextSessions)
+    deleteFromAccount(removedBetween(persistedSessions, nextSessions))
     setSelectedSessionIds(new Set())
     setSelectedShotKeys(new Set())
 
@@ -764,6 +783,7 @@ function DataManagementPage() {
 
     const filteredSessions = savedSessions.filter((session) => !isMockSession(session))
     persistSessions(filteredSessions)
+    deleteFromAccount({ sessions: savedSessions.filter(isMockSession).map((session) => session.id), shots: [] })
 
     const activeDraft = loadActiveSessionDraft()
     if (sessionSourceFromMetadata(activeDraft?.metadata) === 'mock') {
@@ -818,6 +838,7 @@ function DataManagementPage() {
           <h1>Data Management</h1>
           <p>Review sessions, select rows for deletion, and clean shot history.</p>
           <p className="dm-ai-link">Want to dig into all of it with Claude or Gemini? <a href="/data">Your data + AI →</a></p>
+          {deleteNote ? <p className="dm-ai-link" role="status">{deleteNote}</p> : null}
           <div className="data-management-controls">
             <label className="dm-master-toggle">
               <input
