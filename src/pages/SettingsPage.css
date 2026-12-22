@@ -4,6 +4,10 @@
 .settings-lead { margin: 0 0 18px; color: #b9c6b6; font-size: 14px; }
 .settings-section { margin: 0 0 22px; padding: 16px; border-radius: 14px; background: rgba(12, 21, 15, 0.78); border: 1px solid rgba(244, 209, 93, 0.18); }
 .settings-section h2 { margin: 0 0 4px; font-size: 19px; font-weight: 650; }
+.settings-experimental {
+  display: inline-block; margin-left: 10px; padding: 4px 12px; border-radius: 999px; vertical-align: middle;
+  background: #f4d15d; color: #14200f; font-size: 13px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+}
 .settings-section h3 { margin: 16px 0 8px; font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #f4d15d; }
 .settings-note { margin: 0 0 12px; color: #dbe4d9; font-size: 14.5px; line-height: 1.5; }
 .settings-choices { display: grid; gap: 8px; }
