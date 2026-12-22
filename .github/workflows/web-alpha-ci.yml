@@ -127,6 +127,9 @@ jobs:
       - name: Which sim (GSPro or Muni) when neither is running yet
         run: node tools/test-sim-choice.mjs
 
+      - name: Settings, Looper's voice and Aim for me
+        run: node tools/test-caddie-settings.mjs
+
       - name: Close call wording
         run: node tools/test-close-call.mjs
 
