@@ -175,7 +175,9 @@ import { mapLieSlope } from '../liveCaddie/mapLieSlope'
 import { SIM_LABEL, loadLastSimSeen, loadSimChoice, noteSimSeen, resolveSim, saveSimChoice, type SimChoice } from '../muni/simChoice'
 import { outcomeTiles } from '../liveCaddie/outcomeShares'
 import { aimClickPoint } from '../liveCaddie/aimClickPoint'
-import { lastShotTrouble, pickSpeechLine, sayLine, useCaddieSettings, type PickSpeech } from '../lib/caddieSettings'
+import {
+  CARD_VIEW_KEY, lastShotTrouble, loadCardView, pickSpeechLine, saveCardView, sayLine, useCaddieSettings, type PickSpeech,
+} from '../lib/caddieSettings'
 import { reconcilePinWithHud } from '../liveCaddie/pinReconcile'
 import { mapDistanceDisagrees } from '../liveCaddie/mapDistanceCheck'
 
@@ -1905,12 +1907,18 @@ export default function LiveCaddiePage() {
     if (typeof window === 'undefined') return false
     const asked = new URLSearchParams(window.location.search).get('view')
     if (asked === 'simple' || asked === 'full') return asked === 'simple'
-    try { return window.localStorage.getItem('looper-live-caddie-view') === 'simple' } catch { return false }
+    return loadCardView() === 'simple'
   })
   const chooseSimpleView = (simple: boolean) => {
     setSimpleView(simple)
-    try { window.localStorage.setItem('looper-live-caddie-view', simple ? 'simple' : 'full') } catch { /* this page only */ }
+    saveCardView(simple ? 'simple' : 'full')
   }
+  // The base view is also set in Settings (opened in another tab from the account menu).
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => { if (event.key === CARD_VIEW_KEY) setSimpleView(loadCardView() === 'simple') }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
   const [windMinWaitKey, setWindMinWaitKey] = useState<string | null>(null)
   const [windReadReadyKey, setWindReadReadyKey] = useState<string | null>(null)
   const windWaitStartRef = useRef<{ key: string | null; atMs: number }>({ key: null, atMs: 0 })
@@ -3518,12 +3526,6 @@ export default function LiveCaddiePage() {
                 {voiceAwake ? voiceLabel : voiceNote ?? voiceLabel}
               </button>
             ) : null}
-            {/* Voice and Aim for me (21 Dec). A new tab, so the round on this one isn't left. */}
-            <a className="live-diagnostics-toggle" href="/settings" target="_blank" rel="noopener"
-              title="Looper's voice, and when it aims for you"
-              data-caddie-voice={caddieSettings.voice} data-caddie-aim={autoAimSetting}>
-              Settings
-            </a>
             {/* The list is needed while talking to it, not only in a pop-up seen once. */}
             {/* Beside Muni there is no Start Round step, so no Looper round id: the button shows whenever
                 Muni has a round going (Brian, 13 Dec: it was missing on the Muni preview). */}
