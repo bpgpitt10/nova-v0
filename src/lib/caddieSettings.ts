@@ -380,11 +380,11 @@ export type BuiltSpeech = { line: string; banter: string[] }
 
 /** Put a line together: a word before, the facts, a word after. The facts are always said. */
 const withBanter = (
-  facts: string, opener: BanterGroup | null, closer: BanterGroup, seed: number, said: readonly string[], spare: BanterGroup | null = 'any',
+  facts: string, opener: BanterGroup | null, closer: BanterGroup, seed: number, said: readonly string[],
 ): BuiltSpeech => {
   const before = opener ? banterLine(opener, seed, said) : null
   // With a word before, a word after only one time in three: a caddie who never stops isn't funny.
-  const after = !before || seed % 3 === 0 ? banterLine(closer, seed >>> 2, said, spare) : null
+  const after = !before || seed % 3 === 0 ? banterLine(closer, seed >>> 2, said) : null
   const full = [before, facts, after].filter((part): part is string => Boolean(part)).join(' ')
   if (full.length <= MAX_LINE) return { line: full, banter: [before, after].filter((part): part is string => Boolean(part)) }
   const shorter = [before, facts].filter((part): part is string => Boolean(part)).join(' ')
@@ -470,7 +470,7 @@ export const buildShortGameSpeech = (
   const closer: BanterGroup = shot.fromSand ? (shot.toPinYds <= 45 ? 'bunker' : 'fromSandFull')
     : shot.type === 'feel' ? (shot.lie === 'deep rough' ? 'fromDeepRough' : shot.lie === 'rough' ? 'fromRough' : 'partWedge')
       : SHORT_GROUPS[shot.type] ?? 'chip'
-  return withBanter(facts, openerGroup({ lastShot: shot.lastShot }, seed), closer, seed, said, shot.fromSand ? 'bunker' : 'chip')
+  return withBanter(facts, openerGroup({ lastShot: shot.lastShot }, seed), closer, seed, said)
 }
 
 export type PuttSpeech = {
@@ -538,8 +538,7 @@ export const buildPuttSpeech = (
   const facts = puttFacts(putt, detail)
   if (style !== 'cheeky') return { line: facts, banter: [] }
   const seed = seedOf(`${shotKey}|putt`)
-  const length: BanterGroup = putt.distanceFt >= 25 ? 'puttLag' : putt.distanceFt >= 8 ? 'puttMid' : 'puttShort'
-  return withBanter(facts, openerGroup({ lastShot: putt.lastShot }, seed), puttGroup(putt, seed), seed, said, length)
+  return withBanter(facts, openerGroup({ lastShot: putt.lastShot }, seed), puttGroup(putt, seed), seed, said)
 }
 
 /**
