@@ -293,6 +293,19 @@ export default function LooperLandingPage({
     if (!rangeSetupShown) return
     rangeSetupRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
   }, [rangeSetupShown])
+  // Seen from here when a Muni player opened the range panel but no session followed (22 Dec). Once a visit.
+  const muniPanelNoted = useRef(false)
+  useEffect(() => {
+    if (!rangeSetupShown || !muniRange || muniPanelNoted.current) return
+    muniPanelNoted.current = true
+    void import('../cloud/cloudPersistence')
+      .then((cloud) => cloud.writeDiagnosticEventToCloud({
+        component: 'muni-range', modelVersion: 'muni-range-v1', result: 'panel-open',
+        reason: `${simSeen?.muniRunning ? 'muni-running' : 'muni-not-seen'}|${window.innerWidth}x${window.innerHeight}`,
+        metadata: { muniRunning: simSeen?.muniRunning ?? null, gsproRunning: simSeen?.gsproRunning ?? null, width: window.innerWidth, height: window.innerHeight },
+      }))
+      .catch(() => undefined)
+  }, [rangeSetupShown, muniRange, simSeen])
 
   const startSession = async () => {
     setIsStartingSession(true)

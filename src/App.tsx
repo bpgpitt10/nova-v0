@@ -1316,6 +1316,35 @@ function App({
       const sinceMs = Date.now() - 5_000
       let timer: ReturnType<typeof setTimeout> | null = null
       let misses = 0
+      // What a Muni range session saw, so "nothing happens" can be told apart from here (a Muni tester,
+      // 22 Dec): once at the start, once at the first ball, and once at 90 s if no ball came. Counts only.
+      const noted = new Set<string>()
+      const note = (stage: 'start' | 'first-ball' | 'no-ball-90s' | 'no-answer', payload: MuniPayload | null, taken: number) => {
+        if (noted.has(stage)) return
+        noted.add(stage)
+        const practiceIds = new Set((payload?.rounds ?? []).filter((round) => round.is_practice === 1).map((round) => round.id))
+        const practiceShots = (payload?.shots ?? []).filter((shot) => practiceIds.has(shot.round_id))
+        const newestMs = practiceShots.reduce((best, shot) => Math.max(best, Number(shot.taken_at) * 1000 || 0), 0)
+        void import('./cloud/cloudPersistence')
+          .then((cloud) => cloud.writeDiagnosticEventToCloud({
+            component: 'muni-range',
+            modelVersion: 'muni-range-v1',
+            result: stage,
+            reason: `${payload?.status ?? 'none'}|${practiceIds.size}|${practiceShots.length}|${taken}`,
+            metadata: {
+              storeStatus: payload?.status ?? null,
+              practiceRounds: practiceIds.size,
+              practiceShots: practiceShots.length,
+              practiceShotsSinceStart: practiceShots.filter((shot) => Number(shot.taken_at) * 1000 >= sinceMs).length,
+              newestPracticeShotAgeSec: newestMs > 0 ? Math.round((Date.now() - newestMs) / 1000) : null,
+              activeProfiles: (payload?.players ?? []).filter((player) => player.is_active === 1).length,
+              profiles: (payload?.players ?? []).length,
+              taken,
+              secondsIn: Math.round((Date.now() - sinceMs) / 1000),
+            },
+          }))
+          .catch(() => undefined)
+      }
       const poll = async () => {
         try {
           const payload = await readLooperCompanionMuniRounds(6000) as unknown as MuniPayload
@@ -1327,6 +1356,9 @@ function App({
             selectedClub: selectedClubRef.current,
             selectedShotVariantId: selectedShotVariantIdRef.current,
           }).filter((shot) => !seen.has(shot.id))
+          note('start', payload, fresh.length)
+          if (fresh.length > 0) note('first-ball', payload, fresh.length)
+          else if (!noted.has('first-ball') && Date.now() - sinceMs > 90_000) note('no-ball-90s', payload, 0)
           if (fresh.length > 0) {
             setShots((currentShots) => {
               const next = [...fresh.reverse(), ...currentShots]
@@ -1337,7 +1369,7 @@ function App({
         } catch {
           if (!isActive) return
           misses += 1
-          if (misses >= 3) setConnectionStatus('error')
+          if (misses >= 3) { setConnectionStatus('error'); note('no-answer', null, 0) }
         } finally {
           if (isActive) timer = setTimeout(() => void poll(), 2_500)
         }
