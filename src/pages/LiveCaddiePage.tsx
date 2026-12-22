@@ -175,7 +175,7 @@ import { mapLieSlope } from '../liveCaddie/mapLieSlope'
 import { SIM_LABEL, loadLastSimSeen, loadSimChoice, noteSimSeen, resolveSim, saveSimChoice, type SimChoice } from '../muni/simChoice'
 import { outcomeTiles } from '../liveCaddie/outcomeShares'
 import { aimClickPoint } from '../liveCaddie/aimClickPoint'
-import { pickSpeechLine, sayLine, useCaddieSettings } from '../lib/caddieSettings'
+import { lastShotTrouble, pickSpeechLine, sayLine, useCaddieSettings, type PickSpeech } from '../lib/caddieSettings'
 import { reconcilePinWithHud } from '../liveCaddie/pinReconcile'
 import { mapDistanceDisagrees } from '../liveCaddie/mapDistanceCheck'
 
@@ -2693,35 +2693,6 @@ export default function LiveCaddiePage() {
   const everyShotNote = everyShotAim && everyShotAim.shotKey === shotConditionsKey && !armedHere && !chipLab
     ? everyShotAim.result : null
 
-  // Settings → Voice (21 Dec): Looper says its pick once a shot, when the pick first shows.
-  // Only Looper's own pick for this player's ball; a club the player is looking at isn't read out.
-  const companionCanSpeak = companionStatus?.capabilities?.speak === true
-  const pickSpeech = caddieSettings.voice !== 'off' && !isShotStrategy && !chipLab && !pickPending && !evaluationPending
-    && shotConditionsKey != null && recommendation != null && displayedClub === recommendation.club
-    ? pickSpeechLine({
-      club: recommendation.club,
-      playsLikeYds: simpleRow?.playsLike != null ? Number(simpleRow.playsLike) : null,
-      leavesYds: simpleRow?.finishShort ?? null,
-      aimSideYds: (inspectedCandidate ?? viewedBestCandidate)?.aimOffsetYds ?? null,
-      inTrees,
-    }, caddieSettings.voiceDetail, caddieSettings.voiceStyle, shotConditionsKey)
-    : null
-  const spokenShotRef = useRef<string | null>(null)
-  const pickSpeechRef = useRef(pickSpeech)
-  useEffect(() => { pickSpeechRef.current = pickSpeech })
-  const speakTrigger = pickSpeech && shotConditionsKey && spokenShotRef.current !== shotConditionsKey ? shotConditionsKey : null
-  useEffect(() => {
-    if (!speakTrigger) return
-    // A short wait so a pick that settles in the first second is said once, in its final form.
-    const timer = window.setTimeout(() => {
-      const line = pickSpeechRef.current
-      if (!line || spokenShotRef.current === speakTrigger) return
-      spokenShotRef.current = speakTrigger
-      void sayLine(line, caddieSettings.voice, companionCanSpeak)
-    }, 900)
-    return () => window.clearTimeout(timer)
-  }, [speakTrigger, caddieSettings.voice, companionCanSpeak])
-
   // Chip lab: aim GSPro for the chip on show. The line is the pin, moved to cancel a side slope
   // under the ball. Break on the green isn't in it yet.
   const aimChip = (type: ChipType) => {
@@ -3128,6 +3099,82 @@ export default function LiveCaddiePage() {
     : aimWidthFact && otherAimFacts.length === 0
       ? ''
       : buildAimContextSentence({ ...aimDescriptor, contextFacts: otherAimFacts })
+
+  // Settings → Voice (21 Dec): Looper says its pick once a shot, when the pick first shows.
+  // Only Looper's own pick for this player's ball; a club the player is looking at isn't read out.
+  // How much it explains is the player's choice: what it says comes from the same numbers as the card
+  // (plays like, the "Why this shot" rows, the aim line), never a second opinion.
+  const companionCanSpeak = companionStatus?.capabilities?.speak === true
+  const speechOn = caddieSettings.voice !== 'off' && !isShotStrategy && !chipLab && !pickPending && !evaluationPending
+    && shotConditionsKey != null && recommendation != null && displayedClub === recommendation.club
+    && viewedEvaluation?.club === recommendation.club
+  const speechPick: PickSpeech | null = speechOn && viewedEvaluation ? {
+    club: viewedEvaluation.club,
+    toPinYds: simpleRow ? Number(simpleRow.toPin) : null,
+    playsLikeYds: simpleRow?.playsLike != null ? Number(simpleRow.playsLike) : null,
+    leavesYds: simpleRow?.finishShort ?? null,
+    aimSideYds: (inspectedCandidate ?? viewedBestCandidate)?.aimOffsetYds ?? null,
+    aimText: aimDescriptor && aimDescriptor.confidence !== 'low' ? aimDescriptor.text : null,
+    inTrees,
+    carry: {
+      wind: hasLiveWind ? viewedEvaluation.windCarryDeltaYds ?? 0 : 0,
+      // The same split as the card's Elevation row: what's left of the flight change after the wind.
+      elevation: viewedEvaluation.airborneCarryDeltaYds - (viewedEvaluation.windCarryDeltaYds ?? 0),
+      altitude: viewedEvaluation.altitudeCarryDeltaYds,
+      lie: viewedEvaluation.surfaceCarryDeltaYds,
+    },
+    side: {
+      wind: hasLiveWind ? viewedEvaluation.windLateralDeltaYds ?? 0 : 0,
+      lie: viewedEvaluation.surfaceLateralDeltaYds,
+      shape: viewedEvaluation.lateralBiasYds,
+    },
+    lie: normalizedCurrentSurface === 'sand' ? 'sand'
+      : normalizedCurrentSurface === 'deep-rough' ? 'deep rough'
+        : normalizedCurrentSurface === 'rough' || normalizedCurrentSurface === 'semi-rough' ? 'rough' : null,
+    waterShare: viewedBestCandidate?.riskProfile?.bySurface.water ?? null,
+  } : null
+  // For the cheeky voice's quick word after a bad one: what Looper expected of each shot on this hole.
+  const shotNumberNow = liveMatchesHole ? liveSnapshot?.nextShotNumber ?? null : null
+  const lastGsproShot = liveMatchesHole ? liveSnapshot?.latestShot ?? null : null
+  const shotExpectRef = useRef<{ hole: number; shot: number; toPinYds: number; expectedYds: number; inTrees: boolean }[]>([])
+  const speechNow = speechPick && shotNumberNow != null ? {
+    pick: speechPick, hole: holeNumber, shot: shotNumberNow, expectedYds: simpleRow?.total ?? null,
+    // The last shot on this hole came to rest in water or a penalty area on Looper's map.
+    finishedInWater: Boolean(hole && lastGsproShot && lastGsproShot.holeNumber === holeNumber && lastGsproShot.endLocalYds
+      && ['water', 'penalty'].includes(classifyPoint(hole, lastGsproShot.endLocalYds).kind)),
+  } : null
+  const speechNowRef = useRef(speechNow)
+  useEffect(() => { speechNowRef.current = speechNow })
+  const spokenShotRef = useRef<string | null>(null)
+  const [spokenShot, setSpokenShot] = useState<string | null>(null)
+  const speakTrigger = speechNow && shotConditionsKey && spokenShot !== shotConditionsKey ? shotConditionsKey : null
+  useEffect(() => {
+    if (!speakTrigger) return
+    // A short wait so a pick that settles in the first second is said once, in its final form.
+    const timer = window.setTimeout(() => {
+      const now = speechNowRef.current
+      if (!now || spokenShotRef.current === speakTrigger) return
+      spokenShotRef.current = speakTrigger
+      setSpokenShot(speakTrigger)
+      const before = shotExpectRef.current.find((row) => row.hole === now.hole && row.shot === now.shot - 1) ?? null
+      const lastShot = lastShotTrouble({
+        finishedInWater: now.finishedInWater,
+        lie: now.pick.lie ?? null,
+        shotNumber: now.shot,
+        before: before && !before.inTrees ? { toPinYds: before.toPinYds, expectedYds: before.expectedYds } : null,
+        toPinYds: now.pick.toPinYds ?? null,
+      })
+      if (now.pick.toPinYds != null && now.expectedYds != null) {
+        shotExpectRef.current = [
+          ...shotExpectRef.current.filter((row) => row.hole === now.hole && row.shot !== now.shot).slice(-6),
+          { hole: now.hole, shot: now.shot, toPinYds: now.pick.toPinYds, expectedYds: now.expectedYds, inTrees: now.pick.inTrees },
+        ]
+      }
+      const line = pickSpeechLine({ ...now.pick, lastShot }, caddieSettings.voiceDetail, caddieSettings.voiceStyle, speakTrigger)
+      void sayLine(line, caddieSettings.voice, companionCanSpeak, caddieSettings.voiceSpeed)
+    }, 900)
+    return () => window.clearTimeout(timer)
+  }, [speakTrigger, caddieSettings.voice, caddieSettings.voiceDetail, caddieSettings.voiceStyle, caddieSettings.voiceSpeed, companionCanSpeak])
 
   useEffect(() => {
     setInspectedAimOffset(null)

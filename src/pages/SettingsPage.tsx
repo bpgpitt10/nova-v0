@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import looperLogoWhite from '../assets/LooperLogo.webp'
 import { readLooperCompanionStatus } from '../adapters/looperCompanion'
 import {
-  VOICE_CHOICES, pickSpeechLine, sayLine, useCaddieSettings,
-  type CaddieAutoAim, type CaddieVoice, type CaddieVoiceDetail, type CaddieVoiceStyle,
+  SAMPLE_PICK, VOICE_CHOICES, VOICE_DETAIL_STEPS, VOICE_SPEEDS, askCompanionToSpeak, pickSpeechLine, sayLine, useCaddieSettings,
+  type CaddieAutoAim, type CaddieVoice, type CaddieVoiceStyle,
 } from '../lib/caddieSettings'
 import './FaqPage.css'
 import './SettingsPage.css'
@@ -18,15 +18,9 @@ const AIM_CHOICES: readonly { id: CaddieAutoAim; label: string; note: string }[]
   { id: 'never', label: 'Never', note: 'Arm still locks in the club. You aim yourself.' },
 ]
 
-const DETAIL_CHOICES: readonly { id: CaddieVoiceDetail; label: string; example: string }[] = [
-  { id: 'club', label: 'Just the club', example: pickSpeechLine({ club: '7i', playsLikeYds: 158, leavesYds: null, aimSideYds: 4, inTrees: false }, 'club') },
-  { id: 'full', label: 'Club, number and aim', example: pickSpeechLine({ club: '7i', playsLikeYds: 158, leavesYds: null, aimSideYds: 4, inTrees: false }, 'full') },
-]
-
-const SAMPLE = { club: '7i', playsLikeYds: 158, leavesYds: null, aimSideYds: 4, inTrees: false }
-const STYLE_CHOICES: readonly { id: CaddieVoiceStyle; label: string; example: string }[] = [
-  { id: 'facts', label: 'Just the facts', example: pickSpeechLine(SAMPLE, 'full', 'facts') },
-  { id: 'cheeky', label: 'Cheeky', example: pickSpeechLine(SAMPLE, 'full', 'cheeky', 'sample') },
+const STYLE_CHOICES: readonly { id: CaddieVoiceStyle; label: string; note: string }[] = [
+  { id: 'facts', label: 'Just the facts', note: 'The club and the numbers. Nothing else.' },
+  { id: 'cheeky', label: 'Cheeky', note: 'The same facts, then a jab. A quick word after a bad one.' },
 ]
 
 export default function SettingsPage() {
@@ -43,16 +37,43 @@ export default function SettingsPage() {
     return () => { stopped = true }
   }, [])
 
-  const tryVoice = async (voice: CaddieVoice) => {
-    const line = pickSpeechLine(SAMPLE, settings.voiceDetail, settings.voiceStyle, String(Date.now()))
-    const result = await sayLine(line, voice, companionSpeaks === true)
-    setTried(result.by === 'companion'
-      ? null
-      : result.by === 'browser'
-        ? companionSpeaks
-          ? 'First time with this voice: the companion is downloading it (about a minute). Your browser said it for now.'
-          : 'Your browser said that. The companion on your sim PC has the better voices.'
-        : 'This browser can’t speak.')
+  const detailIndex = Math.max(0, VOICE_DETAIL_STEPS.findIndex((step) => step.id === settings.voiceDetail))
+  // The same made-up shot at every step, so the only thing that changes is how much is said.
+  const exampleLine = pickSpeechLine(SAMPLE_PICK, settings.voiceDetail, settings.voiceStyle, 'example')
+
+  // "Hear it" plays the real voice or says why not. It never stands in with the browser's robot
+  // voice when the companion can speak: that made every voice sound the same (Brian, 22 Dec).
+  const tryRun = useRef(0)
+  const [trying, setTrying] = useState<CaddieVoice | null>(null)
+  const tryVoice = async (voice: Exclude<CaddieVoice, 'off'>) => {
+    const run = tryRun.current + 1
+    tryRun.current = run
+    const label = VOICE_CHOICES.find((choice) => choice.id === voice)?.label ?? 'This'
+    const line = pickSpeechLine(SAMPLE_PICK, settings.voiceDetail, settings.voiceStyle, String(Date.now()))
+    if (companionSpeaks !== true) {
+      await sayLine(line, voice, false, settings.voiceSpeed)
+      setTried('That was your browser\u2019s stand-in voice, so every choice sounds the same. The real voices play through the Looper companion on your sim PC: update it, then reload this page.')
+      return
+    }
+    setTrying(voice)
+    // The first use of a voice downloads it (about 60 MB): keep asking until it plays, up to 4 minutes.
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      const status = await askCompanionToSpeak(line, voice, settings.voiceSpeed)
+      if (tryRun.current !== run) return
+      if (status === 'speaking') { setTried(null); setTrying(null); return }
+      if (status !== 'downloading') {
+        setTried(status === 'unavailable'
+          ? 'The companion on this PC can\u2019t play voices. Reinstall the newest companion.'
+          : 'The companion didn\u2019t answer. Check it\u2019s running on this PC, then try again.')
+        setTrying(null)
+        return
+      }
+      setTried(`Downloading the ${label} voice to this PC. It takes about a minute, once. It will play by itself when it\u2019s ready.`)
+      await new Promise((resolve) => window.setTimeout(resolve, 3000))
+      if (tryRun.current !== run) return
+    }
+    setTried(`The ${label} voice is still downloading. Check this PC is online, then press Hear it again.`)
+    setTrying(null)
   }
 
   return (
@@ -80,7 +101,7 @@ export default function SettingsPage() {
                 </button>
                 <button type="button" className="settings-try" onClick={() => void tryVoice(choice.id)}
                   aria-label={`Hear the ${choice.label} voice`}>
-                  ▶ Hear it
+                  {trying === choice.id ? 'Getting it…' : '▶ Hear it'}
                 </button>
               </div>
             ))}
@@ -93,18 +114,27 @@ export default function SettingsPage() {
                 {STYLE_CHOICES.map((choice) => (
                   <button type="button" role="radio" key={choice.id} aria-checked={settings.voiceStyle === choice.id}
                     className="settings-choice" onClick={() => update({ voiceStyle: choice.id })}>
-                    <strong>{choice.label}</strong><small>&ldquo;{choice.example}&rdquo;</small>
+                    <strong>{choice.label}</strong><small>{choice.note}</small>
                   </button>
                 ))}
               </div>
-              <h3>What it says</h3>
-              <div className="settings-choices" role="radiogroup" aria-label="What Looper says">
-                {DETAIL_CHOICES.map((choice) => (
-                  <button type="button" role="radio" key={choice.id} aria-checked={settings.voiceDetail === choice.id}
-                    className="settings-choice" onClick={() => update({ voiceDetail: choice.id })}>
-                    <strong>{choice.label}</strong><small>&ldquo;{choice.example}&rdquo;</small>
+              <h3>Speed</h3>
+              <div className="settings-choices settings-choices-row" role="radiogroup" aria-label="How fast it talks">
+                {VOICE_SPEEDS.map((choice) => (
+                  <button type="button" role="radio" key={choice.id} aria-checked={settings.voiceSpeed === choice.id}
+                    className="settings-choice" onClick={() => update({ voiceSpeed: choice.id })}>
+                    <strong>{choice.label}</strong>
                   </button>
                 ))}
+              </div>
+              <h3 id="settings-detail">How much it explains</h3>
+              <div className="settings-slider">
+                <input type="range" min={0} max={VOICE_DETAIL_STEPS.length - 1} step={1} value={detailIndex}
+                  aria-labelledby="settings-detail" aria-valuetext={VOICE_DETAIL_STEPS[detailIndex].label}
+                  onChange={(event) => update({ voiceDetail: VOICE_DETAIL_STEPS[Number(event.target.value)].id })} />
+                <div className="settings-slider-ends" aria-hidden="true"><span>Less</span><span>More</span></div>
+                <strong>{VOICE_DETAIL_STEPS[detailIndex].label}</strong>
+                <p className="settings-example">&ldquo;{exampleLine}&rdquo;</p>
               </div>
             </>
           ) : null}
