@@ -27,8 +27,13 @@ for (const entry of fs.readdirSync(artifactsRoot, { withFileTypes: true })) {
     headings[holeNumber - 1] = heading
   }
 
-  if (headings.every((heading) => typeof heading === 'number')) {
-    courses[manifest.courseId] = headings
+  // Every hole the course has, 1 to N with no gap. It used to need all 18, so a 9-hole course got
+  // no headings at all, and with no heading a compass wind can't be turned onto the shot: no wind
+  // on any pick at Jefferson District (Brian, 22 Dec, beside Muni: 11 picks, wind used on 0).
+  const holeCount = headings.findIndex((heading) => typeof heading !== 'number')
+  const have = holeCount === -1 ? headings : headings.slice(0, holeCount)
+  if (have.length >= 9 && have.length === manifest.holes.length && headings.slice(have.length).every((heading) => heading == null)) {
+    courses[manifest.courseId] = have
   }
 }
 
