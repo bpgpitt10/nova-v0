@@ -604,6 +604,26 @@ jobs:
       # EXPERIMENTAL voice: a public download for the sim PC (build artifacts
       # need a GitHub sign-in). A prerelease in this repo, one tag per commit;
       # it is not the players' download and no one is told to update to it.
+      # A test installer for one player to try a fix before it ships (14 Dec): run by hand on a
+      # branch named experimental-companion-<what>. Not the players' download; no one is told to update.
+      - name: Publish an experimental installer
+        if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/experimental-companion-')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "experimental-companion-$($env:GITHUB_SHA.Substring(0, 8))"
+          gh release view $tag --repo "$env:GITHUB_REPOSITORY" *> $null
+          if ($LASTEXITCODE -eq 0) { Write-Host "$tag already published"; exit 0 }
+          gh release create $tag LooperCompanionSetup.exe `
+            --repo "$env:GITHUB_REPOSITORY" `
+            --target "$env:GITHUB_SHA" `
+            --title "EXPERIMENTAL: Looper Companion test build ($tag)" `
+            --notes "A test build for trying a fix before it ships. Not a player release." `
+            --prerelease
+          if ($LASTEXITCODE -ne 0) { throw "experimental release failed" }
+          Write-Host "download: https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/LooperCompanionSetup.exe"
+
       - name: Publish the experimental voice installer
         if: github.ref == 'refs/heads/experimental-voice-arm' || github.ref == 'refs/heads/companion-aim-minimap'
         shell: pwsh
