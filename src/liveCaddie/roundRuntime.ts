@@ -24,6 +24,8 @@ export type ActiveLiveCaddieRound = Readonly<{
   conditionsFromGspro?: boolean
   /** GSPro's altitude for this round, in feet, once a shot has landed. */
   gsproAltitudeFt?: number | null
+  /** Picked "On Course Practice" at the start: a label only. GSPro's own mark on each shot decides what counts. */
+  onCoursePractice?: boolean
   startedAt: string
   phase: 'armed' | 'live'
   startHoleNumber: 1
@@ -167,6 +169,7 @@ export const startLiveCaddieRound = (input?: {
   pinDay?: GsproPinDay | null
   conditions?: RoundConditions | null
   assumedTeeLocalYds?: readonly [number, number] | null
+  onCoursePractice?: boolean
 }) => {
   if (typeof window === 'undefined') return null
 
@@ -187,6 +190,7 @@ export const startLiveCaddieRound = (input?: {
       normalizedTeeSet: normalizeTeeSet(teeSet),
       pinDay: input.pinDay ?? null,
       conditions: input.conditions ?? null,
+      ...(input.onCoursePractice ? { onCoursePractice: true } : {}),
       startedAt,
       phase: 'armed',
       startHoleNumber: 1,
