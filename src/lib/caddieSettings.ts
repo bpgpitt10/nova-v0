@@ -398,32 +398,40 @@ const browserSay = (text: string): SpeakResult => {
   }
 }
 
+/** What the companion answered: speaking, downloading (first use of a voice), or why it couldn't. */
+export type CompanionSpeakStatus = 'speaking' | 'downloading' | 'unavailable' | 'blocked' | 'no-answer'
+
+/** Ask the companion on the sim PC to say a line in one of its voices. Never falls back to anything. */
+export const askCompanionToSpeak = async (text: string, voice: Exclude<CaddieVoice, 'off'>): Promise<CompanionSpeakStatus> => {
+  const controller = new AbortController()
+  const timeoutId = window.setTimeout(() => controller.abort(), 4000)
+  try {
+    const response = await fetch(new Request(SPEAK_URL, {
+      method: 'POST',
+      mode: 'cors',
+      cache: 'no-store',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json', 'X-Looper-Intent': 'speak' },
+      body: JSON.stringify({ text, voice }),
+      targetAddressSpace: 'loopback',
+    } as RequestInit & { targetAddressSpace: 'loopback' }))
+    if (!response.ok) return 'no-answer'
+    const data = await response.json() as { status?: unknown }
+    return data.status === 'speaking' || data.status === 'downloading' || data.status === 'unavailable' || data.status === 'blocked'
+      ? data.status : 'no-answer'
+  } catch {
+    return 'no-answer'
+  } finally {
+    window.clearTimeout(timeoutId)
+  }
+}
+
 /**
  * Say a line in the chosen voice on the sim PC (the companion, with Piper). When the companion
  * can't (too old, or the voice is still downloading the first time), the browser's own voice says it.
  */
 export const sayLine = async (text: string, voice: CaddieVoice, companionCanSpeak: boolean): Promise<SpeakResult> => {
   if (voice === 'off' || !text) return { by: 'none', status: 'off' }
-  if (companionCanSpeak) {
-    const controller = new AbortController()
-    const timeoutId = window.setTimeout(() => controller.abort(), 4000)
-    try {
-      const response = await fetch(new Request(SPEAK_URL, {
-        method: 'POST',
-        mode: 'cors',
-        cache: 'no-store',
-        signal: controller.signal,
-        headers: { 'Content-Type': 'application/json', 'X-Looper-Intent': 'speak' },
-        body: JSON.stringify({ text, voice }),
-        targetAddressSpace: 'loopback',
-      } as RequestInit & { targetAddressSpace: 'loopback' }))
-      if (response.ok) {
-        const data = await response.json() as { status?: unknown }
-        if (data.status === 'speaking') return { by: 'companion', status: 'speaking' }
-      }
-    } catch { /* fall through to the browser */ } finally {
-      window.clearTimeout(timeoutId)
-    }
-  }
+  if (companionCanSpeak && await askCompanionToSpeak(text, voice) === 'speaking') return { by: 'companion', status: 'speaking' }
   return browserSay(text)
 }
