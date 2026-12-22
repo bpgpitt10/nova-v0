@@ -55,6 +55,7 @@ import { buildUnderRangeShotStrategy } from '../liveCaddie/shotStrategy'
 import { chipPinNotes } from '../liveCaddie/shotStrategyTerrain'
 import { pureFinishRead } from '../liveCaddie/pureFinishRead'
 import { estimateProvisionalTee, readTeeBallPinDistanceYds } from '../courseGeometry/provisionalTeeEstimate'
+import { practiceMinimapYds } from '../adapters/gsproPracticeMode'
 import { refineTeeDistanceWithLayout } from '../adapters/gsproRoundLayoutDistance'
 import { aimInGspro, aimInMuni, type AimInGsproResult } from '../liveCaddie/gsproAimClick'
 import { registrationForHole } from '../courseGeometry/nativeRegistration'
@@ -525,9 +526,10 @@ export default function LiveCaddiePage() {
     return () => window.clearTimeout(timer)
   }, [confirmEndRound])
   const endRound = () => {
+    const wasPractice = Boolean(liveSnapshot?.practice) || loadActiveLiveCaddieRound()?.onCoursePractice === true
     clearActiveLiveCaddieRound()
     // A practice session isn't a round: back to the bag, where its locked-in swings went.
-    window.location.assign(liveSnapshot?.practice ? '/bag' : '/rounds')
+    window.location.assign(wasPractice ? '/bag' : '/rounds')
   }
   const lastCaptureRoundIdRef = useRef(captureRoundId)
   const [teeCaptureProgress, setTeeCaptureProgress] = useState<TeeCaptureProgress | null>(null)
@@ -1216,11 +1218,15 @@ export default function LiveCaddiePage() {
     : null
   // GSPro's own "Shot 1  492.6 YDS" before the first shot (companion HUD read).
   const hudReading = nativeObservations?.ocr?.hud?.status === 'READY'
-    && Math.abs(Date.now() - Date.parse(nativeObservations.observedAt ?? '')) < 30_000
+    && Math.abs(Date.now() - Date.parse(nativeObservations.observedAt ?? '')) < 45_000
     ? nativeObservations.ocr.hud : null
   // On-course practice (22 Dec): the sim puts the ball back where the last shot was hit from, or the
   // player drops it. Its shots are numbered their own way, so "shot 1" there needn't be a tee shot.
   const practiceOn = liveMatchesHole && liveSnapshot?.practice != null
+  // Picked "On Course Practice" at the start (Brian, 22 Dec): Looper knows before the first swing.
+  // GSPro's own mark on each shot still decides what counts as a round.
+  const [practiceDeclared] = useState(() => loadActiveLiveCaddieRound()?.onCoursePractice === true)
+  const practiceShown = practiceOn || practiceDeclared
   const practiceSpot = liveMatchesHole && liveSnapshot?.practice?.ball === 'spot'
   // A ball dropped somewhere new in practice (sim test, 22 Dec): GSPro writes nothing about it
   // until a shot is hit from there. What changes at once is the yardage on GSPro's own screen. So
@@ -1228,11 +1234,23 @@ export default function LiveCaddiePage() {
   // right, the side of the hole is a guess until one shot is hit there (then GSPro's record says).
   // From the companion's read of the screen when two reads agree, or from the player's own number.
   const practiceSpotKey = practiceOn && liveSnapshot ? `${holeNumber}|${liveSnapshot.latestShotKey ?? 'none'}` : null
-  const [practiceMove, setPracticeMove] = useState<{ key: string; yds: number; from: 'gspro-screen' | 'typed' } | null>(null)
+  const [practiceMove, setPracticeMove] = useState<{ key: string; yds: number; from: 'gspro-screen' | 'gspro-minimap' | 'typed' } | null>(null)
   const practiceMoveYds = practiceMove && practiceMove.key === practiceSpotKey ? practiceMove.yds : null
   const practiceSpotYds = practiceOn ? liveSnapshot?.distanceToPinYds ?? null : null
-  const practiceHudYds = practiceOn && hudReading?.distanceToPinYds != null && hudReading.distanceToPinYds > 0
+  // Where the yardage on GSPro's screen is read from. In On Course Practice the box at the top left
+  // (name, shot, yards) isn't shown (Brian, 22 Dec), but the minimap is the same as in a round. The
+  // minimap is turned so the pin is straight above the ball, so its two dots give the DISTANCE once
+  // the map's scale is known (from its yardage markers), and say nothing about which side of the
+  // hole the ball is on. The box is exact when it is there; the minimap is good to about 1%.
+  const practiceScreenFresh = practiceOn && nativeObservations != null
+    && Math.abs(Date.now() - Date.parse(nativeObservations.observedAt ?? '')) < 30_000
+  const practiceBoxYds = practiceOn && hudReading?.distanceToPinYds != null && hudReading.distanceToPinYds > 0
     ? hudReading.distanceToPinYds : null
+  const practiceMapYds = practiceScreenFresh ? practiceMinimapYds(nativeObservations?.minimap) : null
+  const practiceHudYds = practiceBoxYds ?? practiceMapYds
+  const practiceHudFrom: 'gspro-screen' | 'gspro-minimap' = practiceBoxYds != null ? 'gspro-screen' : 'gspro-minimap'
+  // How far apart two yardages must be to count as a different spot: the box is exact, the map isn't.
+  const practiceHudSlackYds = practiceBoxYds != null ? 3 : Math.max(6, (practiceHudYds ?? 0) * 0.05)
   const practiceHudAt = nativeObservations?.observedAt ?? null
   const practiceHudSeenRef = useRef<{ key: string; yds: number; at: string | null } | null>(null)
   const practiceSpotSinceRef = useRef<{ key: string | null; at: number }>({ key: null, at: 0 })
@@ -1244,14 +1262,15 @@ export default function LiveCaddiePage() {
     // Right after a shot GSPro's screen still shows the ball that was just hit: wait for it to settle.
     if (Date.now() - practiceSpotSinceRef.current.at < 12_000) return
     // Two different reads in a row that agree, so one misread never moves the ball.
-    if (!before || before.key !== practiceSpotKey || before.at === practiceHudAt || Math.abs(before.yds - practiceHudYds) > 1) return
+    if (!before || before.key !== practiceSpotKey || before.at === practiceHudAt
+      || Math.abs(before.yds - practiceHudYds) > Math.max(1, practiceHudSlackYds / 3)) return
     if (practiceMove?.key === practiceSpotKey && practiceMove.from === 'typed') return
     const shown = practiceMoveYds ?? practiceSpotYds
-    if (Math.abs(practiceHudYds - shown) < 3) return
+    if (Math.abs(practiceHudYds - shown) < practiceHudSlackYds) return
     // Back at the spot the last shot was hit from: GSPro's record is exact again.
-    if (Math.abs(practiceHudYds - practiceSpotYds) < 3) { setPracticeMove(null); return }
-    setPracticeMove({ key: practiceSpotKey, yds: practiceHudYds, from: 'gspro-screen' })
-  }, [practiceSpotKey, practiceHudYds, practiceHudAt, practiceSpotYds, practiceMoveYds, practiceMove])
+    if (Math.abs(practiceHudYds - practiceSpotYds) < practiceHudSlackYds) { setPracticeMove(null); return }
+    setPracticeMove({ key: practiceSpotKey, yds: practiceHudYds, from: practiceHudFrom })
+  }, [practiceSpotKey, practiceHudYds, practiceHudFrom, practiceHudSlackYds, practiceHudAt, practiceSpotYds, practiceMoveYds, practiceMove])
   const [practiceMoveEntry, setPracticeMoveEntry] = useState<string | null>(null)
   const effectiveDistanceToPinYds = practiceMoveYds ?? (liveMatchesHole
     ? firstTeeDisplay.distanceToPinYds
@@ -2067,6 +2086,16 @@ export default function LiveCaddiePage() {
   const needsWaypointsRef = useRef(true)
   needsWaypointsRef.current = !liveSnapshot
     || (liveSnapshot.teePlacement === 'provisional' && liveSnapshot.nextShotNumber === 1)
+    // On Course Practice with no yardage box on screen: the minimap's yardage markers are the only
+    // ruler. Not on the first read at a spot, so the wind and lie still come back fast.
+    || (practiceOn && practiceBoxYds == null && pickReadRef.current.reads >= 1)
+  // ...and look more often than the usual 16 s, so a dropped ball is noticed sooner.
+  const practiceWatchMap = practiceOn && practiceBoxYds == null && nativeVisualActive
+  useEffect(() => {
+    if (!practiceWatchMap) return undefined
+    const timer = window.setInterval(() => nativeVisualRef.current?.refreshNow(), 8000)
+    return () => window.clearInterval(timer)
+  }, [practiceWatchMap])
 
   // A new shot: read GSPro now (not at the next 16 s poll), and again every
   // 3 s while wind or lie is still missing.
@@ -3407,9 +3436,12 @@ export default function LiveCaddiePage() {
       ) : null}
       {/* End round asks in the middle of the screen (Brian, 29 Nov: the small header prompt read as "nothing happened"). */}
       {confirmEndRound ? (
-        <LooperNoticeModal title="End this round?" action="End round" cancel="Keep playing"
+        <LooperNoticeModal title={practiceShown ? 'Done practicing?' : 'End this round?'} action={practiceShown ? 'Done' : 'End round'}
+          cancel={practiceShown ? 'Keep practicing' : 'Keep playing'}
           onAction={endRound} onClose={() => setConfirmEndRound(false)}>
-          <p>Your shots are saved. You'll go to Rounds, where this round is ready to review.</p>
+          <p>{practiceShown
+            ? 'Your shots are saved. You\u2019ll go to your bag. Practice doesn\u2019t show in Rounds.'
+            : 'Your shots are saved. You\u2019ll go to Rounds, where this round is ready to review.'}</p>
         </LooperNoticeModal>
       ) : null}
       {/* One pop-up at a time: a course heads-up goes first. */}
@@ -3490,10 +3522,10 @@ export default function LiveCaddiePage() {
               <span className="live-sim-tag" title="The sim Live Caddie is following: the one that's running.">{SIM_LABEL[sim]}{sim === 'muni' ? ' · Experimental' : ''}</span>
             )}
             {/* On-course practice: Looper follows the spot the next ball is hit from, not where the last one finished. */}
-            {practiceOn ? (
-              <span className="live-sim-tag live-practice-tag" data-practice-ball={liveSnapshot?.practice?.from ?? ''}
+            {practiceShown ? (
+              <span className="live-sim-tag live-practice-tag" data-practice-ball={liveSnapshot?.practice?.from ?? (practiceDeclared ? 'declared' : '')}
                 title="On Course Practice. Looper keeps the ball where your last shot was hit from. After you drop a ball somewhere new, the first pick there can be from the old spot.">
-                Practice
+                On Course Practice
               </span>
             ) : null}
           </div>
@@ -3532,8 +3564,8 @@ export default function LiveCaddiePage() {
                 Muni has a round going (Brian, 13 Dec: it was missing on the Muni preview). */}
             {captureRoundId || (sim === 'muni' && liveSnapshot) ? (
               <button type="button" className="live-diagnostics-toggle" onClick={() => setConfirmEndRound(true)}
-                title="Stop this round. Your shots are saved and it shows in Rounds.">
-                End round
+                title={practiceShown ? 'Finish practicing. Your shots are saved and you go to your bag.' : 'Stop this round. Your shots are saved and it shows in Rounds.'}>
+                {practiceShown ? 'Done' : 'End round'}
               </button>
             ) : null}
             {/* Diagnostics remain available at /dev/aim-lab, without a primary Live Caddie header link. */}
@@ -4204,8 +4236,10 @@ export default function LiveCaddiePage() {
                     <div className="live-practice-move" data-practice-move={practiceMoveYds != null ? practiceMove?.from : 'spot'}>
                       {practiceMoveYds != null ? (
                         <p className="live-arm-note">
-                          Ball moved to {Math.round(practiceMoveYds)} yd{practiceMove?.from === 'gspro-screen' ? ', read from GSPro\u2019s screen' : ''}.
-                          {' '}The yardage is right. Which side of the hole is a guess until you hit one from here.
+                          {practiceMove?.from === 'gspro-minimap'
+                            ? `Ball moved to about ${Math.round(practiceMoveYds)} yd, measured on GSPro\u2019s minimap.`
+                            : `Ball moved to ${Math.round(practiceMoveYds)} yd${practiceMove?.from === 'gspro-screen' ? ', read from GSPro\u2019s screen' : ''}.`}
+                          {' '}Which side of the hole is a guess until you hit one from here.
                         </p>
                       ) : null}
                       {practiceMoveEntry == null ? (

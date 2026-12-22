@@ -180,6 +180,20 @@ try {
   assert.equal(liveBallForSnapshot({ nextShotNumber: 1, ballLocalYds: null, ballSource: 'unavailable', practice: { ball: 'spot' } }, null, teeMarker), null)
   assert.deepEqual(liveBallForSnapshot({ nextShotNumber: 1, ballLocalYds: null, ballSource: 'unavailable', practice: { ball: 'tee' } }, null, teeMarker), teeMarker)
 
+  // ---- The yardage off GSPro's minimap (22 Dec: practice has no yardage box, the minimap is the same).
+  const map = (scale, ball = { x: 100, y: 400 }, pin = { x: 100, y: 100 }) => ({ status: 'markers_found', ballPixel: ball, pinPixel: pin, scale })
+  const yds = practice.practiceMinimapYds
+  assert.ok(near(yds(map({ status: 'provisional_gray_waypoint', yardsPerPixel: 0.5, waypointCount: 2 })), 150), "two of GSPro's yardage markers that agree: 300 px at 0.5 yd")
+  assert.ok(near(yds(map({ status: 'provisional_registered_tee', yardsPerPixel: 0.4 })), 120), "the tee picture's scale, matched to this picture")
+  assert.equal(yds(map({ status: 'provisional_gray_waypoint', yardsPerPixel: 0.5, waypointCount: 1 })), null, 'one marker alone could be one misread')
+  // These scales come from GSPro's shot record, which in practice is the OLD spot: never used.
+  assert.equal(yds(map({ status: 'provisional_par3', yardsPerPixel: 0.5 })), null)
+  assert.equal(yds(map({ status: 'provisional_world_distance', yardsPerPixel: 0.5 })), null)
+  assert.equal(yds(map({ status: 'unavailable' })), null)
+  assert.equal(yds({ status: 'markers_unavailable', scale: { status: 'provisional_gray_waypoint', yardsPerPixel: 0.5, waypointCount: 3 } }), null)
+  assert.equal(yds(map({ status: 'provisional_gray_waypoint', yardsPerPixel: 0.5, waypointCount: 2 }, { x: 100, y: 110 })), null, 'under 10 yd is not a shot to move')
+  assert.equal(yds(null), null)
+
   console.log('practice mode: ok')
 } finally {
   await server?.close()

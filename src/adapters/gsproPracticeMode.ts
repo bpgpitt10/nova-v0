@@ -99,3 +99,30 @@ export const SAME_SPOT_M = 1
 
 export const sameSpot = (a: WorldXZ | null | undefined, b: WorldXZ | null | undefined): boolean =>
   a != null && b != null && Math.hypot(a.x - b.x, a.z - b.z) <= SAME_SPOT_M
+
+type MinimapRead = Readonly<{
+  status?: string | null
+  ballPixel?: { x: number; y: number } | null
+  pinPixel?: { x: number; y: number } | null
+  scale?: { status?: string; yardsPerPixel?: number; waypointCount?: number } | null
+}>
+
+/**
+ * Yards from the ball to the pin, measured on GSPro's minimap. In On Course Practice the box at the
+ * top left (name, shot, yards) isn't shown (Brian, 22 Dec) but the minimap is the same as in a round.
+ * GSPro zooms the map to fit ball and pin, so the two dots alone say nothing: the map's scale has to
+ * be measured on the same picture. Only two scales count: GSPro's own gray yardage markers (two or
+ * more that agree), or the tee picture's scale carried over by matching the two pictures. Never a
+ * scale worked out from GSPro's shot record, which in practice is the OLD spot. Distance only: the
+ * map is turned so the pin is above the ball, so it can't say which side of the hole the ball is on.
+ */
+export const practiceMinimapYds = (minimap: MinimapRead | null | undefined): number | null => {
+  const perPixel = minimap?.scale?.yardsPerPixel
+  if (!minimap || minimap.status !== 'markers_found' || !minimap.ballPixel || !minimap.pinPixel) return null
+  if (typeof perPixel !== 'number' || !Number.isFinite(perPixel) || perPixel <= 0) return null
+  const from = minimap.scale?.status ?? ''
+  if (from === 'provisional_gray_waypoint') { if ((minimap.scale?.waypointCount ?? 0) < 2) return null }
+  else if (from !== 'provisional_registered_tee') return null
+  const yds = Math.hypot(minimap.ballPixel.x - minimap.pinPixel.x, minimap.ballPixel.y - minimap.pinPixel.y) * perPixel
+  return Number.isFinite(yds) && yds >= 10 && yds <= 750 ? yds : null
+}

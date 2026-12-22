@@ -450,29 +450,31 @@ export default function LooperLandingPage({
               type="button"
             >
               <span className="looper-landing-mode-kicker">GSPro · Muni Golf</span>
-              <strong>Practice Range</strong>
+              <strong>Practice</strong>
               <span className="looper-landing-mode-copy">
-                Capture shots, build your club data, and review the session live.
+                On the range to build your club data, or on the course with the caddie.
               </span>
               <span className="looper-landing-mode-action">
                 Start practice <span aria-hidden="true">→</span>
               </span>
             </button>
 
-            <button
-              className="looper-landing-mode-card looper-landing-mode-card--caddie"
-              onClick={() => navigateWithinApp('/round-setup')}
-              type="button"
-            >
+            {/* Live Caddie is for a round AND for On Course Practice (Brian, 22 Dec): both doors here. */}
+            <div className="looper-landing-mode-card looper-landing-mode-card--caddie">
               <span className="looper-landing-mode-kicker">GSPro · Muni Golf</span>
               <strong>Live Caddie</strong>
               <span className="looper-landing-mode-copy">
-                Start a round for live club, target, and risk guidance.
+                Live club, target, and risk guidance, for a round or for practice on the course.
               </span>
-              <span className="looper-landing-mode-action">
-                Start a round <span aria-hidden="true">→</span>
+              <span className="looper-landing-mode-links">
+                <a className="looper-landing-mode-action" href="/round-setup">
+                  Play a round <span aria-hidden="true">→</span>
+                </a>
+                <a className="looper-landing-mode-action" href="/round-setup?practice=1">
+                  On course practice <span aria-hidden="true">→</span>
+                </a>
               </span>
-            </button>
+            </div>
 
             <div className="looper-landing-mode-card looper-landing-mode-card--review">
               <span className="looper-landing-mode-kicker">Review</span>
@@ -498,10 +500,19 @@ export default function LooperLandingPage({
             <section className="looper-landing-range-setup" aria-label="Practice Range setup">
               <div className="looper-landing-range-heading">
                 <div>
-                  <span>Practice Range{muniRange ? ' · Muni Golf' : ''}</span>
+                  <span>Practice{muniRange ? ' · Muni Golf' : ''}</span>
                   <strong>{muniRange ? "Open Muni's range, then choose what you’re working on." : 'Choose what you’re working on.'}</strong>
                 </div>
                 <button onClick={() => setRangeOpen(false)} type="button">Close</button>
+              </div>
+
+              {/* Range is already picked, so the range stays as fast as it was. On course goes straight to
+                  Live Caddie's setup with practice already chosen (Brian, 22 Dec). */}
+              <div className="looper-landing-practice-where" role="radiogroup" aria-label="Where are you practicing?">
+                <button aria-checked="true" className="is-on" role="radio" type="button">Range</button>
+                <button aria-checked="false" onClick={() => window.location.assign('/round-setup?practice=1')} role="radio" type="button">
+                  On course <span aria-hidden="true">→</span>
+                </button>
               </div>
 
               {import.meta.env.DEV ? (
