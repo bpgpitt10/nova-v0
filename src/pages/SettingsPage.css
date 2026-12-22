@@ -36,3 +36,9 @@
 /* Speed: three short choices side by side. */
 .settings-choices.settings-choices-row { grid-template-columns: repeat(3, 1fr); }
 .settings-choices-row .settings-choice { text-align: center; box-shadow: none; }
+
+.settings-done {
+  min-height: 42px; padding: 0 18px; border: 1px solid #f4d15d; border-radius: 999px;
+  background: rgba(244, 209, 93, 0.14); color: #f5f7f4; font: inherit; font-weight: 700; cursor: pointer;
+}
+.settings-done:hover, .settings-done:focus-visible { background: rgba(244, 209, 93, 0.26); outline: none; }

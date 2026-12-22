@@ -105,10 +105,119 @@ try {
     assert.ok(s.pickSpeechLine(shot, step.id, 'cheeky', `k${i}`).length <= 300)
   }
 
-  // Cheeky after a bad one: a quick word on it, then the facts, and no second jab.
+  // ---- The cheeky caddie's book of lines (22 Dec: "that's not 25 things, that's 400 or 500, maybe more") ----
+  const b = await load('/src/lib/caddieBanter.ts')
+  const all = Object.values(b.BANTER).flat()
+  assert.ok(b.banterLineCount() >= 900, `${b.banterLineCount()} lines`)
+  assert.equal(new Set(all).size, all.length, 'no line is in the book twice')
+  for (const [group, lines] of Object.entries(b.BANTER)) {
+    assert.ok(lines.length >= 6, `${group} has ${lines.length}`)
+    // Plain lines the companion says as written, short enough to say in a breath.
+    for (const line of lines) {
+      assert.match(line, /^[A-Za-z0-9 ,.'!?-]+$/, line)
+      assert.ok(line.length <= 80, line)
+      assert.doesNotMatch(line, /\d/, `no numbers in a jab: ${line}`)
+    }
+  }
+  // A line said lately is skipped; when a whole group has been said, the one said longest ago comes back.
+  const first = b.banterLine('afterWater', 3)
+  assert.equal(b.banterLine('afterWater', 3), first, 'the same shot gets the same line')
+  assert.notEqual(b.banterLine('afterWater', 3, [first]), first)
+  const wholeGroup = [...b.BANTER.punchOut]
+  assert.equal(b.banterLine('punchOut', 2, wholeGroup), wholeGroup[0], 'all said: the oldest')
+  // A round's worth of shots without the same jab twice, when what was said is remembered.
+  const saidSoFar = []
+  for (let i = 0; i < 30; i += 1) {
+    const built = s.buildPickSpeech(pick, 'full', 'cheeky', `round|${i}`, saidSoFar)
+    assert.equal(built.banter.length, 1)
+    assert.ok(!saidSoFar.includes(built.banter[0]), `repeated on shot ${i}: ${built.banter[0]}`)
+    saidSoFar.push(...built.banter)
+  }
+
+  // Cheeky after a bad one: a quick word on it, then the facts.
   const after = s.pickSpeechLine({ ...rough, lastShot: 'penalty' }, 'full', 'cheeky', 'k1')
-  assert.match(after, /^(Well, that one\u2019s gone\.|Expensive swing, that\.|We don\u2019t talk about that one\.) Seven iron\. Plays like 170\.$/)
+  assert.ok(b.BANTER.afterWater.some((line) => after.startsWith(`${line} Seven iron. Plays like 170.`)), after)
   assert.equal(s.pickSpeechLine({ ...rough, lastShot: 'penalty' }, 'full', 'facts', 'k1'), 'Seven iron. Plays like 170.')
+  // On the tee: a word on the hole just played, whatever it was.
+  const teeAfter = (lastHole) => s.pickSpeechLine({ ...tee, teeShot: true, par: 4, lastHole }, 'full', 'cheeky', 'tee1')
+  for (const [result, group] of [['eagle', 'lastHoleEagle'], ['birdie', 'lastHoleBirdie'], ['par', 'lastHolePar'], ['bogey', 'lastHoleBogey'], ['double', 'lastHoleDouble'], ['blowup', 'lastHoleBlowup']]) {
+    assert.ok(b.BANTER[group].some((line) => teeAfter(result).startsWith(`${line} Driver. Leaves about 142`)), `${result}: ${teeAfter(result)}`)
+  }
+  assert.ok(b.BANTER.firstTee.some((line) => s.pickSpeechLine({ ...tee, teeShot: true, firstTee: true }, 'full', 'cheeky', 'tee1').startsWith(line)))
+  // A good one gets a word most of the time, not every time.
+  const praised = Array.from({ length: 60 }, (_, i) => s.buildPickSpeech({ ...pick, lastShot: 'fairway' }, 'full', 'cheeky', `f${i}`))
+    .filter((built) => b.BANTER.afterFairway.includes(built.banter[0])).length
+  assert.ok(praised >= 25 && praised <= 50, `${praised} of 60`)
+  assert.equal(s.lastHoleResult(3, 4), 'birdie')
+  assert.equal(s.lastHoleResult(2, 4), 'eagle')
+  assert.equal(s.lastHoleResult(4, 4), 'par')
+  assert.equal(s.lastHoleResult(5, 4), 'bogey')
+  assert.equal(s.lastHoleResult(6, 4), 'double')
+  assert.equal(s.lastHoleResult(9, 4), 'blowup')
+  assert.equal(s.lastHoleResult(null, 4), null)
+  assert.equal(s.lastHoleResult(4, null), null, 'no par, no word on it')
+
+  // ---- Around the green and on it (22 Dec: the voice went quiet inside 50 yards) ----
+  const chip = { type: 'pitch', toPinYds: 18.2, carryYds: 11.6, runYds: 6.4, fromSand: false }
+  assert.equal(s.buildShortGameSpeech(chip, 'club').line, 'Pitch.')
+  assert.equal(s.buildShortGameSpeech(chip, 'full').line, 'Pitch. Carry 12, runs 6.')
+  assert.equal(s.buildShortGameSpeech(chip, 'read').line, 'Pitch. 18 yards to the pin. Carry 12, runs 6.')
+  assert.equal(s.buildShortGameSpeech({ ...chip, type: 'flop', fromSand: true, runYds: 0.3 }, 'full').line, 'Flop from the sand. Carry 12, and it stops.')
+  assert.equal(s.buildShortGameSpeech({ ...chip, type: 'standard', toPinYds: 62, carryYds: 58, runYds: 4 }, 'full').line, 'Standard wedge. Carry 58, runs 4.')
+  assert.equal(s.buildShortGameSpeech({ type: 'feel', toPinYds: 47, carryYds: 47, runYds: 0, fromSand: true, playsLikeYds: 52 }, 'full').line, '47 yards from the sand, plays like 52.')
+  const bunkerLine = s.buildShortGameSpeech({ ...chip, fromSand: true, lastShot: 'sand' }, 'full', 'cheeky', 'b1')
+  assert.ok(b.BANTER.afterSand.some((line) => bunkerLine.line.startsWith(`${line} Pitch from the sand. Carry 12, runs 6.`)), bunkerLine.line)
+  const chipLine = s.buildShortGameSpeech(chip, 'full', 'cheeky', 'c1')
+  assert.ok(b.BANTER.pitch.some((line) => chipLine.line === `Pitch. Carry 12, runs 6. ${line}`), chipLine.line)
+
+  // The putt: pace only, like the card. Never a line to start it on.
+  const putt = { distanceFt: 22.1, playsLikeFt: 15.2, riseIn: -5, runaway: false }
+  assert.equal(s.buildPuttSpeech(putt, 'club').line, '22 feet.')
+  assert.equal(s.buildPuttSpeech(putt, 'full').line, '22 feet, plays like 15.')
+  assert.equal(s.buildPuttSpeech(putt, 'more').line, '22 feet, plays like 15, downhill.')
+  assert.equal(s.buildPuttSpeech(putt, 'read').line, '22 feet. Plays like 15 feet on a flat green. It drops 5 inches.')
+  assert.equal(s.buildPuttSpeech({ distanceFt: 6.4, playsLikeFt: 6.2, riseIn: 0.2, runaway: false }, 'more').line, '6 feet, flat.')
+  assert.equal(s.buildPuttSpeech({ distanceFt: 30, playsLikeFt: null, riseIn: null, runaway: false }, 'full').line, '30 feet.')
+  assert.equal(s.buildPuttSpeech({ distanceFt: 7, playsLikeFt: null, riseIn: -4, runaway: true }, 'full').line, '7 feet, steep downhill. Just get it rolling.')
+  for (let i = 0; i < 80; i += 1) {
+    const line = s.buildPuttSpeech({ ...putt, forScore: 'birdie', lastShot: i % 2 ? 'close' : null }, 'read', 'cheeky', `p${i}`).line
+    assert.doesNotMatch(line, /\b(aim|left|right|break)\b.*\b(inch|cup|ball)s?\b/i, `no putting aim: ${line}`)
+    assert.ok(line.length <= 300)
+  }
+  assert.ok(b.BANTER.puttTapIn.some((line) => s.buildPuttSpeech({ distanceFt: 2, playsLikeFt: 2, riseIn: 0, runaway: false }, 'club', 'cheeky', 'p').line === `2 feet. ${line}`))
+  assert.equal(s.puttForScore(3, 4), 'birdie')
+  assert.equal(s.puttForScore(2, 4), 'eagle')
+  assert.equal(s.puttForScore(4, 4), 'par')
+  assert.equal(s.puttForScore(5, 4), 'bogey')
+  assert.equal(s.puttForScore(7, 4), 'worse')
+  assert.equal(s.puttForScore(3, null), null)
+
+  // How the shot before went, for the word on it. Only what Looper can tell for sure.
+  const from = { finishedInWater: false, lie: null, onFairway: false, shotNumber: 2, kind: 'full', toPinYds: 150, before: null }
+  const drive = { kind: 'full', toPinYds: 400, expectedYds: 240, drive: true, aimedAtPin: false }
+  assert.equal(s.lastShotResult(from), null)
+  assert.equal(s.lastShotResult({ ...from, shotNumber: 1, lie: 'sand' }), null, 'never on a tee shot')
+  assert.equal(s.lastShotResult({ ...from, finishedInWater: true }), 'penalty')
+  assert.equal(s.lastShotResult({ ...from, lie: 'sand' }), 'sand')
+  assert.equal(s.lastShotResult({ ...from, lie: 'deep rough' }), 'deep-rough')
+  assert.equal(s.lastShotResult({ ...from, lie: 'rough' }), null, 'rough with nothing known about the shot before')
+  assert.equal(s.lastShotResult({ ...from, before: drive, toPinYds: 360 }), 'duff')
+  assert.equal(s.lastShotResult({ ...from, before: drive, toPinYds: 165, onFairway: true }), 'fairway')
+  assert.equal(s.lastShotResult({ ...from, before: drive, toPinYds: 140, onFairway: true }), 'bomb', '260 where 240 was expected')
+  assert.equal(s.lastShotResult({ ...from, before: drive, toPinYds: 165, lie: 'rough' }), 'rough')
+  assert.equal(s.lastShotResult({ ...from, before: { ...drive, drive: false }, toPinYds: 165, onFairway: true }), null, 'a layup to the fairway is just a layup')
+  const approach = { kind: 'full', toPinYds: 150, expectedYds: 150, drive: false, aimedAtPin: true }
+  assert.equal(s.lastShotResult({ ...from, shotNumber: 3, kind: 'putt', toPinYds: 2, before: approach }), 'close')
+  assert.equal(s.lastShotResult({ ...from, shotNumber: 3, kind: 'putt', toPinYds: 9, before: approach }), 'green')
+  assert.equal(s.lastShotResult({ ...from, shotNumber: 3, kind: 'short', toPinYds: 14, before: approach }), 'missed-green')
+  assert.equal(s.lastShotResult({ ...from, shotNumber: 3, kind: 'short', toPinYds: 14, before: { ...approach, aimedAtPin: false } }), null)
+  const chipBefore = { kind: 'short', toPinYds: 18, expectedYds: null, drive: false, aimedAtPin: false }
+  assert.equal(s.lastShotResult({ ...from, shotNumber: 4, kind: 'putt', toPinYds: 1, before: chipBefore }), 'chip-close')
+  assert.equal(s.lastShotResult({ ...from, shotNumber: 4, kind: 'putt', toPinYds: 4, before: chipBefore }), null)
+  const puttBefore = { kind: 'putt', toPinYds: 10, expectedYds: null, drive: false, aimedAtPin: false }
+  assert.equal(s.lastShotResult({ ...from, shotNumber: 5, kind: 'putt', toPinYds: 1, before: puttBefore }), 'lag-good', '30 ft to 3 ft')
+  assert.equal(s.lastShotResult({ ...from, shotNumber: 5, kind: 'putt', toPinYds: 2.5, before: puttBefore }), 'putt-missed')
+  assert.equal(s.lastShotResult({ ...from, shotNumber: 5, kind: 'putt', toPinYds: 1, before: { ...puttBefore, toPinYds: 3 } }), 'putt-missed', 'a 9-footer left 3 ft is a miss, not a lag')
   // What counts as a bad one: only what Looper can tell for sure.
   const base = { finishedInWater: false, lie: null, shotNumber: 2, before: null, toPinYds: 150 }
   assert.equal(s.lastShotTrouble(base), null)
