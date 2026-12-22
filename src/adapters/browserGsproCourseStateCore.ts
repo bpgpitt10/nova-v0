@@ -2,6 +2,7 @@ import {
   courseGsproAliases,
   getCourseCatalogEntry,
   resolveCourseIdFromGsproName,
+  UNSELECTED_COURSE_ID,
   type CourseId,
 } from '../courseGeometry/courseCatalog'
 import { capturePlayerLogText } from '../lib/playerLogCapture'
@@ -23,6 +24,7 @@ import { nativeWorldToHoleLocalYds } from '../courseGeometry/nativeRegistration'
 import { gsproOnlyCourseKey } from '../courseGeometry/gsproOnlyCourse'
 import { loadActiveLiveCaddieRound } from '../liveCaddie/roundRuntime'
 import { surfaceFromGsproRaw } from './gsproSurfaceCodes'
+import { currentShotIsAfter, practiceSessionRecords, sameSpot, type PracticeState } from './gsproPracticeMode'
 import { forgetGsproConcededHoles, noteGsproConcededHoles, parseGsproConcededHoles } from './gsproHoleScoreLog'
 import { advanceLogWatch, parseGsproLogConditions, publishGsproLogConditions, type LogWatch } from './gsproLogConditions'
 import { readGsproVersionFromLog } from '../lib/gsproVersion'
@@ -68,6 +70,11 @@ export type BrowserGsproCourseShot = {
   endingSurface: string | null
   endingSurfaceRaw: number | null
   distanceToPinYds: number | null
+  /**
+   * A practice shot (On Course Practice): the next shot is played from where this one STARTED, and
+   * distanceToPinYds is that spot's distance, not what was left where the ball finished.
+   */
+  practice?: true
 }
 
 export type BrowserGsproCourseSnapshot = {
@@ -84,6 +91,8 @@ export type BrowserGsproCourseSnapshot = {
   latestShotKey: string | null
   warnings: string[]
   observedAt: string
+  /** On-course practice is on, and where the next shot is from (any sim; gsproPracticeMode.ts). */
+  practice?: PracticeState | null
 }
 
 export type BrowserGsproCourseConnection = {
@@ -314,6 +323,17 @@ const PLAYER_LOG_RETRY_MS = 60_000
 let playerLogAskAgainAt = 0
 
 /** Tests only. */
+/** Test hook: the snapshot built from one round file (no folder, no polling). */
+export const __buildSnapshotForTests = (roundText: string, logTail = '') =>
+  buildSnapshot(roundText, logTail, UNSELECTED_COURSE_ID, false)
+
+/**
+ * Test hook: place GSPro's world straight onto the hole (x across, z along, metres to yards), so a
+ * test can see where the ball is put without a course file or map. Never on outside tests.
+ */
+let placeWorldDirectlyForTests = false
+export const __placeWorldDirectlyForTests = (on: boolean) => { placeWorldDirectlyForTests = on }
+
 export const __resetPlayerLogWatchForTests = () => {
   playerLogWatch = null
   playerLogReadTo = 0
@@ -490,6 +510,8 @@ const buildShot = async (
   record: RoundShotRecord,
   roundRecords: RoundShotRecord[],
   coordinateCourseId: CourseId | null,
+  /** A practice shot: GSPro's DistanceToPin is the distance from where it started (the ball goes back there). */
+  practice = false,
 ): Promise<BrowserGsproCourseShot | null> => {
   const holeIndex = asNumber(record.Hole)
   const shotId = asString(record.ShotID)
@@ -520,11 +542,18 @@ const buildShot = async (
       : null)
   const nativeStart = registration ? nativeWorldToHoleLocalYds(registration, holeNumber, start) : null
   const nativeEnd = registration ? nativeWorldToHoleLocalYds(registration, holeNumber, end) : null
-  if (nativeStart && nativeEnd) {
+  if (placeWorldDirectlyForTests && start && end) {
+    startLocalYds = [start.x * METERS_TO_YARDS, start.z * METERS_TO_YARDS]
+    endLocalYds = [end.x * METERS_TO_YARDS, end.z * METERS_TO_YARDS]
+    positionQuality = 'verified'
+  } else if (nativeStart && nativeEnd) {
     startLocalYds = nativeStart
     endLocalYds = nativeEnd
     positionQuality = 'verified'
-  } else if (firstStart && start && end && coordinateCourseId) {
+  } else if (firstStart && start && end && coordinateCourseId
+    // This route measures from the hole's first shot as its tee. A practice session's first shot on
+    // a hole can be from a dropped ball: then there is no tee to measure from, so no position.
+    && (!practice || surfaceFromRaw(asNumber(sameHole[0]?.StartingSurface)) === 'tee')) {
     // New generic route: only align relative world movement after resolving
     // a genuine selected tee origin in our map frame. For an unmatched tee,
     // the native multi-waypoint ruler must first save a per-round tee anchor.
@@ -561,7 +590,7 @@ const buildShot = async (
           // against the mapped GREEN centroid (not a supposedly exact pin).
           if (geometry.registration.status !== 'unavailable'
             && provisionalWorldPositionMatchesPinDistance(
-              endLocalYds, geometry.markers.pin ?? null, gsproRemainingYds,
+              practice ? startLocalYds : endLocalYds, geometry.markers.pin ?? null, gsproRemainingYds,
             ) && startLocalYds) {
             positionQuality = 'provisional'
           } else {
@@ -595,6 +624,7 @@ const buildShot = async (
     endingSurface: surfaceFromRaw(endingSurfaceRaw),
     endingSurfaceRaw,
     distanceToPinYds: distanceToPin == null ? null : distanceToPin * METERS_TO_YARDS,
+    ...(practice ? { practice: true as const } : {}),
   }
 }
 
@@ -638,6 +668,159 @@ const cachedTeeSnapshot = ({
   warnings,
   observedAt: new Date().toISOString(),
 })
+
+/**
+ * On Course Practice: the snapshot while the newest shots in the file are practice shots
+ * (gsproPracticeMode.ts). The ball is where the next shot is played from: where the last practice
+ * shot on this hole STARTED (GSPro puts it back there), or the spot GSPro's own "shot coming up"
+ * record names when that record is newer than the shot (a drop, or go to ball). A hole with no
+ * practice shot yet starts on its tee, as in a round. Holing out doesn't move to the next hole.
+ */
+const buildPracticeSnapshot = async ({
+  session, currentPreShot, logHole, selectedCourseId, warnings,
+}: {
+  /** This practice session's shots, in the order GSPro wrote them. */
+  session: RoundShotRecord[]
+  currentPreShot: RoundShotRecord | null
+  /** The hole GSPro's log named after the latest shot, when it did. */
+  logHole: number | null
+  selectedCourseId: CourseId
+  warnings: string[]
+}): Promise<BrowserGsproCourseSnapshot> => {
+  const latestRecord = session[session.length - 1]
+  const roundId = asNumber(latestRecord.RoundID)
+  const fresh = currentShotIsAfter(currentPreShot, latestRecord) ? currentPreShot : null
+  const courseKey = asString(fresh?.CourseKey) ?? asString(latestRecord.CourseKey)
+  const { coordinateCourseId } = coordinateCourseFor(courseKey, selectedCourseId, warnings)
+  const latestShot = await buildShot(latestRecord, session, coordinateCourseId, true)
+  const holeOf = (record: RoundShotRecord | null) => {
+    const raw = asNumber(record?.Hole)
+    const hole = raw == null ? null : Math.round(raw) + 1
+    return hole != null && hole >= 1 && hole <= 18 ? hole : null
+  }
+  const latestHole = holeOf(latestRecord)
+  // Another hole: GSPro's record of the shot coming up says so, or its log named one after the shot.
+  const holeNumber = holeOf(fresh) ?? (logHole != null && logHole !== latestHole ? logHole : latestHole)
+  const freshSurface = surfaceFromRaw(asNumber(fresh?.StartingSurface))
+  const freshDistanceM = asNumber(fresh?.DistanceToPin)
+  const freshDistanceYds = freshDistanceM == null ? null : freshDistanceM * METERS_TO_YARDS
+  const base = {
+    courseKey,
+    roundId,
+    latestShot,
+    latestShotKey: latestShot?.key ?? null,
+    observedAt: new Date().toISOString(),
+  }
+  warnings.push('On Course Practice: the ball goes back to where the last shot was hit from.')
+
+  if (holeNumber == null) {
+    return {
+      ...base, holeNumber: null, ballLocalYds: null, ballSource: 'unavailable',
+      surface: freshSurface, surfaceSource: freshSurface ? 'currentRound' : 'unavailable',
+      distanceToPinYds: freshDistanceYds, nextShotNumber: null, warnings,
+      practice: { ball: 'tee', from: 'no-shot-yet' },
+    }
+  }
+
+  const holeRecords = session.filter((record) => holeOf(record) === holeNumber)
+  const spotRecord = holeRecords[holeRecords.length - 1] ?? null
+  const freshStart = fresh && holeOf(fresh) === holeNumber ? vec3(fresh.StartingPOS) : null
+
+  // No practice shot on this hole and GSPro names no spot: the hole starts on its tee, as in a round.
+  if (!spotRecord && !freshStart) {
+    const cached = cachedTeeSnapshot({ courseKey, roundId, holeNumber, warnings })
+    return {
+      ...cached, latestShot, latestShotKey: latestShot?.key ?? null,
+      surface: freshSurface ?? cached.surface,
+      surfaceSource: freshSurface ? 'currentRound' : cached.surfaceSource,
+      distanceToPinYds: freshDistanceYds,
+      practice: { ball: 'tee', from: 'no-shot-yet' },
+    }
+  }
+
+  // GSPro's record of the shot coming up, when it is newer than the last shot and names a place.
+  // A spot within a metre of the last start is the same spot; anything else is a drop or go to ball.
+  const spotStart = vec3(spotRecord?.StartingPOS)
+  const moved = freshStart != null && !sameSpot(freshStart, spotStart)
+  let spotShot = spotRecord
+    ? spotRecord === latestRecord ? latestShot : await buildShot(spotRecord, session, coordinateCourseId, true)
+    : null
+  let from: PracticeState['from'] = 'same-spot'
+  let surface = freshSurface ?? surfaceFromRaw(asNumber(spotRecord?.StartingSurface))
+  let distanceToPinYds = freshDistanceYds ?? spotShot?.distanceToPinYds ?? null
+  if (moved && fresh && freshStart) {
+    // Placed the same way as a shot's own start: a stand-in record that starts (and stays) there.
+    spotShot = await buildShot({
+      ...fresh,
+      ShotID: `practice-spot:${asNumber(fresh.HoleShot) ?? 'next'}`,
+      EndingPOS: fresh.StartingPOS,
+    }, [...session, fresh], coordinateCourseId, true)
+    from = 'sim-current-shot'
+    surface = freshSurface
+    distanceToPinYds = freshDistanceYds
+  }
+  const ballLocalYds = spotShot?.startLocalYds ?? null
+  // The next shot's number on the hole, the way GSPro will number it (a locked-in club and the
+  // saved pick are matched to the shot by it). It can be 1 after the first practice shot, so
+  // `practice.ball` says whether this is really the tee.
+  const latestHoleShot = asNumber(spotRecord?.HoleShot)
+  const nextShotNumber = asNumber(fresh && holeOf(fresh) === holeNumber ? fresh.HoleShot : null)
+    ?? (latestHoleShot != null ? Math.max(1, Math.round(latestHoleShot) + 1) : holeRecords.length + 1)
+  return {
+    ...base,
+    holeNumber,
+    ballLocalYds,
+    ballSource: ballLocalYds
+      ? spotShot?.positionQuality === 'provisional' ? 'world-provisional' : 'currentRound'
+      : 'unavailable',
+    surface,
+    surfaceSource: surface ? 'currentRound' : 'unavailable',
+    distanceToPinYds,
+    nextShotNumber,
+    warnings,
+    practice: { ball: surface === 'tee' && !moved ? 'tee' : 'spot', from },
+  }
+}
+
+/**
+ * Which Looper course GSPro's coordinates are placed on: the selected course when GSPro's course
+ * key is one of its names (or a GSPro-only course's own key). Adds a note when they disagree.
+ */
+const coordinateCourseFor = (
+  courseKey: string | null,
+  selectedCourseId: CourseId,
+  warnings: string[],
+): { coordinateCourseId: CourseId | null; observedCourseId: CourseId | null; selectedGsproKey: string | null } => {
+  const observedCourseId = courseKey ? resolveCourseIdFromGsproName(courseKey) : null
+  const selectedCourse = getCourseCatalogEntry(selectedCourseId)
+  let coordinateCourseId: CourseId | null = null
+  const selectedGsproKey = gsproOnlyCourseKey(selectedCourseId)
+  if (observedCourseId === selectedCourseId) {
+    coordinateCourseId = selectedCourseId
+  } else if (selectedGsproKey && courseKey && observedCourseId !== selectedCourseId
+    && (selectedGsproKey.toLowerCase() === courseKey.trim().toLowerCase() || !observedCourseId)) {
+    // GSPro-only course: the native context checks GSPro's key itself (a
+    // GKDalt key is fine; another course is refused there).
+    coordinateCourseId = selectedCourseId
+  } else if (courseKey && observedCourseId && observedCourseId !== selectedCourseId) {
+    warnings.push(
+      `Selected ${selectedCourse.name}, but GSPro reports ${courseKey}. Keeping the user-selected course until confirmed.`,
+    )
+  } else if (courseKey && !observedCourseId && isNativePositionsEnabled()
+    && installedCourseCandidates([selectedCourse.name, ...courseGsproAliases(selectedCourse)],
+      [{ courseKey, courseName: courseKey }]).length > 0) {
+    // Native positions check the GKD against this course's registration, so
+    // a name match ("valhalla_v3_gsp" for Valhalla Golf Club) is enough to
+    // place shots. Without this only Shot 1 (tee) was placed.
+    coordinateCourseId = selectedCourseId
+  } else if (courseKey && !observedCourseId) {
+    warnings.push(
+      `GSPro reports ${courseKey}, which is not a reviewed Looper alias yet. Keeping the user-selected ${selectedCourse.name}.`,
+    )
+  }
+
+  return { coordinateCourseId, observedCourseId, selectedGsproKey }
+}
 
 const buildSnapshot = async (
   roundText: string,
@@ -697,6 +880,20 @@ const buildSnapshot = async (
     }
   }
 
+  // On Course Practice: the newest shots in the file (as GSPro wrote them) weren't counted toward a
+  // round. Unless GSPro's record of the shot coming up belongs to another round (a round just started).
+  const practiceSession = practiceSessionRecords(records)
+  if (practiceSession.length > 0
+    && (preShotRoundId == null || preShotRoundId === asNumber(practiceSession[0].RoundID))) {
+    return buildPracticeSnapshot({
+      session: practiceSession,
+      currentPreShot,
+      logHole: logState.holeNumber,
+      selectedCourseId,
+      warnings,
+    })
+  }
+
   records.sort((a, b) => recordSortValue(a) - recordSortValue(b))
   const newest = records[records.length - 1]
   const activeRoundId = preShotRoundId ?? asNumber(newest.RoundID)
@@ -718,38 +915,12 @@ const buildSnapshot = async (
 
   const latestRecord = roundRecords[roundRecords.length - 1] ?? newest
   const courseKey = preShotCourseKey ?? asString(latestRecord.CourseKey)
-  const observedCourseId = courseKey ? resolveCourseIdFromGsproName(courseKey) : null
-  const selectedCourse = getCourseCatalogEntry(selectedCourseId)
   const rawLatestHole = asNumber(latestRecord.Hole)
   const latestRecordHole = rawLatestHole == null ? null : Math.round(rawLatestHole) + 1
   const terminalHole = latestTerminalHoleForRound(roundText, activeRoundId)
   const logHole = logState.holeNumber
 
-  let coordinateCourseId: CourseId | null = null
-  const selectedGsproKey = gsproOnlyCourseKey(selectedCourseId)
-  if (observedCourseId === selectedCourseId) {
-    coordinateCourseId = selectedCourseId
-  } else if (selectedGsproKey && courseKey && observedCourseId !== selectedCourseId
-    && (selectedGsproKey.toLowerCase() === courseKey.trim().toLowerCase() || !observedCourseId)) {
-    // GSPro-only course: the native context checks GSPro's key itself (a
-    // GKDalt key is fine; another course is refused there).
-    coordinateCourseId = selectedCourseId
-  } else if (courseKey && observedCourseId && observedCourseId !== selectedCourseId) {
-    warnings.push(
-      `Selected ${selectedCourse.name}, but GSPro reports ${courseKey}. Keeping the user-selected course until confirmed.`,
-    )
-  } else if (courseKey && !observedCourseId && isNativePositionsEnabled()
-    && installedCourseCandidates([selectedCourse.name, ...courseGsproAliases(selectedCourse)],
-      [{ courseKey, courseName: courseKey }]).length > 0) {
-    // Native positions check the GKD against this course's registration, so
-    // a name match ("valhalla_v3_gsp" for Valhalla Golf Club) is enough to
-    // place shots. Without this only Shot 1 (tee) was placed.
-    coordinateCourseId = selectedCourseId
-  } else if (courseKey && !observedCourseId) {
-    warnings.push(
-      `GSPro reports ${courseKey}, which is not a reviewed Looper alias yet. Keeping the user-selected ${selectedCourse.name}.`,
-    )
-  }
+  const { coordinateCourseId, observedCourseId, selectedGsproKey } = coordinateCourseFor(courseKey, selectedCourseId, warnings)
 
   const latestShot = await buildShot(latestRecord, roundRecords, coordinateCourseId)
   if (latestShot?.positionSource === 'native-gkd') {

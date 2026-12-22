@@ -1619,3 +1619,29 @@
 }
 
 .live-club-hero[hidden] { display: none !important; }
+
+/* On-course practice (22 Dec): a quiet gold tag beside the sim's name. */
+span.live-sim-tag.live-practice-tag {
+  color: #f4d15d;
+  font-weight: 500;
+  border: 1px solid rgba(244, 209, 93, 0.45);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+
+/* On-course practice: "Ball moved?" A big target for a tablet beside the sim. */
+.live-practice-move { display: grid; gap: 8px; margin-top: 10px; }
+.live-practice-move-button,
+.live-practice-move-entry button {
+  min-height: 56px; padding: 0 18px; border-radius: 12px; cursor: pointer; font: inherit;
+  font-size: 17px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+  color: #f4d15d; background: rgba(244, 209, 93, 0.08); border: 1.5px solid rgba(244, 209, 93, 0.65);
+}
+.live-practice-move-button { width: 100%; }
+.live-practice-move-entry { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.live-practice-move-entry label { display: grid; gap: 4px; flex: 1 1 160px; color: #dbe4d9; font-size: 14px; }
+.live-practice-move-entry input {
+  min-height: 56px; padding: 0 14px; border-radius: 12px; font: inherit; font-size: 24px; font-weight: 700;
+  color: #fff; background: rgba(255, 255, 255, 0.06); border: 1.5px solid rgba(255, 255, 255, 0.3);
+}
+.live-practice-move-entry button.is-quiet { color: #dbe4d9; background: transparent; border-color: rgba(255, 255, 255, 0.25); }

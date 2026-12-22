@@ -67,12 +67,15 @@ export const liveBallForSnapshot = (
     nextShotNumber: number | null
     ballLocalYds: CoursePointYds | null
     ballSource?: string | null
+    /** On-course practice: 'spot' means the next shot isn't from the tee, whatever its number. */
+    practice?: Readonly<{ ball: 'tee' | 'spot' }> | null
   }>,
   firstTeeBall: CoursePointYds | null,
   teeMarker: CoursePointYds,
 ): CoursePointYds | null => {
   if (firstTeeBall) return firstTeeBall
   if (snapshot.ballSource === 'cached-tee') return teeMarker
-  if (snapshot.nextShotNumber === 1 && !snapshot.ballLocalYds) return teeMarker
+  // In practice the sim numbers shots its own way: "shot 1" from a dropped ball is not on the tee.
+  if (snapshot.nextShotNumber === 1 && !snapshot.ballLocalYds && snapshot.practice?.ball !== 'spot') return teeMarker
   return null
 }

@@ -653,3 +653,36 @@ a.looper-welcome-secondary {
   line-height: 1.55;
   color: #b4bfb3;
 }
+
+/* Practice: range (already picked) or on the course, which opens Live Caddie's setup. */
+.looper-landing-practice-where {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.looper-landing-practice-where button {
+  min-height: 42px;
+  border: 1px solid rgba(185, 217, 191, 0.32);
+  border-radius: 999px;
+  background: rgba(8, 18, 11, 0.55);
+  color: #d8e2d6;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.looper-landing-practice-where button.is-on {
+  border-color: #eab308;
+  background: rgba(234, 179, 8, 0.16);
+  color: #f5f7f4;
+  cursor: default;
+}
+
+.looper-landing-practice-where button:not(.is-on):hover,
+.looper-landing-practice-where button:not(.is-on):focus-visible {
+  border-color: #eab308;
+  color: #ffffff;
+  outline: none;
+}
