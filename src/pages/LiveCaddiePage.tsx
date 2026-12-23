@@ -146,7 +146,7 @@ import { GSPRO_PLAYER_EVENT, loadPlayerClaims, savePlayerVerdicts } from '../lib
 import { colorPlayers, demoPlayerCount, demoTurnPlayers, playersStackHeight } from '../liveCaddie/turnPlayers'
 import { honorsUp, turnFromPlayerBox, setUpPlayerHint } from '../liveCaddie/roundPlayers'
 import PuttReadCard from '../components/PuttReadCard'
-import { readPutt, slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
+import { gsproPuttRiseIn, readPutt, slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
 import ChipOptionsCard, { type ChipAimState } from '../components/ChipOptionsCard'
 import { CHIP_LABEL, CHIP_ZONE_YDS, GREEN_EDGE_DOUBT_YDS, chipBreakAimFt, defaultChip, chipLieRead, chipOptions, type ChipType, type LandingSurface, type ShotFamily } from '../liveCaddie/chipOptions'
 import { isChipLabEnabled } from '../liveCaddie/chipLabSwitch'
@@ -1978,7 +1978,7 @@ export default function LiveCaddiePage() {
     if (last.holeNumber !== holeNumber || liveSnapshot?.pinSource !== 'native-gkd') return null
     if (last.holeShot == null || liveSnapshot.nextShotNumber !== last.holeShot + 1) return null
     if (liveSnapshot.practice?.from === 'sim-current-shot') return null
-    const rise = (pinY - lastSpot.y) * 39.3701
+    const rise = gsproPuttRiseIn(lastSpot.y, pinY)
     // A putt doesn't climb or drop more than a few feet: anything else is a mismatched pin or ball.
     return Number.isFinite(rise) && Math.abs(rise) <= 96 ? rise : null
   })()

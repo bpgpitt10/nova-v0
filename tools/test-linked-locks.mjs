@@ -59,6 +59,21 @@ try {
   assert.equal(hostSpec.stateId, states[0].id, "never the guest's spot")
   assert.equal(hostSpec.ownerUserId ?? null, null)
   assert.equal(clubs.loadArmedLiveClub().playerKey ?? null, null)
+
+  // First tee, wrong order: the host was up, then the guest's name is tapped. The guest's club is on
+  // the guest's own spot.
+  const teeSpot = (key, player) => runtime.dispatchLiveCaddieShotStateChanged({
+    key, courseKey: 'c', roundId: null, holeNumber: 1, nextShotNumber: 1, surface: 'tee',
+    distanceToPinYds: 400, latestShotKey: null, source: 'manual-start', player,
+  })
+  teeSpot('manual-start:1:1', null)
+  teeSpot('manual-start:1:1:guest-key', guest)
+  clubs.setCaddiedPlayerKey(guest.playerKey)
+  clubs.armLiveClub('Driver', 'Driver')
+  await settle()
+  const guestTee = records('state').at(-1)
+  assert.deepEqual([guestTee.payload.shotStateKey, guestTee.ownerUserId], ['manual-start:1:1:guest-key', 'user-guest'])
+  assert.deepEqual([records('shot_spec').at(-1).stateId, records('shot_spec').at(-1).ownerUserId], [guestTee.id, 'user-guest'])
   stop()
 
   // After a reload the guest's records are still the guest's.

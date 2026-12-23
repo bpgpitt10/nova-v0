@@ -239,6 +239,32 @@ try {
     assert.deepEqual(you.players.map((p) => [p.host, p.up]), [[true, true], [false, false]])
     saveLineup([{ kind: 'guest', name: 'Mike' }, { kind: 'you', name: 'You' }])
     assert.equal(firstTeeView().turn, 'other', 'Mike was added first in GSPro')
+
+    // Wrong order: tapping the other name on the first tee switches to them (their bag, their spot);
+    // tapping back returns. If the tapped player hits first, the other is up next (Brian, 23 Dec).
+    const links = await server.ssrLoadModule('/src/cloud/playerLinks.ts')
+    const { setUpPlayerHint, withLineup } = await server.ssrLoadModule('/src/liveCaddie/roundPlayers.ts')
+    const { shotStateKeyOf } = await server.ssrLoadModule('/src/adapters/browserGsproCourseState.ts')
+    const before = globalThis.window
+    const kept = new Map([['looper-active-local-user-v1', 'u1']])
+    globalThis.window = {
+      localStorage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k) },
+      addEventListener() {}, removeEventListener() {}, dispatchEvent() {},
+    }
+    links.__setPlayerLinksForTests('u1', [{ id: 'l1', hostUserId: 'u1', playerUserId: 'u2', gsproPlayerId: MIKE, name: 'Mike', role: 'host' }])
+    const lineup = [{ kind: 'you', name: 'You' }, { kind: 'linked', name: 'Mike', gsproPlayerId: MIKE }]
+    saveLineup(lineup)
+    const spotKey = () => shotStateKeyOf({ multiplayer: firstTeeView() }, 'manual-start')
+    assert.equal(firstTeeView().followKey, null, 'your tee first')
+    assert.equal(spotKey(), 'manual-start:1:1')
+    setUpPlayerHint({ key: MIKE, shots: 0 })
+    assert.equal(firstTeeView().followKey, MIKE, 'tapped: Mike is followed')
+    assert.equal(spotKey(), `manual-start:1:1:${MIKE}`, 'on his own spot, not yours')
+    setUpPlayerHint(null)
+    assert.equal(spotKey(), 'manual-start:1:1')
+    globalThis.window = before
+    const mikeHit = [shot(MIKE, 'Mike', 0, 1, 1, tee, pos(-8, 220))]
+    assert.equal(withLineup(null, mikeHit, lineup, mine).turn, 'host', 'Mike hit first after all: you are up')
     saveLineup([])
   }
 

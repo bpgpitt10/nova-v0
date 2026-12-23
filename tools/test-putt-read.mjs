@@ -5,7 +5,7 @@ import { createServer } from 'vite'
 
 const server = await createServer({ appType: 'custom', logLevel: 'silent', server: { middlewareMode: true } })
 try {
-  const { readPutt, puttRollFt, puttSpeedFor, runawayGrade, puttFriction, feetInches, puttLength, rollOnGreen, aimPutt } = await server.ssrLoadModule('/src/liveCaddie/puttRead.ts')
+  const { readPutt, puttRollFt, puttSpeedFor, runawayGrade, puttFriction, feetInches, gsproPuttRiseIn, puttLength, rollOnGreen, aimPutt } = await server.ssrLoadModule('/src/liveCaddie/puttRead.ts')
   const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} vs ${b}`)
 
   near(puttFriction(11), 0.0320, 0.0002, 'c0 at stimp 11')
@@ -64,6 +64,10 @@ try {
   assert.ok(aim.roll.closestToHoleYds < 0.05, `the aimed putt goes over the hole: ${aim.roll.closestToHoleYds}`)
   const noBreak = aimPutt(flatGreen, [0, 0], [0, 5], 11)
   near(noBreak.aimOffsetFt, 0, 0.05, 'flat green, aim at the hole')
+  // GSPro's heights: the ball's is its center, the pin's is the green. A level putt reads level, and a
+  // real one (Calusa 1, 23 Dec: 7' 9", up) reads the 1.2 in it climbed, not 0.4.
+  near(gsproPuttRiseIn(10.021335, 10), 0, 0.001, 'a level putt')
+  near(gsproPuttRiseIn(8.654881, 8.66483), 1.23, 0.02, 'uphill, ball height taken to the green')
   console.log('putt read ok')
 } finally {
   await server.close()

@@ -601,6 +601,21 @@ const snapshotSignature = (
   snapshot.multiplayer ? [snapshot.multiplayer.turn, snapshot.multiplayer.upKey, snapshot.multiplayer.followKey ?? null, snapshot.multiplayer.players.map((p) => `${p.key}:${p.host ? 1 : 0}`)] : null,
 ])
 
+/**
+ * The spot the ball is on, as saved. Two players on the first tee are two spots: tapping the other name
+ * must not leave their pick and club on the first player's spot (Brian, 23 Dec).
+ */
+export const shotStateKeyOf = (snapshot: BrowserGsproCourseSnapshot, source: 'manual-start' | 'gspro') => {
+  if (source === 'manual-start') {
+    const followed = snapshot.multiplayer?.players.find((player) => player.key === snapshot.multiplayer?.followKey)
+    return `manual-start:1:1${followed?.linkedUserId ? `:${followed.key}` : ''}`
+  }
+  return `${snapshot.roundId ?? 'round'}:${snapshot.holeNumber ?? 'hole'}:${snapshot.nextShotNumber ?? 'shot'}:${snapshot.latestShotKey ?? 'none'}`
+    // On-course practice: a ball dropped somewhere new is a new spot, with no new shot to say so.
+    + (snapshot.practice?.from === 'sim-current-shot'
+      ? `:drop:${snapshot.distanceToPinYds == null ? 'spot' : Math.round(snapshot.distanceToPinYds)}` : '')
+}
+
 export const connectToBrowserGsproCourseState = ({
   onSnapshot,
   onStatusChange,
@@ -635,15 +650,10 @@ export const connectToBrowserGsproCourseState = ({
     }
     noteLiveFollow({ published: source })
 
-    const key = source === 'manual-start'
-      ? 'manual-start:1:1'
-      : `${snapshot.roundId ?? 'round'}:${snapshot.holeNumber ?? 'hole'}:${snapshot.nextShotNumber ?? 'shot'}:${snapshot.latestShotKey ?? 'none'}`
-        // On-course practice: a ball dropped somewhere new is a new spot, with no new shot to say so.
-        + (snapshot.practice?.from === 'sim-current-shot'
-          ? `:drop:${snapshot.distanceToPinYds == null ? 'spot' : Math.round(snapshot.distanceToPinYds)}` : '')
+    const followed = snapshot.multiplayer?.players.find((player) => player.key === snapshot.multiplayer?.followKey)
+    const key = shotStateKeyOf(snapshot, source)
     if (key === lastPublishedShotStateKey) return
     lastPublishedShotStateKey = key
-    const followed = snapshot.multiplayer?.players.find((player) => player.key === snapshot.multiplayer?.followKey)
     dispatchLiveCaddieShotStateChanged({
       key,
       courseKey: snapshot.courseKey,
