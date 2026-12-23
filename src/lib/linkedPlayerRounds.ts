@@ -20,6 +20,7 @@ import {
   type ArchivedGsproRound,
 } from './liveGsproRoundArchive'
 import { linkedRoundId } from './linkedRoundId'
+import { playedWithNames, settingsForLinkedRound, type RoundSettingsPayload } from './roundSettings'
 
 /**
  * Linked players' shots, saved to their own accounts (multiplayer phase 2). The host's browser reads
@@ -122,7 +123,9 @@ const syncOnce = async (whole: BrowserGsproCourseArchiveRound, observedAt: strin
         shots,
         schemaVersion: 1,
       }
-      await saveLinkedRound(round, link.userId, known.size + shots.length, whole.roundId)
+      await saveLinkedRound(round, link.userId, known.size + shots.length, whole.roundId,
+        settingsForLinkedRound(whole.roundId, round.firstObservedAt, observedAt, playedWithNames(whole.players, new Set([player.key]))))
+      void shareCourseInfo(link.userId, whole.courseKey)
       shots.forEach((shot) => known.add(shot.shotId))
       // Only the lock this shot took, never one made since for whoever is up now.
       if (armUsed && loadArmedLiveClub()?.armedAt === theirArm?.armedAt) clearArmedLiveClub()
@@ -155,7 +158,25 @@ const cloudRound = async (userId: string, roundId: number): Promise<{ shotIds: S
   return { shotIds: new Set((shots.data ?? []).map((row) => row.shot_id)), firstObservedAt: round.data?.[0]?.first_observed_at ?? null }
 }
 
-const saveLinkedRound = async (round: ArchivedGsproRound, userId: string, shotCount: number, hostRoundId: number) => {
+// The course's name, pars and map match, once per player and course: their phone or PC may never have
+// seen this course, and their round would have no par and no shot map.
+const shared = new Set<string>()
+const shareCourseInfo = async (userId: string, courseKey: string | null) => {
+  const key = `${userId}:${courseKey}`
+  if (!courseKey || shared.has(key)) return
+  shared.add(key)
+  try {
+    const client = await getSupabaseClient()
+    const result = await client.rpc<null>('share_course_info', { p_player: userId, p_course_key: courseKey })
+    if (result.error) throw new Error(result.error.message)
+  } catch (error) {
+    console.warn('[Linked player] course info not shared.', error)
+  }
+}
+
+const saveLinkedRound = async (
+  round: ArchivedGsproRound, userId: string, shotCount: number, hostRoundId: number, settings: RoundSettingsPayload | null,
+) => {
   const client = await getSupabaseClient()
   const roundResult = await client.from<unknown>('live_course_rounds').upsert({
     user_id: userId,
@@ -166,6 +187,7 @@ const saveLinkedRound = async (round: ArchivedGsproRound, userId: string, shotCo
     shot_count: shotCount,
     schema_version: round.schemaVersion,
     source_round_id: String(hostRoundId),
+    ...(settings ? { round_settings: settings } : {}),
     updated_at: new Date().toISOString(),
   }, { onConflict: 'user_id,gspro_round_id' })
   if (roundResult.error) throw new Error(roundResult.error.message)

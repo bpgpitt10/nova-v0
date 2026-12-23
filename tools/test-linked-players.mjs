@@ -129,6 +129,16 @@ try {
   const { readFileSync } = await import('node:fs')
   const saver = readFileSync(new URL('../src/lib/linkedPlayerRounds.ts', import.meta.url), 'utf8')
   assert.ok(saver.includes("clubSource: looperLock ? 'looper' : 'user'") && saver.includes('includeInAnalysis: !looperLock || looperLock.fits === true'))
+  // "Played with" on Rounds: the others by name, never yourself; nothing for a round played alone.
+  const { playedWithNames, settingsForLinkedRound } = await server.ssrLoadModule('/src/lib/roundSettings.ts')
+  const group = [{ key: B, name: 'Brian' }, { key: M, name: 'Miranda' }, { key: G, name: ' Guest ' }, { key: 'unknown', name: null }]
+  assert.deepEqual(playedWithNames(group, new Set([B])), ['Miranda', 'Guest'])
+  assert.deepEqual(playedWithNames(group, new Set([M])), ['Brian', 'Guest'], "from the linked player's side")
+  assert.deepEqual(playedWithNames([group[0]], new Set([B])), [])
+  assert.equal(settingsForLinkedRound(360, null, null, ['Brian']), null, 'nothing known about the round: nothing saved')
+  // Start a Round's boxes: four, and eight once asked for or needed.
+  const { lineupBoxCount } = await server.ssrLoadModule('/src/liveCaddie/lineupBoxes.ts')
+  assert.deepEqual([lineupBoxCount(1, false), lineupBoxCount(4, false), lineupBoxCount(5, false), lineupBoxCount(2, true)], [4, 4, 8, 8])
   console.log('linked players: ok')
 } finally {
   await server.close()

@@ -844,6 +844,8 @@
   min-width: 0;
 }
 
+.rounds-played-with { margin: 2px 0 0; font-size: 15px; color: #cfd9cc; }
+.rounds-played-with strong { color: #f5f7f4; font-weight: 650; }
 .rounds-meta {
   font-size: 13px;
 }

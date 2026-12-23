@@ -76,9 +76,15 @@ export type RoundRecordsResult = {
 }
 
 type RoundCountState = RoundCountChoice | 'deleted'
-type CloudRoundRow = { gspro_round_id: number; count_state?: RoundCountState | null; looper_counts?: boolean | null; hole_scores?: Record<string, { score?: unknown; conceded?: unknown }> | null }
+type CloudRoundRow = { gspro_round_id: number; count_state?: RoundCountState | null; looper_counts?: boolean | null; hole_scores?: Record<string, { score?: unknown; conceded?: unknown }> | null; played_with?: unknown }
 
 let cloudRoundRows: CloudRoundRow[] = []
+
+/** Who else was in a round (GSPro names), for "Played with". Empty when it was played alone. */
+export const playedWithFor = (roundId: number): string[] => {
+  const names = cloudRoundRows.find((row) => row.gspro_round_id === roundId)?.played_with
+  return Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string' && name.trim() !== '') : []
+}
 // Players this account said are not theirs: their shots, saved before that choice, are left out.
 let otherPlayers: ReadonlySet<string> = new Set()
 
@@ -95,7 +101,8 @@ const loadCloudRecords = async (): Promise<RoundShotRecord[] | null> => {
       .eq('user_id', user.id),
   )
   // hole_scores is a newer column: a database without it yet still loads the rounds.
-  const rounds = await roundRows('gspro_round_id, count_state, hole_scores, looper_counts')
+  const rounds = await roundRows('gspro_round_id, count_state, hole_scores, looper_counts, played_with:round_settings->playedWith')
+    .catch(() => roundRows('gspro_round_id, count_state, hole_scores, looper_counts'))
     .catch(() => roundRows('gspro_round_id, count_state, hole_scores'))
     .catch(() => roundRows('gspro_round_id, count_state'))
   cloudRoundRows = rounds

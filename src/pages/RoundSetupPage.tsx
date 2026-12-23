@@ -476,7 +476,6 @@ export default function RoundSetupPage() {
             <>
               <div className="round-setup-conditions">
                 <span className="round-setup-label">Conditions</span>
-                <span className="round-setup-conditions-hint">Match the stimp to GSPro.</span>
               </div>
               <div className="round-setup-row is-four">
                 <label className="round-setup-field">

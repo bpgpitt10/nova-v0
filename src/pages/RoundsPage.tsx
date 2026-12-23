@@ -30,6 +30,7 @@ import {
   saveRoundFlags,
   saveRoundCountState,
   noteLooperCounts,
+  playedWithFor,
   deleteRounds,
   toCourseInfoMap,
   unresolvedCourseKeys,
@@ -800,6 +801,7 @@ function RoundDetail({
   onBackdrop: (backdrop: Backdrop | null) => void
 }) {
   const scoredHoles = round.holes.filter((hole) => hole.complete)
+  const playedWith = playedWithFor(round.roundId)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   // A link to one shot (Your game's hero shots and carnage, Putting's list) names its hole: open on it.
@@ -893,6 +895,7 @@ function RoundDetail({
             <a className="rounds-back" href="/rounds">← All rounds</a>
             <span className="rounds-eyebrow">Round · {formatDate(round.playedAt)}{isMuniCourseKey(round.courseKey) ? ' · Muni Golf' : ''}</span>
             <h1 className="rounds-course-title">{round.courseName}</h1>
+            {playedWith.length > 0 ? <p className="rounds-played-with">Played with: <strong>{playedWith.join(', ')}</strong></p> : null}
             <p className="rounds-muted rounds-meta">
               {round.completeHoles === round.holesPlayed ? `${round.completeHoles} holes` : `${round.completeHoles} of ${round.holesPlayed} holes finished`} · {STATUS_LABEL[round.status].toLowerCase()} · {isLiveCaddieRound(round) ? 'Live Caddie' : 'no Live Caddie'} · {parNote} ·{' '}
               <button
