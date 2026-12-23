@@ -1297,10 +1297,18 @@ export default function LiveCaddiePage() {
   // (no waiting for a second look to agree) and they are told what it found.
   const [practiceRefresh, setPracticeRefresh] = useState<{ state: 'reading' | 'none' | 'same'; askedAt: string | null; yds?: number } | null>(null)
   useEffect(() => {
-    if (practiceRefresh?.state !== 'reading') return undefined
+    if (!practiceRefresh) return undefined
+    // What a Refresh found is news for a few seconds, not a standing notice: it stayed up after the
+    // next shot, when GSPro's record had the yardage right (Brian, 22 Dec: "it still throws the error").
+    if (practiceRefresh.state !== 'reading') {
+      const fade = window.setTimeout(() => setPracticeRefresh(null), 8000)
+      return () => window.clearTimeout(fade)
+    }
     const giveUp = window.setTimeout(() => setPracticeRefresh((now) => (now?.state === 'reading' ? { state: 'none', askedAt: null } : now)), 12_000)
     return () => window.clearTimeout(giveUp)
   }, [practiceRefresh])
+  // A new shot or a new hole: whatever the last Refresh said is about somewhere else.
+  useEffect(() => { setPracticeRefresh(null) }, [practiceSpotKey])
   useEffect(() => {
     if (practiceSpotSinceRef.current.key !== practiceSpotKey) practiceSpotSinceRef.current = { key: practiceSpotKey, at: Date.now() }
     const asked = practiceRefresh?.state === 'reading' && practiceHudAt != null && practiceHudAt !== practiceRefresh.askedAt
