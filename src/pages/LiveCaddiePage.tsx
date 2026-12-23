@@ -594,6 +594,9 @@ export default function LiveCaddiePage() {
     setArmedAimOffsetYds(null)
   }
   const lastShotKeyRef = useRef<string | null>(null)
+  // On Course Practice: the hole GSPro's own screen shows (the companion reads the box at the top
+  // right). GSPro's files only name a hole after a swing there, so while this is fresh it wins.
+  const practiceScreenHoleRef = useRef<{ hole: number; at: number } | null>(null)
   const visualCaptureRef = useRef<BrowserGsproVisualCaptureConnection | null>(null)
 
   const selectedCourse = courseId === UNSELECTED_COURSE_ID ? null : getCourseCatalogEntry(courseId)
@@ -827,7 +830,12 @@ export default function LiveCaddiePage() {
       onError: (error) => setLiveError(error instanceof Error ? error.message : String(error)),
       onSnapshot: (snapshot) => {
         setLiveSnapshot(snapshot)
-        if (snapshot.holeNumber && snapshot.holeNumber !== holeNumber) {
+        // In practice the player can jump to another hole and GSPro's files still name the last
+        // one hit on. The hole on GSPro's screen wins until a new shot says otherwise.
+        const onScreen = practiceScreenHoleRef.current
+        const screenHoleHolds = onScreen != null && Date.now() - onScreen.at < 45_000
+          && onScreen.hole !== snapshot.holeNumber && snapshot.latestShotKey === lastShotKeyRef.current
+        if (snapshot.holeNumber && snapshot.holeNumber !== holeNumber && !screenHoleHolds) {
           setHoleNumber(snapshot.holeNumber)
         }
         if (snapshot.latestShotKey) {
@@ -1283,18 +1291,41 @@ export default function LiveCaddiePage() {
   // hole the ball is on. The box is exact when it is there; the minimap is good to about 1%.
   const practiceScreenFresh = practiceActive && nativeObservations != null
     && Math.abs(Date.now() - Date.parse(nativeObservations.observedAt ?? '')) < 30_000
+  // ...and GSPro's practice screen has its own: the tag over the pin (yards; feet on the green) and
+  // the hole box at the top right. A newer companion reads both (Brian's frames of 22 Dec).
+  const practiceRead = practiceScreenFresh ? nativeObservations?.ocr?.practice ?? null : null
+  const practiceTagYds = practiceRead?.status === 'READY' && practiceRead.distanceToPinYds != null
+    && practiceRead.distanceToPinYds > 0 ? practiceRead.distanceToPinYds : null
   const practiceBoxYds = practiceActive && hudReading?.distanceToPinYds != null && hudReading.distanceToPinYds > 0
-    ? hudReading.distanceToPinYds : null
+    ? hudReading.distanceToPinYds : practiceActive ? practiceTagYds : null
   const practiceMapYds = practiceScreenFresh ? practiceMinimapYds(nativeObservations?.minimap) : null
   const practiceHudYds = practiceBoxYds ?? practiceMapYds
   const practiceHudFrom: 'gspro-screen' | 'gspro-minimap' = practiceBoxYds != null ? 'gspro-screen' : 'gspro-minimap'
   // How far apart two yardages must be to count as a different spot: the box is exact, the map isn't.
-  const practiceHudSlackYds = practiceBoxYds != null ? 3 : Math.max(6, (practiceHudYds ?? 0) * 0.05)
+  // The tag is whole yards (inches on the green); a number taken from the aim tag is the least sure.
+  const practiceHudSlackYds = practiceBoxYds == null ? Math.max(6, (practiceHudYds ?? 0) * 0.05)
+    : practiceBoxYds === practiceTagYds && practiceRead?.distanceFrom === 'aim-tag-on-pin' ? 6
+      : practiceBoxYds === practiceTagYds && practiceRead?.distanceUnit === 'feet' ? 1.5 : 3
   const practiceHudAt = nativeObservations?.observedAt ?? null
   const practiceHudSeenRef = useRef<{ key: string; yds: number; at: string | null } | null>(null)
   const practiceSpotSinceRef = useRef<{ key: string | null; at: number }>({ key: null, at: 0 })
   // The Refresh button: the player asked, so the next look at GSPro's screen is taken at its word
   // (no waiting for a second look to agree) and they are told what it found.
+  // The hole, off GSPro's screen: read, never picked. Two looks in a row must agree.
+  const practiceScreenHole = practiceDeclared && sim !== 'muni' ? practiceRead?.holeNumber ?? null : null
+  const practiceScreenHoleSeenRef = useRef<{ hole: number; at: string | null } | null>(null)
+  useEffect(() => {
+    if (practiceScreenHole == null) return
+    const before = practiceScreenHoleSeenRef.current
+    practiceScreenHoleSeenRef.current = { hole: practiceScreenHole, at: practiceHudAt }
+    if (!before || before.hole !== practiceScreenHole || before.at === practiceHudAt) return
+    practiceScreenHoleRef.current = { hole: practiceScreenHole, at: Date.now() }
+    if (practiceScreenHole !== holeNumber) {
+      setPracticeMove(null)
+      setHoleNumber(practiceScreenHole)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [practiceScreenHole, practiceHudAt])
   const [practiceRefresh, setPracticeRefresh] = useState<{ state: 'reading' | 'none' | 'same'; askedAt: string | null; yds?: number } | null>(null)
   useEffect(() => {
     if (!practiceRefresh) return undefined
@@ -2175,7 +2206,7 @@ export default function LiveCaddiePage() {
     || (practiceActive && practiceBoxYds == null && pickReadRef.current.reads >= 1)
     || practiceRefresh?.state === 'reading'
   // ...and look more often than the usual 16 s, so a dropped ball is noticed sooner.
-  const practiceWatchMap = practiceActive && practiceBoxYds == null && nativeVisualActive
+  const practiceWatchMap = practiceActive && nativeVisualActive
   useEffect(() => {
     if (!practiceWatchMap) return undefined
     const timer = window.setInterval(() => nativeVisualRef.current?.refreshNow(), 8000)
