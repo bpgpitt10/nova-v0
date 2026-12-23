@@ -49,6 +49,18 @@ const finite = (value: number | null | undefined): value is number =>
 const signedYards = (value: number | null | undefined) =>
   finite(value) ? `${value >= 0 ? '+' : ''}${value.toFixed(1)} yd` : '—'
 
+/**
+ * What a condition does to the yardage the shot PLAYS: a ball that carries 4 yd farther plays 4 yd
+ * shorter, so it shows as -4. The same sign as the Simple card and as "147 plays like 143". Until
+ * 22 Dec the rows showed the ball's own change (+3.8 beside Simple's -4 on the same shot; Brian:
+ * "seemingly very wrong").
+ */
+const playsYards = (carryDeltaYds: number | null | undefined) => {
+  if (!finite(carryDeltaYds)) return '—'
+  if (Math.abs(carryDeltaYds) < 0.05) return '0.0 yd'
+  return `${carryDeltaYds < 0 ? '+' : '−'}${Math.abs(carryDeltaYds).toFixed(1)} yd`
+}
+
 const lateralYards = (value: number | null | undefined) => {
   if (!finite(value)) return '—'
   if (Math.abs(value) < 0.05) return '0.0 yd'
@@ -56,8 +68,8 @@ const lateralYards = (value: number | null | undefined) => {
 }
 
 const carrySummary = (value: number | null | undefined) => {
-  if (!finite(value) || Math.abs(value) < 0.05) return 'no carry change'
-  return `${Math.abs(value).toFixed(1)} yd ${value > 0 ? 'longer' : 'shorter'}`
+  if (!finite(value) || Math.abs(value) < 0.05) return 'plays its distance'
+  return `plays ${Math.abs(value).toFixed(1)} yd ${value > 0 ? 'shorter' : 'longer'}`
 }
 
 const lateralSummary = (value: number | null | undefined) => {
@@ -358,26 +370,26 @@ export default function ConditionsMathPanel({
 
         <div className="live-condition-table-head" aria-hidden="true">
           <span>FACTOR</span>
-          <strong>DISTANCE</strong>
+          <strong>PLAYS</strong>
           <strong>LATERAL</strong>
         </div>
 
         <div className="live-condition-rows">
           <AdjustmentRow
             label="Altitude"
-            distance={evaluation ? signedYards(evaluation.altitudeCarryDeltaYds * adjustmentScale) : '—'}
+            distance={evaluation ? playsYards(evaluation.altitudeCarryDeltaYds * adjustmentScale) : '—'}
             lateral={evaluation ? lateralYards(evaluation.altitudeLateralDeltaYds * adjustmentScale) : '—'}
             detail={altitudeDetail}
           />
           <AdjustmentRow
             label="Elevation"
-            distance={evaluation ? signedYards(elevationCarryLedgerDelta) : '—'}
+            distance={evaluation ? playsYards(elevationCarryLedgerDelta) : '—'}
             lateral={evaluation ? lateralYards(elevationLateralLedgerDelta) : '—'}
             detail={elevationDetail}
           />
           <AdjustmentRow
             label="Wind"
-            distance={evaluation && hasLiveWind ? signedYards(windCarryDelta) : '—'}
+            distance={evaluation && hasLiveWind ? playsYards(windCarryDelta) : '—'}
             lateral={evaluation && hasLiveWind ? lateralYards(windLateralDelta) : '—'}
             detail={windDetail}
             muted={!hasLiveWind}
@@ -391,7 +403,7 @@ export default function ConditionsMathPanel({
           />
           <AdjustmentRow
             label="Surface"
-            distance={evaluation ? signedYards(evaluation.surfaceCarryDeltaYds * adjustmentScale) : '—'}
+            distance={evaluation ? playsYards(evaluation.surfaceCarryDeltaYds * adjustmentScale) : '—'}
             lateral={evaluation ? lateralYards(evaluation.surfaceLateralDeltaYds * adjustmentScale) : '—'}
             detail={evaluation?.surfaceLabel ?? 'Surface unavailable'}
           />
@@ -405,8 +417,8 @@ export default function ConditionsMathPanel({
         </div>
 
         <div className="live-condition-net">
-          <span>{strategyMode ? 'NET ADJUSTMENT' : 'CARRY ADJUSTMENT'}</span>
-          <strong>{evaluation ? signedYards(carryDelta) : '—'}</strong>
+          <span>{strategyMode ? 'NET ADJUSTMENT' : 'ADJUSTMENT'}</span>
+          <strong>{evaluation ? playsYards(carryDelta) : '—'}</strong>
           <strong>{evaluation ? lateralYards(lateralDelta) : '—'}</strong>
         </div>
 
