@@ -1840,7 +1840,7 @@ export default function LiveCaddiePage() {
           screenRead: muniReadStat && muniReadStat.shot === `${holeNumber}|${liveSnapshot.nextShotNumber}|${Math.round(ball[0])}|${Math.round(ball[1])}` ? { lieAfterMs: muniReadStat.lieAfterMs, attempt: muniReadStat.attempt, tookMs: muniReadStat.tookMs, windSeenMph: muniReadStat.windSeenMph } : null,
           windSetting: muniNow?.conditions?.wind ? { usedMph: muniNow.conditions.wind.speedMph, rangeMph: muniNow.conditions.wind.speedRangeMph ?? null } : null,
           settings: muniNow?.conditions ? {
-            stimp: muniNow.conditions.stimp, altitudeFt: muniNow.conditions.altitudeFt, lieStrength: muniNow.conditions.lieAngleStrength,
+            stimp: muniNow.conditions.stimp, altitudeFt: muniNow.conditions.altitudeFt, physicsModel: muniNow.conditions.physicsModel, lieStrength: muniNow.conditions.lieAngleStrength,
             penaltiesOn: muniNow.conditions.liePenaltiesOn, sandYds: [muniNow.conditions.bunkerGreensideYds, muniNow.conditions.bunkerFairwayYds],
           } : null,
         },

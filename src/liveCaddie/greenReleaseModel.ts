@@ -1,6 +1,6 @@
 import type { Firmness } from './roundConditions'
 import type { FairwayArrival } from './fairwayRollModel'
-import { MUNI_EXTRA_GREEN_RELEASE_YDS } from '../muni/muniFlight'
+import { muniExtraGreenRelease } from '../muni/muniFlight'
 
 /**
  * How far a ball releases (or spins back) after landing on a green, for the
@@ -226,11 +226,8 @@ export const greenReleaseParts = (landing: Landing, conditions: GreenConditions)
 /** Release on a level green at the round's stimp from how the ball lands: speed (mph), descent (deg) and spin (rpm) at touchdown. */
 export const greenReleaseFromLanding = (landing: Landing, conditions: GreenConditions): number => {
   const { releaseYds, rollShare } = greenReleaseParts(landing, conditions)
-  // Muni: 4 yd more for anything landing harder than a chip (chips weren't measured there).
-  const [chipEnds, wedgeStarts] = WEDGE_BAND_MPH
-  const muniExtra = conditions.sim === 'muni'
-    ? MUNI_EXTRA_GREEN_RELEASE_YDS * clamp((landing.speedMph - chipEnds) / (wedgeStarts - chipEnds), [0, 1])
-    : 0
+  // Muni: up to 4 yd more, growing with how hard the ball lands (muni/muniFlight).
+  const muniExtra = conditions.sim === 'muni' ? muniExtraGreenRelease(landing.speedMph) : 0
   return clamp(releaseYds * releaseConditionFactor(rollShare, conditions.stimp) + muniExtra, RELEASE_RANGE_YDS)
 }
 

@@ -14,7 +14,12 @@
  * 3,000 rpm up the two agree (median within a yard). Below that Muni lets the ball run farther: low-
  * spin drives rolled a median 4.7 yd more (17 shots, 27 yd against 22). muniFairwayRollFactor.
  *
- * Two players, one of them most of the shots: closer, not final.
+ * Checked 23 Dec on 165 shots saved since the fit: median carry miss 1.9 yd, against 6.0 without it.
+ * Left as it was.
+ *
+ * All of this is ONE of Muni's flight modes. Muni has a standard and a beta physics mode, and one
+ * player's 14 rounds are plainly in another flight: 13% longer, 40% higher, half the fairway roll, no
+ * extra release. Not handled yet; muniConditions.physicsModel records which mode a round is in.
  */
 import type { Shot } from '../types'
 
@@ -74,5 +79,16 @@ export const muniFairwayRollFactor = (spinRpm: number | null | undefined): numbe
   return Math.min(1.3, 1 + 0.15 * Math.max(0, 3 - spinRpm / 1000))
 }
 
-/** Yards a Muni green releases past Looper's GSPro release model, for anything landing harder than a chip. */
+/** Yards a Muni green releases past Looper's GSPro release model, for a ball that lands at full approach speed. */
 export const MUNI_EXTRA_GREEN_RELEASE_YDS = 4
+/** Landing speeds (mph) the extra grows across: none at a soft wedge, all of it at a full approach. */
+const EXTRA_RELEASE_MPH = [41, 50] as const
+
+/**
+ * Refit 23 Dec on 116 greens from four players. The 14 Dec version gave all 4 yd from 41 mph up, and
+ * shots landing at 41 to 45 mph (soft wedges, balls out of the rough) then stopped 4 yd short of it.
+ * Growing it from 41 to 50 mph takes the mean miss from 4.1 to 3.5 yd, and from 5.2 to 4.5 on the
+ * players other than the one most of the 14 Dec fit came from.
+ */
+export const muniExtraGreenRelease = (landingSpeedMph: number): number =>
+  MUNI_EXTRA_GREEN_RELEASE_YDS * clamp((landingSpeedMph - EXTRA_RELEASE_MPH[0]) / (EXTRA_RELEASE_MPH[1] - EXTRA_RELEASE_MPH[0]), 0, 1)
