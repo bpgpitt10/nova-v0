@@ -5,6 +5,8 @@ import {
   SAMPLE_PICK, VOICE_CHOICES, VOICE_DETAIL_STEPS, VOICE_SPEEDS, askCompanionToSpeak, loadCardView, saveCardView, pickSpeechLine, sayLine, useCaddieSettings,
   type CaddieAutoAim, type CaddieVoice, type CaddieVoiceStyle, type CardView,
 } from '../lib/caddieSettings'
+// The one Looper address (the same one the FAQ and the Muni notice give).
+import { MUNI_TEST_EMAIL as SUPPORT_EMAIL } from '../muni/muniTestNotice'
 import './FaqPage.css'
 import './SettingsPage.css'
 
@@ -153,6 +155,7 @@ export default function SettingsPage() {
         <section className="settings-section settings-section-wide" aria-labelledby="settings-voice">
           {/* Brian, 22 Dec: a big Experimental tag on everything voice. */}
           <h2 id="settings-voice">Voice <span className="settings-experimental">Experimental</span></h2>
+          <p className="settings-beta">These features are limited to beta testers for now.</p>
           <p className="settings-note">
             Looper says its pick once, when it&rsquo;s your shot. Still being tested: the voices, what they say and how
             they sound may change.
@@ -223,6 +226,16 @@ export default function SettingsPage() {
                 ? 'The companion on this PC speaks. Each voice downloads once (about 60 MB) the first time you use it.'
                 : 'Your browser’s voice for now. The companion’s voices come in a coming update.'}
           </p>
+        </section>
+        ) : companionSpeaks === false ? (
+        // Brian, 22 Dec: say it plainly, so nobody thinks they have the voice and can't find it.
+        <section className="settings-section" aria-labelledby="settings-voice">
+          <h2 id="settings-voice">Voice <span className="settings-experimental">Experimental</span></h2>
+          <p className="settings-beta">
+            These features are limited to beta testers for now. Email{' '}
+            <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> if you&rsquo;d like to try it.
+          </p>
+          <p className="settings-note">Looper says its pick out loud, once, when it&rsquo;s your shot.</p>
         </section>
         ) : null}
 

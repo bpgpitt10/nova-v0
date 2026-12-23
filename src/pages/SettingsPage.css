@@ -23,6 +23,11 @@
   background: #f4d15d; color: #14200f; font-size: 13px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
 }
 .settings-section h3 { margin: 16px 0 8px; font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #f4d15d; }
+.settings-beta {
+  margin: 8px 0 12px; padding: 10px 12px; border-radius: 10px; font-size: 14.5px; line-height: 1.5; font-weight: 600;
+  color: #fff4c7; background: rgba(244, 209, 93, 0.12); border: 1px solid rgba(244, 209, 93, 0.45);
+}
+.settings-beta a { color: #f4d15d; text-decoration: underline; overflow-wrap: anywhere; }
 .settings-note { margin: 0 0 12px; color: #dbe4d9; font-size: 14.5px; line-height: 1.5; }
 .settings-choices { display: grid; gap: 8px; }
 .settings-choice-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
