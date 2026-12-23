@@ -3812,15 +3812,9 @@ export default function LiveCaddiePage() {
           {/* Course and hole are chosen in Round Setup and by GSPro; here they
               are display only. */}
           <strong className="live-caddie-course-name">{selectedCourse?.name ?? 'No course'}</strong>
-          {selectedCourse && practiceActive && sim !== 'muni' ? (
-            // In practice the player jumps to any hole, and GSPro names it only after a swing: the
-            // hole beside the course name is the picker. One hole on the page, not two (Brian, 22 Dec).
-            <select className="live-practice-hole" aria-label="Hole" value={holeNumber}
-              title="Which hole are you practicing on? GSPro only tells Looper after a swing."
-              onChange={(event) => { setPracticeMove(null); setPracticeRefresh(null); setHoleNumber(Number(event.target.value)) }}>
-              {Array.from({ length: 18 }, (_, index) => index + 1).map((n) => <option key={n} value={n}>Hole {n}</option>)}
-            </select>
-          ) : <span className="live-caddie-hole-name">Hole {holeNumber}</span>}
+          {/* The hole is read, never picked (Brian, 22 Dec: "we read it. we don't let them select it").
+              In practice GSPro names it after a swing; before one, the companion reads GSPro's hole box. */}
+          <span className="live-caddie-hole-name">Hole {holeNumber}</span>
           {sim === 'gspro' && !livePrepared ? <button type="button" onClick={() => void connectGspro()}>Connect GSPro</button> : null}
           {sim === 'gspro' && liveStatus === 'error' ? <button type="button" onClick={() => void connectGspro()}>Reconnect</button> : null}
           {sim === 'muni' && muniCourse && muniCourse.status !== 'matched' ? (
@@ -4267,7 +4261,7 @@ export default function LiveCaddiePage() {
                               ? `About ${Math.round(practiceRefresh.yds)} yd. No change.`
                               : practiceMoveYds != null
                                 ? `Ball moved to about ${Math.round(practiceMoveYds)} yd.`
-                                : practiceEarly ? 'Pick the hole up top before your first swing.' : ''}
+                                : ''}
                         </small>
                         <button type="button" disabled={practiceRefresh?.state === 'reading'} onClick={refreshPractice}>
                           {practiceRefresh?.state === 'reading' ? 'Reading\u2026' : '\u21bb Refresh'}
