@@ -8,6 +8,7 @@
  * line that states something ("found the fairway", "this is for birdie") lives only in a group that
  * is used when Looper knows it is true.
  */
+import { voiceBanter } from './caddieBanterVoices'
 
 export const BANTER = {
   // ---- A quick word on the shot before this one ----
@@ -116,6 +117,17 @@ export const BANTER = {
     "We'll play it from the salad.",
     'Fairways are overrated anyway.',
     'Rough lie, fair punishment.',
+    "Rough. You've been here before.",
+    'Not ideal. Not terrible.',
+    'A touch off line.',
+    'The rough side of the hole.',
+    'That one wandered.',
+    'In the long grass. Mind your ankles.',
+    'Off the fairway. On with it.',
+    'A little crooked.',
+    'Rough. Standard.',
+    'The short grass was right there.',
+    'Not the fairway. Next question.',
   ],
   afterFairway: [
     'Fairway. Who are you?',
@@ -140,6 +152,14 @@ export const BANTER = {
     'Fairway. Told you the swing was in there.',
     'Clean. Now for the hard part.',
     'Good ball. Carry on.',
+    'Short grass. I could get used to this.',
+    'Down the pipe.',
+    'Found it. Easy game.',
+    'Middle. Lovely tempo there.',
+    'Fairway. Easy to play from there, they tell me.',
+    "That's position A.",
+    'Striped.',
+    'No notes on that one.',
   ],
   afterBomb: [
     'That one went. Properly went.',
@@ -178,6 +198,14 @@ export const BANTER = {
     "That's on. Deep breath.",
     'Putting for it. Fine by me.',
     "Safe. Let's not three-putt it.",
+    'Green found. Tick.',
+    "Putting. That's the idea.",
+    'On. Have a good look at it.',
+    'Got it on. Now get it close.',
+    'Putter time.',
+    'On the surface. Lovely.',
+    "That's a putt at it.",
+    "Green hit. The scorecard's happy.",
   ],
   afterClose: [
     "Oh, that's close.",
@@ -222,6 +250,26 @@ export const BANTER = {
     'Time to show off the short game.',
     'No green, no problem. Probably.',
     'Missed the target. Not by much.',
+    'Missed it. The chipping practice pays off now.',
+    "Not on the green. Let's not panic.",
+    "Green missed. Par's still very much alive.",
+    'Off the edge. Tidy it up.',
+    "Close, but you're chipping.",
+    'Wide of the green. Not the end of the world.',
+    'Missed the dance floor. Still at the party.',
+    'A miss, but a playable one.',
+    'No putt yet. Soon.',
+    'The green dodged that one.',
+    'That one leaked. Clean it up.',
+    'A little off line. A little chip.',
+    "You're scrambling. You're good at scrambling. Sometimes.",
+    'Rescue mission.',
+    'One chip, one putt, no harm done.',
+    "Missed green. Short game, you're up.",
+    'Not quite. Get it close from here.',
+    'The putter stays in the bag a bit longer.',
+    'Off the green. On with the job.',
+    'We can still save this.',
   ],
   afterPuttMissed: [
     'Not that one.',
@@ -244,6 +292,30 @@ export const BANTER = {
     "Robbed. That's the story, anyway.",
     'Still your turn.',
     'That was the practice one.',
+    'Agonizing.',
+    'That one hurt to watch.',
+    'The cup said no.',
+    'Wide. Not by much.',
+    'Good stroke. Bad result.',
+    'It wobbled at the end.',
+    'You pulled it. Or pushed it. One of those.',
+    'Just a touch off.',
+    'Slid by.',
+    'That one had the line and lost its nerve.',
+    'Oof.',
+    'It peeked in and kept walking.',
+    'Nearly. Golf is mostly nearly.',
+    'A fraction out.',
+    'Stayed out. Rude.',
+    "That's going to bother you. Don't let it.",
+    'It wanted to go in. You could tell.',
+    'Too much thinking, not enough rolling.',
+    "The putter's fine. I checked.",
+    "The next one's the one.",
+    'It grazed the edge and waved.',
+    'No luck there.',
+    "You'll make the next. Probably.",
+    'Back to work.',
   ],
   afterLagGood: [
     'Good lag. Finish the job.',
@@ -258,6 +330,35 @@ export const BANTER = {
     "That's a proper lag.",
     'Left yourself nothing. Perfect.',
     'The pace was perfect. Now the easy bit.',
+    'Dead weight. Lovely.',
+    "That's a gimme in friendly company.",
+    "Couldn't walk it closer.",
+    'Perfect speed. Knock it in.',
+    'Close enough to smell it.',
+    'Nice touch. One more.',
+    'Good putt. Unlucky not to drop, even.',
+    'Right to the door.',
+  ],
+  // A long putt that didn't finish close.
+  afterLagPoor: [
+    'Left yourself some work.',
+    'Not your best lag.',
+    'A bit of a tester left.',
+    'The pace was off. Now make up for it.',
+    'That lag needed more. Or less.',
+    'Still a fair way from home.',
+    "You've made this hard for yourself.",
+    'Three-putt territory. Prove me wrong.',
+    'A long second putt. Lovely.',
+    "The first one didn't help much.",
+    'Work left to do.',
+    'Not close enough to relax.',
+    "That's a proper second putt.",
+    'Speed control took the hole off.',
+    'Okay. Grind this one.',
+    'You left a little too much on the table there.',
+    'Now we need a good one.',
+    'That one never had the pace.',
   ],
   afterChipClose: [
     'Chipped it close. Up and down in sight.',
@@ -272,6 +373,10 @@ export const BANTER = {
     "The short game's awake today.",
     "Good chip. Don't spoil it.",
     'That one was all feel.',
+    'Tidy. Very tidy.',
+    'Hands of a surgeon.',
+    'Close. Go save it.',
+    'A lovely little shot.',
   ],
   // In the trees: a word on it, then what to do.
   inTrees: [
@@ -293,6 +398,12 @@ export const BANTER = {
     'Trees. They never move, and yet.',
     'Deep in the sticks.',
     'A shady spot. Not a good one.',
+    'Among the oaks. Or whatever these are.',
+    'Bark on both sides.',
+    "You've found the scenic route.",
+    'Tree trouble.',
+    'In the woods without a map.',
+    'Branches everywhere.',
   ],
   punchOut: [
     'Punch it out.',
@@ -301,6 +412,14 @@ export const BANTER = {
     'Take your medicine and punch out.',
     'A low one, back in play.',
     'Just get it back on grass.',
+    'Out sideways. No shame in it.',
+    'Back to the fairway. Nothing clever.',
+    'Find grass. Any grass.',
+    'Chip it out and regroup.',
+    'One shot to get clear. Make it count.',
+    'Low and out. Then we start again.',
+    "A safe exit. That's all.",
+    'Get out, then get on.',
   ],
 
   // ---- On the tee: a word on the hole just played ----
@@ -343,6 +462,14 @@ export const BANTER = {
     'The momentum is yours. Use it.',
     "Nice bird. Don't overthink the encore.",
     "One under there. This game's easy, apparently.",
+    'A birdie. Lovely stuff.',
+    'Under par on that one. More, please.',
+    'Birdie. Look at you go.',
+    "That's a birdie. Enjoy the walk to this tee.",
+    'Nice birdie. The card likes it.',
+    'A birdie. Keep doing whatever that was.',
+    'Birdie made. Confidence up.',
+    'One back from the course.',
   ],
   lastHolePar: [
     'Par. Solid. Boring. Perfect.',
@@ -366,6 +493,23 @@ export const BANTER = {
     'Par. The good kind of nothing.',
     "That'll do. Next.",
     'A par saves energy. Use it here.',
+    "Par. I'll take that all day.",
+    'Level on that one. Good.',
+    'Par. No mess, no fuss.',
+    'A tidy par.',
+    'Par. Keep it going.',
+    "That's how you play a golf hole.",
+    "Par. The engine's running.",
+    'A good solid par. Nothing to add.',
+    'Par golf. Lovely.',
+    'Nice and steady. Again.',
+    "Par. That's the standard now.",
+    'One more par for the pile.',
+    'A par. Quietly good.',
+    "Par. Don't change a thing.",
+    'Stress-free. More of that.',
+    'Par. On to the next.',
+    'A clean hole. Keep the pencil sharp.',
   ],
   lastHoleBogey: [
     'Bogey. It happens. Often, to you.',
@@ -394,6 +538,20 @@ export const BANTER = {
     "Reset. That hole's gone.",
     'Bogey behind us. Birdie ahead. Maybe.',
     'Shrug it off. Fresh tee, fresh start.',
+    "Bogey. One bad swing, that's all.",
+    'A bogey. Annoying, not fatal.',
+    "Dropped one there. It's a long round.",
+    'Bogey. Let it go.',
+    'That one cost a shot. This one can give it back.',
+    'Bogey. Chin up.',
+    'Not what we wanted. Next.',
+    'One over. Still in this.',
+    "Bogey. Nobody's perfect. Especially not you.",
+    'A soft bogey. Tighten up.',
+    'Bogey. The comeback starts here.',
+    "That hole won. This one won't.",
+    'A loose one. Sharpen up.',
+    'A bogey. We move.',
   ],
   lastHoleDouble: [
     "A double. We don't dwell.",
@@ -416,6 +574,14 @@ export const BANTER = {
     'Put that one in the bin with the rest.',
     'Ouch. New hole.',
     'That was a wobble. Steady now.',
+    'A double. Draw a line under it.',
+    "Two gone. Don't chase them.",
+    "That's a double. Slow down, start again.",
+    'Messy. Tidy up here.',
+    'A double. Breathe out.',
+    'That hole got expensive.',
+    "Forget it. It's already written down.",
+    'A double. One good swing fixes the mood.',
   ],
   lastHoleBlowup: [
     'Time to recover from that epic disaster.',
@@ -440,6 +606,12 @@ export const BANTER = {
     'New hole. Lower expectations. Swing free.',
     "The card's ruined. The pressure's off. Enjoy it.",
     'Man, that was not pretty. Onwards.',
+    "That hole happened. It's over now.",
+    'A big number. Shake it out of your shoulders.',
+    'Well, you finished it. Credit for that.',
+    'Nothing to learn from that one. Just leave it.',
+    'The less said, the better.',
+    'That was rough. This is a fresh one.',
   ],
   firstTee: [
     "First tee. Nobody's watching. Everyone's watching.",
@@ -496,6 +668,16 @@ export const BANTER = {
     'Tee it up, tee it off, keep it found.',
     "You've hit this well before. Once. Do that.",
     "Hit the one you'd hit with no one watching.",
+    'Give it a ride.',
+    'Let it rip. Within reason.',
+    'Long and straight. Pick both.',
+    'The big one. Smooth as butter.',
+    'Tee it up and trust it.',
+    'A free swing. No flinching.',
+    'Swing through it, not at it.',
+    'Driver. Finish like a statue.',
+    'A nice wide arc. Send it.',
+    'Driver. Head still, hips through.',
   ],
   teeLessThanDriver: [
     'Less than driver off the tee. Very grown up.',
@@ -548,6 +730,14 @@ export const BANTER = {
     'Good contact beats hard contact.',
     'This one needs rhythm, not muscle.',
     'Finish high and watch it.',
+    'A long one. Make a full turn.',
+    'Smooth it out there.',
+    'Big club. Quiet swing.',
+    'Let the shaft do the work.',
+    'A long way to go. No rush in the swing.',
+    "Wide and slow. It'll get there.",
+    "Don't lift your head to watch. I'll watch.",
+    "Strike it. Don't steer it.",
   ],
   midIron: [
     'Stock swing. Nothing fancy.',
@@ -570,6 +760,16 @@ export const BANTER = {
     'One club, one swing, one thought.',
     "You have this shot. I've seen it. Once or twice.",
     'Hit it like you mean it.',
+    'A mid iron. Bread and butter.',
+    "A stock one here. You've got hundreds of these.",
+    'Smooth swing, solid strike.',
+    'Right club. Now the right swing.',
+    'Hit your number.',
+    'Flush it.',
+    'Easy tempo. Full turn.',
+    'Just a normal golf shot. Remember those?',
+    'Pure it and pose.',
+    "Nothing forced. It's the right club.",
   ],
   shortIron: [
     'Scoring club. Score with it.',
@@ -586,6 +786,16 @@ export const BANTER = {
     'Good yardage. Good swing next.',
     'Attack club. Attack sensibly.',
     'Smooth and through. Watch it land.',
+    'A short iron. Be greedy.',
+    'Give yourself a putt.',
+    'A crisp one.',
+    "Draw it, fade it, I don't care. Close.",
+    'Down and through.',
+    'A scoring chance. Take it.',
+    'Hit it close and make my job easy.',
+    'Short club. Short putt after, please.',
+    'Easy money from here. In theory.',
+    'Good number. Be confident.',
   ],
   wedge: [
     "Just a wedge. Don't overthink it. You will, but don't.",
@@ -612,6 +822,14 @@ export const BANTER = {
     "One hop and stop. That's the picture.",
     'Scoring zone. Score.',
     'Nothing fancy. On the green, near the hole.',
+    'A wedge. Make it dance.',
+    'Low hands, soft landing.',
+    'Pick a spot and drop it there.',
+    "Spin it if you've got it.",
+    'Wedge out. Be precise.',
+    'A flick and a check.',
+    "Controlled. That's the word.",
+    "Take dead aim. It's a wedge.",
   ],
   layup: [
     'Lay it up. Heroes go home early.',
@@ -680,6 +898,10 @@ export const BANTER = {
     "It'll fly. Let it.",
     'Free distance. The only free thing in golf.',
     "The wind's with you. First time for everything.",
+    "Downwind. It'll release when it lands.",
+    'The breeze is doing you a favor.',
+    'A helping wind. Smooth and high.',
+    'Wind behind. Let it sail.',
   ],
   crosswind: [
     'A crosswind. Aim where I said and trust it.',
@@ -692,6 +914,10 @@ export const BANTER = {
     "The ball's going to move. We've allowed for it.",
     'Hold the line and let it ride the wind.',
     'Wind off the side. Commit to the start line.',
+    "The wind's across. The start line is everything.",
+    "Let it move. It's meant to.",
+    'A side wind. Stay patient with it.',
+    'The aim allows for it. Just swing.',
   ],
   uphill: [
     'Uphill. It plays longer than it looks.',
@@ -702,6 +928,10 @@ export const BANTER = {
     'Up we go. Trust the plays-like.',
     "The hill's in the way. Easy swing.",
     'Playing up. Finish the swing.',
+    'Up the slope. Commit to all of it.',
+    "Uphill. It'll land soft, at least.",
+    'Climbing. Stay through it.',
+    'Up top. Trust the yardage.',
   ],
   downhill: [
     "Downhill. It'll fly further than you think.",
@@ -712,6 +942,10 @@ export const BANTER = {
     "It drops away. Don't go long.",
     'The hill does the rest.',
     'Shorter than it looks from up here.',
+    'Dropping away. Smooth swing.',
+    "Downhill. It'll run when it lands.",
+    'Down we go. Easy tempo.',
+    'The ball stays up a long time on this one.',
   ],
   fromRough: [
     'Out of the rough. Grip it firm.',
@@ -726,6 +960,10 @@ export const BANTER = {
     'Dig it out clean.',
     'Out of the hay and onto the grass.',
     'Swing through the grass, not at it.',
+    'Grass behind the ball. Hit down on it.',
+    'Rough. Expect a bit of run.',
+    "The lie's a bit scruffy. Stay committed.",
+    'Out of the long stuff. Firm wrists.',
   ],
   fromDeepRough: [
     'Deep rough. Just get it out.',
@@ -738,6 +976,12 @@ export const BANTER = {
     'From here, forward is good.',
     "Grip tight. It's going to grab the club.",
     'One swing to get out. Not two.',
+    'Buried. Take your medicine.',
+    'Thick stuff. Grip it firm.',
+    "It's sitting down. Hit hard, expect little.",
+    'Just get it moving forward.',
+    'Deep rough. No heroics.',
+    'Chop it out and smile.',
   ],
   fromSandFull: [
     'From the sand. Ball first.',
@@ -752,6 +996,8 @@ export const BANTER = {
     'Steady lower body. Sweep it.',
     "Out and forward. That's a win from here.",
     'Keep your height and pick it.',
+    'Ball first. Not a grain before it.',
+    'A fairway bunker. Quiet legs.',
   ],
   any: [
     'Try to hit it this time.',
@@ -794,6 +1040,26 @@ export const BANTER = {
     'Make me look smart.',
     "Let's see what you've got.",
     'I believe in you. Mostly.',
+    'Pick it clean.',
+    'Good thoughts only.',
+    'Nice turn. Nice finish.',
+    'Swing easy. Hit hard.',
+    'Play the shot you can hit, not the one you saw online.',
+    'Look at the target. Then forget everything else.',
+    'Settle in. Go.',
+    'One smooth motion.',
+    'Nothing to it.',
+    'Let the swing happen.',
+    'Deep breath. Soft hands.',
+    'Keep it simple.',
+    'Hit it and walk.',
+    "You've hit this a hundred times.",
+    'Relax your shoulders.',
+    'Tall posture. Easy turn.',
+    "Don't rush from the top.",
+    'See it. Feel it. Hit it.',
+    'No tension. Just tempo.',
+    'Full commitment. Half the effort.',
   ],
 
   // ---- Around the green ----
@@ -816,6 +1082,12 @@ export const BANTER = {
     'Keep the lead wrist firm.',
     'Tidy chip. Tidy card.',
     "A good one here and it's a tap-in.",
+    'Nip it.',
+    'A little brush, a little run.',
+    'See the first bounce.',
+    'Quiet lower body. Rock the shoulders.',
+    'A chip and a putt. Standard.',
+    'Make it boring. Boring is close.',
   ],
   bump: [
     'Bump and run. Old school.',
@@ -828,6 +1100,10 @@ export const BANTER = {
     'Land it short, let it chase.',
     'Low and rolling. Classic.',
     'Putt it with an iron, basically.',
+    'Keep it under the wind.',
+    'Barely off the ground.',
+    'Run it like a long putt.',
+    'Low hands, low flight.',
   ],
   pitch: [
     'Pitch it. Soft landing.',
@@ -926,6 +1202,16 @@ export const BANTER = {
     'Pace is everything from here.',
     'If it goes in, act like you meant it.',
     'Roll it up close and walk on.',
+    'A long way home. Take your time.',
+    'Get the speed and the rest forgives you.',
+    'Picture a hula hoop round the hole.',
+    'Long range. Soft hands.',
+    'Just get it down in two.',
+    "Read the last few feet. That's where it matters.",
+    'A big swing of the putter. Smooth.',
+    'Weight, weight, weight.',
+    'From downtown.',
+    'Two putts from here is a good result.',
   ],
   puttMid: [
     'Makeable. Give it a chance.',
@@ -948,6 +1234,18 @@ export const BANTER = {
     "Putt it like it's the practice green.",
     'Get it there. Short ones never drop.',
     'Middle distance, full attention.',
+    'A decent chance. Take it.',
+    'Read it, trust it, roll it.',
+    'Good speed makes the hole bigger.',
+    'Make a good stroke. The rest is luck.',
+    'See the ball rolling in.',
+    'Not too long. Not too short. Just right, please.',
+    'A free stroke. No fear.',
+    'These are the ones that change a round.',
+    'Give it a proper roll.',
+    'Commit to your line.',
+    'Smooth. Through the ball.',
+    'Good putts go in. Hit a good putt.',
   ],
   puttShort: [
     "A short one. Don't think.",
@@ -972,6 +1270,18 @@ export const BANTER = {
     'Tap it with purpose.',
     'Same stroke as the long ones. Shorter.',
     'Clean it up.',
+    'A short one. Trust it.',
+    "Don't look up. Listen.",
+    'Routine. Roll it.',
+    'Make it boring.',
+    'Just a little one. Nothing to it.',
+    'A positive stroke.',
+    'Hit the back of the cup.',
+    'No lingering. Stroke it.',
+    'A short putt. Soft grip.',
+    'See it go in. Then make it go in.',
+    'Quiet eyes. Smooth stroke.',
+    'This is why you practice these. You do practice these?',
   ],
   puttTapIn: [
     "A tap-in. Don't get fancy.",
@@ -986,6 +1296,14 @@ export const BANTER = {
     'In, out, next tee.',
     'Finish the paperwork.',
     'Tap. Done. Walk.',
+    'Tap it in properly. No stabbing.',
+    'Formalities.',
+    'The shortest shot of the day. Still a shot.',
+    'In the hole. Now.',
+    "Even the putter's bored.",
+    "Don't trip over it.",
+    'Easy does it.',
+    'Nothing to see here. Tap.',
   ],
   puttSlick: [
     'A downhill slider. Breathe on it.',
@@ -1000,6 +1318,12 @@ export const BANTER = {
     'Let the hill do the hitting.',
     'Think of it as a much shorter putt.',
     "If it misses, it's a long way back. Go easy.",
+    'Downhill and quick. Just nudge it.',
+    'Barely move the putter.',
+    'Start it rolling and watch.',
+    "This one's on ice.",
+    'Gentle. Gentler than that.',
+    'A tap is plenty.',
   ],
   puttUphill: [
     'Uphill. Give it a rap.',
@@ -1012,6 +1336,12 @@ export const BANTER = {
     "Don't leave an uphill putt short. It's the law.",
     'Charge it a little.',
     'Uphill. The friendly kind.',
+    "Uphill. Don't be timid.",
+    "It's a climb. Hit it.",
+    'Up the slope. A positive stroke.',
+    "Give it some. It's uphill.",
+    'Uphill putts want hitting.',
+    'Firm. The hill will slow it.',
   ],
   puttForEagle: [
     'An eagle putt. Just casually.',
@@ -1022,6 +1352,10 @@ export const BANTER = {
     "An eagle chance. Don't blink.",
     'A putt for two under. Fancy.',
     'For eagle. Give it a run.',
+    'An eagle putt. Enjoy every second.',
+    'For eagle. Just roll it.',
+    'Eagle chance. No fear at all.',
+    "For eagle. Birdie's already in your pocket.",
   ],
   puttForBirdie: [
     'For birdie. Give it a chance.',
@@ -1044,6 +1378,14 @@ export const BANTER = {
     "Birdie's waiting. Don't be shy.",
     'A nice look at birdie. Finish the job.',
     'For birdie. No lagging these.',
+    'For birdie. This is the fun part.',
+    'A birdie putt. Enjoy it.',
+    'For birdie. A free roll, a big smile.',
+    'Birdie on offer. Be positive.',
+    'For birdie. Speed is king.',
+    "Make it and I'll never doubt you again. Today.",
+    "A birdie chance. They're precious.",
+    'For birdie. See it drop.',
   ],
   puttForPar: [
     'For par. Grind it out.',
@@ -1062,6 +1404,18 @@ export const BANTER = {
     'A par here is as good as a birdie. Nearly.',
     'For par. Steady hands.',
     'Hole this and nobody remembers the rest.',
+    'For par. Dig in.',
+    'A par putt. This is the important one.',
+    'Par on the line. Smooth.',
+    "For par. Don't give one away.",
+    "Roll this in and it's a good hole.",
+    'For par. Stay patient.',
+    'A par save here feels like a birdie.',
+    'A par putt. Trust your stroke.',
+    'For par. One good roll.',
+    'Knock it in for your par.',
+    "Par's waiting. Go get it.",
+    'For par. No pressure. Well, some.',
   ],
   puttForBogey: [
     'For bogey. Stop the bleeding.',
@@ -1076,6 +1430,18 @@ export const BANTER = {
     'A bogey putt. Treat it like a birdie putt.',
     'Get out of here with a bogey.',
     'Put a lid on it.',
+    'For bogey. Keep it tidy.',
+    'A bogey putt. No worse, please.',
+    'For bogey. Take it and smile.',
+    "Make this. Bogeys don't ruin rounds.",
+    'For bogey. Focus anyway.',
+    'Finish with a bogey and move along.',
+    'For bogey. It still matters.',
+    'One putt for the bogey. Go.',
+    'A bogey here is fine. Really.',
+    'For bogey. Steady.',
+    'Stop the slide here.',
+    'A bogey putt. Be decisive.',
   ],
   puttForWorse: [
     'Just get it in the hole.',
@@ -1090,6 +1456,14 @@ export const BANTER = {
     "Close it out. A new hole's waiting.",
     'The hole will be over soon. Help it along.',
     'One more. Then we forget.',
+    "Finish up. We'll regroup on the tee.",
+    'Just hole it. No analysis.',
+    'Just make it.',
+    "It's nearly over.",
+    'Tap it in and breathe.',
+    'One more stroke. Then fresh air.',
+    "Let's get this one finished.",
+    'Hole it. Chin up.',
   ],
 } as const
 
@@ -1106,7 +1480,7 @@ const SAID_KEY = 'looper.caddie-banter-said.v1'
  * (This was a 400-line window with a borrowed general line when a group ran out. Brian, 22 Dec:
  * that makes the comment less relevant. A group now goes all the way round instead.)
  */
-const SAID_MEMORY = 1200
+const SAID_MEMORY = 2400
 
 export const loadSaidBanter = (): string[] => {
   try {
@@ -1124,22 +1498,41 @@ export const noteSaidBanter = (lines: readonly string[]) => {
   } catch { /* this page only */ }
 }
 
+/** The first line from `start` on that hasn't been said, or else the one said longest ago. */
+const freshest = (lines: readonly string[], start: number, said: readonly string[]) => {
+  let oldest = lines[start % lines.length]
+  let oldestAt = Number.POSITIVE_INFINITY
+  for (let step = 0; step < lines.length; step += 1) {
+    const line = lines[(start + step) % lines.length]
+    const at = said.lastIndexOf(line)
+    if (at === -1) return { line, fresh: true, at: -1 }
+    if (at < oldestAt) { oldestAt = at; oldest = line }
+  }
+  return { line: oldest, fresh: false, at: oldestAt }
+}
+
 /**
  * A line from a group. The situation picks the group; this only picks which of its lines. The shot's
  * seed says where to start, so the same shot gets the same line. A line said before is skipped until
  * every line in the group has been said; then the one said longest ago comes back. So a line always
  * fits the moment, and never repeats until its whole group has gone round.
+ *
+ * `voice`: the English, Scottish and Northern voices have lines of their own for most groups
+ * (caddieBanterVoices.ts). About two times in five the line comes from those, while there is one
+ * that hasn't been said; otherwise from the main book.
  */
-export const banterLine = (group: BanterGroup, seed: number, said: readonly string[] = []): string => {
-  const lines = BANTER[group] as readonly string[]
-  const start = seed % lines.length
-  let oldest = lines[start]
-  let oldestAt = Number.POSITIVE_INFINITY
-  for (let step = 0; step < lines.length; step += 1) {
-    const line = lines[(start + step) % lines.length]
-    const at = said.lastIndexOf(line)
-    if (at === -1) return line
-    if (at < oldestAt) { oldestAt = at; oldest = line }
-  }
-  return oldest
+export const banterLine = (group: BanterGroup, seed: number, said: readonly string[] = [], voice: string | null = null): string => {
+  const main = BANTER[group] as readonly string[]
+  const home = voiceBanter(voice, group)
+  const fromMain = freshest(main, seed % main.length, said)
+  if (home.length === 0) return fromMain.line
+  const fromHome = freshest(home, seed % home.length, said)
+  // A small set of home lines comes up less often, so it isn't worn out in a round.
+  const share = home.length >= 6 ? 40 : home.length >= 3 ? 28 : 14
+  const wantsHome = (seed >>> 6) % 100 < share
+  if (wantsHome && fromHome.fresh) return fromHome.line
+  if (fromMain.fresh) return fromMain.line
+  if (fromHome.fresh) return fromHome.line
+  // Everything in the group has been said: the one said longest ago, from either set.
+  return fromHome.at < fromMain.at ? fromHome.line : fromMain.line
 }
