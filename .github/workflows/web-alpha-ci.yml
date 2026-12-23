@@ -133,6 +133,9 @@ jobs:
       - name: Settings, Looper's voice and Aim for me
         run: node tools/test-caddie-settings.mjs
 
+      - name: Every shot locks in Looper's pick
+        run: node tools/test-every-shot-locks.mjs
+
       - name: On Course Practice is not a round
         run: node tools/test-practice-not-a-round.mjs
 

@@ -14,7 +14,7 @@ import './SettingsPage.css'
  */
 const AIM_CHOICES: readonly { id: CaddieAutoAim; label: string; note: string }[] = [
   { id: 'arm', label: 'When I lock in a club', note: 'How Looper has always worked: press Arm, Looper aims.' },
-  { id: 'every-shot', label: 'Every shot', note: 'Looper aims its pick as soon as it has one. Lock in a club to change it.' },
+  { id: 'every-shot', label: 'Every shot', note: 'Looper locks in its pick and aims it as soon as it has one. Tap another club to change it.' },
   { id: 'never', label: 'Never', note: 'Arm still locks in the club. You aim yourself.' },
 ]
 
@@ -197,7 +197,9 @@ export default function SettingsPage() {
           </div>
           {settings.autoAim === 'every-shot' ? (
             <p className="settings-hint">
-              Only once GSPro has reported the pin (after your first shot on a hole), and never in the trees or the chipping labs.
+              The club you hit is filed under Looper&rsquo;s pick unless you tap another one first. Looper aims
+              once GSPro has reported the pin (after your first shot on a hole), and never in the trees. The
+              chipping and wedge labs still wait for your tap.
             </p>
           ) : null}
         </section>
