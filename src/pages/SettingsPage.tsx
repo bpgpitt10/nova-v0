@@ -229,7 +229,7 @@ export default function SettingsPage() {
         </section>
         ) : companionSpeaks === false ? (
         // Brian, 22 Dec: say it plainly, so nobody thinks they have the voice and can't find it.
-        <section className="settings-section" aria-labelledby="settings-voice">
+        <section className="settings-section settings-section-wide" aria-labelledby="settings-voice">
           <h2 id="settings-voice">Voice <span className="settings-experimental">Experimental</span></h2>
           <p className="settings-beta">
             These features are limited to beta testers for now. Email{' '}
