@@ -4287,7 +4287,10 @@ export default function LiveCaddiePage() {
                       <span className="live-practice-inline" data-practice-move={practiceMoveYds != null ? practiceMove?.from : 'spot'}>
                         <small className={practiceRefresh?.state === 'none' ? 'is-failed' : ''}>
                           {practiceRefresh?.state === 'none'
-                            ? (nativeVisualActive ? 'Couldn\u2019t read the yardage from here.' : 'Not reading GSPro\u2019s screen right now.')
+                            // Say the way out (Brian, 22 Dec: one shot fixed it, "but the error never told me that").
+                            ? (nativeVisualActive
+                              ? 'Couldn\u2019t find your ball. Hit one shot and Looper will know where you are.'
+                              : 'Looper can\u2019t see GSPro\u2019s screen right now. Hit one shot and it will know where you are.')
                             : practiceRefresh?.state === 'same' && practiceRefresh.yds != null
                               ? `About ${Math.round(practiceRefresh.yds)} yd. No change.`
                               : practiceMoveYds != null
