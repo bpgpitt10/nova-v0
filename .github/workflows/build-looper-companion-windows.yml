@@ -101,10 +101,13 @@ jobs:
           python -m pip install "piper-tts>=1.2,<2"
 
       - name: Check a Piper voice really speaks (experimental)
+        # Piper's timing has some chance in it: the same line at 1.0 and 1.15 can come out within a
+        # percent or two of each other either way (run 51229769749: 122412 and 123948 bytes). So the
+        # check is that the quickest is the shortest, not that all three are in order.
         shell: pwsh
         run: |
           $env:LOOPER_COMPANION_VOICES_DIR = Join-Path $env:RUNNER_TEMP "looper-voices"
-          python -c "import sys; sys.path.insert(0, 'helpers'); import looper_speaker as s; err = s.engine_error(); assert err is None, err; sp = s.Speaker(play=lambda wav: None); [sp._fetch(v) for v in s.VOICES]; bad = {v: st for v, st in sp.voice_states().items() if st != 'ready'}; assert not bad, bad; line = 'Seven iron, one fifty two to the pin.'; model = sp.model_path('scottish'); slow = sp._synthesize(line, model, 1.0); usual = sp._synthesize(line, model, s.DEFAULT_SPEED); quick = sp._synthesize(line, model, 1.3); assert slow[:4] == b'RIFF' and len(slow) > 20000, len(slow); assert len(quick) < len(usual) < len(slow), (len(slow), len(usual), len(quick)); print('piper ok', len(slow), len(usual), len(quick), 'bytes at 1.0, 1.15, 1.3')"
+          python -c "import sys; sys.path.insert(0, 'helpers'); import looper_speaker as s; err = s.engine_error(); assert err is None, err; sp = s.Speaker(play=lambda wav: None); [sp._fetch(v) for v in s.VOICES]; bad = {v: st for v, st in sp.voice_states().items() if st != 'ready'}; assert not bad, bad; line = 'Seven iron, one fifty two to the pin.'; model = sp.model_path('scottish'); slow = sp._synthesize(line, model, 1.0); usual = sp._synthesize(line, model, s.DEFAULT_SPEED); quick = sp._synthesize(line, model, 1.3); assert slow[:4] == b'RIFF' and len(slow) > 20000, len(slow); assert len(quick) < min(len(usual), len(slow)), (len(slow), len(usual), len(quick)); print('piper ok', len(slow), len(usual), len(quick), 'bytes at 1.0, 1.15, 1.3')"
 
       - name: Fetch the offline speech model (experimental voice commands)
         shell: pwsh
