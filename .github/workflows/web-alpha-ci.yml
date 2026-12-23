@@ -136,6 +136,9 @@ jobs:
       - name: Settings, Looper's voice and Aim for me
         run: node tools/test-caddie-settings.mjs
 
+      - name: FAQ, every voice command it lists works
+        run: node tools/test-faq.mjs
+
       - name: Details shows conditions with Simple's sign
         run: node tools/test-details-plays-sign.mjs
 
