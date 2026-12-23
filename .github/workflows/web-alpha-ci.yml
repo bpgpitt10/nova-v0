@@ -136,6 +136,9 @@ jobs:
       - name: Every shot locks in Looper's pick
         run: node tools/test-every-shot-locks.mjs
 
+      - name: A club Looper locks in itself is saved, marked and checked
+        run: node tools/test-looper-lock.mjs
+
       - name: Manage Data, a delete stays deleted
         run: node tools/test-range-deletes.mjs
 

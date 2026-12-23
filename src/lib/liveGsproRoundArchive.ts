@@ -2,6 +2,7 @@ import { refreshGsproVersion } from '../adapters/gsproVersionWatch'
 import { loadGsproDirectoryHandle } from '../adapters/browserGsproAccess'
 import { withGsproClubData } from '../adapters/gsproRoundClubData'
 import { gsproVersionAt } from './gsproVersion'
+import { flatCarryFromLaunch, looperLockFits } from './looperLock'
 import {
   archiveRoundsFromRecords,
   readBrowserGsproCourseRoundArchive,
@@ -50,7 +51,8 @@ export type ArchivedGsproCourseShot = BrowserGsproCourseArchiveShot & {
   observedAt: string
   actualClub: Club | null
   recommendedClub: Club | null
-  clubSource: 'user' | null
+  /** 'user': the player locked it in. 'looper': "Every shot" locked in Looper's pick with no tap. */
+  clubSource: 'user' | 'looper' | null
   includeInAnalysis: boolean
   attributedAt: string | null
   clubInference: ClubInferenceResult | null
@@ -63,6 +65,8 @@ export type ArchivedGsproCourseShot = BrowserGsproCourseArchiveShot & {
   modelBasis?: ModelBasis | null
   /** The chip or wedge card on screen when it was hit (live shots only); saved into raw_metrics.shownCard. */
   shownCard?: ShownShortGameCard | null
+  /** A club Looper locked in by itself: its number then, and whether the ball fits it (lib/looperLock); saved into raw_metrics.looperLock. */
+  looperLock?: { stockCarryYds: number | null; fits: boolean | null } | null
   /** The GSPro version it was hit on (lib/gsproVersion), when Looper could tell; saved into raw_metrics.gsproVersion. */
   gsproVersion?: string | null
 }
@@ -144,7 +148,7 @@ const normalizeArchivedShot = (shot: ArchivedGsproCourseShot): ArchivedGsproCour
   isGimme: shot.isGimme === true,
   actualClub: typeof shot.actualClub === 'string' ? shot.actualClub as Club : null,
   recommendedClub: typeof shot.recommendedClub === 'string' ? shot.recommendedClub as Club : null,
-  clubSource: shot.clubSource === 'user' ? 'user' : null,
+  clubSource: shot.clubSource === 'user' || shot.clubSource === 'looper' ? shot.clubSource : null,
   includeInAnalysis: shot.includeInAnalysis === true,
   attributedAt: typeof shot.attributedAt === 'string' ? shot.attributedAt : null,
   armedExpectedStrokes: finiteOrNull(shot.armedExpectedStrokes),
@@ -235,6 +239,7 @@ const archivedFromIncoming = (
   modelBasis: prior?.modelBasis ?? null,
   clubInference: prior?.clubInference ?? null,
   shownCard: prior?.shownCard ?? null,
+  looperLock: prior?.looperLock ?? null,
   // Once known it stays (another browser may have saved it); else the version GSPro was on when the shot was first seen.
   gsproVersion: prior?.gsproVersion ?? savedGsproVersion(prior?.rawMetrics) ?? savedGsproVersion(incoming.rawMetrics)
     ?? gsproVersionAt(prior?.observedAt ?? observedAt),
@@ -411,6 +416,20 @@ export const annotateNewShots = ({
       })
       : null
 
+    // Locked in by Looper with no tap: does the ball look like that club? Nobody is asked; a swing
+    // that doesn't fit stays in the round and never reaches the bag (Brian, 22 Dec).
+    const byLooper = shouldApplyArm && usableArmed.lockedBy === 'looper'
+    const looperLock = byLooper ? {
+      stockCarryYds: usableArmed.intent?.stockCarryYds ?? null,
+      fits: looperLockFits(
+        flatCarryFromLaunch(
+          finiteOrNull(archived.rawMetrics?.ballSpeedRaw) ?? archived.ballSpeedMph,
+          archived.verticalLaunchAngleDegrees, archived.backSpinRpm ?? archived.totalSpinRpm,
+        ),
+        usableArmed.intent?.stockCarryYds, usableArmed.intent?.plannedCarryYds,
+      ),
+    } : null
+
     const next: ArchivedGsproCourseShot = {
       ...archived,
       clubInference: inference,
@@ -418,8 +437,9 @@ export const annotateNewShots = ({
       ...(shouldApplyArm ? {
         actualClub: usableArmed.club,
         recommendedClub: usableArmed.recommendedClub,
-        clubSource: 'user' as const,
-        includeInAnalysis: true,
+        clubSource: byLooper ? 'looper' as const : 'user' as const,
+        includeInAnalysis: !looperLock || looperLock.fits === true,
+        ...(looperLock ? { looperLock } : {}),
         attributedAt: observedAt,
         armedExpectedStrokes: usableArmed.intent?.options
           ?.find((option) => option.club === usableArmed.club)?.expectedStrokes ?? null,
@@ -532,6 +552,7 @@ export const shotUploadBatches = (
     raw_metrics: {
       ...shot.rawMetrics,
       ...(shot.shownCard ? { shownCard: shot.shownCard } : {}),
+      ...(shot.looperLock ? { looperLock: shot.looperLock } : {}),
       ...(shot.gsproVersion ? { gsproVersion: shot.gsproVersion } : {}),
     },
     inferred_club: shot.clubInference?.predictedClub ?? null,
@@ -572,7 +593,7 @@ export const shotUploadBatches = (
 
 /** The player armed this club in Live Caddie on this browser. */
 export const isArmedAttribution = (shot: Pick<ArchivedGsproCourseShot, 'actualClub' | 'clubSource'>) =>
-  shot.clubSource === 'user' && shot.actualClub != null
+  (shot.clubSource === 'user' || shot.clubSource === 'looper') && shot.actualClub != null
 
 export const captureAndPersistLiveGsproCourseRound = async (
   observedAt = new Date().toISOString(),

@@ -3,14 +3,15 @@
 // beside Live Caddie. Nothing here changes a pick.
 //
 // A shot counts only when:
-//   - the player locked in the club beside Live Caddie (never a guessed club);
+//   - the player locked in the club beside Live Caddie (never a guessed club), or Looper did by itself
+//     ("Every shot") and the ball looks like that club (lib/looperLock);
 //   - it was a full swing: a Driver or 3W off the tee, or Looper's own pick from a spot at least the
 //     club's stock carry from the pin (nearer than that and a player naturally takes a little off);
 //   - it was hit from the tee or the fairway with no lie penalty;
 //   - it wasn't a mishit: ball speed within 8% of the club's usual on the course.
 // The carry is worked out flat and calm from ball speed, launch and spin, so a downhill or downwind
 // hole doesn't inflate it.
-import { simulateFlight } from '../liveCaddie/flightPhysics'
+import { flatCarryFromLaunch, looperLockFits } from './looperLock'
 import { GSPRO_PUTTER_CLUB_INDEX, isRangeRound, median, type RoundShotRecord } from './roundHistory'
 
 /** Course shots with a club before Looper asks about its number (step 2 of the plan). */
@@ -48,13 +49,7 @@ export const splitsByTee = (club: string) => /^\d+(W|H)$/.test(club)
 const flatCarryYds = (record: RoundShotRecord): number | null => {
   // Muni: its own calm, flat carry (13 Dec), so a Muni bag is Muni's flight, not Looper's GSPro model.
   if (record.sim === 'muni') return record.simFlatCarryYds != null && record.simFlatCarryYds > 0 ? record.simFlatCarryYds : null
-  const speed = record.rawBallSpeedMph ?? record.ballSpeedMph
-  if (speed == null || record.launchDeg == null || record.spinRpm == null) return null
-  if (!(speed > 30) || !(record.launchDeg > 0) || !(record.spinRpm > 0)) return null
-  const flight = simulateFlight({
-    ballSpeedMph: speed, vlaDeg: record.launchDeg, hlaDeg: 0, totalSpinRpm: record.spinRpm, spinAxisDeg: 0,
-  })
-  return flight.carryYds != null && Number.isFinite(flight.carryYds) && flight.carryYds > 0 ? flight.carryYds : null
+  return flatCarryFromLaunch(record.rawBallSpeedMph ?? record.ballSpeedMph, record.launchDeg, record.spinRpm)
 }
 
 const cleanLie = (record: RoundShotRecord) => {
@@ -92,9 +87,13 @@ export const isFullCourseSwing = (
   // Range swings never count; a round GSPro sent with no round id does, once Looper has numbered it.
   if (record.gsproClubIndex === GSPRO_PUTTER_CLUB_INDEX || isRangeRound(record.courseKey, record.roundId)) return false
   if (!cleanLie(record)) return false
+  if (record.lockedByLooper && stockCarryYds == null) return false
   if (stockCarryYds != null) {
     const carry = flatCarryYds(record)
     if (carry != null && carry > wrongClubCarryYds(stockCarryYds)) return false
+    // Looper locked it in with no tap, so "it was Looper's own pick" says nothing about the club swung:
+    // the ball has to look like the club (lib/looperLock).
+    if (record.lockedByLooper && looperLockFits(carry, stockCarryYds) !== true) return false
   }
   if (record.holeShot === 1 && TEE_WOODS.has(record.club)) return true
   if (record.recommendedClub !== record.club || stockCarryYds == null) return false
