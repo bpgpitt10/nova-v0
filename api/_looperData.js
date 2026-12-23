@@ -51,24 +51,24 @@ Kinds of data
 - caddie_records: Live Caddie's history. record_type is one of round, state, decision, shot_spec, shot_attempt, shot_outcome. A decision's payload.options lists the ranked clubs with expectedStrokes; payload.stateId points at the state it was made for.
 
 What counts (important)
-- Not every round is real golf: some are testing, a hole or two then quit, or messing around. Each round has "counts" (true or false), the same answer the player sees on Looper's Rounds page.
-- "counts_decided_by" says who decided: "player" (they marked the round as counting or not counting, and that always wins), "looper" (Looper's own call: rounds that look like testing don't count), or "estimate" (Looper hasn't saved its call for this round yet, so this is worked out from the holes finished).
+- Each round has "counts" (true or false), the same answer the player sees on Looper's Rounds page. Every round counts unless it was marked as not counting (testing, messing around); the practice range never counts.
+- "counts_decided_by" says who decided: "player" (marked as counting or not counting) or "looper" (not marked, so it counts; the range doesn't).
 - Every course shot and putt has "round_counts": whether its round counts.
 - For scoring, strokes gained, tendencies and anything about "my game", use only what counts: pass counts=true. Say so in the answer. Use everything only when the player asks for it.
 - The summary gives both totals (rounds and rounds_that_count). Deleted rounds are never returned.
 - Separate from that, on each course shot include_in_analysis says whether that one swing feeds the player's club distances (their bag), and on range shots "included" false or "warmup" true means the swing is left out of the bag.
 
 Reading course_shots correctly
-- Club: trust a club only when club_source is "user" (the player armed it in Looper); then actual_club is the club hit. club_source "sim" means actual_club is the simulator's own label (Muni or GSPro), which is often not the club really hit: don't use it for club stats or distances. With no club_source, inferred_club is Looper's guess and can be wrong; a guess on a shot that started on the green (starting_surface_raw 5) is a putt whatever it says. recommended_club is Looper's pick.
+- Club: trust a club only when club_source is "user" (the player armed it in Looper); then actual_club is the club hit. club_source "sim" means actual_club is the simulator's own label (Muni or GSPro), which is often not the club really hit: don't use it for club stats or distances. club_source "looper" means Looper locked in its own pick with no tap from the player: probably the club, not certain. raw_metrics.looperLock.fits false means the ball doesn't look like it, so don't use that shot for club stats. With no club_source, inferred_club is Looper's guess and can be wrong; a guess on a shot that started on the green (starting_surface_raw 5) is a putt whatever it says. recommended_club is Looper's pick.
 - armed_expected_strokes, recommended_expected_strokes and paper_cost_strokes are Live Caddie's own estimates (from its model of this player) for the club armed and the club it picked, filled only when a club was armed in Looper. They are not strokes gained; use the round's strokes_gained for that.
-- distance_to_pin_yards is the distance left AFTER the shot. A shot's starting distance is the previous shot's value on the same hole (same gspro_round_id and hole_number, hole_shot - 1). For a tee shot, hole length is about total_yards + distance_to_pin_yards.
+- distance_to_pin_yards is the distance left AFTER the shot. A shot's starting distance is the previous shot's value on the same hole (same round_id and hole_number, hole_shot - 1). For a tee shot, hole length is about total_yards + distance_to_pin_yards.
 - Hole scores: use the round's "holes" (see rounds). Counting rows yourself goes wrong: a mulligan (a re-hit from the same spot) is an extra row that doesn't count, and a penalty drop is written as an extra row too. A gimme is its own row (raw_metrics.isGimme true) and does count as a stroke. raw_metrics.isHoled true means the ball went in.
 - starting_surface_raw / ending_surface_raw: 18 tee, 2 fairway, 12 semi-rough, 1 and 16 rough, 3 deep rough, 11 sand, 5 green. Other codes are unconfirmed.
-- gspro_round_id -1 is the practice range inside GSPro, not a round (it never counts).
+- gspro_round_id -1 is the practice range inside GSPro, not a round (it never counts). But GSPro sometimes plays a whole round on a real course under -1 too: Looper makes each sitting on a real course (one course, no gap over 2 hours, 3 holes or more) a round of its own, with a large negative number and "numbered_by_looper": true in kind=rounds. Course shots, putts and caddie records carry the round they belong to; for course shots and putts that is "round_id" (use it, not gspro_round_id, to group shots into rounds), and round=<that number> finds them.
 - raw_metrics has positions in meters (startingPositionMeters, endingPositionMeters; x and z are the ground plane, y is height) and gsproPlayer (who hit it on a shared sim).
 - Times are UTC.
 
-Paging: every list returns { rows, total, limit, offset, more }. limit is at most 2000 (default 500); newest rows come first. Filter with since / until (ISO times), round (gspro_round_id), course (course_key), club, counts (true or false; rounds, course_shots and putts), and type (caddie_records only).`
+Paging: every list returns { rows, total, limit, offset, more }. limit is at most 2000 (default 500); newest rows come first. Filter with since / until (ISO times), round (the round's number: gspro_round_id in kind=rounds), course (course_key), club, counts (true or false; rounds, course_shots and putts), and type (caddie_records only).`
 
 export const keyFrom = (req) => {
   const header = String(req.headers?.authorization || '')

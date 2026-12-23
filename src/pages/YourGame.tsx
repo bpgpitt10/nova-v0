@@ -156,7 +156,7 @@ const AREA_WORDS: Record<string, string> = { 'off-the-tee': 'Tee', approach: 'Ap
  */
 const momentLine = ({ shot }: Moment) => {
   const feet = (yards: number) => `${Math.max(1, Math.round(yards * 3))} ft`
-  const who = shot.clubSource === 'armed' && shot.club ? shot.club : `Shot ${shot.number}`
+  const who = shot.clubSource === 'armed' && shot.club && shot.lockFits !== false ? shot.club : `Shot ${shot.number}`
   if (shot.isPutt) {
     const from = shot.startYds != null ? `${feet(shot.startYds)} putt` : 'putt'
     return `${who} · ${from}, ${shot.holed ? 'holed' : `left ${feet(shot.endYds)}`}`
@@ -164,6 +164,7 @@ const momentLine = ({ shot }: Moment) => {
   const lie = LIE_WORDS[shot.startLie] ? ` in ${LIE_WORDS[shot.startLie]}` : ''
   const result = shot.penalty === 're-hit' ? 'out of bounds'
     : shot.penalty === 'drop' ? 'penalty drop'
+    : shot.penalty === 'stroke' ? 'extra stroke counted'
       : shot.holed ? 'holed'
         : shot.endLie === 'green' ? `to ${feet(shot.endYds)}`
           : `${Math.round(shot.endYds)} yd left${LIE_WORDS[shot.endLie] ? ` in ${LIE_WORDS[shot.endLie]}` : ''}`

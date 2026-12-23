@@ -18,9 +18,12 @@ import { isOtherPlayersShot, loadPlayerClaims, notMinePlayerNames } from './gspr
 import { loadLiveGsproRoundArchive, removeRoundsFromLiveGsproArchive } from './liveGsproRoundArchive'
 import {
   buildRounds,
+  isSessionRoundId,
+  NO_GSPRO_ROUND_ID,
   recordFromArchivedShot,
   recordFromCloudRow,
   roundCounts,
+  splitSessionsWithoutRoundId,
   type CourseInfo,
   type LiveCourseShotRow,
   type RoundCountChoice,
@@ -134,7 +137,10 @@ export const loadRoundRecords = async (): Promise<RoundRecordsResult> => {
     cloudError = error instanceof Error ? error.message : 'Could not load rounds.'
   }
   // After the cloud: it also learns which players are not this account's.
-  let local = loadLocalRecords()
+  // Rounds GSPro sent with no round id are numbered here, so choices and deletes find them.
+  let local = splitSessionsWithoutRoundId(loadLocalRecords())
+  if (cloud) cloud = splitSessionsWithoutRoundId(cloud)
+  noteSittings([...(cloud ?? []), ...local])
   if (!cloud) return { records: local, source: 'local', cloudError, countStates: new Map(), cloudRoundIds: new Set(), holeScores: new Map() }
   const deleted = new Set(cloudRoundRows.filter((row) => row.count_state === 'deleted').map((row) => row.gspro_round_id))
   const countStates = new Map<number, RoundCountChoice>()
@@ -172,6 +178,34 @@ export const loadRoundRecords = async (): Promise<RoundRecordsResult> => {
     ...local.filter((record) => preferLocal.has(record.roundId)),
   ]
   return { records: merged, source: preferLocal.size > 0 ? 'cloud+local' : 'cloud', cloudError, countStates, cloudRoundIds, holeScores }
+}
+
+/**
+ * Rounds Looper numbered itself (GSPro sent no round id): their shots are still saved under GSPro's
+ * -1, so a choice or a delete needs the round's course and times.
+ */
+type Sitting = { courseKey: string | null; firstAt: string; lastAt: string; shots: number }
+const sittings = new Map<number, Sitting>()
+const noteSittings = (records: readonly RoundShotRecord[]) => {
+  records.forEach((record) => {
+    if (!isSessionRoundId(record.roundId) || !record.observedAt) return
+    const known = sittings.get(record.roundId)
+    if (!known) {
+      sittings.set(record.roundId, { courseKey: record.courseKey, firstAt: record.observedAt, lastAt: record.observedAt, shots: 1 })
+      return
+    }
+    if (record.observedAt < known.firstAt) known.firstAt = record.observedAt
+    if (record.observedAt > known.lastAt) known.lastAt = record.observedAt
+    known.shots += 1
+  })
+}
+const sittingRow = (userId: string, roundId: number, countState: RoundCountState | null) => {
+  const sitting = sittings.get(roundId)
+  if (!sitting) return null
+  return {
+    user_id: userId, gspro_round_id: roundId, course_key: sitting.courseKey,
+    first_observed_at: sitting.firstAt, last_observed_at: sitting.lastAt, shot_count: sitting.shots, count_state: countState,
+  }
 }
 
 const signedInClient = async () => {
@@ -218,13 +252,22 @@ export const noteLooperCounts = async (
 export const saveRoundCountState = async (roundIds: readonly number[], state: RoundCountChoice | null): Promise<void> => {
   if (roundIds.length === 0) return
   const { user, client } = await signedInClient()
-  await awaitQuery<unknown>(
-    client
-      .from<unknown>('live_course_rounds')
-      .update({ count_state: state })
-      .eq('user_id', user.id)
-      .in('gspro_round_id', [...roundIds]),
-  )
+  const gsproIds = roundIds.filter((id) => !isSessionRoundId(id))
+  if (gsproIds.length > 0) {
+    await awaitQuery<unknown>(
+      client
+        .from<unknown>('live_course_rounds')
+        .update({ count_state: state })
+        .eq('user_id', user.id)
+        .in('gspro_round_id', gsproIds),
+    )
+  }
+  // A round Looper numbered has no row of its own until the player makes a choice on it.
+  const rows = roundIds.filter(isSessionRoundId).map((id) => sittingRow(user.id, id, state)).filter((row) => row != null)
+  if (rows.length > 0) {
+    const result = await client.from<unknown>('live_course_rounds').upsert(rows, { onConflict: 'user_id,gspro_round_id' })
+    if (result.error) throw new Error(result.error.message)
+  }
 }
 
 /**
@@ -263,6 +306,17 @@ export const deleteRounds = async (
     client.from<unknown>('live_course_shots').delete()
       .eq('user_id', user.id).in('gspro_round_id', rounds.map((round) => round.roundId)),
   )
+  // A round Looper numbered: its shots are saved under GSPro's -1, on its course, between its first
+  // and last shot. The tombstone above keeps any copy synced back later out of Rounds and the bag.
+  for (const round of rounds) {
+    const sitting = isSessionRoundId(round.roundId) ? sittings.get(round.roundId) : undefined
+    if (!sitting?.courseKey) continue
+    await awaitQuery<unknown>(
+      client.from<unknown>('live_course_shots').delete()
+        .eq('user_id', user.id).eq('gspro_round_id', NO_GSPRO_ROUND_ID).eq('course_key', sitting.courseKey)
+        .gte('observed_at', sitting.firstAt).lte('observed_at', sitting.lastAt),
+    )
+  }
   removeRoundsFromLiveGsproArchive(rounds.map((round) => round.roundId))
 }
 
@@ -640,9 +694,8 @@ export const loadRangeCarries = (): Map<string, RangeClubNumbers> => {
 
 /**
  * Shots from rounds that count, for anything that learns from course play (club numbers from course
- * shots). Leaves out the range, deleted rounds, rounds the player marked as not counting, and rounds
- * that look like testing or messing around (a hole or two then quit, shots that don't follow on)
- * unless the player said they count. The same rule as Your game.
+ * shots). Leaves out the range, deleted rounds and rounds marked as not counting. The same rule as
+ * Your game.
  */
 export const loadCountedCourseRecords = async (): Promise<RoundShotRecord[]> => {
   const data = await loadRoundRecords()

@@ -28,6 +28,8 @@ type SupabaseQueryBuilder<T> = PromiseLike<SupabaseQueryResult<T>> & {
   in(column: string, values: readonly unknown[]): SupabaseQueryBuilder<T>
   gt(column: string, value: unknown): SupabaseQueryBuilder<T>
   lt(column: string, value: unknown): SupabaseQueryBuilder<T>
+  gte(column: string, value: unknown): SupabaseQueryBuilder<T>
+  lte(column: string, value: unknown): SupabaseQueryBuilder<T>
   order(column: string, options?: { ascending?: boolean }): SupabaseQueryBuilder<T>
   limit(count: number): SupabaseQueryBuilder<T>
   insert(values: Record<string, unknown> | Array<Record<string, unknown>>): SupabaseQueryBuilder<T>

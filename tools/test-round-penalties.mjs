@@ -59,24 +59,29 @@ try {
   const total = water.shots.reduce((sum, s) => sum + s.sg, 0)
   assert.ok(Math.abs(water.sg - total) < 1e-9)
 
-  // A shot the companion missed also skips a number, but the next shot is nearer the hole: still thrown out.
-  const missed = hole([
+  // A shot the companion missed also skips a number, but the next shot is nearer the hole: the ball
+  // can't be followed. GSPro finished the hole (4), so that is the score, without strokes gained (15 Dec).
+  const missedShots = [
     shot(1, at(0, 0), TEE, at(0, 250), FAIRWAY),
     shot(3, at(0, 330), FAIRWAY, at(2, 395), GREEN),
     shot(4, at(2, 395), GREEN, cup, GREEN, { isHoled: true }),
-  ])
-  assert.equal(missed.complete, false)
-  assert.equal(missed.broken, true)
+  ]
+  const missed = hole(missedShots)
+  assert.deepEqual([missed.complete, missed.scoredByGspro, missed.strokes, missed.sg], [true, true, 4, null])
 
-  // A re-hit after a ball that finished in play is the player hitting again by choice (testing): thrown out, as before.
+  // A re-hit after a ball that finished in play: hitting again by choice. GSPro counts every swing (5).
+  // Following the ball gives tee, the shot from the fairway that was played on, the putt; the strokes
+  // GSPro skipped go on the shot from that spot, not the tee shot.
   const chosen = hole([
     shot(1, at(0, 0), TEE, at(0, 250), FAIRWAY),
     shot(2, at(0, 250), FAIRWAY, at(3, 392), GREEN),
     shot(4, at(0, 250), FAIRWAY, at(2, 395), GREEN),
     shot(5, at(2, 395), GREEN, cup, GREEN, { isHoled: true }),
   ])
-  assert.equal(chosen.complete, false)
-  assert.equal(chosen.broken, true)
+  assert.deepEqual([chosen.complete, chosen.strokes, chosen.shots.length], [true, 5, 3])
+  assert.equal(chosen.shots[0].penaltyStrokes, 0, 'the tee shot is not charged')
+  assert.equal(chosen.shots[1].penaltyStrokes, 2, 'the shot hit again carries the extra strokes')
+  assert.ok(Math.abs(chosen.sg - chosen.shots.reduce((sum, s) => sum + s.sg, 0)) < 1e-9)
 
   // A mulligan repeats the shot number: no penalty.
   const mulligan = hole([

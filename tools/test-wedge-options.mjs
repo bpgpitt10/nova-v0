@@ -101,6 +101,16 @@ try {
     const pick = defaultChip(wedges(d, 22), d)
     assert.ok(pick && pick.verdict === 'good', `a pick at ${d}`)
   }
+  // From the rough (19 Dec): the swing is a little bigger than the carry; off the rough, no change.
+  {
+    const rough = { ...setting('medium', 'medium'), fromRough: true }
+    const fromRough = byType(chipOptions(78, line(70), rough, 8, 'wedge')).standard
+    const clean = byType(wedges(78, 8)).standard
+    assert.ok(fromRough.roughSwingRatio > 1.02 && fromRough.roughSwingRatio < 1.08, `rough swing ratio ${fromRough.roughSwingRatio}`)
+    const adds = fromRough.levelCarryYds * (fromRough.roughSwingRatio - 1)
+    assert.ok(adds >= 2 && adds <= 5, `the rough adds ${adds.toFixed(1)} yd of swing at 78`)
+    assert.equal(clean.roughSwingRatio, null)
+  }
   // The chips are untouched by the wedge family.
   assert.deepEqual(chipOptions(18, line(4), setting('medium', 'medium'), 14).map((o) => o.type), ['bump', 'chip', 'pitch', 'flop'])
   console.log('wedge options ok')

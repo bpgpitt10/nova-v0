@@ -65,6 +65,23 @@ assert sorted(el['id'] for el in payload['elements']) == [9] + [2000 + n for n i
 untouched = {'elements': list(mixed)}
 assert S.keep_one_course(untouched, 'east') is None and len(untouched['elements']) == len(mixed)
 
+# Greens of one course (19 Dec, Mountain Valley: its Valley course has no hole 2 line, but every
+# green is drawn). Each green goes to the course whose hole lines pass nearest it.
+def green(x, y, way):
+    ring = [(x - 15, y - 15), (x + 15, y - 15), (x + 15, y + 15), (x - 15, y + 15), (x - 15, y - 15)]
+    return {'type': 'way', 'id': way, 'tags': {'golf': 'green'},
+            'geometry': [{'lat': LAT0 + py * M, 'lon': LON0 + px * M * 1.215} for px, py in ring]}
+south_missing_3 = [el for el in south if el['tags']['ref'] != '3']
+greens = [green(i * 410 + 360, 900, 9000 + i) for i in range(9)] + [green(i * 410 + 360, 0, 9100 + i) for i in range(9)]
+part = S.split_two_courses(north + south_missing_3)
+south_part = next(c for c in part if c['part'] == 'south')
+assert not south_part['complete'] and len(south_part['holes']) == 17
+kept = S.greens_of_part(north + south_missing_3 + greens, {el['id'] for el in south_part['holes'].values()},
+                        {el['id'] for el in north})
+assert kept == {f'way/{9100 + i}' for i in range(9)}, sorted(kept)
+assert 'way/9102' in kept, "hole 3's green still goes with its course"
+assert S.greens_of_part(greens, set(), set()) == set()
+
 assert S.part_from_name('Antelope Hills Golf Course (North)') == 'north'
 assert S.part_from_name('Antelope Hills Golf Course (south) ') == 'south'
 assert S.part_from_name('North Shore Golf Club') is None

@@ -337,13 +337,16 @@ const PGA_TOUR_PUTTING_TABLE = [
 ];
 //#endregion
 //#region src/lib/roundHistory.ts
+const lockOf = (record) => record.lockedByLooper ? {
+	lockedByLooper: true,
+	lockFits: record.lockFits ?? null
+} : {};
 /**
-* A round that looks like testing rather than golf: shots that don't follow on
-* (status 'test'), a hole or two then quit ('fragment'), or most holes left
-* unfinished (conceded). These don't count until the player says they do.
+* Whether a round goes into stats. Every round does unless the player (or Brian) marks it as not
+* counting; the practice range never does. Looper no longer guesses which rounds are tests (Brian,
+* 15 Dec: "You don't need any signals for testing... I'll just go in with count / doesn't count").
 */
-const roundLooksLikeTest = (round) => round.status === "test" || round.status === "fragment" || round.holesPlayed >= 2 && round.completeHoles / round.holesPlayed < .5;
-const roundCounts = (round, choice) => round.status !== "range" && (choice === "counts" || choice == null && !roundLooksLikeTest(round));
+const roundCounts = (round, choice) => round.status !== "range" && choice !== "excluded";
 const METERS_TO_YARDS = 1.0936132983377078;
 const CHAIN_TOLERANCE_M = 1;
 /** A re-hit after a penalty is from the same spot; re-teeing can move the ball a little. */
@@ -519,7 +522,56 @@ const samePoint = (a, b) => a != null && b != null && Math.abs(a.x - b.x) < .01 
 /** An auto putt: a record on the green whose start and end are the same point. */
 const isAutoPuttRecord = (record) => lieFromSurface(record.startSurface) === "green" && samePoint(record.start, record.end);
 const isJunkRecord = (record) => record.sim !== "pureplay" && (record.start == null || record.start.x === 0 && record.start.z === 0 || record.endSurface === 0 && record.carryYards === 0);
-const isRangeRound = (courseKey, roundId) => roundId < 0 || /range/i.test(courseKey ?? "");
+/**
+* A round Looper numbered itself from shots GSPro sent with no round id: minus the first shot's
+* time in seconds, so it is stable and never meets a GSPro round number.
+*/
+const isSessionRoundId = (roundId) => roundId <= -1e9;
+const SESSION_GAP_MS = 7200 * 1e3;
+const SESSION_MIN_HOLES = 3;
+/**
+* GSPro sometimes plays a whole round on a real course with no round id (-1), the id it gives its
+* practice range. 16 Dec 2026: 10 full 18-hole rounds on 3 players in 30 days were filed as range
+* swings, with no score and no swings in the bag. Shots with no round id on a course that isn't a
+* range become a round per sitting: one course, no gap over 2 hours. A sitting on fewer than 3
+* holes stays as it was (a long-drive or one-hole practice course: 106 shots on hole 1).
+* Records that already carry a round id are left alone, so this can run more than once.
+*/
+const splitSessionsWithoutRoundId = (records) => {
+	const timeOf = (record) => Date.parse(record.observedAt ?? "");
+	const loose = records.filter((record) => record.roundId === -1 && (record.sim ?? "gspro") === "gspro" && record.courseKey != null && !/range/i.test(record.courseKey) && Number.isFinite(timeOf(record)));
+	if (loose.length === 0) return [...records];
+	const ordered = [...loose].sort((a, b) => timeOf(a) - timeOf(b));
+	const sittings = [];
+	let current = [];
+	ordered.forEach((record) => {
+		const last = current[current.length - 1];
+		if (last && (last.courseKey !== record.courseKey || timeOf(record) - timeOf(last) > SESSION_GAP_MS)) {
+			sittings.push(current);
+			current = [];
+		}
+		current.push(record);
+	});
+	sittings.push(current);
+	const ids = /* @__PURE__ */ new Map();
+	const used = /* @__PURE__ */ new Set();
+	sittings.forEach((sitting) => {
+		if (new Set(sitting.map((record) => record.holeNumber)).size < SESSION_MIN_HOLES) return;
+		let id = -Math.floor(timeOf(sitting[0]) / 1e3);
+		while (used.has(id)) id -= 1;
+		used.add(id);
+		sitting.forEach((record) => ids.set(record, id));
+	});
+	if (ids.size === 0) return [...records];
+	return records.map((record) => {
+		const id = ids.get(record);
+		return id == null ? record : {
+			...record,
+			roundId: id
+		};
+	});
+};
+const isRangeRound = (courseKey, roundId) => roundId < 0 && !isSessionRoundId(roundId) || /range/i.test(courseKey ?? "");
 /** "GreyWolf_gsp" → "Grey Wolf"; used until the course file gives a real name. */
 const prettifyCourseKey = (courseKey) => {
 	if (!courseKey) return "Unknown course";
@@ -660,6 +712,7 @@ const buildHoleByDistance = (holeNumber, records, par, autoPutt) => {
 			number: record.holeShot,
 			club: isPutt ? "Putter" : record.club,
 			clubSource: isPutt ? null : record.clubSource,
+			...lockOf(record),
 			clubConfidence: record.clubConfidence,
 			recommendedClub: record.recommendedClub,
 			paperCostStrokes: record.paperCostStrokes ?? null,
@@ -700,50 +753,162 @@ const buildHoleByDistance = (holeNumber, records, par, autoPutt) => {
 		...holeTotals(shots, complete, par, autoPutt, shots.length)
 	};
 };
-const buildHole = (holeNumber, records, par, autoPutt) => {
-	if (records.length > 0 && records.every((record) => record.sim === "pureplay")) return buildHoleByDistance(holeNumber, records, par, autoPutt);
-	const resolved = resolveMulligans(records);
-	const ordered = [...resolved.shots].sort((a, b) => a.holeShot - b.holeShot);
-	const kept = [];
-	const penaltyAfter = /* @__PURE__ */ new Map();
-	const givenFinishes = /* @__PURE__ */ new Set();
-	const cup = ordered.find((record) => record.isHoled)?.end ?? null;
-	let broken = false;
-	for (const [index, record] of ordered.entries()) {
-		const previous = kept[kept.length - 1];
-		if (previous && isGsproDropRecord(previous, record, ordered[index + 1], cup)) continue;
-		if (previous) {
-			const chained = previous.end != null && record.start != null && horizontalMeters(previous.end, record.start) <= CHAIN_TOLERANCE_M;
-			const identical = samePoint(previous.start, record.start) && samePoint(previous.end, record.end);
-			const givenFinish = identical && record.isHoled && !previous.isHoled && lieFromSurface(record.startSurface) === "green";
-			if (givenFinish) givenFinishes.add(record);
-			const copied = identical && !isAutoPuttRecord(record) && !givenFinish;
-			const skippedOne = record.holeShot === previous.holeShot + 2;
-			const finishedInPlay = [
-				"fairway",
-				"fringe",
-				"green"
-			].includes(lieFromSurface(previous.endSurface));
-			const sameSpot = previous.start != null && record.start != null && horizontalMeters(previous.start, record.start) <= REHIT_TOLERANCE_M;
-			const reHit = skippedOne && sameSpot && !finishedInPlay;
-			const dropped = skippedOne && !sameSpot && !chained && cup != null && record.start != null && previous.end != null && horizontalMeters(record.start, cup) >= horizontalMeters(previous.end, cup) - DROP_NEARER_TOLERANCE_M;
-			if (skippedOne && !copied && (reHit || dropped || chained)) penaltyAfter.set(previous, {
-				kind: reHit ? "re-hit" : "drop",
-				next: record
-			});
-			else if (!chained && !givenFinish || copied) {
-				broken = true;
-				break;
-			}
+/**
+* GSPro ending a hole itself (a concede, or a hole skipped): it writes one last holed record that
+* goes nowhere new, numbered with the score it gave. Either the last shot again, unchanged, two or
+* more numbers on ("1 tee to fairway, 2 fairway to green, then that record again as 6, holed"), or,
+* with no shot played, a single holed record that starts and ends on one spot. Found 15 Dec by
+* the nightly score check: 150-odd holes in 30 days, every one thrown out as "a doubled shot",
+* while GSPro's log (lib/concededHoles.ts) had caught concedes in 2 rounds of 380.
+*/
+const gsproEndedHole = (ordered) => {
+	const last = ordered[ordered.length - 1];
+	if (!last?.isHoled || last.isGimme) return null;
+	const previous = ordered[ordered.length - 2];
+	if (!previous) return last.holeShot >= 2 && lieFromSurface(last.startSurface) !== "green" ? {
+		score: last.holeShot,
+		played: []
+	} : null;
+	if (!(samePoint(previous.start, last.start) && samePoint(previous.end, last.end)) || last.holeShot < previous.holeShot + 2) return null;
+	return {
+		score: last.holeShot,
+		played: ordered.slice(0, -1)
+	};
+};
+/**
+* GSPro's own score for a hole: the number of its holed shot (GSPro counts every stroke itself,
+* penalties included). Null when GSPro didn't finish the hole, or the hole isn't GSPro's.
+*/
+const gsproHoleScore = (records) => {
+	if (records.some((record) => record.sim === "muni" || record.sim === "pureplay")) return null;
+	const holed = records.filter((record) => record.isHoled && record.holeShot > 0).map((record) => record.holeShot);
+	if (holed.length === 0) return null;
+	const score = Math.max(...holed);
+	return score > MAX_GSPRO_HOLE_SCORE ? null : score;
+};
+/** A GSPro count above this is practice on one hole, not a hole of golf. */
+const MAX_GSPRO_HOLE_SCORE = 20;
+/**
+* Follow the ball from the tee to the cup: each next shot starts where the last one stopped. Shots
+* off that path (mulligans, copies, a hole played twice) are left out; a gap in GSPro's numbering
+* along the path is a stroke GSPro charged there. Null when no path reaches the cup.
+*/
+const followBall = (records) => {
+	const shots = records.filter((record) => record.holeShot > 0).sort((a, b) => a.holeShot - b.holeShot || (a.observedAt ?? "").localeCompare(b.observedAt ?? ""));
+	const leadsOn = (from) => (candidate) => candidate.holeShot > from.holeShot && from.end != null && candidate.start != null && horizontalMeters(from.end, candidate.start) <= CHAIN_TOLERANCE_M;
+	const walk = (path, depth) => {
+		const current = path[path.length - 1];
+		if (current.isHoled) return path;
+		if (depth > 40) return null;
+		const next = shots.filter(leadsOn(current));
+		if (next.length === 0) return null;
+		const lowest = Math.min(...next.map((candidate) => candidate.holeShot));
+		const atLowest = next.filter((candidate) => candidate.holeShot === lowest).reverse();
+		for (const candidate of [...atLowest, ...next.filter((c) => c.holeShot !== lowest)]) {
+			const found = walk([...path, candidate], depth + 1);
+			if (found) return found;
 		}
-		kept.push(record);
+		return null;
+	};
+	const tees = shots.filter((record) => record.holeShot === 1 && lieFromSurface(record.startSurface) !== "green").reverse();
+	for (const tee of tees) {
+		const found = walk([tee], 0);
+		if (found) return found;
 	}
-	const holedRecord = kept.find((record) => record.isHoled) ?? null;
-	const pin = holedRecord?.end ?? null;
-	const firstLie = lieFromSurface(kept[0]?.startSurface ?? null);
-	const startsAtTee = kept[0]?.holeShot === 1 && firstLie !== "green";
-	const complete = !broken && holedRecord != null && startsAtTee;
+	return null;
+};
+/**
+* When the current rules don't score a hole the way GSPro counted it: follow the ball, and if the path
+* adds up to GSPro's number, use it with strokes gained; otherwise GSPro's score, shots shown without
+* strokes gained (scoredByGspro). Holes the current rules already score as GSPro did never get here.
+*/
+const holeByGsproCount = (holeNumber, records, current, score, par, autoPutt) => {
+	const path = followBall(records);
+	if (path && path[path.length - 1].holeShot === score) {
+		const chargedCopies = /* @__PURE__ */ new Map();
+		const givenFinishes = /* @__PURE__ */ new Set();
+		const onPathSet = new Set(path);
+		path.forEach((record, index) => {
+			const next = path[index + 1];
+			if (next && next.holeShot > record.holeShot + 1) {
+				const gap = next.holeShot - record.holeShot - 1;
+				const charged = records.some((other) => !onPathSet.has(other) && other.holeShot > record.holeShot && other.holeShot < next.holeShot && other.start != null && next.start != null && horizontalMeters(other.start, next.start) <= REHIT_TOLERANCE_M) ? next : record;
+				chargedCopies.set(charged, (chargedCopies.get(charged) ?? 0) + gap);
+			}
+			const before = path[index - 1];
+			if (before && record.isHoled && samePoint(before.start, record.start) && samePoint(before.end, record.end)) givenFinishes.add(record);
+		});
+		const pin = path[path.length - 1].end;
+		const shots = shotsAlongHole(holeNumber, path, {
+			penaltyAfter: /* @__PURE__ */ new Map(),
+			chargedCopies,
+			givenFinishes
+		}, pin, true, par, autoPutt);
+		const onPath = new Set(path);
+		return {
+			holeNumber,
+			par,
+			complete: true,
+			broken: false,
+			mulligans: records.filter((record) => record.holeShot > 0 && !onPath.has(record) && path.some((kept) => kept.holeShot === record.holeShot && kept.start != null && record.start != null && horizontalMeters(kept.start, record.start) <= REHIT_TOLERANCE_M)).length,
+			pin,
+			...holeTotals(shots, true, par, autoPutt, path.length)
+		};
+	}
+	const shots = current.shots.map((shot) => ({
+		...shot,
+		sg: null
+	}));
+	return {
+		...current,
+		complete: true,
+		broken: false,
+		scoredByGspro: true,
+		strokes: score,
+		shots,
+		sg: null,
+		gir: null,
+		fir: null,
+		penaltyStrokes: 0
+	};
+};
+const buildHole = (holeNumber, records, par, autoPutt, method = "gspro-count") => {
+	const hole = buildHoleCurrent(holeNumber, records, par, autoPutt);
+	if (method === "current" || hole.conceded) return hole;
+	const score = gsproHoleScore(records);
+	if (score == null || hole.complete && hole.strokes === score) return hole;
+	const first = records.filter((record) => record.holeShot === 1);
+	if (first.length > 0 && first.every((record) => lieFromSurface(record.startSurface) === "green")) return hole;
+	return holeByGsproCount(holeNumber, records, hole, score, par, autoPutt);
+};
+const buildHoleCurrent = (holeNumber, records, par, autoPutt) => {
+	if (records.length > 0 && records.every((record) => record.sim === "pureplay")) return buildHoleByDistance(holeNumber, records, par, autoPutt);
+	const ended = gsproEndedHole([...resolveMulligans(records).shots].sort((a, b) => a.holeShot - b.holeShot));
+	if (ended) {
+		const played = ended.played.length > 0 ? buildPlayedHole(holeNumber, ended.played, par, autoPutt) : null;
+		return {
+			holeNumber,
+			par,
+			mulligans: played?.mulligans ?? 0,
+			pin: null,
+			putts: played?.putts ?? 0,
+			penaltyStrokes: 0,
+			shots: played?.shots ?? [],
+			complete: true,
+			broken: false,
+			conceded: true,
+			strokes: ended.score,
+			gir: null,
+			fir: null,
+			sg: null
+		};
+	}
+	return buildPlayedHole(holeNumber, records, par, autoPutt);
+};
+/** The shots of a hole, in order, with lies, distances and strokes gained. */
+const shotsAlongHole = (holeNumber, kept, marks, pin, startsAtTee, par, autoPutt) => {
 	const shots = [];
+	const { penaltyAfter, chargedCopies, givenFinishes } = marks;
 	let previousEnd = null;
 	kept.forEach((record, index) => {
 		const startLie = index === 0 && startsAtTee ? "tee" : lieFromSurface(record.startSurface);
@@ -753,6 +918,7 @@ const buildHole = (holeNumber, records, par, autoPutt) => {
 		if (index === 0) startYds = pin && record.start ? horizontalMeters(record.start, pin) * METERS_TO_YARDS : null;
 		else startYds = previousEnd;
 		const penalty = penaltyAfter.get(record) ?? null;
+		const copyStrokes = chargedCopies.get(record) ?? 0;
 		const playedFromYds = penalty && pin && penalty.next.start ? horizontalMeters(penalty.next.start, pin) * METERS_TO_YARDS : null;
 		const endLie = penalty ? lieFromSurface(penalty.next.startSurface) : landedLie;
 		const endYds = record.isHoled ? 0 : Math.max(0, playedFromYds ?? record.distanceToPinYds ?? 0);
@@ -760,13 +926,14 @@ const buildHole = (holeNumber, records, par, autoPutt) => {
 		const provisional = startLie === "unknown" || endLie === "unknown";
 		const startValue = startYds != null ? tourExpectedStrokes(startLie, startYds) : null;
 		const endValue = endLie === "holed" ? 0 : tourExpectedStrokes(endLie, endYds);
-		const sg = startValue != null && (!isPutt || !autoPutt) ? startValue - endValue - 1 - (penalty ? 1 : 0) : null;
+		const sg = startValue != null && (!isPutt || !autoPutt) ? startValue - endValue - 1 - (penalty ? 1 : 0) - copyStrokes : null;
 		const putterByIndex = record.gsproClubIndex === 26;
 		shots.push({
 			holeNumber,
 			number: record.holeShot,
 			club: isPutt && !(record.clubSource === "armed" && record.club) ? "Putter" : record.club,
 			clubSource: isPutt && record.clubSource !== "armed" ? putterByIndex ? "gspro-putter" : null : record.clubSource,
+			...lockOf(record),
 			clubConfidence: record.clubConfidence,
 			recommendedClub: record.recommendedClub,
 			paperCostStrokes: record.paperCostStrokes ?? null,
@@ -785,8 +952,8 @@ const buildHole = (holeNumber, records, par, autoPutt) => {
 			spinAxisDegrees: record.spinAxisDegrees,
 			category: categoryFor(isPutt, startLie, startYds, par),
 			sg,
-			penaltyStrokes: penalty ? 1 : 0,
-			penalty: penalty?.kind ?? null,
+			penaltyStrokes: (penalty ? 1 : 0) + copyStrokes,
+			penalty: penalty?.kind ?? (copyStrokes > 0 ? "stroke" : null),
 			provisional,
 			start: record.start,
 			end: record.end,
@@ -797,6 +964,66 @@ const buildHole = (holeNumber, records, par, autoPutt) => {
 			passHole: record.passHole ?? null
 		});
 	});
+	return shots;
+};
+const buildPlayedHole = (holeNumber, records, par, autoPutt) => {
+	const numbered = /* @__PURE__ */ new Map();
+	records.forEach((record) => numbered.set(record.holeShot, (numbered.get(record.holeShot) ?? 0) + 1));
+	const doubleWrite = (record) => !record.isHoled && (numbered.get(record.holeShot) ?? 0) > 1 && records.some((other) => other.holeShot === record.holeShot - 1 && samePoint(other.start, record.start) && samePoint(other.end, record.end));
+	const resolved = resolveMulligans(records.filter((record) => !doubleWrite(record)));
+	const ordered = [...resolved.shots].sort((a, b) => a.holeShot - b.holeShot);
+	const kept = [];
+	const penaltyAfter = /* @__PURE__ */ new Map();
+	const givenFinishes = /* @__PURE__ */ new Set();
+	const chargedCopies = /* @__PURE__ */ new Map();
+	const cup = ordered.find((record) => record.isHoled)?.end ?? null;
+	let broken = false;
+	for (const [index, record] of ordered.entries()) {
+		const previous = kept[kept.length - 1];
+		if (previous && isGsproDropRecord(previous, record, ordered[index + 1], cup)) continue;
+		if (previous) {
+			const chained = previous.end != null && record.start != null && horizontalMeters(previous.end, record.start) <= CHAIN_TOLERANCE_M;
+			const identical = samePoint(previous.start, record.start) && samePoint(previous.end, record.end);
+			const nextNumber = record.holeShot === previous.holeShot + 1 + (chargedCopies.get(previous) ?? 0);
+			const givenFinish = identical && record.isHoled && (previous.isHoled ? nextNumber && lieFromSurface(record.startSurface) === "green" : lieFromSurface(record.startSurface) === "green" || nextNumber);
+			if (givenFinish) givenFinishes.add(record);
+			const gimmeFinish = record.isGimme && record.isHoled && nextNumber && lieFromSurface(record.startSurface) === "green";
+			const copied = identical && !isAutoPuttRecord(record) && !givenFinish;
+			const charged = chargedCopies.get(previous) ?? 0;
+			if (copied && record.holeShot === previous.holeShot + 1 + charged && record.startSurface === previous.startSurface && record.endSurface === previous.endSurface && lieFromSurface(previous.startSurface) !== "green") {
+				chargedCopies.set(previous, charged + 1);
+				continue;
+			}
+			const skippedOne = record.holeShot === previous.holeShot + 2 + charged;
+			const finishedInPlay = [
+				"fairway",
+				"fringe",
+				"green"
+			].includes(lieFromSurface(previous.endSurface));
+			const sameSpot = previous.start != null && record.start != null && horizontalMeters(previous.start, record.start) <= REHIT_TOLERANCE_M;
+			const reHit = skippedOne && sameSpot && !finishedInPlay;
+			const dropped = skippedOne && !sameSpot && !chained && cup != null && record.start != null && previous.end != null && horizontalMeters(record.start, cup) >= horizontalMeters(previous.end, cup) - DROP_NEARER_TOLERANCE_M;
+			if (skippedOne && !copied && (reHit || dropped || chained)) penaltyAfter.set(previous, {
+				kind: reHit ? "re-hit" : "drop",
+				next: record
+			});
+			else if (!chained && !givenFinish && !gimmeFinish || copied) {
+				broken = true;
+				break;
+			}
+		}
+		kept.push(record);
+	}
+	const holedRecord = kept.find((record) => record.isHoled) ?? null;
+	const pin = holedRecord?.end ?? null;
+	const firstLie = lieFromSurface(kept[0]?.startSurface ?? null);
+	const startsAtTee = kept[0]?.holeShot === 1 && firstLie !== "green";
+	const complete = !broken && holedRecord != null && startsAtTee;
+	const shots = shotsAlongHole(holeNumber, kept, {
+		penaltyAfter,
+		chargedCopies,
+		givenFinishes
+	}, pin, startsAtTee, par, autoPutt);
 	return {
 		holeNumber,
 		par,
@@ -824,7 +1051,7 @@ const concededHole = (hole, given) => {
 		sg: null
 	};
 };
-const buildRound = (roundId, records, course = {}, flags = {}) => {
+const buildRound = (roundId, records, course = {}, flags = {}, method = "gspro-count") => {
 	const courseKey = records.find((record) => record.courseKey)?.courseKey ?? null;
 	const playedAt = records.map((record) => record.observedAt).filter((value) => Boolean(value)).sort()[0] ?? null;
 	const usable = records.filter((record) => !isJunkRecord(record));
@@ -837,7 +1064,7 @@ const buildRound = (roundId, records, course = {}, flags = {}) => {
 		list.push(record);
 		byHole.set(record.holeNumber, list);
 	});
-	const holes = [...byHole.entries()].sort(([a], [b]) => a - b).map(([holeNumber, list]) => buildHole(holeNumber, list, course.pars?.[holeNumber] ?? null, autoPutt)).map((hole) => concededHole(hole, flags.holeScores?.[hole.holeNumber]));
+	const holes = [...byHole.entries()].sort(([a], [b]) => a - b).map(([holeNumber, list]) => buildHole(holeNumber, list, course.pars?.[holeNumber] ?? null, autoPutt, method)).map((hole) => concededHole(hole, flags.holeScores?.[hole.holeNumber]));
 	Object.entries(flags.holeScores ?? {}).forEach(([key, given]) => {
 		const holeNumber = Number(key);
 		if (!given.conceded || holes.some((hole) => hole.holeNumber === holeNumber)) return;
@@ -876,7 +1103,6 @@ const buildRound = (roundId, records, course = {}, flags = {}) => {
 	});
 	let status;
 	if (isRangeRound(courseKey, roundId)) status = "range";
-	else if (brokenHoles > 0 && brokenHoles / Math.max(1, holes.length) >= .25) status = "test";
 	else if (complete.length >= 18) status = "full";
 	else if (complete.length < 2) status = "fragment";
 	else status = "partial";
@@ -907,26 +1133,25 @@ const buildRound = (roundId, records, course = {}, flags = {}) => {
 		},
 		autoPutt,
 		countState: flags.countState ?? null,
-		looksLikeTest: false,
 		counts: false,
 		unknownLieShots: holes.reduce((sum, hole) => sum + hole.shots.filter((shot) => shot.provisional).length, 0),
 		brokenHoles,
 		mulligans: holes.reduce((sum, hole) => sum + hole.mulligans, 0),
 		shotCount: records.length
 	};
-	summary.looksLikeTest = roundLooksLikeTest(summary);
 	summary.counts = roundCounts(summary, summary.countState);
 	return summary;
 };
-const buildRounds = (records, courses = {}, flags = {}) => {
+const buildRounds = (records, courses = {}, flags = {}, method = "gspro-count") => {
 	const byRound = /* @__PURE__ */ new Map();
-	records.forEach((record) => {
+	splitSessionsWithoutRoundId(records).forEach((record) => {
+		if (record.holeShot === 0) return;
 		const list = byRound.get(record.roundId) ?? [];
 		list.push(record);
 		byRound.set(record.roundId, list);
 	});
 	return [...byRound.entries()].map(([roundId, list]) => {
-		return buildRound(roundId, list, courses[list.find((record) => record.courseKey)?.courseKey ?? ""] ?? {}, flags[roundId] ?? {});
+		return buildRound(roundId, list, courses[list.find((record) => record.courseKey)?.courseKey ?? ""] ?? {}, flags[roundId] ?? {}, method);
 	}).sort((a, b) => (b.playedAt ?? "").localeCompare(a.playedAt ?? ""));
 };
 const finite = (value) => typeof value === "number" && Number.isFinite(value);
@@ -967,9 +1192,13 @@ const launchFromRaw = (raw) => {
 		passHole: point(putt?.passHole)
 	};
 };
+const savedLockFits = (lock) => {
+	const fits = lock && typeof lock === "object" ? lock.fits : null;
+	return typeof fits === "boolean" ? fits : null;
+};
 const recordFromCloudRow = (row) => {
 	const raw = row.raw_metrics ?? {};
-	const armed = row.club_source === "user" && row.actual_club != null;
+	const armed = (row.club_source === "user" || row.club_source === "looper") && row.actual_club != null;
 	const simClub = row.club_source === "sim" && row.actual_club != null;
 	return {
 		roundId: row.gspro_round_id,
@@ -990,6 +1219,10 @@ const recordFromCloudRow = (row) => {
 		end: point(raw.endingPositionMeters),
 		club: armed ? row.actual_club : row.inferred_club ?? row.actual_club,
 		clubSource: armed ? "armed" : row.inferred_club || simClub ? "inferred" : null,
+		...armed && row.club_source === "looper" ? {
+			lockedByLooper: true,
+			lockFits: savedLockFits(raw.looperLock)
+		} : {},
 		clubConfidence: armed ? 1 : num(row.inference_confidence),
 		recommendedClub: row.recommended_club,
 		paperCostStrokes: num(row.paper_cost_strokes),
@@ -1034,7 +1267,7 @@ const conceded = (row) => {
 	});
 	return Object.keys(scores).length > 0 ? scores : void 0;
 };
-const scoreRoundsForApi = (shotRows, roundRows) => {
+const scoreRoundsForApi = (shotRows, roundRows, method = "gspro-count") => {
 	const wanted = new Set(roundRows.map((row) => Number(row.gspro_round_id)));
 	const flags = {};
 	const courses = {};
@@ -1043,15 +1276,16 @@ const scoreRoundsForApi = (shotRows, roundRows) => {
 		const pars = parsFrom(row.course_pars);
 		if (row.course_key && pars) courses[row.course_key] = { pars };
 	});
-	const records = shotRows.filter((row) => wanted.has(Number(row.gspro_round_id))).map(recordFromCloudRow);
+	const records = splitSessionsWithoutRoundId(shotRows.map(recordFromCloudRow)).filter((record) => wanted.has(record.roundId));
 	const out = {};
-	buildRounds(records, courses, flags).forEach((round) => {
+	buildRounds(records, courses, flags, method).forEach((round) => {
 		const holes = round.holes.map((hole) => ({
 			hole: hole.holeNumber,
 			par: hole.par,
 			strokes: hole.strokes,
 			finished: hole.complete,
 			conceded: hole.conceded === true,
+			scored_by_gspro: hole.scoredByGspro === true,
 			putts: hole.putts,
 			penalty_strokes: hole.penaltyStrokes ?? 0,
 			mulligans: hole.mulligans,
@@ -1077,5 +1311,10 @@ const scoreRoundsForApi = (shotRows, roundRows) => {
 	});
 	return out;
 };
+/**
+* The round each shot row belongs to, with rounds GSPro sent with no round id numbered the way the
+* Rounds page numbers them (splitSessionsWithoutRoundId). One player's rows; same order.
+*/
+const roundIdsForShotRows = (shotRows) => splitSessionsWithoutRoundId(shotRows.map(recordFromCloudRow)).map((record) => record.roundId);
 //#endregion
-export { scoreRoundsForApi };
+export { roundIdsForShotRows, scoreRoundsForApi };

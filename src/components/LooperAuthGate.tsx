@@ -482,6 +482,12 @@ export default function LooperAuthGate({ children }: Props) {
               </summary>
               <div className="looper-account-control__menu">
                 <AccountGsproPlayer players={gsproPlayers} />
+                {/* Settings lives under the account name (Brian, 22 Dec). Beside a round it opens in a
+                    new tab, so Live Caddie isn't left. */}
+                <a className="looper-account-control__logout looper-account-control__link" href="/settings"
+                  {...(window.location.pathname.replace(/\/+$/, '') === '/live-caddie' ? { target: '_blank', rel: 'noopener' } : {})}>
+                  Settings
+                </a>
                 <button
                   type="button"
                   className="looper-account-control__logout"

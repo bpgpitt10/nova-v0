@@ -124,6 +124,24 @@ jobs:
           node tools/test-muni-built-in-osm.mjs
           node tools/test-muni-conditions.mjs
 
+      - name: Which sim (GSPro or Muni) when neither is running yet
+        run: node tools/test-sim-choice.mjs
+
+      - name: A 9-hole course has hole headings, so its wind is used
+        run: node tools/test-nine-hole-headings.mjs
+
+      - name: Settings, Looper's voice and Aim for me
+        run: node tools/test-caddie-settings.mjs
+
+      - name: Every shot locks in Looper's pick
+        run: node tools/test-every-shot-locks.mjs
+
+      - name: A club Looper locks in itself is saved, marked and checked
+        run: node tools/test-looper-lock.mjs
+
+      - name: Manage Data, a delete stays deleted
+        run: node tools/test-range-deletes.mjs
+
       - name: Close call wording
         run: node tools/test-close-call.mjs
 
@@ -175,6 +193,8 @@ jobs:
         run: node tools/test-round-penalties.mjs
       - name: Round auto putt
         run: node tools/test-round-autoputt.mjs
+      - name: Club data for course shots from GSPro.db
+        run: node tools/test-gspro-round-club-data.mjs
       - name: What's new note
         run: node tools/test-whats-new.mjs
       - name: Course shots count toward club numbers
@@ -221,6 +241,8 @@ jobs:
         run: node tools/test-voice-lock-number.mjs
       - name: Caddie vs you decision options
         run: node tools/test-decision-options.mjs
+      - name: Shadow pick with GSPro lie costs, and the modeled total
+        run: node tools/test-sim-lie-shadow.mjs
       - name: Quick Bag prior, gapping and blending
         run: node tools/test-quick-bag.mjs
       - name: Screen-only caddie (no map)
@@ -356,6 +378,42 @@ jobs:
 
       - name: Pureplay rounds are saved like every other round, and never reach the bag
         run: node tools/test-pureplay-rounds.mjs
+
+      # 31 test scripts were written with their fixes but never added here (found 15 Dec).
+      - name: Tests that were never in CI
+        run: |
+          node tools/test-area-green-detail.mjs
+          node tools/test-arm-other-hole.mjs
+          node tools/test-auto-aim-saved.mjs
+          node tools/test-bag-order-check.mjs
+          node tools/test-bag-rescale.mjs
+          node tools/test-club-inference-bag-gaps.mjs
+          node tools/test-club-inference-lies.mjs
+          node tools/test-course-loads-notice.mjs
+          node tools/test-crosswalk-outline-link.mjs
+          node tools/test-farmlinks-hd.mjs
+          node tools/test-gspro-course-names.mjs
+          node tools/test-gspro-version.mjs
+          node tools/test-landing-pass-bag-order.mjs
+          node tools/test-lineage-armed-stock.mjs
+          node tools/test-lineage-green-finish-outcome.mjs
+          node tools/test-lineage-one-round-per-start.mjs
+          node tools/test-lineage-round-scope.mjs
+          node tools/test-lineage-shown-stock.mjs
+          node tools/test-lineage-surface-codes.mjs
+          node tools/test-lineage-tee-pick.mjs
+          node tools/test-live-ball-for-snapshot.mjs
+          node tools/test-load-outcome.mjs
+          node tools/test-looper-native-aim-preview.mjs
+          node tools/test-pick-timing.mjs
+          node tools/test-player-change.mjs
+          node tools/test-putt-read.mjs
+          node tools/test-rerank-decision-value.mjs
+          node tools/test-rough-unmapped.mjs
+          node tools/test-shot-landing-and-card.mjs
+          node tools/test-surface-grid.mjs
+          node tools/test-wind-anchor.mjs
+          node tools/test-wind-wait.mjs
 
       - name: Build web app
         run: npm run build

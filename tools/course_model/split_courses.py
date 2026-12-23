@@ -146,3 +146,34 @@ def keep_one_course(payload: dict[str, Any], part: str) -> list[int] | None:
     keep = {id(el) for el in chosen['holes'].values()}
     payload['elements'] = [el for el in payload['elements'] if _ref(el) is None or id(el) in keep]
     return sorted(chosen['holes'])
+
+
+def _green_centre(el: dict[str, Any]) -> tuple[float, float] | None:
+    pts = _points(el)
+    return _centre(pts) if pts else None
+
+
+def greens_of_part(elements: list[dict[str, Any]], part_holes: set[Any], other_holes: set[Any]) -> set[str]:
+    """The greens that belong to one of two courses in an outline: each green goes to the course whose
+    hole lines pass nearest it ("way/123" ids). For a course with a hole or two missing from the map
+    (Mountain Valley's Valley, 19 Dec: no hole 2), its greens are still all drawn; the green of the
+    missing hole sits beside its neighbours. `part_holes` / `other_holes` are hole-line ids."""
+    lines: dict[str, list[tuple[float, float]]] = {'part': [], 'other': []}
+    for el in elements:
+        key = 'part' if el.get('id') in part_holes else 'other' if el.get('id') in other_holes else None
+        if key and _ref(el) is not None:
+            lines[key].extend(_points(el))
+    if not lines['part']:
+        return set()
+    kept: set[str] = set()
+    for el in elements:
+        if (el.get('tags') or {}).get('golf') != 'green':
+            continue
+        centre = _green_centre(el)
+        if centre is None:
+            continue
+        near_part = min(_metres(centre, p) for p in lines['part'])
+        near_other = min((_metres(centre, p) for p in lines['other']), default=float('inf'))
+        if near_part <= near_other:
+            kept.add(f"{el.get('type')}/{el.get('id')}")
+    return kept

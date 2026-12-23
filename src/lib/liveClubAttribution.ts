@@ -26,6 +26,8 @@ export type ArmedLiveShotIntent = {
   plannedCarryYds: number | null
   /** Condition-adjusted carry Looper modeled for the armed shot. */
   modeledCarryYds: number | null
+  /** Where Looper modeled the ball to finish (carry plus roll) for the armed shot (17 Dec 2026). */
+  modeledTotalYds?: number | null
   /** Player-facing aim instruction frozen at arm time. Negative = left, positive = right. */
   aimOffsetYds: number | null
   source: 'live-caddie-recommendation' | 'live-caddie-safe-pick' | 'manual-club-selection'
@@ -50,6 +52,8 @@ export type ArmedLiveClub = {
   recommendedClub: Club | null
   intent: ArmedLiveShotIntent | null
   spot?: ArmedLiveSpot | null
+  /** Who locked it in: the player (absent, as every lock before 22 Dec), or Looper by itself ("Every shot"). */
+  lockedBy?: 'looper'
 }
 
 export type ClubInferenceAlternative = {
@@ -93,6 +97,7 @@ const parseIntent = (value: unknown): ArmedLiveShotIntent | null => {
     stockCarryYds: nullableFiniteNumber(candidate.stockCarryYds),
     plannedCarryYds: nullableFiniteNumber(candidate.plannedCarryYds),
     modeledCarryYds: nullableFiniteNumber(candidate.modeledCarryYds),
+    modeledTotalYds: nullableFiniteNumber(candidate.modeledTotalYds),
     aimOffsetYds: nullableFiniteNumber(candidate.aimOffsetYds),
     source,
     options: parseDecisionOptions(candidate.options),
@@ -124,6 +129,7 @@ export const loadArmedLiveClub = (): ArmedLiveClub | null => {
       recommendedClub: isClub(parsed.recommendedClub) ? parsed.recommendedClub : null,
       intent: parseIntent(parsed.intent),
       spot: parseSpot(parsed.spot),
+      ...(parsed.lockedBy === 'looper' ? { lockedBy: 'looper' as const } : {}),
     }
   } catch {
     return null
@@ -188,12 +194,14 @@ export const armLiveClub = (
   club: Club,
   recommendedClub: Club | null = null,
   intent: ArmedLiveShotIntent | null = null,
+  lockedBy: 'player' | 'looper' = 'player',
 ): ArmedLiveClub => {
   const armed: ArmedLiveClub = {
     club,
     armedAt: new Date().toISOString(),
     recommendedClub,
     intent,
+    ...(lockedBy === 'looper' ? { lockedBy } : {}),
   }
   const serialized = JSON.stringify(armed)
   armedInMemory = serialized
@@ -205,6 +213,11 @@ export const armLiveClub = (
   }
   window.dispatchEvent(new Event(LIVE_CADDIE_ARMED_CLUB_UPDATED_EVENT))
   return armed
+}
+
+/** Lets go of a club Looper locked in by itself. A club the player locked in is left alone. */
+export const releaseLooperLock = () => {
+  if (loadArmedLiveClub()?.lockedBy === 'looper') clearArmedLiveClub()
 }
 
 export const clearArmedLiveClub = () => {
@@ -486,6 +499,7 @@ const shotIntentFromUi = (
   const stockCarryYds = datasetNumber(block, 'stockCarryYds')
   const plannedCarryYds = datasetNumber(block, 'plannedCarryYds')
   const modeledCarryYds = datasetNumber(block, 'modeledCarryYds')
+  const modeledTotalYds = datasetNumber(block, 'modeledTotalYds')
   const aimOffsetYds = aimOffsetFromUi()
   const options = parseDecisionOptions(block.dataset.decisionOptions)
   if (
@@ -501,6 +515,7 @@ const shotIntentFromUi = (
     stockCarryYds,
     plannedCarryYds,
     modeledCarryYds,
+    modeledTotalYds,
     aimOffsetYds,
     source,
     options,
@@ -532,11 +547,12 @@ const armFromCurrentUi = (
   source: ArmedLiveShotIntent['source'],
   /** Re-read the club when the numbers are read, so the two always describe the same card. */
   clubAtCapture: (() => Club | null) | null = null,
+  lockedBy: 'player' | 'looper' = 'player',
 ) => {
   // React updates the viewed alternate club before this task runs. Deferring the
   // capture prevents an alternate-club click from freezing the prior club's intent.
   window.setTimeout(() => {
-    armLiveClub(clubAtCapture?.() ?? club, recommendedClub, shotIntentFromUi(source))
+    armLiveClub(clubAtCapture?.() ?? club, recommendedClub, shotIntentFromUi(source), lockedBy)
   }, 0)
 }
 
@@ -713,17 +729,20 @@ const sampleShownRecommendation = () => {
 /**
  * One arm state (15 Dec 2026). The club is saved as armed when Live Caddie itself says it is armed,
  * and dropped when the player drops it, by calls from the page:
- *   - armClubOnCard(): the arm button finished filling (a tap or "Looper, arm it").
+ *   - armClubOnCard(): the arm button finished filling (a tap, "Looper, arm it", or a club tapped
+ *     with Aim for me on "Every shot"); armClubOnCard('looper'): "Every shot" locked in Looper's own
+ *     pick with no tap.
  *   - armPickedClub(club): a club tapped where there is no arm button (short of the shortest club).
  *   - dropArmedClub(): Clear (button or voice), or another club picked.
  * Until now a click listener saved the arm by watching the page. Anything that armed or cleared
  * without that exact click left the screen and the saved club disagreeing: voice arms never saved
- * (43 of 347 arms in 8 days), voice "clear" and a voice club change left the old club saved, and a
- * tap on a club in the strip, or a fill cancelled halfway, saved a club the button never showed as
- * armed (17 shots). A new shot, hole or course still doesn't drop the saved club here: the round
- * archive uses it on the shot it was armed for, or drops it (spot check, 30 minutes).
+ * (43 of 347 arms in 8 days), voice "clear" and a voice club change left the old club saved, a tap on
+ * a club in the strip, or a fill cancelled halfway, saved a club the button never showed as armed
+ * (17 shots), and "Every shot" showed a lock that was never saved (22 Dec). A new shot, hole or course
+ * still doesn't drop the saved club here: the round archive uses it on the shot it was armed for, or
+ * drops it (spot check, 30 minutes).
  */
-export const armClubOnCard = (): boolean => {
+export const armClubOnCard = (lockedBy: 'player' | 'looper' = 'player'): boolean => {
   if (typeof document === 'undefined') return false
   const recommendedClub = recommendedClubFromUi()
   const displayedClub = clubOnCardFromUi() ?? recommendedClub
@@ -736,6 +755,7 @@ export const armClubOnCard = (): boolean => {
     recommendedClub,
     safeChosen ? 'live-caddie-safe-pick' : 'live-caddie-recommendation',
     clubOnCardFromUi,
+    lockedBy,
   )
   return true
 }

@@ -194,7 +194,8 @@ export const puttRiseBetween = (fromIso: string, toIso: string): LivePuttRise | 
  */
 export type LiveShotAutoAim = {
   outcome: 'aimed' | 'clicked-unverified' | 'clicked-mismatch' | 'not-sent'
-  kind: 'full-shot' | 'chip'
+  /** every-shot: Settings → Aim for me → Every shot aimed Looper's pick with no Arm (21 Dec). */
+  kind: 'full-shot' | 'chip' | 'every-shot'
   /** The companion's or Looper's short reason when it wasn't a clean aim. */
   reason: string | null
   /** How many times Looper went to aim for this shot. */
@@ -712,7 +713,7 @@ const handleArmedClubChanged = () => {
       shotSpecId: null,
       attemptId: null,
       outcomeId: null,
-      gsproRoundId: null,
+      gsproRoundId: stateGsproRoundId(currentState),
       gsproShotId: null,
       payload: {
         ...decisionPayload,
@@ -758,7 +759,7 @@ const handleArmedClubChanged = () => {
       shotSpecId: null,
       attemptId: null,
       outcomeId: null,
-      gsproRoundId: null,
+      gsproRoundId: stateGsproRoundId(currentState),
       gsproShotId: null,
       payload: {
         stateId: currentState.id,
@@ -771,6 +772,8 @@ const handleArmedClubChanged = () => {
         plannedCarryYds,
         requestedCarryYds: plannedCarryYds,
         modeledCarryYds,
+        /** Carry plus roll Looper modeled; the outcome's totalYards is what GSPro measured. */
+        modeledTotalYds: finite(intent?.modeledTotalYds) ? intent.modeledTotalYds : null,
         carryAdjustmentFromStockYds,
         armedExpectedStrokes: armedOption?.expectedStrokes ?? null,
         armedCatastrophe: armedOption?.catastrophe ?? null,
@@ -845,6 +848,7 @@ const shownDecisionForState = (
     record.lineageRoundId === store.activeRoundId
     && record.recordType === 'decision'
     && record.stateId === preState.id
+    && madeForShot(record.createdAt, observedAt)
   ))
   if (existing) return existing
   // Only what was shown after the ball came to rest here, not the previous spot's pick.
@@ -881,21 +885,45 @@ const shownDecisionForState = (
     shotSpecId: null,
     attemptId: null,
     outcomeId: null,
-    gsproRoundId: null,
+    gsproRoundId: stateGsproRoundId(preState),
     gsproShotId: null,
     payload: { ...payload, fingerprint: decisionFingerprint(payload) },
   })
 }
 
+/**
+ * An arm or a pick belongs to a shot only when it was made shortly before it: the same 30 minutes an
+ * armed club lasts (liveGsproRoundArchive). A record round only ends at the next Start Round, and
+ * its opening state ("manual-start:1:1") has no GSPro round, so without this an arm made there was
+ * attached to every later first tee shot, range swings included (15 Dec: 37 shots in 8 days marked
+ * armed from an arm 34 hours old on average, 6.5 days at most).
+ */
+const DECISION_MAX_AGE_MS = 30 * 60 * 1000
+export const madeForShot = (createdAt: string, shotObservedAt: string) => {
+  const made = Date.parse(createdAt)
+  const hit = Date.parse(shotObservedAt)
+  if (!Number.isFinite(made) || !Number.isFinite(hit)) return false
+  return made <= hit + 1000 && hit - made <= DECISION_MAX_AGE_MS
+}
+
 const latestArmedSpecForState = (
   store: LiveCaddieLineageStore,
   stateId: string,
+  shotObservedAt: string,
 ) => newestRecord(store, (record) => (
   record.lineageRoundId === store.activeRoundId
   && record.recordType === 'shot_spec'
   && record.stateId === stateId
   && record.payload.status === 'armed'
+  && madeForShot(record.createdAt, shotObservedAt)
 ))
+
+/** The GSPro round a state belongs to, for the picks and arms made on it (null before GSPro says). */
+const stateGsproRoundId = (state: LiveCaddieLineageRecord | null): number | null => {
+  if (!state) return null
+  if (finite(state.gsproRoundId)) return state.gsproRoundId
+  return finite(state.payload.roundId) ? state.payload.roundId : null
+}
 
 const stateDistanceYds = (state: LiveCaddieLineageRecord | null) => {
   const value = state?.payload.distanceToPinYds
@@ -1033,6 +1061,29 @@ const createOutcome = (
   })
 }
 
+/**
+ * Where the ball came to rest when no spot names this shot: the spot the next shot on the same hole
+ * was played from (live or rebuilt). GSPro writes a hole's last shots together when the player
+ * doesn't putt it out stroke by stroke (gimmes, auto-putt), so the approach, its putts and the next
+ * tee arrive in the same second and Live Caddie never shows a "ball on the green" spot for the
+ * approach. Its result was then never saved (overnight fix, 17 Dec 2026: 9 of 10 locked-in
+ * approaches that finished on the green that day, 16 of 18 on 13-17 Dec, vs 2 of 26 elsewhere).
+ */
+const nextShotPreState = (
+  store: LiveCaddieLineageStore,
+  shot: ArchivedGsproCourseShot,
+) => {
+  if (shot.holeShot == null) return null
+  const next = orderedRoundShots(shot).find((candidate) => (
+    candidate.holeNumber === shot.holeNumber
+    && candidate.holeShot != null
+    && candidate.holeShot > shot.holeShot!
+  ))
+  if (!next) return null
+  const state = stateForPhysicalPreShot(store, next, null)
+  return state && state.lineageRoundId === store.activeRoundId ? state : null
+}
+
 const processPhysicalShot = (store: LiveCaddieLineageStore, shot: ArchivedGsproCourseShot) => {
   if (!store.activeRoundId) return
   const existingAttempt = newestRecord(store, (record) => (
@@ -1041,11 +1092,12 @@ const processPhysicalShot = (store: LiveCaddieLineageStore, shot: ArchivedGsproC
     && record.gsproRoundId === shot.roundId
     && record.gsproShotId === shot.shotId
   ))
-  const postState = newestRecord(store, (record) => (
+  const keyedPostState = newestRecord(store, (record) => (
     record.lineageRoundId === store.activeRoundId
     && record.recordType === 'state'
     && record.payload.latestShotKey === shot.key
   ))
+  const postState = keyedPostState ?? (existingAttempt ? nextShotPreState(store, shot) : null)
 
   if (existingAttempt) {
     const preState = existingAttempt.stateId
@@ -1097,7 +1149,7 @@ const processPhysicalShot = (store: LiveCaddieLineageStore, shot: ArchivedGsproC
     })
   }
 
-  const spec = isPutt ? null : latestArmedSpecForState(store, preState.id)
+  const spec = isPutt ? null : latestArmedSpecForState(store, preState.id, shot.observedAt)
   const decision = spec?.decisionId
     ? store.records.find((record) => record.id === spec.decisionId) ?? null
     : isPutt ? null : shownDecisionForState(store, preState, shot.observedAt)

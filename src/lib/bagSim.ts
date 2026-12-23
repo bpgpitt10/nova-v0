@@ -66,8 +66,14 @@ export const saveBagSimChoice = (choice: BagSimChoice) => {
   window.dispatchEvent(new CustomEvent(BAG_SIM_EVENT, { detail: { choice } }))
 }
 
+/** The GSPro / Muni Golf toggle: swings in both sims, or none in the one shown (see useBagSim). */
+export const bagSimToggleShows = (counts: Record<BagSim, number>, shown: BagSim) =>
+  (counts.gspro > 0 && counts.muni > 0) || counts[shown] === 0
+
 /**
- * The bag the Bag pages show. `both`: the player has swings in both sims (the toggle shows only then).
+ * The bag the Bag pages show. `both`: the toggle shows. That's when the player has swings in both
+ * sims, and also whenever the bag shown has none, so a player who picked an empty sim can always
+ * get back (19 Dec: Muni picked with no Muni swings left no way back to GSPro).
  */
 export const useBagSim = (sessions: readonly SavedSession[], records: readonly RoundShotRecord[]) => {
   const [choice, setChoice] = useState<BagSimChoice>(() => (typeof window === 'undefined' ? 'auto' : loadBagSimChoice()))
@@ -79,7 +85,7 @@ export const useBagSim = (sessions: readonly SavedSession[], records: readonly R
   return useMemo(() => {
     const counts = swingsBySim(sessions, records)
     const sim: BagSim = choice === 'auto' ? (counts.muni > counts.gspro ? 'muni' : 'gspro') : choice
-    return { sim, both: counts.gspro > 0 && counts.muni > 0, pick: (next: BagSim) => saveBagSimChoice(next) }
+    return { sim, both: bagSimToggleShows(counts, sim), pick: (next: BagSim) => saveBagSimChoice(next) }
   }, [choice, sessions, records])
 }
 
@@ -103,7 +109,8 @@ export const planningInputsForSim = <S extends SavedSession>(
   const swings = new Map<string, number>()
   own.forEach((session) => session.shots.forEach((shot) => swings.set(shot.club, (swings.get(shot.club) ?? 0) + 1)))
   ownRecords.forEach((record) => {
-    if (record.clubSource === 'armed' && record.club) swings.set(record.club, (swings.get(record.club) ?? 0) + 1)
+    // A lock of Looper's own that doesn't look like the club isn't a swing with it.
+    if (record.clubSource === 'armed' && record.club && !(record.lockedByLooper && record.lockFits === false)) swings.set(record.club, (swings.get(record.club) ?? 0) + 1)
   })
   const covered = (club: string | null | undefined) => club != null && (swings.get(club) ?? 0) >= OWN_SIM_MIN_SWINGS
   const borrowedSessions = sessionsForSim(sessions, other)
