@@ -87,7 +87,19 @@ FILLER_WORDS = frozenset((
     "need", "now", "go", "can", "you", "we",
 ))
 
-CLEAR_PHRASES = frozenset(("clear", "disarm", "cancel", "never mind", "stop", "clear it"))
+# Lets go of the club, nothing else.
+CLEAR_PHRASES = frozenset(("cancel", "never mind", "stop"))
+# Back to how the sim had it (Brian, 23 Dec): the club is unlocked and the sim's own aim comes back
+# (its reset-aim key). With "Every shot" on, Looper aims without being asked, so this is the way out.
+# "wind" phrases keep "reset wind"; "your line" is still Looper's own aim (AIM_RESET_PHRASES).
+RESET_PHRASES = frozenset(
+    ("reset", "disarm", "clear", "unlock", "release", "start over", "aim reset", "let go", "drop it",
+     "default aim", "default line", "game aim", "game line", "normal aim")
+    + tuple(f"{verb} {what}" for verb in ("reset", "clear") for what in ("aim", "line", "shot", "it", "club", "all", "everything"))
+    + tuple(f"{verb} {what}" for verb in ("disarm", "unlock", "release") for what in ("aim", "it", "that", "club", "shot"))
+    + tuple(f"undo {what}" for what in ("aim", "line", "that", "it"))
+    + ("reset aim line", "clear aim line", "disarm and reset", "reset and disarm")
+)
 CONFIRM_PHRASES = frozenset(("confirm", "yes", "do it", "yes do it"))
 # Arm whatever club the screen is showing.
 ARM_SHOWN_PHRASES = frozenset((
@@ -141,9 +153,10 @@ CHIP_PHRASES = {
     "standard": "standard", "standard shot": "standard", "stock": "standard", "stock shot": "standard",
     "high": "high", "high shot": "high", "high one": "high",
 }
+# Back to Looper's own line, club still locked in.
 AIM_RESET_PHRASES = frozenset((
-    "reset aim", "aim reset", "aim center", "center", "center it", "center aim",
-    "your line", "aim your line", "back center",
+    "aim center", "center", "center it", "center aim",
+    "your line", "aim your line", "back center", "your aim", "aim your aim",
 ))
 # Any of these with "wind" (or "wind" alone) re-reads the wind.
 WIND_VERBS = frozenset(("refresh", "update", "new", "fix", "check", "reset", "read", "reread"))
@@ -159,21 +172,38 @@ GSPRO_VIEWS = {
     "fly over": "flyover",
     "overview": "flyover",
     "hole overview": "flyover",
-    # GSPro's flyover key starts and stops it; players say "end flyover" to stop.
-    # It is the same key press, so said with no flyover running it starts one.
-    "end flyover": "flyover",
-    "cancel flyover": "flyover",
-    "stop flyover": "flyover",
-    "kill flyover": "flyover",
-    "escape flyover": "flyover",
-    "exit flyover": "flyover",
-    "skip flyover": "flyover",
+    # GSPro's flyover key starts and stops it, so ending one is the same key press there (said with no
+    # flyover running, it starts one). Muni Golf has its own key to skip it.
+    "end flyover": "skipflyover",
+    "cancel flyover": "skipflyover",
+    "stop flyover": "skipflyover",
+    "kill flyover": "skipflyover",
+    "escape flyover": "skipflyover",
+    "exit flyover": "skipflyover",
+    "skip flyover": "skipflyover",
+    "hole flyover": "flyover",
+    "play flyover": "flyover",
+    "start flyover": "flyover",
+    "fly hole": "flyover",
+    "hole preview": "flyover",
+    "preview hole": "flyover",
     "scorecard": "scorecard",
+    "scores": "scorecard",
+    "hide scorecard": "scorecard",
+    "close scorecard": "scorecard",
     "score card": "scorecard",
     "card": "scorecard",
     "score": "scorecard",
     "mulligan": "mulligan",
+    "do over": "mulligan",
+    "breakfast ball": "mulligan",
+    "hit again": "mulligan",
     "heat map": "heatmap",
+    "slope map": "heatmap",
+    "green map": "heatmap",
+    "green slope": "heatmap",
+    "slopes": "heatmap",
+    "hide heat map": "heatmap",
     "green grid": "greengrid",
     "grid": "greengrid",
     "shot cam": "shotcam",
@@ -183,10 +213,19 @@ GSPRO_VIEWS = {
     "pin indicator": "pin",
     "putt mode": "putt",
     "putting mode": "putt",
+    "putter": "putt",
+    "putting": "putt",
     "hide": "hideui",
     "hide screen": "hideui",
+    "hide display": "hideui",
+    "hide everything": "hideui",
+    "clear screen": "hideui",
     "tee left": "teeleft",
     "tee right": "teeright",
+    "tee box left": "teeleft",
+    "tee box right": "teeright",
+    "slide left": "teeleft",
+    "slide right": "teeright",
     "rangefinder": "rangefinder",
     "range finder": "rangefinder",
     "dots": "dots",
@@ -195,8 +234,12 @@ GSPRO_VIEWS = {
     "aim view": "aimcam",
     "landing view": "aimcam",
     "camera": "aimcam",
+    "target view": "aimcam",
+    "view target": "aimcam",
     "ball camera": "ballcam",
     "camera ball": "ballcam",
+    "back ball": "ballcam",
+    "behind ball": "ballcam",
     "go to ball": "gotoball",
     "play from ball": "gotoball",
     "next hole": "nexthole",
@@ -205,8 +248,38 @@ GSPRO_VIEWS = {
     # Muni Golf's own (13 Dec, its Controls screen).
     "ball view": "ballcam",
     "replay": "replay",
+    "shot replay": "replay",
+    "instant replay": "replay",
+    "watch replay": "replay",
+    "stop replay": "replay",
+    "end replay": "replay",
     "shot preview": "preview",
+    "preview": "preview",
+    "preview shot": "preview",
+    "hide preview": "preview",
     "zoom": "zoom",
+    "zoom in": "zoom",
+    "zoom out": "zoom",
+    # The rest of its keys (23 Dec, from a player's full list).
+    "free camera": "freecam",
+    "free cam": "freecam",
+    "drone": "freecam",
+    "drone view": "freecam",
+    "fly camera": "freecam",
+    "tee move": "teemove",
+    "move tee": "teemove",
+    "move tee box": "teemove",
+    "next player": "nextplayer",
+    "skip player": "nextplayer",
+    "previous player": "prevplayer",
+    "last player": "prevplayer",
+    "fast forward": "fastforward",
+    "speed up": "fastforward",
+    "speed it up": "fastforward",
+    "hurry up": "fastforward",
+    # "club up" steps Looper's club; this is the club in the game.
+    "game club up": "clubup",
+    "game club down": "clubdown",
 }
 # Two spellings of one sound halve the recogniser's confidence: listen for one.
 _NOT_LISTENED = frozenset(("caddie", "fly over", "score card", "range finder"))
@@ -220,7 +293,7 @@ def grammar(clubs: frozenset[str] | None = None) -> list[str]:
     phrases: list[str] = list(WAKE_WORDS)
     phrases += [phrase for phrase, club in CLUB_PHRASES.items() if clubs is None or club in clubs]
     phrases += list(GSPRO_VIEWS)
-    for table in (CLEAR_PHRASES, CONFIRM_PHRASES, ARM_SHOWN_PHRASES, ARM_RECOMMENDED_PHRASES, RETRY_PHRASES,
+    for table in (CLEAR_PHRASES, RESET_PHRASES, CONFIRM_PHRASES, ARM_SHOWN_PHRASES, ARM_RECOMMENDED_PHRASES, RETRY_PHRASES,
                   DIAGNOSTICS_PHRASES, AIM_RESET_PHRASES):
         phrases += sorted(table)
     phrases += list(VIEW_PHRASES)
@@ -286,6 +359,9 @@ def _parse_words(rest: list[str]) -> dict | None:
         return {"action": "retry"}
     if spoken_all in CONFIRM_PHRASES:
         return {"action": "confirm"}
+    # "clear" with the aim to go back to: a site that doesn't know "aim" yet still lets go of the club.
+    if spoken_all in RESET_PHRASES:
+        return {"action": "clear", "aim": "reset"}
     view, after_view = _match_phrase(rest, GSPRO_VIEWS)
     if view and not after_view:
         return {"action": "gspro", "key": view}
@@ -295,6 +371,8 @@ def _parse_words(rest: list[str]) -> dict | None:
     spoken = " ".join(words)
     if spoken in CLEAR_PHRASES:
         return {"action": "clear"}
+    if spoken in RESET_PHRASES:
+        return {"action": "clear", "aim": "reset"}
     if spoken in RETRY_PHRASES:
         return {"action": "retry"}
     if spoken in CONFIRM_PHRASES:

@@ -33,6 +33,8 @@ export type VoiceCommand = {
   arm?: boolean
   /** chip: 'bump' | 'chip' | 'pitch' | 'flop', or a wedge flight: 'runner' | 'flighted' | 'standard' | 'high'. Shows it; with `arm`, aims it too. */
   shot?: string
+  /** clear: 'reset' also puts the sim's own aim back ("reset", "disarm"). */
+  aim?: string
   /** arm with no club: "lock seven". The page picks the club with that number from the bag. */
   number?: number
   /** view: the card's 'simple' or 'details' view */
@@ -204,6 +206,7 @@ const GSPRO_KEY_URL = 'http://127.0.0.1:8787/companion/v1/gspro-key'
 /** What each GSPro shortcut is called on screen. */
 export const GSPRO_VIEW_LABELS: Record<string, string> = {
   flyover: 'Flyover',
+  skipflyover: 'Skip flyover',
   scorecard: 'Scorecard',
   heatmap: 'Heat map',
   greengrid: 'Green grid',
@@ -224,15 +227,23 @@ export const GSPRO_VIEW_LABELS: Record<string, string> = {
   replay: 'Replay',
   preview: 'Shot preview',
   zoom: 'Zoom',
+  aimreset: 'Aim reset',
+  clubup: 'Game club up',
+  clubdown: 'Game club down',
+  freecam: 'Free camera',
+  teemove: 'Move the tee',
+  nextplayer: 'Next player',
+  prevplayer: 'Previous player',
+  fastforward: 'Fast forward',
 }
 
 /** The shortcuts Muni Golf has (13 Dec, from its Controls screen). The rest are GSPro's only. */
 /** Muni Golf's keys that GSPro has no match for. */
-export const MUNI_ONLY_KEYS = new Set(['replay', 'preview', 'zoom'])
-export const MUNI_KEYS = new Set(['flyover', 'scorecard', 'heatmap', 'mulligan', 'putt', 'hideui', 'teeleft', 'teeright', 'aimcam', 'ballcam', 'nexthole', 'replay', 'preview', 'zoom'])
+export const MUNI_ONLY_KEYS = new Set(['replay', 'preview', 'zoom', 'clubup', 'clubdown', 'freecam', 'teemove', 'nextplayer', 'prevplayer', 'fastforward'])
+export const MUNI_KEYS = new Set(['flyover', 'scorecard', 'heatmap', 'mulligan', 'putt', 'hideui', 'teeleft', 'teeright', 'aimcam', 'ballcam', 'nexthole', 'aimreset', 'skipflyover', ...MUNI_ONLY_KEYS])
 
 /** Shortcuts that change the round: asked for twice ("Looper, confirm"). */
-export const GSPRO_KEYS_NEEDING_CONFIRM = new Set(['mulligan', 'nexthole', 'prevhole'])
+export const GSPRO_KEYS_NEEDING_CONFIRM = new Set(['mulligan', 'nexthole', 'prevhole', 'nextplayer', 'prevplayer'])
 
 /**
  * "Lock seven": the club in the bag with that number. A 7-iron when the bag has a 7-iron

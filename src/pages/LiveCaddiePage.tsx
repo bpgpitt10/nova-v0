@@ -2881,7 +2881,21 @@ export default function LiveCaddiePage() {
       setArmedClub(null)
       resetArm()
       setVoiceArmRequest(null)
-      voiceDid('Cleared')
+      voicePendingKeyRef.current = null
+      // "Reset" and "disarm" also put the sim's own aim back, with its reset key (Brian, 23 Dec).
+      if (command.aim !== 'reset') { voiceDid('Cleared'); return }
+      // "Every shot" leaves this one alone from here: it was asked to let go.
+      const shotKey = latestAimRef.current.shotKey
+      if (shotKey) {
+        everyShotAimRef.current = { shotKey, aimKey: latestAimRef.current.aimKey, result: { outcome: 'not-sent', message: 'Aim reset.', reason: 'reset' } }
+        setEveryShotAim(null)
+      }
+      const keySim = simRef.current === 'muni' ? 'muni' : 'gspro'
+      const simName = keySim === 'muni' ? 'Muni' : 'GSPro'
+      void pressGsproKey('aimreset', keySim).then((result) => {
+        if (result.status === 'sent') voiceDid(`Club unlocked, aim back to ${simName}'s`)
+        else voiceMissed(`Club unlocked. Aim not reset: ${gsproKeyReasonText(result.reason, keySim)}`, heard)
+      })
       return
     }
     // Around the green: "Looper, pitch" / "show me the flop" shows that chip; "arm" (or
