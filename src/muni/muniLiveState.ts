@@ -267,11 +267,27 @@ export const snapshotFromMuni = (payload: MuniLivePayload, match: MuniCourseMatc
   }
 }
 
+/**
+ * The round Looper was following is no longer Muni's round in progress, and no new one has started:
+ * it was finished (or quit). Muni then has no round, or only an older one it left unfinished. Before
+ * this the page sat on the last shot it had seen (Brian, 22 Dec: a tee shot to gimme range on the
+ * last hole, Muni ended the round, and Live Caddie still showed the putt).
+ */
+export const muniRoundIsOver = (
+  followedSessionId: string | null,
+  payload: Readonly<{ status?: string; sessionId?: string; leftOver?: boolean }>,
+): boolean => {
+  if (!followedSessionId) return false
+  if (payload.status === 'idle') return true
+  return payload.status === 'live' && payload.leftOver === true && payload.sessionId !== followedSessionId
+}
+
 export const connectToMuniCourseState = ({
   onSnapshot,
   onStatusChange,
   onCourse,
   onLive,
+  onRoundOver,
   onError,
 }: Readonly<{
   onSnapshot: (snapshot: BrowserGsproCourseSnapshot) => void
@@ -280,10 +296,14 @@ export const connectToMuniCourseState = ({
   onCourse?: (state: MuniCourseState) => void
   /** Every reading, for wind and green settings. */
   onLive?: (payload: MuniLivePayload) => void
+  /** The round being followed ended in Muni (seen on two looks in a row). Once per round. */
+  onRoundOver?: () => void
   onError?: (error: unknown) => void
 }>) => {
   let stopped = false
   let busy = false
+  let followedSessionId: string | null = null
+  let overLooks = 0
   let fitKey = ''
   let match: MuniCourseMatch | null = null
   let courseState: MuniCourseState | null = null
@@ -316,6 +336,10 @@ export const connectToMuniCourseState = ({
     try {
       const payload = await readLooperCompanionMuniLive() as unknown as MuniLivePayload
       if (stopped) return
+      if (muniRoundIsOver(followedSessionId, payload)) {
+        overLooks += 1
+        if (overLooks >= 2) { followedSessionId = null; overLooks = 0; onRoundOver?.() }
+      } else if (payload.status !== 'busy') overLooks = 0
       if (payload.status === 'live' && payload.leftOver && payload.sessionId !== shownLeftOver) {
         // The last round, not the one being started: wait, and offer it in case it is being resumed.
         onStatusChange?.('waiting')
@@ -434,6 +458,7 @@ export const connectToMuniCourseState = ({
       if (!snapshot) return
       const signature = JSON.stringify([snapshot.holeNumber, snapshot.nextShotNumber, snapshot.ballLocalYds, snapshot.pinLocalYds, snapshot.surface, snapshot.latestShotKey])
       onStatusChange?.('received-state')
+      if (payload.sessionId) followedSessionId = payload.sessionId
       if (signature === lastSignature) return
       lastSignature = signature
       onSnapshot(snapshot)

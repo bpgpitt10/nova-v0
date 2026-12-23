@@ -554,11 +554,10 @@ export default function LooperLandingPage({
                   </button>
                 ))}
               </div>
-              {muniRange ? (
+              {/* Only when something is wrong. The everyday line here explained nothing (Brian, 22 Dec). */}
+              {muniRange && simSeen && !simSeen.muniRunning ? (
                 <p className="looper-landing-range-note">
-                  {simSeen && !simSeen.muniRunning
-                    ? 'Looper doesn’t see Muni Golf running on this PC yet. Open Muni’s range, then start.'
-                    : 'Looper picks up each ball you hit in Muni’s range after you press Start Practice. Leave that page open.'}
+                  Looper doesn’t see Muni Golf running on this PC yet. Open Muni’s range, then start.
                 </p>
               ) : null}
 

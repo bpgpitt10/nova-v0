@@ -82,6 +82,17 @@ export const routeHoleHeadingDegreesTrue: Readonly<Record<string, readonly numbe
     231.47,
     222.33
   ],
+  "jefferson-district-golf-course-falls-church-va": [
+    268.93,
+    52.9,
+    45.89,
+    192.45,
+    17.53,
+    30.13,
+    135.46,
+    232.78,
+    202.62
+  ],
   "kiawah-island-golf-resort-the-ocean-course-kiawah-island-south-carolina": [
     79.1,
     111.75,

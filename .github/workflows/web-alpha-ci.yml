@@ -130,6 +130,12 @@ jobs:
       - name: A Muni round draws on the real hole in Rounds
         run: node tools/test-muni-round-map.mjs
 
+      - name: A 9-hole course has hole headings, so its wind is used
+        run: node tools/test-nine-hole-headings.mjs
+
+      - name: Settings, Looper's voice and Aim for me
+        run: node tools/test-caddie-settings.mjs
+
       - name: Manage Data, a delete stays deleted
         run: node tools/test-range-deletes.mjs
 
