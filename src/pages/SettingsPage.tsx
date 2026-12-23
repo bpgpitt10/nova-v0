@@ -250,11 +250,6 @@ export default function SettingsPage() {
               </button>
             ))}
           </div>
-          {settings.autoAim === 'every-shot' ? (
-            <p className="settings-hint">
-              Only once GSPro has reported the pin (after your first shot on a hole), and never in the trees or the chipping labs.
-            </p>
-          ) : null}
         </section>
 
         </div>
