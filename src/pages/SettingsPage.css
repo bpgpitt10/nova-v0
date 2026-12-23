@@ -47,7 +47,9 @@
   background: transparent; border: 1px solid rgba(244, 209, 93, 0.45); color: #f4d15d; font: inherit; font-size: 14px; font-weight: 600;
 }
 .settings-hint { margin: 10px 0 0; color: #aab8a7; font-size: 13px; line-height: 1.45; }
-.settings-back { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; margin-left: auto; }
+/* Clear of the account name, which sits fixed in the page's top right corner. */
+.settings-back { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; margin-left: auto; margin-top: 40px; }
+@media (max-width: 920px) { .settings-back { margin-top: 0; } }
 .settings-back .settings-hint { margin: 0; max-width: 280px; text-align: right; }
 a.settings-done { display: inline-flex; align-items: center; text-decoration: none; }
 .settings-grid + .settings-note { margin-top: 16px; }
