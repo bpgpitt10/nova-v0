@@ -1629,38 +1629,17 @@ span.live-sim-tag.live-practice-tag {
   padding: 1px 8px;
 }
 
-/* On-course practice: "Ball moved?" A big target for a tablet beside the sim. */
-.live-practice-move { display: grid; gap: 8px; margin-top: 10px; }
-.live-practice-move-button,
-.live-practice-move-entry button {
-  min-height: 56px; padding: 0 18px; border-radius: 12px; cursor: pointer; font: inherit;
-  font-size: 17px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
-  color: #f4d15d; background: rgba(244, 209, 93, 0.08); border: 1.5px solid rgba(244, 209, 93, 0.65);
+/* On-course practice: a small Refresh at the end of the card's top row. */
+.live-practice-inline { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; min-width: 0; }
+.live-practice-inline small { color: #c9d4c8; font-size: 12.5px; line-height: 1.3; text-align: right; }
+.live-practice-inline small.is-failed { color: #f3b0a2; }
+.live-practice-inline button {
+  flex: none; min-height: 34px; padding: 0 14px; border-radius: 999px; cursor: pointer; font: inherit;
+  font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap;
+  color: #f4d15d; background: rgba(244, 209, 93, 0.08); border: 1px solid rgba(244, 209, 93, 0.65);
 }
-.live-practice-move-button { width: 100%; }
-.live-practice-move.is-bar {
-  margin: 4px 0 14px; padding: 12px 14px; border-radius: 14px;
-  background: rgba(12, 21, 15, 0.72); border: 1px solid rgba(244, 209, 93, 0.3);
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 460px); align-items: center; column-gap: 16px;
-}
-.live-practice-move.is-bar > .live-arm-note { margin: 0; grid-column: 1; }
-.live-practice-move.is-bar > .live-practice-move-row,
-.live-practice-move.is-bar > .live-practice-move-entry { grid-column: 2; grid-row: 1 / span 3; }
-@media (max-width: 900px) {
-  .live-practice-move.is-bar { grid-template-columns: 1fr; }
-  .live-practice-move.is-bar > .live-practice-move-row,
-  .live-practice-move.is-bar > .live-practice-move-entry { grid-column: 1; grid-row: auto; }
-}
-.live-practice-move-row { display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; }
-.live-practice-move-button.is-refresh { color: #10190f; background: #f4d15d; border-color: #f4d15d; }
-.live-practice-move-button.is-refresh:disabled { opacity: 0.7; cursor: progress; }
+.live-practice-inline button:hover { background: rgba(244, 209, 93, 0.18); }
+.live-practice-inline button:disabled { opacity: 0.7; cursor: progress; }
 .live-kicker.is-practice { color: #f4d15d; }
 .live-practice-hole select { font-size: 13px; font-weight: 600; padding: 3px 12px; color: #f5f7f4; border-color: rgba(244, 209, 93, 0.6); cursor: pointer; }
 
-.live-practice-move-entry { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
-.live-practice-move-entry label { display: grid; gap: 4px; flex: 1 1 160px; color: #dbe4d9; font-size: 14px; }
-.live-practice-move-entry input {
-  min-height: 56px; padding: 0 14px; border-radius: 12px; font: inherit; font-size: 24px; font-weight: 700;
-  color: #fff; background: rgba(255, 255, 255, 0.06); border: 1.5px solid rgba(255, 255, 255, 0.3);
-}
-.live-practice-move-entry button.is-quiet { color: #dbe4d9; background: transparent; border-color: rgba(255, 255, 255, 0.25); }

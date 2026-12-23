@@ -1267,7 +1267,7 @@ export default function LiveCaddiePage() {
   // From the companion's read of the screen when two reads agree, or from the player's own number.
   const practiceSpotKey = practiceOn && liveSnapshot ? `${holeNumber}|${liveSnapshot.latestShotKey ?? 'none'}`
     : practiceEarly ? `${holeNumber}|before-first-swing` : null
-  const [practiceMove, setPracticeMove] = useState<{ key: string; yds: number; from: 'gspro-screen' | 'gspro-minimap' | 'typed' } | null>(null)
+  const [practiceMove, setPracticeMove] = useState<{ key: string; yds: number; from: 'gspro-screen' | 'gspro-minimap' } | null>(null)
   const practiceMoveYds = practiceMove && practiceMove.key === practiceSpotKey ? practiceMove.yds : null
   // A ball on a spot, not on a tee: GSPro says so after a swing; before one, a moved ball is one too.
   const practiceSpot = (liveMatchesHole && liveSnapshot?.practice?.ball === 'spot') || (practiceEarly && practiceMoveYds != null)
@@ -1322,14 +1322,12 @@ export default function LiveCaddiePage() {
     // Two different reads in a row that agree, so one misread never moves the ball.
     if (!before || before.key !== practiceSpotKey || before.at === practiceHudAt
       || Math.abs(before.yds - practiceHudYds) > Math.max(1, practiceHudSlackYds / 3)) return
-    if (practiceMove?.key === practiceSpotKey && practiceMove.from === 'typed') return
     const shown = practiceMoveYds ?? practiceSpotYds
     if (Math.abs(practiceHudYds - shown) < practiceHudSlackYds) return
     // Back at the spot the last shot was hit from: GSPro's record is exact again.
     if (Math.abs(practiceHudYds - practiceSpotYds) < practiceHudSlackYds) { setPracticeMove(null); return }
     setPracticeMove({ key: practiceSpotKey, yds: practiceHudYds, from: practiceHudFrom })
   }, [practiceSpotKey, practiceHudYds, practiceHudFrom, practiceHudSlackYds, practiceHudAt, practiceSpotYds, practiceMoveYds, practiceMove, practiceRefresh])
-  const [practiceMoveEntry, setPracticeMoveEntry] = useState<string | null>(null)
   const effectiveDistanceToPinYds = practiceMoveYds ?? (liveMatchesHole
     ? firstTeeDisplay.distanceToPinYds
     : null)
@@ -2737,15 +2735,6 @@ export default function LiveCaddiePage() {
     needsWaypointsRef.current = true
     nativeVisualRef.current?.refreshNow()
   }
-  const applyPracticeMoveEntry = () => {
-    const yds = Number(practiceMoveEntry)
-    if (practiceSpotKey && Number.isFinite(yds) && yds >= 1 && yds <= 700) {
-      setPracticeMove(practiceSpotYds != null && Math.abs(yds - practiceSpotYds) < 1 ? null : { key: practiceSpotKey, yds, from: 'typed' })
-    }
-    setPracticeMoveEntry(null)
-    setPracticeRefresh(null)
-  }
-
   const pressArm = () => {
     if (isShotStrategy || !displayedClub) return
     if (armPhase === 'aiming') return
@@ -3770,61 +3759,6 @@ export default function LiveCaddiePage() {
           </div>
         </header>
 
-        {/* On-course practice: GSPro says nothing when a ball is dropped, so the yardage moves it.
-            Above every card, not inside one: it was only on the full-shot card, so a chip or a
-            putt had no way to refresh at all (Brian's sim test, 22 Dec). */}
-        {practiceActive ? (
-          <div className="live-practice-move is-bar" data-practice-move={practiceMoveYds != null ? practiceMove?.from : 'spot'}>
-            {practiceEarly && practiceMoveYds == null && practiceRefresh == null ? (
-              <p className="live-arm-note">
-                GSPro says nothing in practice until your first swing. Pick the hole at the top, then
-                Refresh after you place the ball.
-              </p>
-            ) : null}
-            {practiceRefresh?.state === 'none' ? (
-              <p className="live-arm-note is-failed">
-                {nativeVisualActive
-                  ? 'Couldn\u2019t measure the yardage on GSPro\u2019s minimap. Set it yourself below.'
-                  : 'Looper isn\u2019t reading GSPro\u2019s screen right now. Set the yardage yourself below.'}
-              </p>
-            ) : practiceRefresh?.state === 'same' && practiceRefresh.yds != null ? (
-              <p className="live-arm-note">GSPro&rsquo;s screen says about {Math.round(practiceRefresh.yds)} yd. No change.</p>
-            ) : !practiceEarly && practiceMoveYds == null ? (
-              <p className="live-arm-note">Moved the ball? Refresh reads GSPro&rsquo;s screen, or set the yardage yourself.</p>
-            ) : null}
-            {practiceMoveYds != null ? (
-              <p className="live-arm-note">
-                {practiceMove?.from === 'gspro-minimap'
-                  ? `Ball moved to about ${Math.round(practiceMoveYds)} yd, measured on GSPro\u2019s minimap.`
-                  : `Ball moved to ${Math.round(practiceMoveYds)} yd${practiceMove?.from === 'gspro-screen' ? ', read from GSPro\u2019s screen' : ''}.`}
-                {' '}Which side of the hole is a guess until you hit one from here.
-              </p>
-            ) : null}
-            {practiceMoveEntry == null ? (
-              <div className="live-practice-move-row">
-                <button type="button" className="live-practice-move-button is-refresh" disabled={practiceRefresh?.state === 'reading'}
-                  onClick={refreshPractice}>
-                  {practiceRefresh?.state === 'reading' ? 'Reading GSPro\u2026' : 'Refresh'}
-                </button>
-                <button type="button" className="live-practice-move-button"
-                  onClick={() => setPracticeMoveEntry(String(Math.round(practiceHudYds ?? practiceMoveYds ?? practiceSpotYds ?? 100)))}>
-                  Set the yardage
-                </button>
-              </div>
-            ) : (
-              <form className="live-practice-move-entry" onSubmit={(event) => { event.preventDefault(); applyPracticeMoveEntry() }}>
-                <label>
-                  Yards to the pin
-                  <input type="number" inputMode="decimal" min={1} max={700} step="0.1" autoFocus
-                    value={practiceMoveEntry} onChange={(event) => setPracticeMoveEntry(event.target.value)} />
-                </label>
-                <button type="submit">Use it</button>
-                <button type="button" className="is-quiet" onClick={() => setPracticeMoveEntry(null)}>Cancel</button>
-              </form>
-            )}
-          </div>
-        ) : null}
-
         <section className="live-caddie-setup-row">
           {/* Course and hole are chosen in Round Setup and by GSPro; here they
               are display only. */}
@@ -4261,6 +4195,28 @@ export default function LiveCaddiePage() {
                       <button className="live-reset-inspection" type="button" onClick={() => setInspectedAimOffset(null)}>
                         Viewing alternate · reset
                       </button>
+                    ) : null}
+                    {/* On-course practice: a small Refresh at the end of this row, on every card (full
+                        shot, chips, the wedge lab). It was a wide bar under the header, and before that
+                        a big button inside the full-shot card only (Brian, 22 Dec: "this ribbon is nuts",
+                        "tuck it in the spot above the adjustments"). No box to type a yardage in: Looper
+                        should read it, not ask for it. */}
+                    {practiceActive ? (
+                      <span className="live-practice-inline" data-practice-move={practiceMoveYds != null ? practiceMove?.from : 'spot'}>
+                        <small className={practiceRefresh?.state === 'none' ? 'is-failed' : ''}>
+                          {practiceRefresh?.state === 'none'
+                            ? (nativeVisualActive ? 'Couldn\u2019t read the yardage from here.' : 'Not reading GSPro\u2019s screen right now.')
+                            : practiceRefresh?.state === 'same' && practiceRefresh.yds != null
+                              ? `About ${Math.round(practiceRefresh.yds)} yd. No change.`
+                              : practiceMoveYds != null
+                                ? `Ball moved to about ${Math.round(practiceMoveYds)} yd.`
+                                : practiceEarly ? 'Pick the hole up top before your first swing.' : ''}
+                        </small>
+                        <button type="button" disabled={practiceRefresh?.state === 'reading'} onClick={refreshPractice}
+                          title="Moved the ball? Looper reads GSPro's screen again. Which side of the hole the ball is on is a guess until you hit one from there.">
+                          {practiceRefresh?.state === 'reading' ? 'Reading\u2026' : '\u21bb Refresh'}
+                        </button>
+                      </span>
                     ) : null}
                   </div>
 
