@@ -975,9 +975,9 @@ export const connectToBrowserGsproCourseState = ({
     lastLogSignature = logSignature
     consecutiveFailures = 0
     errorReported = false
-    onStatusChange?.('received-state')
+    // Stays "following": the header said "waiting for a round" all round long (Brian, 23 Dec).
+    onStatusChange?.(snapshot.holeNumber == null ? 'waiting' : 'received-state')
     onSnapshot(snapshot)
-    onStatusChange?.('waiting')
   }
 
   const runPoll = () => {

@@ -57,7 +57,8 @@ import { pureFinishRead } from '../liveCaddie/pureFinishRead'
 import { estimateProvisionalTee, readTeeBallPinDistanceYds } from '../courseGeometry/provisionalTeeEstimate'
 import { refineTeeDistanceWithLayout } from '../adapters/gsproRoundLayoutDistance'
 import { aimInGspro, aimInMuni, type AimInGsproResult } from '../liveCaddie/gsproAimClick'
-import { registrationForHole } from '../courseGeometry/nativeRegistration'
+import { gsproYardFactor, registrationForHole } from '../courseGeometry/nativeRegistration'
+import { greenDetailInGsproYards, holeInGsproYards } from '../courseGeometry/gsproYards'
 import { pinFromHudDistance } from '../liveCaddie/hudPin'
 import { priceAimError } from '../liveCaddie/aimErrorCost'
 import { estimatedPinAim, type EstimatedPinAim } from '../liveCaddie/pinUncertainty'
@@ -326,8 +327,17 @@ export default function LiveCaddiePage() {
   // mounted, so it follows Round Setup's selection event.
   const [courseId, setCourseId] = useState<CourseId>(() => loadLastSelectedCourseId())
   const [holeNumber, setHoleNumber] = useState(() => previewHole() ?? 1)
-  const [packagedGreenDetail, setGreenDetail] = useState<CourseGreenDetail | null>(null)
-  const [rawHole, setHole] = useState<CourseHoleGeometry | null>(null)
+  const [loadedGreenDetail, setGreenDetail] = useState<CourseGreenDetail | null>(null)
+  const [loadedHole, setHole] = useState<CourseHoleGeometry | null>(null)
+  // Where GSPro's scene was built a little bigger or smaller than the ground (Calusa Pines 1.45%), the
+  // map is brought to GSPro's yards, which the ball, pin and aim are already in (gsproYards.ts).
+  const [yardFactor, setYardFactor] = useState<{ key: string; factor: number } | null>(null)
+  const factorFor = (hole: number) => (yardFactor?.key === `${courseId}|${hole}` ? yardFactor.factor : 1)
+  const holeFactor = loadedHole ? factorFor(loadedHole.holeNumber) : 1
+  const greenFactor = loadedGreenDetail ? factorFor(loadedGreenDetail.holeNumber) : 1
+  const rawHole = useMemo(() => (loadedHole ? holeInGsproYards(loadedHole, holeFactor) : null), [loadedHole, holeFactor])
+  const packagedGreenDetail = useMemo(
+    () => (loadedGreenDetail ? greenDetailInGsproYards(loadedGreenDetail, greenFactor) : null), [loadedGreenDetail, greenFactor])
   // GSPro's own penalty areas and OB, and the green anchored to GSPro's green
   // (both from the player's GKD through the registration), on this hole.
   const [gkdOverlay, setGkdOverlay] = useState<{
@@ -940,6 +950,12 @@ export default function LiveCaddiePage() {
           setGkdOverlay(null)
           return
         }
+        // The map first in GSPro's yards; this runs again with the hole in them.
+        const factor = gsproYardFactor(context.registration, rawHole.holeNumber)
+        if (factor !== holeFactor) {
+          setYardFactor({ key: `${courseId}|${rawHole.holeNumber}`, factor })
+          return
+        }
         // Greens and pins are shared by every layout of the scene: use the active one.
         // Anchor the green first, so island-green cut-outs follow GSPro's green.
         const anchor = anchorGreenToGkd(rawHole, context.layout, context.registration)
@@ -969,7 +985,7 @@ export default function LiveCaddiePage() {
       })
       .catch(() => undefined)
     return () => { alive = false }
-  }, [rawHole, courseId, gkdCourseKey])
+  }, [rawHole, courseId, gkdCourseKey, holeFactor])
 
   // Preserve production's detailed green terrain loading and exact-pin
   // approach targeting; do not assert exact targeting from provisional frames.

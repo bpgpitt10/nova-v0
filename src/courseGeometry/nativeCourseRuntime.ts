@@ -792,7 +792,7 @@ const loadContext = async (courseId: CourseId, courseKey: string | null): Promis
       layoutName: active.name,
       layoutConfirmed: Boolean(named) || layouts.length === 1,
       layouts,
-      registration,
+      registration: { ...registration, inGsproYards: true },
     },
     status: {
       state: 'ready', courseKey: key, grade: registration.grade, courseName: entry.name,

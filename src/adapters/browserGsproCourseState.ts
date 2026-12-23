@@ -746,7 +746,8 @@ export const connectToBrowserGsproCourseState = ({
   }
 
   const coreConnection = connectCoreCourseState({
-    onStatusChange,
+    // Holding hole 1 for the first shot, what is read is still the last round: waiting, not following.
+    onStatusChange: (status) => onStatusChange?.(status === 'received-state' && manualRoundStart.active ? 'waiting' : status),
     onError,
     onSnapshot: (snapshot) => {
       lastCoreSnapshot = snapshot
