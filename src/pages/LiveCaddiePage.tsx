@@ -3746,14 +3746,7 @@ export default function LiveCaddiePage() {
               <span className={`live-kicker${practiceShown ? ' is-practice' : ''}`}>{practiceShown ? 'ON COURSE PRACTICE' : 'LIVE CADDIE'}</span>
               <strong>{selectedCourse?.name ?? 'Choose a course'}</strong>
             </div>
-            {selectedCourse && practiceActive && sim !== 'muni' ? (
-              // In practice the player jumps to any hole, and GSPro names it only after a swing.
-              <label className="live-sim-tag live-practice-hole" title="Which hole are you practicing on? GSPro only tells Looper after a swing.">
-                <select aria-label="Hole" value={holeNumber} onChange={(event) => { setPracticeMove(null); setPracticeRefresh(null); setHoleNumber(Number(event.target.value)) }}>
-                  {Array.from({ length: 18 }, (_, index) => index + 1).map((n) => <option key={n} value={n}>Hole {n}</option>)}
-                </select>
-              </label>
-            ) : selectedCourse ? <span>Hole {holeNumber}</span> : null}
+            {selectedCourse ? <span>Hole {holeNumber}</span> : null}
             {/* Which sim this is, quiet on purpose (Brian, 29 Nov): also where it is changed. */}
             {bothSimsRunning ? (
               <label className="live-sim-tag" title="GSPro and Muni Golf are both open: which one is Live Caddie following?">
@@ -3819,7 +3812,15 @@ export default function LiveCaddiePage() {
           {/* Course and hole are chosen in Round Setup and by GSPro; here they
               are display only. */}
           <strong className="live-caddie-course-name">{selectedCourse?.name ?? 'No course'}</strong>
-          <span className="live-caddie-hole-name">Hole {holeNumber}</span>
+          {selectedCourse && practiceActive && sim !== 'muni' ? (
+            // In practice the player jumps to any hole, and GSPro names it only after a swing: the
+            // hole beside the course name is the picker. One hole on the page, not two (Brian, 22 Dec).
+            <select className="live-practice-hole" aria-label="Hole" value={holeNumber}
+              title="Which hole are you practicing on? GSPro only tells Looper after a swing."
+              onChange={(event) => { setPracticeMove(null); setPracticeRefresh(null); setHoleNumber(Number(event.target.value)) }}>
+              {Array.from({ length: 18 }, (_, index) => index + 1).map((n) => <option key={n} value={n}>Hole {n}</option>)}
+            </select>
+          ) : <span className="live-caddie-hole-name">Hole {holeNumber}</span>}
           {sim === 'gspro' && !livePrepared ? <button type="button" onClick={() => void connectGspro()}>Connect GSPro</button> : null}
           {sim === 'gspro' && liveStatus === 'error' ? <button type="button" onClick={() => void connectGspro()}>Reconnect</button> : null}
           {sim === 'muni' && muniCourse && muniCourse.status !== 'matched' ? (
