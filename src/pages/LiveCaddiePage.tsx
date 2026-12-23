@@ -4,7 +4,7 @@ import { noteLiveAutoAim, noteLivePickInputs, noteLivePickTiming, noteLivePuttRi
 import { nextWindMemory, type WindMemory } from '../liveCaddie/windAnchor'
 import { GIVE_UP_AFTER_MS, afterWindRead, directionOfFailedRead, roundWindMiddleMph, windReadFailed, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait, type WindDirectionRead } from '../liveCaddie/windWait'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { armClubOnCard, releaseLooperLock, setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
+import { armClubOnCard, armPickedClub, dropArmedClub, releaseLooperLock, setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
 import {
   connectBrowserGsproCourseStateFolder,
   connectToBrowserGsproCourseState,
@@ -583,11 +583,23 @@ export default function LiveCaddiePage() {
   const latestAimOffsetRef = useRef<number | null>(null)
   const armTimerRef = useRef<number | null>(null)
   const armRunRef = useRef(0)
+  // Live Caddie opens with nothing armed, so a club saved before a reload must not ride along
+  // unseen onto the next shot (one arm state, 15 Dec).
+  useEffect(() => { dropArmedClub() }, [])
   // Who locked in the club on the card: Looper by itself ("Every shot") or the player's own tap.
   const [lockedByLooper, setLockedByLooper] = useState(false)
   // The shot it locked in by itself, so a later change of its mind undoes only its own lock.
   const autoArmedRef = useRef<{ shotKey: string; club: string } | null>(null)
+  // A club (and line) to arm once the screen shows it: a voice arm, or a club tapped on "Every shot".
+  // Dropped with everything else on a new shot, so it can never arm the next one.
+  const [armRequest, setArmRequest] = useState<{
+    club: string | null
+    /** Wait until this aim is the one on screen (undefined: whatever is shown). */
+    aimOffsetYds?: number | null
+    id: number
+  } | null>(null)
   const resetArm = () => {
+    setArmRequest(null)
     setLockedByLooper(false)
     autoArmedRef.current = null
     if (armTimerRef.current != null) window.clearTimeout(armTimerRef.current)
@@ -2791,8 +2803,6 @@ export default function LiveCaddiePage() {
       return
     }
     const run = ++armRunRef.current
-    setLockedByLooper(false)
-    autoArmedRef.current = null
     setArmPhase('filling')
     armTimerRef.current = window.setTimeout(() => {
       armTimerRef.current = null
@@ -2801,6 +2811,10 @@ export default function LiveCaddiePage() {
       const armedOffset = latestAimOffsetRef.current
       if (!snap.club) { setArmPhase('idle'); return }
       setArmedClub(snap.club)
+      // The button is full: this is the moment the club is armed, on screen and saved (a tap or voice).
+      armClubOnCard()
+      setLockedByLooper(false)
+      autoArmedRef.current = null
       setPreviewClub(snap.club)
       setArmPhase('aiming')
       const finish = (result: AimInGsproResult) => {
@@ -2932,9 +2946,8 @@ export default function LiveCaddiePage() {
         const now = latestAimRef.current
         if (run !== armRunRef.current || now.shotKey !== shotKey || now.club !== club) return
         autoArmedRef.current = { shotKey, club }
-        // Save the lock with the shot. A tap on Arm does this through the click bridge; this has no
-        // click (the first cut only filled the button, and no swing kept its club: 22 Dec, 30 shots).
-        // Marked as Looper's own, so a ball that doesn't look like the club never reaches the bag.
+        // Save the lock with the shot (the first cut only filled the button, and no swing kept its
+        // club: 22 Dec, 30 shots). Marked as Looper's own, so a ball that doesn't look like the club never reaches the bag.
         armClubOnCard('looper')
         setLockedByLooper(true)
         setArmedClub(club)
@@ -3025,16 +3038,12 @@ export default function LiveCaddiePage() {
   }
 
   const pickClub = (club: string) => {
-    if (isShotStrategy) { setArmedClub(club); return }
-    // The player's own tap: from here the club is theirs. A tap on the same club confirms it; another
-    // club lets go of Looper's lock, so the shot is never saved under a club they moved off.
-    if (lockedByLooper) {
-      if (club !== eligibleArmedClub) releaseLooperLock()
-      setLockedByLooper(false)
-      autoArmedRef.current = null
-    }
+    if (isShotStrategy) { setArmedClub(club); armPickedClub(club); return }
     setPreviewClub(club)
     if (eligibleArmedClub && eligibleArmedClub !== club) {
+      dropArmedClub()
+      setLockedByLooper(false)
+      autoArmedRef.current = null
       if (armTimerRef.current != null) window.clearTimeout(armTimerRef.current)
       armTimerRef.current = null
       armRunRef.current += 1
@@ -3044,6 +3053,23 @@ export default function LiveCaddiePage() {
       setArmedAimKey(null)
       setArmedAimOffsetYds(null)
     }
+  }
+  // A club tapped on the page: the strip, the safe play or the close call. Settings → Aim for me
+  // decides what that does (Brian, 22 Dec: "it should arm and auto aim if that's what their setting
+  // is"). "Every shot": it is armed and aimed, with no second tap. Otherwise it is only shown, and
+  // filling the button arms it.
+  const tapHint = autoAimSetting === 'every-shot' ? 'Tap to arm it and aim.' : 'Tap to switch the card to it, then arm as usual.'
+  const tapClub = (club: string, aimOffsetYds?: number) => {
+    // Looper had locked in this very club: the tap says yes, so it is the player's own from here.
+    if (lockedByLooper && armPhase === 'armed' && eligibleArmedClub === club && aimOffsetYds == null) {
+      armClubOnCard()
+      setLockedByLooper(false)
+      autoArmedRef.current = null
+      return
+    }
+    const alreadyArmed = armPhase === 'armed' && eligibleArmedClub === club && aimOffsetYds == null
+    pickClub(club)
+    if (autoAimSetting === 'every-shot' && !isShotStrategy && !alreadyArmed) setArmRequest({ club, aimOffsetYds, id: 0 })
   }
 
   // EXPERIMENTAL voice commands: "Looper, arm three wood". The companion hears
@@ -3074,12 +3100,6 @@ export default function LiveCaddiePage() {
       .catch(() => undefined)
   }
   const voiceDid = (text: string) => { setVoiceMiss(false); setVoiceNote(text) }
-  const [voiceArmRequest, setVoiceArmRequest] = useState<{
-    club: string | null
-    /** Wait until this aim is the one on screen (undefined: whatever is shown). */
-    aimOffsetYds?: number | null
-    id: number
-  } | null>(null)
   const voiceDetailsOpenRef = useRef(showDiagnostics)
   voiceDetailsOpenRef.current = showDiagnostics
   const voicePendingKeyRef = useRef<{ key: string; until: number } | null>(null)
@@ -3138,7 +3158,7 @@ export default function LiveCaddiePage() {
     if (command.action === 'clear') {
       setArmedClub(null)
       resetArm()
-      setVoiceArmRequest(null)
+      dropArmedClub()
       voiceDid('Cleared')
       return
     }
@@ -3173,7 +3193,7 @@ export default function LiveCaddiePage() {
       const pick = recommendation?.club ?? null
       if (!pick) { voiceMissed('No recommendation to arm yet.', heard); return }
       pickClub(pick)
-      setVoiceArmRequest({ club: pick, id: command.seq })
+      setArmRequest({ club: pick, id: command.seq })
       voiceDid(`Arm ${pick} (Looper's pick)`)
       return
     }
@@ -3191,7 +3211,7 @@ export default function LiveCaddiePage() {
         return
       }
       pickClub(command.club)
-      setVoiceArmRequest({ club: command.club, id: command.seq })
+      setArmRequest({ club: command.club, id: command.seq })
       voiceDid(`Arm ${command.club}`)
       return
     }
@@ -3202,7 +3222,7 @@ export default function LiveCaddiePage() {
       const next = at < 0 ? null : clubs[at + (command.direction === 'up' ? -1 : 1)] ?? null
       if (!next) { voiceMissed(at < 0 ? 'No club to step from yet' : `No club ${command.direction} from ${displayedClub}`, heard); return }
       pickClub(next)
-      setVoiceArmRequest({ club: next, id: command.seq })
+      setArmRequest({ club: next, id: command.seq })
       voiceDid(`Arm ${next}`)
       return
     }
@@ -3215,7 +3235,7 @@ export default function LiveCaddiePage() {
         : aimLineOptions.find((candidate) => candidate.key === (command.line === 'second' ? 'second' : 'best'))
       if (!option) { voiceMissed(`${displayedClub} has no ${name.toLowerCase()} line here`, heard); return }
       setInspectedAimOffset(option.key === 'best' ? null : option.aimOffsetYds)
-      if (command.arm) setVoiceArmRequest({ club: null, aimOffsetYds: option.aimOffsetYds, id: command.seq })
+      if (command.arm) setArmRequest({ club: null, aimOffsetYds: option.aimOffsetYds, id: command.seq })
       voiceDid(`${command.arm ? 'Arm' : 'Show'} ${displayedClub} ${name}: ${aimLabel(option.aimOffsetYds)}`)
       return
     }
@@ -3228,7 +3248,7 @@ export default function LiveCaddiePage() {
       if (command.action === 'aim-reset') {
         const best = viewedBestCandidate?.aimOffsetYds ?? current
         setInspectedAimOffset(null)
-        setVoiceArmRequest({ club: null, aimOffsetYds: best, id: command.seq })
+        setArmRequest({ club: null, aimOffsetYds: best, id: command.seq })
         voiceDid(`Aim: ${aimLabel(best)} (Looper's line)`)
         return
       }
@@ -3243,30 +3263,28 @@ export default function LiveCaddiePage() {
         return
       }
       setInspectedAimOffset(nearest)
-      setVoiceArmRequest({ club: null, aimOffsetYds: nearest, id: command.seq })
+      setArmRequest({ club: null, aimOffsetYds: nearest, id: command.seq })
       voiceDid(`Aim: ${aimLabel(nearest)}`)
       return
     }
-    setVoiceArmRequest({ club: null, id: command.seq })
+    setArmRequest({ club: null, id: command.seq })
     voiceDid('Arm it')
   }
   const pressArmRef = useRef(pressArm)
   pressArmRef.current = pressArm
   const voiceShownAimOffset = inspectedCandidate?.aimOffsetYds ?? null
   useEffect(() => {
-    if (!voiceArmRequest) return
+    if (!armRequest) return
     // Wait until the screen shows the club and aim that were asked for, and
     // never press while an arm is already filling or aiming (a second press
     // would cancel it).
-    if (voiceArmRequest.club && displayedClub !== voiceArmRequest.club) return
-    if (voiceArmRequest.aimOffsetYds != null && voiceShownAimOffset !== voiceArmRequest.aimOffsetYds) return
+    if (armRequest.club && displayedClub !== armRequest.club) return
+    if (armRequest.aimOffsetYds != null && voiceShownAimOffset !== armRequest.aimOffsetYds) return
     if (armPhase === 'filling' || armPhase === 'aiming') return
-    setVoiceArmRequest(null)
+    setArmRequest(null)
     if (!displayedClub) { setVoiceMiss(true); setVoiceNote('Nothing to arm yet.'); return }
-    // A tap saves the armed club through the click bridge; a voice arm has no click, so save it here.
-    if (!isShotStrategy) armClubOnCard()
     pressArmRef.current()
-  }, [voiceArmRequest, displayedClub, voiceShownAimOffset, armPhase])
+  }, [armRequest, displayedClub, voiceShownAimOffset, armPhase])
   const voiceBagRef = useRef<string[]>([])
   voiceBagRef.current = bagClubs as string[]
   useEffect(() => {
@@ -4555,15 +4573,15 @@ export default function LiveCaddiePage() {
                       title={safePickChosen
                         ? 'Back to Looper\u2019s pick (lowest expected strokes).'
                         : safePick.differsBy === 'club'
-                          ? `${safePick.club} instead of ${safePick.math.club}. Tap to switch the card to it, then arm as usual.`
-                          : 'Same club, a different line. Tap to switch the card to it, then arm as usual.'}
+                          ? `${safePick.club} instead of ${safePick.math.club}. ${tapHint}`
+                          : `Same club, a different line. ${tapHint}`}
                       onClick={() => {
                         if (safePickChosen) {
                           setPreviewClub(null)
                           setInspectedAimOffset(null)
                           return
                         }
-                        pickClub(safePick.club)
+                        tapClub(safePick.club, safePick.candidate.aimOffsetYds)
                         setInspectedAimOffset(safePick.candidate.aimOffsetYds)
                       }}
                     >
@@ -4594,14 +4612,14 @@ export default function LiveCaddiePage() {
                       aria-pressed={closeCallChosen}
                       title={closeCallChosen
                         ? `Back to ${closeCall.pick.club}, Looper\u2019s pick by a hair.`
-                        : `${closeCall.club} instead of ${closeCall.pick.club}. Tap to switch the card to it, then arm as usual.`}
+                        : `${closeCall.club} instead of ${closeCall.pick.club}. ${tapHint}`}
                       onClick={() => {
                         if (closeCallChosen) {
                           setPreviewClub(null)
                           setInspectedAimOffset(null)
                           return
                         }
-                        pickClub(closeCall.club)
+                        tapClub(closeCall.club, closeCall.candidate.aimOffsetYds)
                         setInspectedAimOffset(closeCall.candidate.aimOffsetYds)
                       }}
                     >
@@ -4734,9 +4752,9 @@ export default function LiveCaddiePage() {
               <div className="live-club-strip-heading">
                 <div>
                   <span className="live-kicker">ACTUAL CLUB</span>
-                  <strong>{eligibleArmedClub ? `${eligibleArmedClub} armed for the next physical shot` : 'Tap the club you are actually hitting'}</strong>
+                  <strong>{eligibleArmedClub ? `${eligibleArmedClub} armed for the next physical shot` : isShotStrategy || autoAimSetting === 'every-shot' ? 'Tap the club you are actually hitting' : 'Tap a club to see it, then arm it'}</strong>
                 </div>
-                {eligibleArmedClub ? <button type="button" onClick={() => { setArmedClub(null); resetArm() }}>Clear</button> : null}
+                {eligibleArmedClub ? <button type="button" onClick={() => { setArmedClub(null); resetArm(); dropArmedClub() }}>Clear</button> : null}
               </div>
               <div className="live-club-strip">
                 {bagClubs.map((club) => {
@@ -4749,7 +4767,7 @@ export default function LiveCaddiePage() {
                       disabled={!eligible}
                       title={!eligible ? 'Tee-only club: excluded from all non-tee recommendations' : undefined}
                       className={`${!eligible ? 'ineligible ' : ''}${eligibleArmedClub === club ? 'armed ' : ''}${!eligibleArmedClub && eligiblePreviewClub === club ? 'previewing ' : ''}${!isShotStrategy && recommendation?.club === club ? 'recommended' : ''}`}
-                      onClick={() => { if (eligible) pickClub(club) }}
+                      onClick={() => { if (eligible) tapClub(club) }}
                     >
                       <strong>{club}</strong>
                       {!eligible

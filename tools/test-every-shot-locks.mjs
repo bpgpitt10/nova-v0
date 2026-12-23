@@ -30,6 +30,14 @@ assert.ok(block.includes('PUNCH_OUT_AIM_NOTE'))
 assert.ok(block.includes("reason: 'cannot-aim'"))
 // If Looper changes its mind it lets go of its OWN lock only.
 assert.ok(block.includes('armedClub !== auto.club'), "a club the player armed is never undone")
+// A club tapped on the page follows the setting (Brian, 22 Dec: "it should arm and auto aim if that's
+// what their setting is"). "Every shot": armed and aimed with no second tap. Otherwise only shown.
+const tapped = page.slice(page.indexOf('const tapClub ='), page.indexOf('// EXPERIMENTAL voice commands:'))
+assert.match(tapped, /pickClub\(club\)\s*\n\s*if \(autoAimSetting === 'every-shot' && !isShotStrategy && !alreadyArmed\) setArmRequest\(/)
+assert.match(tapped, /lockedByLooper && armPhase === 'armed' && eligibleArmedClub === club[^\n]*\{\s*armClubOnCard\(\)/, "a tap on Looper's lock makes it the player's")
+assert.equal(page.match(/tapClub\((club|safePick\.club, safePick\.candidate\.aimOffsetYds|closeCall\.club, closeCall\.candidate\.aimOffsetYds)\)/g).length, 3, 'the strip, the safe play and the close call')
+// A request to arm never survives to the next shot.
+assert.match(page, /const resetArm = \(\) => \{\s*setArmRequest\(null\)/)
 // The Settings card says what it does.
 const settings = readFileSync(new URL('../src/pages/SettingsPage.tsx', import.meta.url), 'utf8')
 assert.ok(settings.includes('Looper locks in its pick and aims it as soon as it has one.'))

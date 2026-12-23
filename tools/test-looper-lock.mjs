@@ -39,13 +39,12 @@ globalThis.HTMLElement = FakeElement
 globalThis.HTMLButtonElement = FakeButton
 
 const dom = new Map()
-let clickListener = null
 globalThis.document = {
   readyState: 'complete',
   visibilityState: 'hidden', // keeps the 2 s screen sampler quiet
   querySelector: (selector) => dom.get(selector) ?? null,
   querySelectorAll: () => [],
-  addEventListener: (type, fn) => { if (type === 'click') clickListener = fn },
+  addEventListener: () => undefined,
 }
 
 const target = new EventTarget()
@@ -86,13 +85,6 @@ const card = ({ recommended, heroNodes, blockClub, stock, modeled, safeChosen })
   dom.set('.live-aim-hero', { textContent: 'Aim 6 yd left' })
   if (safeChosen) dom.set('.live-safe-pick.is-chosen', new FakeElement())
 }
-const tap = async (classes, club) => {
-  const button = new FakeButton({ classes, parentClasses: classes })
-  button.querySelector = () => (club ? { textContent: club } : null)
-  clickListener({ target: button })
-  await settle()
-}
-
 const ROUND = 700
 // PW, 139 yd stock: its own ball, and three that aren't it.
 const PW = { ballSpeedMph: 101, verticalLaunchAngleDegrees: 26, totalSpinRpm: 8000 }
@@ -113,7 +105,7 @@ const gsproShot = (ball, extra = {}) => {
 }
 
 try {
-  const { armClubOnCard, armLiveClub, loadArmedLiveClub, releaseLooperLock } = await load('/src/lib/liveClubAttribution.ts')
+  const { armClubOnCard, armLiveClub, dropArmedClub, loadArmedLiveClub, releaseLooperLock } = await load('/src/lib/liveClubAttribution.ts')
   const { annotateNewShots, shotUploadBatches, isArmedAttribution } = await load('/src/lib/liveGsproRoundArchive.ts')
   const { recordFromCloudRow, recordFromArchivedShot } = await load('/src/lib/roundHistory.ts')
   const { isFullCourseSwing } = await load('/src/lib/courseClubNumbers.ts')
@@ -165,17 +157,20 @@ try {
 
   // ---- the player's own tap is trusted as before
   pwCard(); armClubOnCard('looper'); await settle()
-  await tap(['live-arm-recommendation'])
-  assert.equal(loadArmedLiveClub().lockedBy, undefined, 'a tap on Arm makes the club theirs')
+  armClubOnCard(); await settle()
+  assert.equal(loadArmedLiveClub().lockedBy, undefined, 'a tap makes the club theirs')
   const own = hit(LW)
   assert.equal(own.row.club_source, 'user')
   assert.equal(own.row.include_in_analysis, true)
   assert.equal(own.row.raw_metrics.looperLock, undefined)
   assert.equal(own.record.lockedByLooper, undefined)
   assert.equal(isFullCourseSwing(own.record, before, 139), true, 'a tapped club keeps the old bar only')
-  // ...and so is a tap on another club in the strip, over Looper's lock.
+  // ...and so is another club tapped in the strip, over Looper's lock.
   pwCard(); armClubOnCard('looper'); await settle()
-  await tap(['live-club-strip'], '9i')
+  dropArmedClub()
+  assert.equal(loadArmedLiveClub(), null, "Looper's club is let go at once")
+  card({ recommended: 'PW', heroNodes: [new FakeNode(3, '9i')], blockClub: '9i', stock: 150, modeled: 154 })
+  armClubOnCard(); await settle()
   assert.equal(loadArmedLiveClub().club, '9i')
   assert.equal(loadArmedLiveClub().lockedBy, undefined)
 

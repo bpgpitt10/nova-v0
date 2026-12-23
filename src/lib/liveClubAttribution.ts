@@ -457,30 +457,6 @@ export const inferClubForGsproShot = (
   }
 }
 
-const syncVisibleArmedClubState = () => {
-  if (typeof document === 'undefined') return
-  const armed = loadArmedLiveClub()
-
-  document.querySelectorAll<HTMLButtonElement>('.live-club-strip button').forEach((button) => {
-    const clubText = button.querySelector('strong')?.textContent?.trim()
-    const isArmed = Boolean(armed && clubText === armed.club)
-    button.classList.toggle('armed', isArmed)
-    button.setAttribute('aria-pressed', isArmed ? 'true' : 'false')
-  })
-
-  const heading = document.querySelector<HTMLElement>('.live-club-strip-heading strong')
-  if (heading) {
-    heading.textContent = armed
-      ? `${armed.club} armed for the next physical shot`
-      : 'Tap the club you are actually hitting'
-  }
-}
-
-const scheduleVisibleArmedClubSync = () => {
-  if (typeof window === 'undefined') return
-  window.setTimeout(syncVisibleArmedClubState, 0)
-}
-
 const recommendedClubFromUi = (): Club | null => {
   const recommendationText = document
     .querySelector('.live-club-strip button.recommended strong')
@@ -577,7 +553,6 @@ const armFromCurrentUi = (
   // capture prevents an alternate-club click from freezing the prior club's intent.
   window.setTimeout(() => {
     armLiveClub(clubAtCapture?.() ?? club, recommendedClub, shotIntentFromUi(source), lockedBy)
-    scheduleVisibleArmedClubSync()
   }, 0)
 }
 
@@ -752,11 +727,20 @@ const sampleShownRecommendation = () => {
 }
 
 /**
- * Save the club on the card as the armed club: what a tap on the arm button does. Voice arms call it
- * too. Until 15 Dec they didn't: "Looper, arm it" filled the button and aimed GSPro without a click,
- * so the club was never saved (a player armed 32 shots by voice in one round; none reached his
- * rounds or his bag). Returns whether there was a club to arm.
- * `lockedBy`: 'looper' when "Every shot" locks in Looper's pick with no tap.
+ * One arm state (15 Dec 2026). The club is saved as armed when Live Caddie itself says it is armed,
+ * and dropped when the player drops it, by calls from the page:
+ *   - armClubOnCard(): the arm button finished filling (a tap, "Looper, arm it", or a club tapped
+ *     with Aim for me on "Every shot"); armClubOnCard('looper'): "Every shot" locked in Looper's own
+ *     pick with no tap.
+ *   - armPickedClub(club): a club tapped where there is no arm button (short of the shortest club).
+ *   - dropArmedClub(): Clear (button or voice), or another club picked.
+ * Until now a click listener saved the arm by watching the page. Anything that armed or cleared
+ * without that exact click left the screen and the saved club disagreeing: voice arms never saved
+ * (43 of 347 arms in 8 days), voice "clear" and a voice club change left the old club saved, a tap on
+ * a club in the strip, or a fill cancelled halfway, saved a club the button never showed as armed
+ * (17 shots), and "Every shot" showed a lock that was never saved (22 Dec). A new shot, hole or course
+ * still doesn't drop the saved club here: the round archive uses it on the shot it was armed for, or
+ * drops it (spot check, 30 minutes).
  */
 export const armClubOnCard = (lockedBy: 'player' | 'looper' = 'player'): boolean => {
   if (typeof document === 'undefined') return false
@@ -776,50 +760,27 @@ export const armClubOnCard = (lockedBy: 'player' | 'looper' = 'player'): boolean
   return true
 }
 
-/**
- * Transitional UI bridge: Live Caddie already owns the visible armed state.
- * Capture those existing clicks into the durable attribution state while also
- * keeping the strip visibly synchronized with the persisted armed selection.
- */
-const installLiveCaddieClubClickBridge = () => {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return
-  const bridgedWindow = window as Window & { __looperLiveClubClickBridge?: boolean }
-  if (bridgedWindow.__looperLiveClubClickBridge) return
-  bridgedWindow.__looperLiveClubClickBridge = true
-
-  window.addEventListener(LIVE_CADDIE_ARMED_CLUB_UPDATED_EVENT, scheduleVisibleArmedClubSync)
-  window.setInterval(sampleShownRecommendation, SHOWN_SAMPLE_MS)
-
-  document.addEventListener('click', (event) => {
-    const target = event.target
-    if (!(target instanceof Element)) return
-    const button = target.closest('button')
-    if (!(button instanceof HTMLButtonElement)) return
-
-    if (button.closest('.live-club-strip-heading') && button.textContent?.trim() === 'Clear') {
-      clearArmedLiveClub()
-      scheduleVisibleArmedClubSync()
-      return
-    }
-
-    const recommendedClub = recommendedClubFromUi()
-
-    if (button.closest('.live-club-strip')) {
-      const clubText = button.querySelector('strong')?.textContent?.trim()
-      if (isClub(clubText)) {
-        armFromCurrentUi(clubText, recommendedClub, 'manual-club-selection')
-      }
-      return
-    }
-
-    if (button.classList.contains('live-arm-recommendation')) armClubOnCard()
-  })
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', scheduleVisibleArmedClubSync, { once: true })
-  } else {
-    scheduleVisibleArmedClubSync()
-  }
+/** A club tapped as the club in hand where Live Caddie has no arm button (shot strategy). */
+export const armPickedClub = (club: string) => {
+  if (typeof document === 'undefined' || !isClub(club)) return
+  armFromCurrentUi(club, recommendedClubFromUi(), 'manual-club-selection')
 }
 
-installLiveCaddieClubClickBridge()
+/** The player dropped the armed club: Clear, or another club picked. */
+export const dropArmedClub = () => {
+  clearArmedLiveClub()
+}
+
+/**
+ * What Live Caddie shows is sampled for shots hit without arming (see ShownRecommendation). The
+ * page renders its own armed state; nothing here writes to the page any more.
+ */
+const installShownRecommendationSampler = () => {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return
+  const sampledWindow = window as Window & { __looperLiveClubClickBridge?: boolean }
+  if (sampledWindow.__looperLiveClubClickBridge) return
+  sampledWindow.__looperLiveClubClickBridge = true
+  window.setInterval(sampleShownRecommendation, SHOWN_SAMPLE_MS)
+}
+
+installShownRecommendationSampler()

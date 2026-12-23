@@ -148,6 +148,9 @@ jobs:
       - name: A club Looper locks in itself is saved, marked and checked
         run: node tools/test-looper-lock.mjs
 
+      - name: Details shows conditions with Simple's sign
+        run: node tools/test-details-plays-sign.mjs
+
       - name: Manage Data, a delete stays deleted
         run: node tools/test-range-deletes.mjs
 
@@ -250,6 +253,8 @@ jobs:
         run: node tools/test-voice-lock-number.mjs
       - name: Caddie vs you decision options
         run: node tools/test-decision-options.mjs
+      - name: Stale GSPro current shot on the next tee
+        run: node tools/test-stale-current-shot-hole.mjs
       - name: Shadow pick with GSPro lie costs, and the modeled total
         run: node tools/test-sim-lie-shadow.mjs
       - name: Quick Bag prior, gapping and blending

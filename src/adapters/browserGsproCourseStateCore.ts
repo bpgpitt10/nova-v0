@@ -451,6 +451,26 @@ const latestTerminalHoleForRound = (text: string, roundId: number | null) => {
   return null
 }
 
+/**
+ * The hole GSPro's CurrentShot names when that record is stale: it says Shot 1 of a hole already
+ * finished in this round (holed or gimmied), before 18. A finished hole has no Shot 1 left to play,
+ * so the player is on the next tee. Seen on one player's PC on every tee (5 courses, 18 Dec 2026;
+ * 0 of ~330 tees for everyone else). Null otherwise, including when the file can't be read.
+ */
+export const staleCurrentShotHole = (roundText: string): number | null => {
+  let current: RoundShotRecord | null
+  try {
+    current = parseCurrentShotRecord(roundText)
+  } catch {
+    return null
+  }
+  const rawHole = asNumber(current?.Hole)
+  if (rawHole == null || asNumber(current?.HoleShot) !== 1) return null
+  const hole = Math.round(rawHole) + 1
+  if (hole < 1 || hole >= 18) return null
+  return latestTerminalHoleForRound(roundText, asNumber(current?.RoundID)) === hole ? hole : null
+}
+
 const parseOutputLogHoleState = (text: string): OutputLogHoleState => {
   const holeMatches = [...text.matchAll(/currentHole\s*:\s*(-?\d+)/gi)]
   const validHoleMatches = holeMatches.filter((match) => {
@@ -841,14 +861,22 @@ const buildSnapshot = async (
   const preShotRoundId = asNumber(currentPreShot?.RoundID)
   const preShotCourseKey = asString(currentPreShot?.CourseKey)
   const rawPreShotHole = asNumber(currentPreShot?.Hole)
-  const preShotHole = rawPreShotHole == null ? null : Math.round(rawPreShotHole) + 1
-  const preShotNumber = asNumber(currentPreShot?.HoleShot)
-  const preShotSurface = surfaceFromRaw(asNumber(currentPreShot?.StartingSurface))
+  let preShotHole = rawPreShotHole == null ? null : Math.round(rawPreShotHole) + 1
+  let preShotNumber = asNumber(currentPreShot?.HoleShot)
+  let preShotSurface = surfaceFromRaw(asNumber(currentPreShot?.StartingSurface))
   const preShotDistanceMeters = asNumber(currentPreShot?.DistanceToPin)
-  const preShotDistanceYds = preShotDistanceMeters == null
+  let preShotDistanceYds = preShotDistanceMeters == null
     ? null
     : preShotDistanceMeters * METERS_TO_YARDS
   const records = parseRoundRecords(roundText)
+  const staleHole = staleCurrentShotHole(roundText)
+  if (staleHole != null) {
+    warnings.push(`GSPro's current shot still names finished Hole ${staleHole}; using the next tee.`)
+    preShotHole = null
+    preShotNumber = null
+    preShotSurface = null
+    preShotDistanceYds = null
+  }
   // A hole marker left in the log by an earlier round says nothing about this one.
   const logState = logHoleIsFresh === false ? NO_LOG_HOLE : parseOutputLogHoleState(logTail)
 
