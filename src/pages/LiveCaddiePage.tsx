@@ -65,7 +65,7 @@ import { priceAimError } from '../liveCaddie/aimErrorCost'
 import { estimatedPinAim, type EstimatedPinAim } from '../liveCaddie/pinUncertainty'
 import { rerankClubs } from '../liveCaddie/clubRerank'
 import { BasicCaddieChip } from '../components/BasicCaddieChip'
-import { markWhatsNewSeen, shouldShowWhatsNew } from '../lib/whatsNew'
+import { markWhatsNewSeen, whatsNewNote, type WhatsNewNote } from '../lib/whatsNew'
 import { COURSE_SHOTS_TO_ASK, courseClubNumbers, splitsByTee } from '../lib/courseClubNumbers'
 import { stockCarryLookup, withCourseSessions } from '../lib/courseSessions'
 import type { RoundShotRecord } from '../lib/roundHistory'
@@ -146,6 +146,7 @@ import { GSPRO_PLAYER_EVENT, loadPlayerClaims, savePlayerVerdicts } from '../lib
 import { colorPlayers, demoPlayerCount, demoTurnPlayers, playersStackHeight } from '../liveCaddie/turnPlayers'
 import { honorsUp, turnFromPlayerBox, setUpPlayerHint } from '../liveCaddie/roundPlayers'
 import PuttReadCard from '../components/PuttReadCard'
+import WhatsNewNotice from '../components/WhatsNewNotice'
 import { gsproPuttRiseIn, readPutt, slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
 import ChipOptionsCard, { type ChipAimState } from '../components/ChipOptionsCard'
 import { CHIP_LABEL, CHIP_ZONE_YDS, GREEN_EDGE_DOUBT_YDS, chipBreakAimFt, defaultChip, chipLieRead, chipOptions, type ChipType, type LandingSurface, type ShotFamily } from '../liveCaddie/chipOptions'
@@ -690,11 +691,13 @@ export default function LiveCaddiePage() {
     // Borrowed swings are carried the way this sim flies them (muni/muniFlight).
     return sessionsAsSim(withCourseSessions(inputs.sessions, inputs.records, stockCarryLookup(inputs.sessions, quickBagPrior), quickBagPrior?.input.rescale?.kept ?? []), bagSim)
   }, [sessions, courseRecords, quickBagPrior, bagSim])
-  const [whatsNewOpen, setWhatsNewOpen] = useState(() => previewParam('whatsnew') === '1' || shouldShowWhatsNew(true))
+  // ?whatsnew=1 shows what's new, ?whatsnew=arm the arming note.
+  const [whatsNewOpen, setWhatsNewOpen] = useState<WhatsNewNote | null>(() => (
+    previewParam('whatsnew') === '1' ? 'new' : previewParam('whatsnew') === 'arm' ? 'arm' : whatsNewNote()))
   const closeWhatsNew = useCallback(() => {
-    markWhatsNewSeen()
-    setWhatsNewOpen(false)
-  }, [])
+    if (whatsNewOpen) markWhatsNewSeen(whatsNewOpen)
+    setWhatsNewOpen(null)
+  }, [whatsNewOpen])
   useEffect(() => {
     if (fidelity && selectedCourse && !seenOnce(`${COURSE_FIDELITY_SEEN_KEY}${selectedCourse.id}`)) setFidelityOpen(selectedCourse.id)
   }, [fidelity, selectedCourse])
@@ -3980,7 +3983,8 @@ export default function LiveCaddiePage() {
         </LooperNoticeModal>
       ) : null}
       {/* One pop-up at a time: a course heads-up goes first. */}
-      {whatsNewOpen && !fidelityOpen ? (
+      {whatsNewOpen === 'new' && !fidelityOpen ? <WhatsNewNotice onClose={closeWhatsNew} /> : null}
+      {whatsNewOpen === 'arm' && !fidelityOpen ? (
         <LooperNoticeModal title="Arm your club before every swing" onClose={closeWhatsNew}>
           <p className="looper-notice__why">
             GSPro doesn't tell Looper which club is in your hands. Arming is how Looper knows.
@@ -4002,7 +4006,7 @@ export default function LiveCaddiePage() {
           </p>
           <ul className="looper-notice__list">
             <li>Hitting a different club? Tap that club first, then arm.</li>
-            {voiceSupported || previewParam('whatsnew') === '1' ? <li>Or say <strong>{'"Looper, arm it"'}</strong>.</li> : null}
+            {voiceSupported || previewParam('whatsnew') === 'arm' ? <li>Or say <strong>{'"Looper, arm it"'}</strong>.</li> : null}
           </ul>
           <p><strong>What you get:</strong> Looper aims the shot in GSPro, and the swing counts toward that club's real distance
             in your <a href="/bag" target="_blank" rel="noreferrer">Bag</a>, so picks fit how you actually hit it.</p>

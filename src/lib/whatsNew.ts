@@ -12,10 +12,14 @@
 /** 8 Dec 2026: course shots count toward club numbers when the club is locked in (course-shots plan, step 1). */
 /**
  * 14 Dec 2026: "Arm your club before every swing" (Brian: a first-time player armed 4 of 59 shots).
- * Shown to everyone, new players included, so the page passes hasPlayedBefore = true.
+ * Shown to everyone, new players included.
  */
-export const WHATS_NEW_ID = '2026-12-14-arm-your-club'
+export const ARM_NOTE_ID = '2026-12-14-arm-your-club'
+/** 23 Dec 2026: playing with others, Every shot, putts in feet and inches, reset and disarm by voice. */
+export const WHATS_NEW_ID = '2026-12-23-play-with-friends'
 const SEEN_KEY = 'looper.whats-new.seen.v1'
+
+export type WhatsNewNote = 'arm' | 'new'
 
 const storage = (): Storage | null => {
   try {
@@ -26,21 +30,22 @@ const storage = (): Storage | null => {
 }
 
 /**
- * Whether to show the note: not seen yet, and this browser has played a round before. A new
- * player has enough to take in on their first visit, and nothing here is "new" to them.
+ * The note to show, if any. Arming comes first: a browser that has never shown it (a new player) gets
+ * that one, and what's new the next time Live Caddie opens. Never two in a row.
  */
-export const shouldShowWhatsNew = (hasPlayedBefore: boolean, store: Pick<Storage, 'getItem'> | null = storage()): boolean => {
-  if (!store || !hasPlayedBefore) return false
+export const whatsNewNote = (store: Pick<Storage, 'getItem'> | null = storage()): WhatsNewNote | null => {
+  if (!store) return null
   try {
-    return store.getItem(SEEN_KEY) !== WHATS_NEW_ID
+    const seen = store.getItem(SEEN_KEY)
+    return seen === WHATS_NEW_ID ? null : seen === ARM_NOTE_ID ? 'new' : 'arm'
   } catch {
-    return false
+    return null
   }
 }
 
-export const markWhatsNewSeen = (store: Pick<Storage, 'setItem'> | null = storage()) => {
+export const markWhatsNewSeen = (note: WhatsNewNote, store: Pick<Storage, 'setItem'> | null = storage()) => {
   try {
-    store?.setItem(SEEN_KEY, WHATS_NEW_ID)
+    store?.setItem(SEEN_KEY, note === 'arm' ? ARM_NOTE_ID : WHATS_NEW_ID)
   } catch {
     // shown again next time; nothing else to do
   }

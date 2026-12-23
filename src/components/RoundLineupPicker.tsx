@@ -4,6 +4,7 @@ import { lastLineup, type LineupPlayer } from '../liveCaddie/roundLineup'
 import { lineupBoxCount, MAX_LINEUP } from '../liveCaddie/lineupBoxes'
 import { otherPlayersOnThisSim } from '../lib/gsproPlayers'
 import AddPlayerPanel from './AddPlayerPanel'
+import './LooperNoticeModal.css'
 import './RoundLineupPicker.css'
 
 const YOU: LineupPlayer = { kind: 'you', name: 'You' }
@@ -67,7 +68,7 @@ export default function RoundLineupPicker({ value, onChange }: Readonly<{
 
   return (
     <section className="round-lineup" aria-label="Who's playing">
-      <span className="round-setup-label">Who&apos;s playing?</span>
+      <span className="round-setup-label">Who&apos;s playing? <span className="looper-tag-experimental">Multiplayer: Experimental</span></span>
       <ol className="round-lineup__boxes">
         {Array.from({ length: boxes }, (_, index) => {
           const player = players[index]
