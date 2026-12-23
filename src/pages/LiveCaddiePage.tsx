@@ -4269,8 +4269,7 @@ export default function LiveCaddiePage() {
                                 ? `Ball moved to about ${Math.round(practiceMoveYds)} yd.`
                                 : practiceEarly ? 'Pick the hole up top before your first swing.' : ''}
                         </small>
-                        <button type="button" disabled={practiceRefresh?.state === 'reading'} onClick={refreshPractice}
-                          title="Moved the ball? Looper reads GSPro's screen again. Which side of the hole the ball is on is a guess until you hit one from there.">
+                        <button type="button" disabled={practiceRefresh?.state === 'reading'} onClick={refreshPractice}>
                           {practiceRefresh?.state === 'reading' ? 'Reading\u2026' : '\u21bb Refresh'}
                         </button>
                       </span>
