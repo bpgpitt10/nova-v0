@@ -102,6 +102,8 @@ jobs:
 
       - name: Native course positions (beta)
         run: node tools/test-native-course-positions.mjs
+      - name: Live Caddie measures in GSPro's yards where the map is another size
+        run: node tools/test-gspro-yards.mjs
 
       - name: GSPro-only courses (holes from the course file, no map)
         run: node tools/test-gspro-only-course.mjs
