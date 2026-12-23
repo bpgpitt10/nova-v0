@@ -1,18 +1,21 @@
 /* Settings: the FAQ page's frame. Wide screens use the width (Brian, 22 Dec: "way more horizontal,
    it is so long"): sections sit side by side, each still one bucket, and Voice lays its parts out
    in three columns. A phone gets one column. */
-.settings-page .settings-shell { max-width: 1240px; }
+.settings-page .settings-shell { max-width: min(1640px, 96vw); }
 .settings-header { margin-bottom: 18px; }
 .settings-header > div:first-of-type { flex: 1 1 220px; min-width: 0; }
 .settings-header .settings-title { margin: 0; font-size: 26px; font-weight: 700; }
 .settings-header p.settings-lead { margin: 2px 0 0; color: #b9c6b6; font-size: 14px; }
-.settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+/* Aim for me has three choices to Card view's two, so it gets the wider share. */
+.settings-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; align-items: stretch; }
 /* The two short sections share the top row; Voice, the long one, runs full width under them. */
 .settings-section-wide { grid-column: 1 / -1; order: 1; }
 .settings-voice-grid { display: grid; grid-template-columns: 1.15fr 1fr 1.15fr; gap: 6px 24px; align-items: start; }
 .settings-voice-grid h3:first-child { margin-top: 6px; }
-.settings-choices.settings-choices-across { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
 .settings-choices-across .settings-choice { align-content: start; }
+/* A choice's name stays on one line (Brian, 22 Dec: "When I lock in a club" wrapped). */
+.settings-choices-across .settings-choice strong { white-space: nowrap; }
+.settings-choices.settings-choices-across { grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); }
 @media (max-width: 920px) {
   .settings-grid, .settings-voice-grid { grid-template-columns: 1fr; }
 }

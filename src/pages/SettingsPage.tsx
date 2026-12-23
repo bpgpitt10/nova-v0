@@ -237,13 +237,6 @@ export default function SettingsPage() {
               </button>
             ))}
           </div>
-          {settings.autoAim === 'every-shot' ? (
-            <p className="settings-hint">
-              The club you hit is filed under Looper&rsquo;s pick unless you tap another one first. Looper aims
-              once GSPro has reported the pin (after your first shot on a hole), and never in the trees. The
-              chipping and wedge labs still wait for your tap.
-            </p>
-          ) : null}
         </section>
 
         </div>
