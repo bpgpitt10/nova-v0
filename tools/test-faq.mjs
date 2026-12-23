@@ -42,8 +42,8 @@ try {
   const muni = check(table('Which Muni Golf screens can I open by voice?'), (command, phrase) => {
     assert.ok(command.action === 'gspro' && MUNI_KEYS.has(command.key), `${phrase}: Muni Golf has no key for that`)
   })
-  // Everything Muni can do is listed.
-  assert.deepEqual([...MUNI_KEYS].filter((key) => !muni.some((command) => command.key === key)), [])
+  // Everything Muni can do is listed (its aim reset is "reset aim", in the first table).
+  assert.deepEqual([...MUNI_KEYS].filter((key) => key !== 'aimreset' && !muni.some((command) => command.key === key)), [])
 
   // Links inside the page land on something.
   const ids = new Set(['whats-new', 'start-here', 'contact', ...FAQ_SECTIONS.flatMap((s) => [s.id, ...s.items.map((i) => i.id).filter(Boolean)])])
