@@ -171,6 +171,26 @@ class NativeWindTests(unittest.TestCase):
         frame[top:bottom, left:right] = tile[::-1, :]  # flipped: right-and-down
         self.assertAlmostEqual(wind.v4_arrow_degrees(frame, box["tile"]), 102.5, delta=4)
 
+    def test_gspro4_calm_is_read(self):
+        # Calusa Pines, 23 Dec 2026: "0 MPH" all round, and every read came back "MPH" with no number.
+        report = self._real_band_report("gspro4_wind_0mph_band.png", 1524, (3812, 2144))
+        with mock.patch.object(wind, "_ocr_png_with_tesseract", return_value={"status": "ok", "rawText": "MPH"}):
+            result = wind.read_wind_from_capture(report)
+        self.assertEqual((result["status"], result["speedMph"], result["hudLayout"]), ("READY", 0.0, "gspro-4"), result.get("rawText"))
+
+    def test_only_a_zero_on_its_own_is_seen_as_calm(self):
+        # The same "MPH" from the reader with a number really there must stay unread, never calm.
+        report = self._real_band_report("gspro4_wind_8mph_arrow_companion_capture.png", 1500, (3766, 2146))
+        with mock.patch.object(wind, "_ocr_png_with_tesseract", return_value={"status": "ok", "rawText": "MPH"}):
+            result = wind.read_wind_from_capture(report)
+        self.assertEqual((result["status"], result["speedMph"]), ("UNKNOWN", None))
+        for text in ("0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "20", "30"):
+            for thickness in (2, 4, 6):
+                frame = np.full((90, 420, 3), 25, np.uint8)
+                cv2.putText(frame, f"{text} MPH", (20, 65), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (255, 255, 255), thickness, cv2.LINE_AA)
+                if wind.v4_shows_lone_zero(frame, (0, 0, 420, 90)):
+                    self.assertEqual(text, "0", f"{text} at thickness {thickness}")
+
     def test_older_gspro_wind_box_is_not_read_as_gspro4(self):
         report = self._real_band_report("gspro_wind_6mph_se_companion_capture.png", 1344, (3840, 2160))
         frame = wind._frame_bgr(report)

@@ -30,8 +30,23 @@ class ParseCommandTest(unittest.TestCase):
         self.assertEqual(voice.parse_command("caddie arm"), {"action": "arm-shown"})
 
     def test_clear(self):
-        for word in ("clear", "disarm", "cancel"):
-            self.assertEqual(voice.parse_command(f"looper {word}"), {"action": "clear"})
+        for word in ("cancel", "never mind", "stop"):
+            self.assertEqual(voice.parse_command(f"looper {word}"), {"action": "clear"}, word)
+
+    def test_reset_unlocks_the_club_and_the_sims_own_aim(self):
+        # Brian, 23 Dec: "reset aim. disarm club. lots of variations like that".
+        for wording in ("reset", "reset aim", "reset my aim", "reset the aim", "aim reset", "reset the shot", "reset it",
+                        "reset everything", "disarm", "disarm it", "disarm the club", "disarm my club", "unlock",
+                        "unlock the club", "release the club", "clear", "clear it", "clear the club", "clear my aim",
+                        "undo aim", "undo that", "start over", "default aim", "go with the game aim", "let go", "please reset"):
+            self.assertEqual(voice.parse_command("looper " + wording), {"action": "clear", "aim": "reset"}, wording)
+        # Still their own commands.
+        self.assertEqual(voice.parse_command("looper reset the wind"), {"action": "wind"})
+        self.assertEqual(voice.parse_command("looper your line"), {"action": "aim-reset"})
+        self.assertEqual(voice.parse_command("looper clear the screen"), {"action": "gspro", "key": "hideui"})
+        self.assertIsNone(voice.parse_command("reset my aim"))  # still needs the wake word
+        for word in ("reset", "disarm", "unlock the club"):
+            self.assertIn(word.replace(" the", ""), voice.grammar())
 
     def test_aim(self):
         self.assertEqual(voice.parse_command("looper aim left five yards"),
@@ -45,7 +60,6 @@ class ParseCommandTest(unittest.TestCase):
         # No number: one aim step.
         self.assertEqual(voice.parse_command("caddie aim left"),
                          {"action": "aim", "direction": "left", "yards": voice.DEFAULT_AIM_YARDS})
-        self.assertEqual(voice.parse_command("looper reset aim"), {"action": "aim-reset"})
         self.assertEqual(voice.parse_command("looper aim center"), {"action": "aim-reset"})
         self.assertIsNone(voice.parse_command("looper aim"))
         self.assertIsNone(voice.parse_command("looper aim five"))
@@ -92,7 +106,7 @@ class ParseCommandTest(unittest.TestCase):
             "arm-shown": ["arm that", "lock it in", "send it"],
             "arm-recommended": ["your call", "your pick", "the play", "arm your pick"],
             "clear": ["never mind", "stop", "cancel"],
-            "aim-reset": ["reset aim", "center it", "aim center"],
+            "aim-reset": ["your line", "center it", "aim center"],
             "confirm": ["yes", "do it", "confirm"],
         }
         for action, wordings in same.items():
@@ -181,7 +195,7 @@ class ParseCommandTest(unittest.TestCase):
         self.assertEqual(voice.parse_command("looper fly over"), {"action": "gspro", "key": "flyover"})
         # Ending a flyover is its own wording (19 Nov), not "clear" or "cancel" on their own.
         for wording in ("end flyover", "cancel flyover", "stop flyover", "kill flyover", "escape flyover"):
-            self.assertEqual(voice.parse_command(f"looper {wording}"), {"action": "gspro", "key": "flyover"}, wording)
+            self.assertEqual(voice.parse_command(f"looper {wording}"), {"action": "gspro", "key": "skipflyover"}, wording)
         self.assertEqual(voice.parse_command("looper cancel"), {"action": "clear"})
         self.assertEqual(voice.parse_command("caddie scorecard"), {"action": "gspro", "key": "scorecard"})
         self.assertEqual(voice.parse_command("looper heat map"), {"action": "gspro", "key": "heatmap"})
@@ -189,6 +203,27 @@ class ParseCommandTest(unittest.TestCase):
                              ("green dots", "dots"), ("aim camera", "aimcam"), ("ball camera", "ballcam"),
                              ("go to ball", "gotoball"), ("next hole", "nexthole"), ("last hole", "prevhole")):
             self.assertEqual(voice.parse_command(f"looper {wording}"), {"action": "gspro", "key": key}, wording)
+        # Muni Golf's whole set, said the ways people say it (23 Dec).
+        for key, wordings in {
+            "flyover": ("play the flyover", "fly the hole", "hole flyover", "show me the hole preview"),
+            "scorecard": ("show the scorecard", "hide scorecard", "scores"),
+            "heatmap": ("slope map", "show me the slopes", "green slope", "hide the heat map"),
+            "mulligan": ("take a mulligan", "do over", "breakfast ball", "hit again"),
+            "putt": ("putter", "switch the putter", "putting"),
+            "hideui": ("hide everything", "hide the display"),
+            "teeleft": ("tee box left", "slide left"), "teeright": ("tee box right", "slide right"),
+            "aimcam": ("target view", "aim view"), "ballcam": ("ball view", "behind the ball"),
+            "replay": ("instant replay", "show the replay", "stop the replay"), "preview": ("shot preview", "hide the preview"),
+            "zoom": ("zoom in", "zoom out"), "freecam": ("free camera", "drone view"), "teemove": ("move the tee",),
+            "nextplayer": ("next player", "skip player"), "prevplayer": ("previous player", "last player"),
+            "fastforward": ("fast forward", "speed it up", "hurry up"),
+            "clubup": ("game club up",), "clubdown": ("game club down",),
+        }.items():
+            for wording in wordings:
+                self.assertEqual(voice.parse_command(f"looper {wording}"), {"action": "gspro", "key": key}, wording)
+        # Looper's own club still steps with "club up", and aim moves are still aim moves.
+        self.assertEqual(voice.parse_command("looper club up"), {"action": "club-step", "direction": "up"})
+        self.assertEqual(voice.parse_command("looper move left five"), {"action": "aim", "direction": "left", "yards": 5})
         # "tee left" is GSPro's tee box, not an aim move.
         self.assertEqual(voice.parse_command("looper left"), {"action": "aim", "direction": "left", "yards": voice.DEFAULT_AIM_YARDS})
 
