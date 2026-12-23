@@ -3,6 +3,7 @@
  * Kept on this browser, beside the sim, like the card view.
  */
 import { useEffect, useState } from 'react'
+import { banterLine, loadSaidBanter, noteSaidBanter, type BanterGroup } from './caddieBanter'
 
 export type CaddieVoice = 'off' | 'american' | 'english' | 'scottish' | 'northern'
 /** How much Looper explains: the club; club, number and aim; plus the main reason; the full read. */
@@ -149,82 +150,29 @@ export type PickSpeech = {
   lie?: string | null
   /** Share of this shot's outcomes that finish in water (0 to 1). */
   waterShare?: number | null
-  /** Cheeky only: the shot before this one went badly, and how. */
-  lastShot?: LastShotTrouble | null
+  /** Cheeky only: how the shot before this one went, when Looper can tell. */
+  lastShot?: LastShotResult | null
+  /** Cheeky only, on the tee: how the hole just played went. */
+  lastHole?: LastHoleResult | null
+  /** Cheeky only: the first tee shot Looper has seen this visit. */
+  firstTee?: boolean
+  /** This is the tee shot, and the hole's par when the map has it. */
+  teeShot?: boolean
+  par?: number | null
 }
 
 export type LastShotTrouble = 'penalty' | 'sand' | 'deep-rough' | 'duff'
-
-// Cheeky: a jab after the facts, never instead of them. Picked from the shot's key, so the same
-// shot always gets the same line and the next shot usually a different one.
-const ROAST = {
-  trees: [
-    'In the trees. Again. Punch it out and we never speak of this.',
-    'Lovely spot for a picnic. Punch it back to the short grass.',
-    'The trees called. They want you to leave. Punch it out.',
-  ],
-  driver: [
-    'Grip it and rip it. Or grip it and find the trees, your call.',
-    'Big stick. Try to keep it on the property.',
-    'Swing easy. Your ego isn\u2019t on the scorecard.',
-  ],
-  wood: [
-    'Bold. Let\u2019s see it.',
-    'Sweep it. Don\u2019t dig to China.',
-  ],
-  layup: [
-    'Lay it up. Heroes go home early.',
-    'The smart play. I know, it\u2019s not your style.',
-  ],
-  wedge: [
-    'Just a wedge. Don\u2019t overthink it. You will, but don\u2019t.',
-    'Smooth tempo. This isn\u2019t a long drive contest.',
-    'Get it close. Your putting needs all the help it can get.',
-  ],
-  water: [
-    'There\u2019s water out there. Don\u2019t think about it. You\u2019re thinking about it.',
-    'Water\u2019s in play. Maybe use an old ball.',
-  ],
-  windInto: [
-    'Swinging harder won\u2019t beat the wind. You\u2019ll try anyway.',
-    'Into the wind. Smooth, not angry.',
-  ],
-  any: [
-    'Try to hit it this time.',
-    'Commit to it. Unlike your last swing thought.',
-    'Trust the number. Trust yourself a bit less.',
-    'Nice and smooth. No hero stuff.',
-    'Middle of the green is fine. Nobody\u2019s watching. Probably.',
-    'Same swing as the range. You know, the good one.',
-  ],
-} as const
-
-// Cheeky, after a bad one (Brian, 21 Dec): a very quick word on the last shot, then the facts. No jab after.
-const LAST_SHOT: Record<LastShotTrouble, readonly string[]> = {
-  penalty: ['Well, that one\u2019s gone.', 'Expensive swing, that.', 'We don\u2019t talk about that one.'],
-  sand: ['Found the beach.', 'Bunker. Naturally.', 'Sandcastle time.'],
-  'deep-rough': ['Deep stuff. Bring a machete.', 'Lovely lie. Said nobody.'],
-  duff: ['Well, it went forward.', 'Call that one a practice swing.', 'That counted, sadly.'],
-}
+/** The shot before this one: the four kinds of trouble, and (22 Dec) the good ones and the near misses. */
+export type LastShotResult = LastShotTrouble
+  | 'rough' | 'fairway' | 'bomb' | 'green' | 'close' | 'missed-green' | 'putt-missed' | 'lag-good' | 'lag-poor' | 'chip-close'
+export type LastHoleResult = 'eagle' | 'birdie' | 'par' | 'bogey' | 'double' | 'blowup'
+/** What kind of shot Looper is talking about: a full swing, a chip or part wedge, or a putt. */
+export type SpokenShotKind = 'full' | 'short' | 'putt'
 
 const seedOf = (key: string) => {
   let hash = 0
   for (let i = 0; i < key.length; i += 1) hash = (hash * 31 + key.charCodeAt(i)) >>> 0
   return hash
-}
-const choose = (lines: readonly string[], seed: number) => lines[seed % lines.length]
-
-const roastFor = (pick: PickSpeech, seed: number): string => {
-  const lower = pick.club.toLowerCase()
-  if (pick.inTrees) return choose(ROAST.trees, seed)
-  // The shot's own trouble first, one time in two, so it isn't the same joke on every windy hole.
-  if ((pick.waterShare ?? 0) >= 0.1 && seed % 2 === 0) return choose(ROAST.water, seed >>> 1)
-  if ((pick.carry?.wind ?? 0) <= -8 && seed % 2 === 1) return choose(ROAST.windInto, seed >>> 1)
-  if (lower === 'driver' || lower === 'mini driver') return choose(ROAST.driver, seed)
-  if (pick.playsLikeYds == null && pick.leavesYds != null && pick.leavesYds >= 15) return choose(ROAST.layup, seed)
-  if (/^\d+[wh]$/.test(lower)) return choose(ROAST.wood, seed)
-  if (/^(pw|aw|gw|sw|lw|\d{2})$/.test(lower)) return choose(ROAST.wedge, seed)
-  return choose(ROAST.any, seed)
 }
 
 const cap = (text: string) => (text ? `${text.charAt(0).toUpperCase()}${text.slice(1)}` : text)
@@ -374,20 +322,297 @@ export const lastShotTrouble = (input: {
 /** The companion says up to 300 characters; a line is kept inside that. */
 const MAX_LINE = 290
 
-/** What Looper says, once per shot. `detail` is how much it explains; `style` is whether it gives you a hard time. */
-export const pickSpeechLine = (
-  pick: PickSpeech, detail: CaddieVoiceDetail, style: CaddieVoiceStyle = 'facts', shotKey = '',
-): string => {
-  const facts = factsLine(pick, detail)
-  if (style !== 'cheeky') return facts
-  const seed = seedOf(`${shotKey}|${pick.club}`)
-  // In the trees the jab already says what to do.
-  if (pick.inTrees) return roastFor(pick, seed)
-  // After a bad one: a quick word on it, the facts, and nothing more.
-  if (pick.lastShot) return `${choose(LAST_SHOT[pick.lastShot], seed)} ${facts}`
-  const withJab = `${facts} ${roastFor(pick, seed)}`
-  return withJab.length <= MAX_LINE ? withJab : facts
+// ---- The cheeky caddie (22 Dec: a big book of lines in caddieBanter.ts) ----
+
+const AFTER_SHOT: Record<LastShotResult, BanterGroup> = {
+  penalty: 'afterWater', sand: 'afterSand', 'deep-rough': 'afterDeepRough', duff: 'afterDuff', rough: 'afterRough',
+  fairway: 'afterFairway', bomb: 'afterBomb', green: 'afterGreen', close: 'afterClose', 'missed-green': 'afterMissedGreen',
+  'putt-missed': 'afterPuttMissed', 'lag-good': 'afterLagGood', 'lag-poor': 'afterLagPoor', 'chip-close': 'afterChipClose',
 }
+const AFTER_HOLE: Record<LastHoleResult, BanterGroup> = {
+  eagle: 'lastHoleEagle', birdie: 'lastHoleBirdie', par: 'lastHolePar', bogey: 'lastHoleBogey', double: 'lastHoleDouble', blowup: 'lastHoleBlowup',
+}
+/** A bad one always gets a word. A good one gets one two times in three, so praise stays rare enough to mean something. */
+const BAD_SHOTS: readonly LastShotResult[] = ['penalty', 'sand', 'deep-rough', 'duff', 'rough', 'missed-green', 'putt-missed', 'lag-poor']
+
+/** The word before the facts: on the last shot, or on the tee the last hole. Null when there's nothing to say. */
+const openerGroup = (
+  context: { lastShot?: LastShotResult | null; lastHole?: LastHoleResult | null; firstTee?: boolean }, seed: number,
+): BanterGroup | null => {
+  if (context.lastShot && BAD_SHOTS.includes(context.lastShot)) return AFTER_SHOT[context.lastShot]
+  if (context.lastHole) return AFTER_HOLE[context.lastHole]
+  if (context.firstTee) return 'firstTee'
+  if (context.lastShot && seed % 3 !== 0) return AFTER_SHOT[context.lastShot]
+  return null
+}
+
+/** The word after the facts on a full swing: now and then what's in the way, mostly the club, sometimes just golf. */
+const fullShotGroup = (pick: PickSpeech, seed: number): BanterGroup => {
+  const lower = pick.club.toLowerCase()
+  const inTheWay: BanterGroup[] = []
+  if ((pick.waterShare ?? 0) >= 0.1) inTheWay.push('water')
+  const windCarry = pick.carry?.wind ?? 0
+  if (windCarry <= -6) inTheWay.push('windInto')
+  else if (windCarry >= 6) inTheWay.push('downwind')
+  else if (Math.abs(pick.side?.wind ?? 0) >= 6) inTheWay.push('crosswind')
+  const height = pick.carry?.elevation ?? 0
+  if (height <= -5) inTheWay.push('uphill')
+  else if (height >= 5) inTheWay.push('downhill')
+  if (pick.lie === 'sand') inTheWay.push('fromSandFull')
+  else if (pick.lie === 'deep rough') inTheWay.push('fromDeepRough')
+  else if (pick.lie === 'rough') inTheWay.push('fromRough')
+  if (inTheWay.length > 0 && seed % 5 < 2) return inTheWay[(seed >>> 3) % inTheWay.length]
+  if (seed % 5 === 4) return 'any'
+
+  const driver = lower === 'driver' || lower === 'mini driver'
+  if (driver) return 'driver'
+  const goingAtIt = pick.playsLikeYds != null
+  if (pick.teeShot) return pick.par === 3 || (pick.par == null && goingAtIt) ? 'par3Tee' : 'teeLessThanDriver'
+  if (!goingAtIt && pick.leavesYds != null && pick.leavesYds >= 15) return 'layup'
+  if (/^(pw|aw|gw|sw|lw|\d{2})$/.test(lower)) return 'wedge'
+  if (/^\d+[wh]$/.test(lower) || /^[1-4]i$/.test(lower)) return 'longClub'
+  if (/^[5-7]i$/.test(lower)) return 'midIron'
+  if (/^[89]i$/.test(lower)) return 'shortIron'
+  return 'any'
+}
+
+export type BuiltSpeech = { line: string; banter: string[] }
+
+/** Put a line together: a word before, the facts, a word after. The facts are always said. */
+const withBanter = (
+  facts: string, opener: BanterGroup | null, closer: BanterGroup, seed: number, said: readonly string[], voice: string | null,
+): BuiltSpeech => {
+  const before = opener ? banterLine(opener, seed, said, voice) : null
+  // With a word before, a word after only one time in three: a caddie who never stops isn't funny.
+  const after = !before || seed % 3 === 0 ? banterLine(closer, seed >>> 2, said, voice) : null
+  const full = [before, facts, after].filter((part): part is string => Boolean(part)).join(' ')
+  if (full.length <= MAX_LINE) return { line: full, banter: [before, after].filter((part): part is string => Boolean(part)) }
+  const shorter = [before, facts].filter((part): part is string => Boolean(part)).join(' ')
+  if (before && shorter.length <= MAX_LINE) return { line: shorter, banter: [before] }
+  return { line: facts, banter: [] }
+}
+
+/**
+ * What Looper says on a full swing, once per shot, and which of the cheeky lines it used (so they
+ * can be kept out of rotation for a while). `said` is the lines said lately, oldest first.
+ */
+export const buildPickSpeech = (
+  pick: PickSpeech, detail: CaddieVoiceDetail, style: CaddieVoiceStyle = 'facts', shotKey = '', said: readonly string[] = [],
+  voice: string | null = null,
+): BuiltSpeech => {
+  const facts = factsLine(pick, detail)
+  if (style !== 'cheeky') return { line: facts, banter: [] }
+  const seed = seedOf(`${shotKey}|${pick.club}`)
+  // In the trees the line already says what to do.
+  if (pick.inTrees) {
+    const word = banterLine('inTrees', seed, said, voice)
+    const out = banterLine('punchOut', seed >>> 2, said, voice)
+    return { line: `${word} ${out}`, banter: [word, out] }
+  }
+  return withBanter(facts, openerGroup(pick, seed), fullShotGroup(pick, seed), seed, said, voice)
+}
+
+/** What Looper says on a full swing. `detail` is how much it explains; `style` is whether it gives you a hard time. */
+export const pickSpeechLine = (
+  pick: PickSpeech, detail: CaddieVoiceDetail, style: CaddieVoiceStyle = 'facts', shotKey = '', said: readonly string[] = [],
+  voice: string | null = null,
+): string => buildPickSpeech(pick, detail, style, shotKey, said, voice).line
+
+// ---- Around the green and on it (22 Dec: the voice went quiet inside 50 yards) ----
+
+export type ShortGameSpeech = {
+  /**
+   * The shot on the card: a chip ('bump', 'chip', 'pitch', 'flop'), a part wedge ('runner', 'flighted',
+   * 'standard', 'high'), or 'feel' for the card that gives a distance to play and no named shot
+   * (sand and deep rough past the chips).
+   */
+  type: string
+  toPinYds: number
+  carryYds: number
+  runYds: number
+  fromSand: boolean
+  /** 'feel' only: what the distance plays like, and the lie when it isn't clean. */
+  playsLikeYds?: number | null
+  lie?: string | null
+  lastShot?: LastShotResult | null
+}
+
+const SHORT_NAMES: Record<string, string> = {
+  bump: 'Bump and run', chip: 'Chip', pitch: 'Pitch', flop: 'Flop',
+  runner: 'Runner', flighted: 'Flighted wedge', standard: 'Standard wedge', high: 'High wedge',
+}
+const SHORT_GROUPS: Record<string, BanterGroup> = {
+  bump: 'bump', chip: 'chip', pitch: 'pitch', flop: 'flop',
+  runner: 'partWedge', flighted: 'partWedge', standard: 'partWedge', high: 'partWedge',
+}
+
+const shortFacts = (shot: ShortGameSpeech, detail: CaddieVoiceDetail): string => {
+  if (shot.type === 'feel') {
+    const toPin = Math.max(1, Math.round(shot.toPinYds))
+    const from = shot.fromSand ? ' from the sand' : shot.lie === 'deep rough' ? ' from the deep rough' : shot.lie === 'rough' ? ' from the rough' : ''
+    const plays = shot.playsLikeYds != null && Math.abs(Math.round(shot.playsLikeYds) - toPin) >= 2 ? Math.round(shot.playsLikeYds) : null
+    return detail === 'club' || plays == null ? `${toPin} yards${from}.` : `${toPin} yards${from}, plays like ${plays}.`
+  }
+  const name = `${SHORT_NAMES[shot.type] ?? cap(shot.type)}${shot.fromSand ? ' from the sand' : ''}.`
+  if (detail === 'club') return name
+  const carry = Math.max(1, Math.round(shot.carryYds))
+  const run = Math.round(shot.runYds)
+  const flight = run >= 1 ? `Carry ${carry}, runs ${run}.` : `Carry ${carry}, and it stops.`
+  if (detail === 'full' || detail === 'more') return `${name} ${flight}`
+  return `${name} ${Math.max(1, Math.round(shot.toPinYds))} yards to the pin. ${flight}`
+}
+
+/** What Looper says around the green: the shot on the card, how far to fly it and how far it runs. */
+export const buildShortGameSpeech = (
+  shot: ShortGameSpeech, detail: CaddieVoiceDetail, style: CaddieVoiceStyle = 'facts', shotKey = '', said: readonly string[] = [],
+  voice: string | null = null,
+): BuiltSpeech => {
+  const facts = shortFacts(shot, detail)
+  if (style !== 'cheeky') return { line: facts, banter: [] }
+  const seed = seedOf(`${shotKey}|${shot.type}`)
+  const closer: BanterGroup = shot.fromSand ? (shot.toPinYds <= 45 ? 'bunker' : 'fromSandFull')
+    : shot.type === 'feel' ? (shot.lie === 'deep rough' ? 'fromDeepRough' : shot.lie === 'rough' ? 'fromRough' : 'partWedge')
+      : SHORT_GROUPS[shot.type] ?? 'chip'
+  return withBanter(facts, openerGroup({ lastShot: shot.lastShot }, seed), closer, seed, said, voice)
+}
+
+export type PuttSpeech = {
+  distanceFt: number
+  /** What it plays like on a flat green at this speed; null until the slope is read. */
+  playsLikeFt: number | null
+  /** Rise (+) or fall (-) to the hole in inches; null when nothing has read it. */
+  riseIn: number | null
+  /** Too steep downhill to stop on its own. */
+  runaway: boolean
+  /** Cheeky only: what holing it would be, when Looper is sure of the count. */
+  forScore?: 'eagle' | 'birdie' | 'par' | 'bogey' | 'worse' | null
+  lastShot?: LastShotResult | null
+}
+
+const feet = (value: number) => {
+  const whole = Math.max(1, Math.round(value))
+  return whole === 1 ? '1 foot' : `${whole} feet`
+}
+const inches = (value: number) => {
+  const whole = Math.max(1, Math.round(Math.abs(value)))
+  return whole === 1 ? '1 inch' : `${whole} inches`
+}
+
+/** Pace only, like the card: the length, what it plays like, and the slope. Never a line to start it on. */
+const puttFacts = (putt: PuttSpeech, detail: CaddieVoiceDetail): string => {
+  const length = feet(putt.distanceFt)
+  if (detail === 'club') return `${cap(length)}.`
+  const slope = putt.riseIn == null || Math.abs(putt.riseIn) < 0.5 ? null : putt.riseIn > 0 ? 'uphill' : 'downhill'
+  if (putt.runaway) {
+    return detail === 'read'
+      ? `${cap(length)}, steep downhill. This one won't stop on its own. Just get it rolling and die it at the hole.`
+      : `${cap(length)}, steep downhill. Just get it rolling.`
+  }
+  const plays = putt.playsLikeFt != null && Math.round(putt.playsLikeFt) !== Math.round(putt.distanceFt) ? feet(putt.playsLikeFt) : null
+  if (detail === 'full') return plays ? `${cap(length)}, plays like ${plays.replace(/ fe?et$| foot$/, '')}.` : `${cap(length)}.`
+  if (detail === 'more') {
+    return plays ? `${cap(length)}, plays like ${plays.replace(/ fe?et$| foot$/, '')}${slope ? `, ${slope}` : ''}.`
+      : `${cap(length)}${slope ? `, ${slope}` : ', flat'}.`
+  }
+  const sentences = [`${cap(length)}.`]
+  if (plays) sentences.push(`Plays like ${plays} on a flat green.`)
+  if (slope && putt.riseIn != null) sentences.push(slope === 'uphill' ? `It climbs ${inches(putt.riseIn)}.` : `It drops ${inches(putt.riseIn)}.`)
+  else if (putt.riseIn != null) sentences.push('It is flat.')
+  return sentences.join(' ')
+}
+
+const FOR_SCORE: Record<NonNullable<PuttSpeech['forScore']>, BanterGroup> = {
+  eagle: 'puttForEagle', birdie: 'puttForBirdie', par: 'puttForPar', bogey: 'puttForBogey', worse: 'puttForWorse',
+}
+
+const puttGroup = (putt: PuttSpeech, seed: number): BanterGroup => {
+  if (putt.distanceFt < 3) return 'puttTapIn'
+  const grade = putt.riseIn != null && putt.distanceFt > 0 ? putt.riseIn / 12 / putt.distanceFt : 0
+  if (putt.runaway || grade <= -0.03) return 'puttSlick'
+  if (putt.forScore && seed % 2 === 0) return FOR_SCORE[putt.forScore]
+  if (grade >= 0.025 && seed % 3 === 1) return 'puttUphill'
+  return putt.distanceFt >= 25 ? 'puttLag' : putt.distanceFt >= 8 ? 'puttMid' : 'puttShort'
+}
+
+/** What Looper says on the green: pace only. */
+export const buildPuttSpeech = (
+  putt: PuttSpeech, detail: CaddieVoiceDetail, style: CaddieVoiceStyle = 'facts', shotKey = '', said: readonly string[] = [],
+  voice: string | null = null,
+): BuiltSpeech => {
+  const facts = puttFacts(putt, detail)
+  if (style !== 'cheeky') return { line: facts, banter: [] }
+  const seed = seedOf(`${shotKey}|putt`)
+  return withBanter(facts, openerGroup({ lastShot: putt.lastShot }, seed), puttGroup(putt, seed), seed, said, voice)
+}
+
+/**
+ * How the shot before this one went, for the cheeky voice's word on it. Only what Looper can tell
+ * for sure; null when it can't. `before` is what Looper said about that shot, if it spoke.
+ */
+export const lastShotResult = (input: {
+  finishedInWater: boolean
+  /** Where the ball sits now when it isn't a clean lie: 'rough', 'deep rough', 'sand'. */
+  lie: string | null
+  /** The ball is on the fairway now. */
+  onFairway: boolean
+  shotNumber: number
+  /** The shot being talked about now. */
+  kind: SpokenShotKind
+  /** Yards to the pin now. */
+  toPinYds: number | null
+  before: {
+    kind: SpokenShotKind; toPinYds: number; expectedYds: number | null
+    /** It was the tee shot, on a hole with room to drive it (par 4 or 5, or over 250 yd with no par known). */
+    drive: boolean
+    /** The pick was meant to reach the green. */
+    aimedAtPin: boolean
+  } | null
+}): LastShotResult | null => {
+  if (input.shotNumber <= 1) return null
+  if (input.finishedInWater) return 'penalty'
+  const before = input.before
+  const nowFt = input.toPinYds != null ? input.toPinYds * 3 : null
+  if (input.kind === 'putt') {
+    if (!before || nowFt == null) return null
+    if (before.kind === 'putt') {
+      // From 20 ft and out it was a lag: close is good, a long one back is poor, in between is just a putt.
+      // Inside 20 ft it was one to make, and it didn't go in.
+      if (before.toPinYds * 3 < 20) return 'putt-missed'
+      return nowFt <= 4 ? 'lag-good' : nowFt >= 7 ? 'lag-poor' : null
+    }
+    if (before.toPinYds >= 50) return nowFt <= 10 ? 'close' : 'green'
+    return nowFt <= 5 ? 'chip-close' : null
+  }
+  if (input.lie === 'sand') return 'sand'
+  if (input.lie === 'deep rough') return 'deep-rough'
+  if (before && before.kind === 'full' && before.expectedYds != null && input.toPinYds != null) {
+    const meant = Math.min(before.expectedYds, before.toPinYds)
+    const gained = before.toPinYds - input.toPinYds
+    if (meant >= 80 && gained < meant * 0.33) return 'duff'
+    if (before.drive && input.kind === 'full') {
+      if (input.onFairway) return gained >= before.expectedYds + 12 ? 'bomb' : 'fairway'
+      if (input.lie === 'rough') return 'rough'
+    }
+  }
+  if (input.kind === 'short' && before?.kind === 'full' && before.aimedAtPin && before.toPinYds >= 60) return 'missed-green'
+  return null
+}
+
+/** The hole just played, against its par. */
+export const lastHoleResult = (strokes: number | null, par: number | null): LastHoleResult | null => {
+  if (strokes == null || par == null || !(strokes >= 1) || par < 3 || par > 6) return null
+  const over = strokes - par
+  return over <= -2 ? 'eagle' : over === -1 ? 'birdie' : over === 0 ? 'par' : over === 1 ? 'bogey' : over === 2 ? 'double' : 'blowup'
+}
+
+/** What holing this putt would be. `shotNumber` is the stroke about to be played. */
+export const puttForScore = (shotNumber: number | null, par: number | null): PuttSpeech['forScore'] => {
+  if (shotNumber == null || par == null || shotNumber < 1 || par < 3 || par > 6) return null
+  const over = shotNumber - par
+  return over <= -2 ? 'eagle' : over === -1 ? 'birdie' : over === 0 ? 'par' : over === 1 ? 'bogey' : 'worse'
+}
+
+export { loadSaidBanter, noteSaidBanter }
 
 /** The steps of the "How much it explains" slider, least to most. */
 export const VOICE_DETAIL_STEPS: readonly { id: CaddieVoiceDetail; label: string }[] = [

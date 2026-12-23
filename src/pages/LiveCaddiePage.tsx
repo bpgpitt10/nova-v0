@@ -135,7 +135,7 @@ import type { SavedSession } from '../types'
 import ConditionsMathPanel from './ConditionsMathPanel'
 import ScreenOnlyCaddie from '../components/ScreenOnlyCaddie'
 import PuttReadCard from '../components/PuttReadCard'
-import { slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
+import { readPutt, slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
 import ChipOptionsCard, { type ChipAimState } from '../components/ChipOptionsCard'
 import { CHIP_LABEL, CHIP_ZONE_YDS, GREEN_EDGE_DOUBT_YDS, chipBreakAimFt, defaultChip, chipLieRead, chipOptions, type ChipType, type LandingSurface, type ShotFamily } from '../liveCaddie/chipOptions'
 import { isChipLabEnabled } from '../liveCaddie/chipLabSwitch'
@@ -176,7 +176,9 @@ import { SIM_LABEL, loadLastSimSeen, loadSimChoice, noteSimSeen, resolveSim, sav
 import { outcomeTiles } from '../liveCaddie/outcomeShares'
 import { aimClickPoint } from '../liveCaddie/aimClickPoint'
 import {
-  CARD_VIEW_KEY, lastShotTrouble, loadCardView, pickSpeechLine, saveCardView, sayLine, useCaddieSettings, type PickSpeech,
+  CARD_VIEW_KEY, buildPickSpeech, buildPuttSpeech, buildShortGameSpeech, lastHoleResult, lastShotResult, loadCardView,
+  loadSaidBanter, noteSaidBanter, puttForScore, saveCardView, sayLine, useCaddieSettings,
+  type PickSpeech, type PuttSpeech, type ShortGameSpeech, type SpokenShotKind,
 } from '../lib/caddieSettings'
 import { reconcilePinWithHud } from '../liveCaddie/pinReconcile'
 import { mapDistanceDisagrees } from '../liveCaddie/mapDistanceCheck'
@@ -424,6 +426,8 @@ export default function LiveCaddiePage() {
   // Muni's own numbers for the round in progress, and its name for the lie the ball is in.
   const [muniRound, setMuniRound] = useState<{ conditions: MuniConditions | null; rawLie: string | null } | null>(null)
   const muniNow = sim === 'muni' ? muniRound : null
+  // Muni's newest saved shot of the round, for the cheeky voice's word on the hole just played.
+  const muniLastShotRef = useRef<{ hole: number; shot: number; toPinYds: number | null } | null>(null)
   const muniConditionsRef = useRef<MuniConditions | null>(null)
   muniConditionsRef.current = muniNow?.conditions ?? null
   // The slope under the ball, read off Muni's lie panel for the shot it belongs to (`shot`).
@@ -845,6 +849,10 @@ export default function LiveCaddiePage() {
       onLive: (payload) => {
         // A good read ends an earlier feed error (it used to stay up for the whole round).
         setLiveError(null)
+        const last = payload.lastShot as { hole_number?: unknown; shot_number?: unknown; distance_to_pin_after?: unknown } | null | undefined
+        muniLastShotRef.current = payload.status === 'live' && last && typeof last.hole_number === 'number' && typeof last.shot_number === 'number'
+          ? { hole: last.hole_number, shot: last.shot_number, toPinYds: typeof last.distance_to_pin_after === 'number' ? last.distance_to_pin_after : null }
+          : null
         const conditions = muniConditions(payload)
         const rawLie = payload.status === 'live' ? muniRawLieForNextShot(payload) : null
         const seen = JSON.stringify([conditions, rawLie])
@@ -3137,10 +3145,15 @@ export default function LiveCaddiePage() {
   // Only Looper's own pick for this player's ball; a club the player is looking at isn't read out.
   // How much it explains is the player's choice: what it says comes from the same numbers as the card
   // (plays like, the "Why this shot" rows, the aim line), never a second opinion.
+  // 22 Dec: also around the green (the chip or part-wedge card) and on it (the putt card, pace only).
   const companionCanSpeak = companionStatus?.capabilities?.speak === true
-  const speechOn = caddieSettings.voice !== 'off' && !isShotStrategy && !chipLab && !pickPending && !evaluationPending
+  const voiceOn = caddieSettings.voice !== 'off'
+  const speechOn = voiceOn && !isShotStrategy && !chipLab && !pickPending && !evaluationPending
     && shotConditionsKey != null && recommendation != null && displayedClub === recommendation.club
     && viewedEvaluation?.club === recommendation.club
+  const lieNow = normalizedCurrentSurface === 'sand' ? 'sand'
+    : normalizedCurrentSurface === 'deep-rough' ? 'deep rough'
+      : normalizedCurrentSurface === 'rough' || normalizedCurrentSurface === 'semi-rough' ? 'rough' : null
   const speechPick: PickSpeech | null = speechOn && viewedEvaluation ? {
     club: viewedEvaluation.club,
     toPinYds: simpleRow ? Number(simpleRow.toPin) : null,
@@ -3161,23 +3174,85 @@ export default function LiveCaddiePage() {
       lie: viewedEvaluation.surfaceLateralDeltaYds,
       shape: viewedEvaluation.lateralBiasYds,
     },
-    lie: normalizedCurrentSurface === 'sand' ? 'sand'
-      : normalizedCurrentSurface === 'deep-rough' ? 'deep rough'
-        : normalizedCurrentSurface === 'rough' || normalizedCurrentSurface === 'semi-rough' ? 'rough' : null,
+    lie: lieNow,
     waterShare: viewedBestCandidate?.riskProfile?.bySurface.water ?? null,
+    teeShot: shotOrigin === 'tee',
+    par: hole?.par ?? null,
   } : null
-  // For the cheeky voice's quick word after a bad one: what Looper expected of each shot on this hole.
+  // Around the green: the chip or part wedge on the card. In mapped trees the card leaves the line to the player, so nothing is said.
+  const shownChip = chipLab && !chipLab.inTrees ? chipLab.options.find((option) => option.type === chipLab.shown) ?? null : null
+  const speechShort: ShortGameSpeech | null = !voiceOn || shotConditionsKey == null ? null
+    : shownChip && chipDistanceYds != null ? {
+      type: shownChip.type,
+      toPinYds: chipDistanceYds,
+      carryYds: shownChip.flight.carryYds,
+      runYds: shownChip.runYds,
+      fromSand: chipFromSand,
+    }
+      // The card with a distance to play and no named shot (sand and deep rough past the chips).
+      : shotStrategy && !chipLab && !inTrees && !evaluationPending ? {
+        type: 'feel',
+        toPinYds: shotStrategy.targetDistanceYds,
+        carryYds: shotStrategy.targetDistanceYds,
+        runYds: 0,
+        fromSand: chipFromSand,
+        playsLikeYds: shotStrategy.effectiveDistanceYds,
+        lie: lieNow,
+      } : null
+  // On the green: the putt card's numbers. Pace only, as on the card.
+  const speechPutt: PuttSpeech | null = (() => {
+    if (!voiceOn || shotConditionsKey == null || !isGreenSurface || puttDistanceFt == null || !(puttDistanceFt > 0)) return null
+    const read = readPutt(puttDistanceFt, puttRiseIn ?? 0, greenConditions?.stimp ?? null)
+    return { distanceFt: puttDistanceFt, playsLikeFt: puttRiseIn != null ? read.playsLikeFt : null, riseIn: puttRiseIn, runaway: read.runaway }
+  })()
+  // For the cheeky voice's word on the last shot: what Looper said about each shot on this hole.
   const shotNumberNow = liveMatchesHole ? liveSnapshot?.nextShotNumber ?? null : null
   const lastGsproShot = liveMatchesHole ? liveSnapshot?.latestShot ?? null : null
-  const shotExpectRef = useRef<{ hole: number; shot: number; toPinYds: number; expectedYds: number; inTrees: boolean }[]>([])
-  const speechNow = speechPick && shotNumberNow != null ? {
-    pick: speechPick, hole: holeNumber, shot: shotNumberNow, expectedYds: simpleRow?.total ?? null,
+  const shotExpectRef = useRef<{
+    hole: number; shot: number; kind: SpokenShotKind; toPinYds: number; expectedYds: number | null
+    inTrees: boolean; drive: boolean; aimedAtPin: boolean
+  }[]>([])
+  // Each hole's par as it is played, and the holes where a ball was seen to finish in water (the
+  // count of strokes on those isn't trusted for "that was a birdie").
+  const parByHoleRef = useRef<Record<number, number>>({})
+  const waterHolesRef = useRef<Set<number>>(new Set())
+  useEffect(() => { if (hole?.par) parByHoleRef.current[holeNumber] = hole.par }, [hole, holeNumber])
+  const spokeThisVisitRef = useRef(false)
+  const speechKind: SpokenShotKind | null = speechPick ? 'full' : speechShort ? 'short' : speechPutt ? 'putt' : null
+  const speechNow = speechKind && shotNumberNow != null ? {
+    kind: speechKind, pick: speechPick, short: speechShort, putt: speechPutt,
+    hole: holeNumber, shot: shotNumberNow, par: hole?.par ?? null,
+    toPinYds: speechPick ? speechPick.toPinYds ?? null : speechShort ? speechShort.toPinYds : speechPutt ? speechPutt.distanceFt / 3 : null,
+    expectedYds: speechPick ? simpleRow?.total ?? null : null,
+    onFairway: normalizedCurrentSurface === 'fairway',
+    lie: lieNow,
     // The last shot on this hole came to rest in water or a penalty area on Looper's map.
     finishedInWater: Boolean(hole && lastGsproShot && lastGsproShot.holeNumber === holeNumber && lastGsproShot.endLocalYds
       && ['water', 'penalty'].includes(classifyPoint(hole, lastGsproShot.endLocalYds).kind)),
+    // The newest shot the sim has saved, when it was on another hole: how that hole ended.
+    previousHole: sim === 'muni'
+      ? (muniLastShotRef.current && muniLastShotRef.current.hole !== holeNumber
+        ? { hole: muniLastShotRef.current.hole, shot: muniLastShotRef.current.shot, toPinYds: muniLastShotRef.current.toPinYds, onGreen: true } : null)
+      : (lastGsproShot && lastGsproShot.holeNumber !== holeNumber && lastGsproShot.holeShot != null
+        && lastGsproShot.roundId != null && lastGsproShot.roundId === liveSnapshot?.roundId
+        ? { hole: lastGsproShot.holeNumber, shot: lastGsproShot.holeShot, toPinYds: lastGsproShot.distanceToPinYds, onGreen: /green/i.test(lastGsproShot.endingSurface ?? '') } : null),
   } : null
   const speechNowRef = useRef(speechNow)
   useEffect(() => { speechNowRef.current = speechNow })
+  // Two Live Caddie tabs both spoke, so every line came twice (a tester, 22 Dec: Settings had opened a
+  // second tab). Only one tab speaks: the first one open; another takes over when that one closes.
+  const voiceMineRef = useRef(typeof navigator === 'undefined' || !('locks' in navigator))
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('locks' in navigator)) return undefined
+    let release: (() => void) | null = null
+    let gone = false
+    void navigator.locks.request('looper-live-caddie-voice', () => new Promise<void>((resolve) => {
+      if (gone) { resolve(); return }
+      voiceMineRef.current = true
+      release = resolve
+    })).catch(() => { voiceMineRef.current = true })
+    return () => { gone = true; voiceMineRef.current = false; release?.() }
+  }, [])
   const spokenShotRef = useRef<string | null>(null)
   const [spokenShot, setSpokenShot] = useState<string | null>(null)
   const speakTrigger = speechNow && shotConditionsKey && spokenShot !== shotConditionsKey ? shotConditionsKey : null
@@ -3189,22 +3264,53 @@ export default function LiveCaddiePage() {
       if (!now || spokenShotRef.current === speakTrigger) return
       spokenShotRef.current = speakTrigger
       setSpokenShot(speakTrigger)
+      if (now.finishedInWater) waterHolesRef.current.add(now.hole)
       const before = shotExpectRef.current.find((row) => row.hole === now.hole && row.shot === now.shot - 1) ?? null
-      const lastShot = lastShotTrouble({
+      const lastShot = lastShotResult({
         finishedInWater: now.finishedInWater,
-        lie: now.pick.lie ?? null,
+        lie: now.lie,
+        onFairway: now.onFairway,
         shotNumber: now.shot,
-        before: before && !before.inTrees ? { toPinYds: before.toPinYds, expectedYds: before.expectedYds } : null,
-        toPinYds: now.pick.toPinYds ?? null,
+        kind: now.kind,
+        toPinYds: now.toPinYds,
+        before: before && !before.inTrees ? before : null,
       })
-      if (now.pick.toPinYds != null && now.expectedYds != null) {
+      // On the tee: how the hole just played ended. Holed with that stroke, or left on the green
+      // inside gimme range and conceded (one more). Anything else, and nothing is said about it.
+      const teeShot = now.kind === 'full' && now.pick?.teeShot === true && now.shot === 1
+      const previous = teeShot ? now.previousHole : null
+      const strokes = !previous || waterHolesRef.current.has(previous.hole) || previous.toPinYds == null ? null
+        : previous.toPinYds <= 0.6 ? previous.shot
+          : previous.onGreen && previous.toPinYds <= 7 ? previous.shot + 1 : null
+      const lastHole = previous ? lastHoleResult(strokes, parByHoleRef.current[previous.hole] ?? null) : null
+      const firstTee = teeShot && !previous && !spokeThisVisitRef.current
+      spokeThisVisitRef.current = true
+      if (now.toPinYds != null) {
+        const drive = now.kind === 'full' && now.pick?.teeShot === true && (now.par != null ? now.par >= 4 : now.toPinYds > 250)
         shotExpectRef.current = [
-          ...shotExpectRef.current.filter((row) => row.hole === now.hole && row.shot !== now.shot).slice(-6),
-          { hole: now.hole, shot: now.shot, toPinYds: now.pick.toPinYds, expectedYds: now.expectedYds, inTrees: now.pick.inTrees },
+          ...shotExpectRef.current.filter((row) => row.hole === now.hole && row.shot !== now.shot).slice(-8),
+          {
+            hole: now.hole, shot: now.shot, kind: now.kind, toPinYds: now.toPinYds, expectedYds: now.expectedYds,
+            inTrees: now.pick?.inTrees === true, drive, aimedAtPin: now.pick?.playsLikeYds != null,
+          },
         ]
       }
-      const line = pickSpeechLine({ ...now.pick, lastShot }, caddieSettings.voiceDetail, caddieSettings.voiceStyle, speakTrigger)
-      void sayLine(line, caddieSettings.voice, companionCanSpeak, caddieSettings.voiceSpeed)
+      if (!voiceMineRef.current) return
+      const said = caddieSettings.voiceStyle === 'cheeky' ? loadSaidBanter() : []
+      const built = now.kind === 'full' && now.pick
+        ? buildPickSpeech({ ...now.pick, lastShot, lastHole, firstTee }, caddieSettings.voiceDetail, caddieSettings.voiceStyle, speakTrigger, said, caddieSettings.voice)
+        : now.kind === 'short' && now.short
+          ? buildShortGameSpeech({ ...now.short, lastShot }, caddieSettings.voiceDetail, caddieSettings.voiceStyle, speakTrigger, said, caddieSettings.voice)
+          : now.putt
+            ? buildPuttSpeech({
+              ...now.putt, lastShot,
+              // What holing it would be, unless a ball went in the water on this hole (the count isn't trusted then).
+              forScore: waterHolesRef.current.has(now.hole) ? null : puttForScore(now.shot, now.par),
+            }, caddieSettings.voiceDetail, caddieSettings.voiceStyle, speakTrigger, said, caddieSettings.voice)
+            : null
+      if (!built) return
+      noteSaidBanter(built.banter)
+      void sayLine(built.line, caddieSettings.voice, companionCanSpeak, caddieSettings.voiceSpeed)
     }, 900)
     return () => window.clearTimeout(timer)
   }, [speakTrigger, caddieSettings.voice, caddieSettings.voiceDetail, caddieSettings.voiceStyle, caddieSettings.voiceSpeed, companionCanSpeak])
