@@ -33,6 +33,7 @@ import {
   clearArmedLiveClub,
   inferClubForGsproShot,
   loadArmedLiveClub,
+  type ArmedLiveClub,
   type ClubInferenceResult,
   shownRecommendationBefore,
   shownShortGameCardBefore,
@@ -106,7 +107,7 @@ const shotOrder = (left: BrowserGsproCourseArchiveShot, right: BrowserGsproCours
   return (left.holeShot ?? Number.MAX_SAFE_INTEGER) - (right.holeShot ?? Number.MAX_SAFE_INTEGER)
 }
 
-const rawShotPayload = (
+export const rawShotPayload = (
   shot: BrowserGsproCourseArchiveShot | ArchivedGsproCourseShot,
 ): BrowserGsproCourseArchiveShot => ({
   key: shot.key,
@@ -220,7 +221,7 @@ const keepPriorClubData = (
   incoming.club || !prior?.club ? incoming : { ...incoming, club: prior.club }
 )
 
-const archivedFromIncoming = (
+export const archivedFromIncoming = (
   incoming: BrowserGsproCourseArchiveShot,
   observedAt: string,
   prior: ArchivedGsproCourseShot | undefined,
@@ -354,6 +355,19 @@ export const startDistanceYds = (
   return finiteOrNull(previous?.distanceToPinYds)
 }
 
+/** For a club Looper locked in with no tap: its stock carry, and whether the ball looks like it. Null for a player's own lock. */
+export const looperLockOf = (archived: ArchivedGsproCourseShot, armed: ArmedLiveClub) => (
+  armed.lockedBy !== 'looper' ? null : {
+    stockCarryYds: armed.intent?.stockCarryYds ?? null,
+    fits: looperLockFits(
+      flatCarryFromLaunch(
+        finiteOrNull(archived.rawMetrics?.ballSpeedRaw) ?? archived.ballSpeedMph,
+        archived.verticalLaunchAngleDegrees, archived.backSpinRpm ?? archived.totalSpinRpm,
+      ),
+      armed.intent?.stockCarryYds, armed.intent?.plannedCarryYds,
+    ),
+  })
+
 export const annotateNewShots = ({
   round,
   newShots,
@@ -370,9 +384,11 @@ export const annotateNewShots = ({
 
   const sessions = loadSavedSessions()
   const quickBag = loadQuickBagPrior()
+  // A club locked in for a linked player (multiplayer phase 2) is theirs: never this account's shots.
   const armed = allowArm ? loadArmedLiveClub() : null
-  const usableArmed = armed && isFreshArmedSelection(armed.armedAt, observedAt) ? armed : null
-  if (armed && !usableArmed) clearArmedLiveClub()
+  const ownArm = armed && !armed.playerKey ? armed : null
+  const usableArmed = ownArm && isFreshArmedSelection(ownArm.armedAt, observedAt) ? ownArm : null
+  if (ownArm && !usableArmed) clearArmedLiveClub()
 
   const orderedNewKeys = new Set([...newShots].sort(shotOrder).map((shot) => shot.key))
   let mayConsumeArm = Boolean(usableArmed)
@@ -403,7 +419,7 @@ export const annotateNewShots = ({
     // what Live Caddie had on screen when the shot was hit (20 Nov). The club
     // hit stays the inferred one; this only records "Looper said X".
     // Nor from a lock that didn't fit: the card on screen was for that other spot too.
-    const shown = !shouldApplyArm && allowArm && archived.recommendedClub == null
+    const shown = !shouldApplyArm && allowArm && !armed?.playerKey && archived.recommendedClub == null
       && archived.startingSurfaceRaw !== 5 && (fit == null || fit === 'apply')
       ? shownRecommendationBefore(observedAt)
       : null
@@ -418,17 +434,8 @@ export const annotateNewShots = ({
 
     // Locked in by Looper with no tap: does the ball look like that club? Nobody is asked; a swing
     // that doesn't fit stays in the round and never reaches the bag (Brian, 22 Dec).
-    const byLooper = shouldApplyArm && usableArmed.lockedBy === 'looper'
-    const looperLock = byLooper ? {
-      stockCarryYds: usableArmed.intent?.stockCarryYds ?? null,
-      fits: looperLockFits(
-        flatCarryFromLaunch(
-          finiteOrNull(archived.rawMetrics?.ballSpeedRaw) ?? archived.ballSpeedMph,
-          archived.verticalLaunchAngleDegrees, archived.backSpinRpm ?? archived.totalSpinRpm,
-        ),
-        usableArmed.intent?.stockCarryYds, usableArmed.intent?.plannedCarryYds,
-      ),
-    } : null
+    const looperLock = shouldApplyArm ? looperLockOf(archived, usableArmed) : null
+    const byLooper = looperLock != null
 
     const next: ArchivedGsproCourseShot = {
       ...archived,
@@ -601,6 +608,10 @@ export const captureAndPersistLiveGsproCourseRound = async (
   const wholeRound = await readBrowserGsproCourseRoundArchive()
   if (!wholeRound) return null
   // A shared sim: only this account's player. Waiting on "which one is you?" keeps nothing yet.
+  // Linked players' shots go to their own accounts (multiplayer phase 2).
+  void import('./linkedPlayerRounds').then((linked) => linked.syncLinkedPlayerRounds(wholeRound, observedAt)).catch((error) => {
+    console.warn('[GSPro course archive] linked players\' shots not saved yet; will retry.', error)
+  })
   const currentRound = (await myPartOfRound(wholeRound)).round
   if (!currentRound) return null
 
@@ -746,6 +757,8 @@ export const ingestCompanionRoundBacklog = async (nowMs = Date.now()) => {
     const gsproDbHandle = await loadGsproDirectoryHandle().catch(() => null)
     for (const whole of archiveRoundsFromRecords(usable.map((entry) => entry.record))) {
       // A shared sim: only this account's player. A round waiting on "which one is you?" is re-read next time.
+      // Linked players' shots hit while the page was closed still go to their accounts.
+      void import('./linkedPlayerRounds').then((linked) => linked.syncLinkedPlayerRounds(whole, new Date().toISOString(), false)).catch(() => undefined)
       const part = await myPartOfRound(whole)
       if (part.waiting) waitingRounds.add(whole.roundId)
       const mine = part.round

@@ -415,13 +415,14 @@ const enrichSnapshotLegacy = async (
   snapshot: CoreBrowserGsproCourseSnapshot,
 ): Promise<BrowserGsproCourseSnapshot> => {
   const roundText = await readCurrentRoundText()
-  const parsedPreShot = roundText == null
+  // With others in the round, GSPro's next shot is only this account's when it's their turn.
+  const parsedPreShot = roundText == null || (snapshot.multiplayer && snapshot.multiplayer.turn !== 'host')
     ? null
     : parseGsproStartingPosition(roundText, snapshot.holeNumber)
   // GSPro's CurrentShot naming Shot 1 of a hole already finished is stale (see staleCurrentShotHole):
   // it must not pull the hole back to the one just played. On Course Practice: that record can be left
   // over from any other hole; the core already took what it could trust from it.
-  const staleHole = roundText == null || snapshot.practice ? null : staleCurrentShotHole(roundText)
+  const staleHole = roundText == null || snapshot.practice ? null : staleCurrentShotHole(roundText, snapshot.multiplayer ?? null)
   const preShotStart = parsedPreShot && (snapshot.practice
     ? parsedPreShot.holeNumber !== snapshot.holeNumber
     : staleHole != null && parsedPreShot.holeNumber === staleHole)
@@ -591,6 +592,8 @@ const snapshotSignature = (
   snapshot.pinSource,
   snapshot.gsproLayoutTee?.distanceYds ?? null,
   snapshot.warnings,
+  // Whose turn changes without this account's ball moving (multiplayer).
+  snapshot.multiplayer ? [snapshot.multiplayer.turn, snapshot.multiplayer.upKey, snapshot.multiplayer.players.map((p) => `${p.key}:${p.host ? 1 : 0}`)] : null,
 ])
 
 export const connectToBrowserGsproCourseState = ({
@@ -771,6 +774,12 @@ export const connectToBrowserGsproCourseState = ({
           shotId: physicalSnapshotIdentity(snapshot),
           warnings: snapshot.warnings.length,
         },
+        players: snapshot.multiplayer ? {
+          count: snapshot.multiplayer.players.length,
+          turn: snapshot.multiplayer.turn,
+          knowsYou: !snapshot.multiplayer.askWhichPlayer,
+          fromLog: snapshot.multiplayer.turnSource === 'log',
+        } : null,
       })
 
       if (manualRoundStart.active) {

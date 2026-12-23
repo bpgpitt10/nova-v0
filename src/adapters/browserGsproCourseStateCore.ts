@@ -23,6 +23,11 @@ import {
 import { nativeWorldToHoleLocalYds } from '../courseGeometry/nativeRegistration'
 import { gsproOnlyCourseKey } from '../courseGeometry/gsproOnlyCourse'
 import { loadActiveLiveCaddieRound } from '../liveCaddie/roundRuntime'
+import { followedView, honorsOrder, hostRecords, multiplayerView, playerKeyOf, upPlayerHintFor, upPlayerHintVersion, withLineup, withLinkedPlayers, type MultiplayerView } from '../liveCaddie/roundPlayers'
+import { cachedLinkedPlayers, playerLinksVersion } from '../cloud/playerLinks'
+import { currentLineup } from '../liveCaddie/roundLineup'
+import { logTurnUp, noteTurnLogText, teeUp, turnLogShots, turnLogVersion, type LogShot } from './gsproTurnLog'
+import { cachedPlayerClaims, GSPRO_PLAYER_EVENT } from '../lib/gsproPlayers'
 import { surfaceFromGsproRaw } from './gsproSurfaceCodes'
 import { currentShotIsAfter, practiceSessionRecords, sameSpot, type PracticeState } from './gsproPracticeMode'
 import { forgetGsproConcededHoles, noteGsproConcededHoles, parseGsproConcededHoles } from './gsproHoleScoreLog'
@@ -93,6 +98,11 @@ export type BrowserGsproCourseSnapshot = {
   observedAt: string
   /** On-course practice is on, and where the next shot is from (any sim; gsproPracticeMode.ts). */
   practice?: PracticeState | null
+  /**
+   * With others in the round (multiplayer phase 1): who is playing and whose turn it is. Everything
+   * else in the snapshot is then this account's own ball. Absent in a solo round.
+   */
+  multiplayer?: MultiplayerView
 }
 
 export type BrowserGsproCourseConnection = {
@@ -137,6 +147,8 @@ type RoundShotRecord = {
   StartingPOS?: Vec3
   EndingPOS?: Vec3
   activeShot?: ActiveShot
+  PlayerName?: unknown
+  UserGuid?: unknown
 }
 
 type OutputLogHoleState = {
@@ -324,8 +336,9 @@ let playerLogAskAgainAt = 0
 
 /** Tests only. */
 /** Test hook: the snapshot built from one round file (no folder, no polling). */
-export const __buildSnapshotForTests = (roundText: string, logTail = '') =>
-  buildSnapshot(roundText, logTail, UNSELECTED_COURSE_ID, false)
+export const __buildSnapshotForTests = (
+  roundText: string, logTail = '', courseId: CourseId = UNSELECTED_COURSE_ID, logHoleIsFresh = false,
+) => buildSnapshot(roundText, logTail, courseId, logHoleIsFresh)
 
 /**
  * Test hook: place GSPro's world straight onto the hole (x across, z along, metres to yards), so a
@@ -366,6 +379,8 @@ export const readPlayerLog = async (file: File | null) => {
     // log is plain ASCII, so it also places the text in characters.
     if (restarted) forgetGsproConcededHoles()
     noteGsproConcededHoles(parseGsproConcededHoles(text, from))
+    // Whose turn (multiplayer): GSPro logs who hit and "Next Player" the moment the ball stops.
+    noteTurnLogText(text, restarted)
     const seen = parseGsproLogConditions(text)
     // A settings line past what was read before is a shot hit just now (the overlap only repeats old ones).
     const freshShot = parseGsproLogConditions(text.slice(Math.max(0, playerLogReadTo - from))) != null
@@ -435,9 +450,9 @@ const recordIsTerminal = (record: RoundShotRecord) => {
   return asBoolean(sd.isHoled) || asBoolean(sd.isGimme)
 }
 
-const latestTerminalHoleForRound = (text: string, roundId: number | null) => {
+const latestTerminalHoleForRound = (text: string, roundId: number | null, keep: (record: RoundShotRecord) => boolean = () => true) => {
   const candidates = parseRoundCandidates(text)
-    .filter((record) => roundId == null || asNumber(record.RoundID) === roundId)
+    .filter((record) => (roundId == null || asNumber(record.RoundID) === roundId) && keep(record))
     .sort((a, b) => recordSortValue(a) - recordSortValue(b))
 
   for (let index = candidates.length - 1; index >= 0; index -= 1) {
@@ -456,8 +471,12 @@ const latestTerminalHoleForRound = (text: string, roundId: number | null) => {
  * finished in this round (holed or gimmied), before 18. A finished hole has no Shot 1 left to play,
  * so the player is on the next tee. Seen on one player's PC on every tee (5 courses, 18 Dec 2026;
  * 0 of ~330 tees for everyone else). Null otherwise, including when the file can't be read.
+ * With others in the round, only this account's own finished hole counts: someone else may have holed
+ * out (an ace) while you are still on that tee.
  */
-export const staleCurrentShotHole = (roundText: string): number | null => {
+export const staleCurrentShotHole = (
+  roundText: string, multiplayer: Pick<MultiplayerView, 'hostKeys'> | null = null,
+): number | null => {
   let current: RoundShotRecord | null
   try {
     current = parseCurrentShotRecord(roundText)
@@ -468,7 +487,9 @@ export const staleCurrentShotHole = (roundText: string): number | null => {
   if (rawHole == null || asNumber(current?.HoleShot) !== 1) return null
   const hole = Math.round(rawHole) + 1
   if (hole < 1 || hole >= 18) return null
-  return latestTerminalHoleForRound(roundText, asNumber(current?.RoundID)) === hole ? hole : null
+  const mine = multiplayer && multiplayer.hostKeys.size > 0
+    ? (record: RoundShotRecord) => multiplayer.hostKeys.has(playerKeyOf(record).key) : undefined
+  return latestTerminalHoleForRound(roundText, asNumber(current?.RoundID), mine) === hole ? hole : null
 }
 
 const parseOutputLogHoleState = (text: string): OutputLogHoleState => {
@@ -842,12 +863,119 @@ const coordinateCourseFor = (
   return { coordinateCourseId, observedCourseId, selectedGsproKey }
 }
 
+/** The signed-in account on this browser (localUserScope's key; read here without importing it, which
+ * would register its storage listener in every test that loads this file). */
+const activeLocalUserId = (): string | null => {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage.getItem('looper-active-local-user-v1')
+  } catch {
+    return null
+  }
+}
+
+/** Who is in the current round and whose turn it is (multiplayer phase 1); null in a solo round. */
+export const multiplayerForRound = (roundText: string): MultiplayerView | null => {
+  let records: RoundShotRecord[]
+  let current: RoundShotRecord | null
+  try {
+    records = parseRoundRecords(roundText)
+    current = parseCurrentShotRecord(roundText)
+  } catch {
+    return null
+  }
+  const roundId = asNumber(current?.RoundID)
+    ?? asNumber([...records].sort((a, b) => recordSortValue(a) - recordSortValue(b)).at(-1)?.RoundID)
+  const inRound = roundId == null ? records : records.filter((record) => asNumber(record.RoundID) === roundId)
+  const host = activeLocalUserId()
+  const claims = cachedPlayerClaims(host)
+  const view = multiplayerView(inRound, current, claims)
+  // The first tee goes by the lineup set on Start a Round; after it, by GSPro's log.
+  const turned = withLineup(view ? withLogTurn(view, inRound, turnLogShots()) : null, inRound, currentLineup(), claims)
+  if (!turned) return turned
+  return withLinkedPlayers(turned, cachedLinkedPlayers(host), upPlayerHintFor(turned))
+}
+
+/**
+ * Whose turn by GSPro's Player.log (gsproTurnLog): exact and immediate, where the round file never
+ * says (its CurrentShot names nobody). The log numbers players; a number gets its name when one of
+ * its shots stops at the distance a shot record of this round finished at.
+ */
+export const withLogTurn = (view: MultiplayerView, records: readonly RoundShotRecord[], logShots: readonly LogShot[]): MultiplayerView => {
+  const keyByNumber = new Map<number, string>()
+  let firstOfRound = -1
+  logShots.forEach((shot, index) => {
+    if (shot.distanceM == null) return
+    // The closest record of that hole and stroke: two balls can stop millimetres apart in distance
+    // (Pebble 2, 9 Dec: 172.8907 m and 172.8875 m off the tee), so the first within 5 cm mixed the
+    // players up. The log writes the metres to 4+ decimals.
+    const off = (record: RoundShotRecord) => Math.abs((asNumber(record.DistanceToPin) ?? Infinity) - shot.distanceM!)
+    const sameStroke = (record: RoundShotRecord) => asNumber(record.Hole) === shot.hole - 1
+      && asNumber(record.HoleShot) === shot.previousScore + 1
+    const pool = records.filter(sameStroke)
+    const match = (pool.length > 0 ? pool : records)
+      .filter((record) => off(record) < 0.002)
+      .sort((a, b) => off(a) - off(b))[0]
+    if (!match) return
+    const key = playerKeyOf(match).key
+    if (key === 'unknown') return
+    keyByNumber.set(shot.player, key)
+    if (firstOfRound < 0) firstOfRound = index
+  })
+  if (firstOfRound < 0) return view
+  const allNamed = keyByNumber.size === view.players.length
+  const numberByKey = new Map([...keyByNumber.entries()].map(([number, key]) => [key, number]))
+  const shots = logShots.slice(firstOfRound)
+  // Someone is still to tee off: GSPro placed the next ball on the tee (gsproTurnLog). On the round's
+  // first tee Looper only knows the players who have hit; once you have teed off, it isn't you.
+  const tee = teeUp(shots)
+  if (tee) {
+    const nextKey = tee.player == null ? null : keyByNumber.get(tee.player) ?? null
+    const hostTeed = [...view.hostKeys].some((key) => numberByKey.has(key) && tee.teed.has(numberByKey.get(key)!))
+    return {
+      ...view,
+      upKey: nextKey,
+      turn: nextKey ? (view.hostKeys.has(nextKey) ? 'host' : 'other') : hostTeed ? 'other' : 'unknown',
+      turnSource: 'log',
+      players: view.players.map((player) => ({ ...player, up: player.key === nextKey })),
+    }
+  }
+  if (!allNamed) return view
+  const up = logTurnUp(shots, [...keyByNumber.keys()], (hole) => {
+    const order = honorsOrder(view, hole)
+    return order ? order.map((key) => numberByKey.get(key)).filter((n): n is number => n != null) : null
+  })
+  const upKey = up == null ? null : keyByNumber.get(up) ?? null
+  if (upKey == null) return view
+  return {
+    ...view,
+    upKey,
+    turn: view.hostKeys.size === 0 ? 'unknown' : view.hostKeys.has(upKey) ? 'host' : 'other',
+    turnSource: 'log',
+    players: view.players.map((player) => ({ ...player, up: player.key === upKey })),
+  }
+}
+
 const buildSnapshot = async (
   roundText: string,
   logTail: string,
   selectedCourseId: CourseId,
   /** false: the log's hole marker predates the latest shot, so ignore it. */
   logHoleIsFresh = true,
+): Promise<BrowserGsproCourseSnapshot> => {
+  const multiplayer = multiplayerForRound(roundText)
+  // A linked player who is up: their ball, as if they were the host (phase 2).
+  const snapshot = await buildBallSnapshot(roundText, logTail, selectedCourseId, logHoleIsFresh,
+    multiplayer ? followedView(multiplayer) : null)
+  // On Course Practice has no turns: Looper follows the last ball hit, as in a solo session.
+  return multiplayer && !snapshot.practice ? { ...snapshot, multiplayer } : snapshot
+}
+
+const buildBallSnapshot = async (
+  roundText: string,
+  logTail: string,
+  selectedCourseId: CourseId,
+  logHoleIsFresh: boolean,
+  multiplayer: MultiplayerView | null,
 ): Promise<BrowserGsproCourseSnapshot> => {
   const warnings: string[] = []
   const lastPenalty = learnFromPenaltyLog(logTail)
@@ -862,6 +990,8 @@ const buildSnapshot = async (
   const preShotCourseKey = asString(currentPreShot?.CourseKey)
   const rawPreShotHole = asNumber(currentPreShot?.Hole)
   let preShotHole = rawPreShotHole == null ? null : Math.round(rawPreShotHole) + 1
+  // The shot about to be hit. With others in the round these describe whoever is up, so below they
+  // are kept only when that is this account's player.
   let preShotNumber = asNumber(currentPreShot?.HoleShot)
   let preShotSurface = surfaceFromRaw(asNumber(currentPreShot?.StartingSurface))
   const preShotDistanceMeters = asNumber(currentPreShot?.DistanceToPin)
@@ -869,7 +999,7 @@ const buildSnapshot = async (
     ? null
     : preShotDistanceMeters * METERS_TO_YARDS
   const records = parseRoundRecords(roundText)
-  const staleHole = staleCurrentShotHole(roundText)
+  const staleHole = staleCurrentShotHole(roundText, multiplayer)
   if (staleHole != null) {
     warnings.push(`GSPro's current shot still names finished Hole ${staleHole}; using the next tee.`)
     preShotHole = null
@@ -925,9 +1055,18 @@ const buildSnapshot = async (
   records.sort((a, b) => recordSortValue(a) - recordSortValue(b))
   const newest = records[records.length - 1]
   const activeRoundId = preShotRoundId ?? asNumber(newest.RoundID)
-  const roundRecords = activeRoundId == null
+  const everyonesRecords = activeRoundId == null
     ? records
     : records.filter((record) => asNumber(record.RoundID) === activeRoundId)
+  // Others in the round (multiplayer phase 1): follow this account's own ball only. Solo: no change.
+  const roundRecords = hostRecords(everyonesRecords, multiplayer)
+  const isHostRecord = (record: RoundShotRecord) =>
+    !multiplayer || multiplayer.hostKeys.size === 0 || multiplayer.hostKeys.has(playerKeyOf(record).key)
+  if (multiplayer && multiplayer.turn !== 'host') {
+    preShotNumber = null
+    preShotSurface = null
+    preShotDistanceYds = null
+  }
 
   if (roundRecords.length === 0) {
     const waitingHole = preShotHole ?? logState.holeNumber
@@ -941,11 +1080,21 @@ const buildSnapshot = async (
     }
   }
 
+  // With others in the round, never someone else's ball: before this account's first shot, its tee.
+  if (multiplayer && multiplayer.hostKeys.size > 0 && roundRecords.length === 0) {
+    const rawHole = asNumber(newest.Hole)
+    return cachedTeeSnapshot({
+      courseKey: preShotCourseKey ?? asString(newest.CourseKey),
+      roundId: activeRoundId,
+      holeNumber: preShotHole ?? (rawHole == null ? 1 : Math.round(rawHole) + 1),
+      warnings: ['Others are playing; waiting for your first shot.'],
+    })
+  }
   const latestRecord = roundRecords[roundRecords.length - 1] ?? newest
   const courseKey = preShotCourseKey ?? asString(latestRecord.CourseKey)
   const rawLatestHole = asNumber(latestRecord.Hole)
   const latestRecordHole = rawLatestHole == null ? null : Math.round(rawLatestHole) + 1
-  const terminalHole = latestTerminalHoleForRound(roundText, activeRoundId)
+  const terminalHole = latestTerminalHoleForRound(roundText, activeRoundId, isHostRecord)
   const logHole = logState.holeNumber
 
   const { coordinateCourseId, observedCourseId, selectedGsproKey } = coordinateCourseFor(courseKey, selectedCourseId, warnings)
@@ -993,6 +1142,13 @@ const buildSnapshot = async (
     warnings.push(
       `Hole ${latestRecordHole} terminal state detected in currentRound; preloading Hole ${holeNumber} from the selected course tee.`,
     )
+  }
+
+  // This account's ball is in the hole while others still play it: its next shot is the next tee.
+  if (multiplayer && multiplayer.hostKeys.size > 0 && holeNumber != null && holeNumber < 18
+    && latestRecordHole === holeNumber && recordIsTerminal(latestRecord)) {
+    holeNumber += 1
+    warnings.push(`You're done on hole ${holeNumber - 1}; your next shot is hole ${holeNumber}'s tee.`)
   }
 
   if (holeNumber == null || holeNumber < 1 || holeNumber > 18) {
@@ -1095,6 +1251,7 @@ export const connectToBrowserGsproCourseState = ({
   let errorReported = false
   let lastRoundSignature = ''
   let lastLogSignature = ''
+  let lastTurnVersion = ""
   let lastGoodLogTail = ''
   let logHoleBoundary: LogHoleBoundary | null = null
 
@@ -1116,7 +1273,9 @@ export const connectToBrowserGsproCourseState = ({
     const logFile = await readOptionalFile(handle, OUTPUT_LOG_FILE)
     const roundSignature = `${roundFile.size}:${roundFile.lastModified}`
     const logSignature = logFile ? `${logFile.size}:${logFile.lastModified}` : 'missing'
-    if (roundSignature === lastRoundSignature && logSignature === lastLogSignature) return
+    // The turn log, a new link or a tapped player pill all change whose ball is followed.
+    const turnVersion = `${turnLogVersion()}:${playerLinksVersion()}:${upPlayerHintVersion()}`
+    if (roundSignature === lastRoundSignature && logSignature === lastLogSignature && turnVersion === lastTurnVersion) return
 
     const roundTextPromise = roundFile.text()
     const logTailPromise = logFile
@@ -1139,6 +1298,7 @@ export const connectToBrowserGsproCourseState = ({
 
     lastRoundSignature = roundSignature
     lastLogSignature = logSignature
+    lastTurnVersion = turnVersion
     consecutiveFailures = 0
     errorReported = false
     onStatusChange?.('received-state')
@@ -1164,6 +1324,13 @@ export const connectToBrowserGsproCourseState = ({
       })
   }
 
+  // "Which one is you?" answered (or claims refreshed): read the round again even if it hasn't changed.
+  const onPlayersChanged = () => {
+    lastRoundSignature = ''
+    runPoll()
+  }
+  window.addEventListener(GSPRO_PLAYER_EVENT, onPlayersChanged)
+
   runPoll()
   const timer = window.setInterval(runPoll, POLL_INTERVAL_MS)
 
@@ -1171,6 +1338,7 @@ export const connectToBrowserGsproCourseState = ({
     disconnect: () => {
       if (disconnected) return
       disconnected = true
+      window.removeEventListener(GSPRO_PLAYER_EVENT, onPlayersChanged)
       window.clearInterval(timer)
       onStatusChange?.('disconnected')
     },

@@ -54,7 +54,13 @@ export type ArmedLiveClub = {
   spot?: ArmedLiveSpot | null
   /** Who locked it in: the player (absent, as every lock before 22 Dec), or Looper by itself ("Every shot"). */
   lockedBy?: 'looper'
+  /** Multiplayer phase 2: the linked player's GSPro player the club was locked in for; absent for the host. */
+  playerKey?: string | null
 }
+
+// Whose pick the card shows now (multiplayer phase 2): a linked player's GSPro player, or null for the host.
+let caddiedPlayerKey: string | null = null
+export const setCaddiedPlayerKey = (key: string | null) => { caddiedPlayerKey = key }
 
 export type ClubInferenceAlternative = {
   club: Club
@@ -202,6 +208,7 @@ export const armLiveClub = (
     recommendedClub,
     intent,
     ...(lockedBy === 'looper' ? { lockedBy } : {}),
+    ...(caddiedPlayerKey ? { playerKey: caddiedPlayerKey } : {}),
   }
   const serialized = JSON.stringify(armed)
   armedInMemory = serialized
@@ -579,6 +586,8 @@ const SHOWN_KEEP = 90
 const shownSamples: ShownRecommendation[] = []
 
 export const noteShownRecommendation = (sample: ShownRecommendation) => {
+  // A linked player's card (multiplayer phase 2) says nothing about this account's shots.
+  if (caddiedPlayerKey) return
   shownSamples.push(sample)
   if (shownSamples.length > SHOWN_KEEP) shownSamples.splice(0, shownSamples.length - SHOWN_KEEP)
 }
@@ -658,6 +667,7 @@ export const setShortGameCardSource = (source: (() => Omit<ShownShortGameCard, '
 }
 
 export const noteShownShortGameCard = (card: ShownShortGameCard) => {
+  if (caddiedPlayerKey) return
   shownCards.push(card)
   if (shownCards.length > SHOWN_KEEP) shownCards.splice(0, shownCards.length - SHOWN_KEEP)
 }

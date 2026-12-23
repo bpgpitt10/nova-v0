@@ -1,6 +1,6 @@
 import { MUNI_TEST_EMAIL, markMuniTestNoticeSeen, muniTestNoticeSeen } from '../muni/muniTestNotice'
 import { planningInputsForSim, recordsForSim, sessionsAsSim, type BagSim } from '../lib/bagSim'
-import { noteLiveAutoAim, noteLivePickInputs, noteLivePickTiming, noteLivePuttRise, noteLiveShotWind, setLineageSim } from '../liveCaddie/shotLineageStore'
+import { noteLiveAutoAim, noteLivePickInputs, noteLivePickTiming, noteLivePuttRise, noteLiveShotWind, setLineagePlayer, setLineageSim } from '../liveCaddie/shotLineageStore'
 import { nextWindMemory, type WindMemory } from '../liveCaddie/windAnchor'
 import { GIVE_UP_AFTER_MS, afterWindRead, directionOfFailedRead, roundWindMiddleMph, windReadFailed, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait, type WindDirectionRead } from '../liveCaddie/windWait'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -82,6 +82,10 @@ import {
 } from '../liveCaddie/roundRuntime'
 import { fairwayRollModelOn } from '../liveCaddie/roundConditions'
 import { loadPlayerShortGame, type PlayerShortGame } from '../liveCaddie/playerShortGame'
+import { usePlayerKit } from '../liveCaddie/playerKit'
+import { endLineup } from '../liveCaddie/roundLineup'
+import { loadPlayerLinks } from '../cloud/playerLinks'
+import { setCaddiedPlayerKey } from '../lib/liveClubAttribution'
 import { useGsproRoundConditions } from '../liveCaddie/useGsproRoundConditions'
 import {
   firstTeeCaptureKey,
@@ -135,6 +139,11 @@ import {
 import type { SavedSession } from '../types'
 import ConditionsMathPanel from './ConditionsMathPanel'
 import ScreenOnlyCaddie from '../components/ScreenOnlyCaddie'
+import PlayersStack from '../components/PlayersStack'
+import { getCurrentLooperUser } from '../cloud/supabaseClient'
+import { GSPRO_PLAYER_EVENT, loadPlayerClaims, savePlayerVerdicts } from '../lib/gsproPlayers'
+import { colorPlayers, demoPlayerCount, demoTurnPlayers, playersStackHeight } from '../liveCaddie/turnPlayers'
+import { honorsUp, turnFromPlayerBox, setUpPlayerHint } from '../liveCaddie/roundPlayers'
 import PuttReadCard from '../components/PuttReadCard'
 import { readPutt, slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
 import ChipOptionsCard, { type ChipAimState } from '../components/ChipOptionsCard'
@@ -333,8 +342,8 @@ const LIVE_STATUS_WORDS: Readonly<Record<BrowserGsproCourseStatus, string>> = {
 }
 
 export default function LiveCaddiePage() {
-  const [sessions, setSessions] = useState<SavedSession[]>(() => loadSavedSessions())
-  const [bagClubs, setBagClubs] = useState(() => [...activeBagClubIds])
+  const [hostSessions, setSessions] = useState<SavedSession[]>(() => loadSavedSessions())
+  const [hostBagClubs, setBagClubs] = useState(() => [...activeBagClubIds])
   // The course is chosen in Round Setup (display only here); this page stays
   // mounted, so it follows Round Setup's selection event.
   const [courseId, setCourseId] = useState<CourseId>(() => loadLastSelectedCourseId())
@@ -371,7 +380,7 @@ export default function LiveCaddiePage() {
   const [evaluationPending, setEvaluationPending] = useState(false)
   const [evaluations, setEvaluations] = useState<ClubAimEvaluation[]>([])
   // The player's Quick Bag (handicap + three carries), laid under the range data.
-  const quickBagPrior = useQuickBagPrior()
+  const hostQuickBagPrior = useQuickBagPrior()
   // Course type and firmness for the roll and green models: picked at Start a
   // Round, then GSPro's own once it has logged a shot of this round.
   const gsproRoundConditions = useGsproRoundConditions()
@@ -379,6 +388,21 @@ export default function LiveCaddiePage() {
   const [livePrepared, setLivePrepared] = useState(false)
   const [liveStatus, setLiveStatus] = useState<BrowserGsproCourseStatus>('idle')
   const [liveSnapshot, setLiveSnapshot] = useState<BrowserGsproCourseSnapshot | null>(null)
+  // A linked Looper player is up (multiplayer phase 2): their pick, from their own bag and shots.
+  const followedPlayer = liveSnapshot?.multiplayer?.players.find((player) => player.key === liveSnapshot.multiplayer?.followKey) ?? null
+  const followedLinkedId = followedPlayer?.linkedUserId ?? null
+  const { kit: linkedKit, error: linkedKitError } = usePlayerKit(followedLinkedId)
+  const waitingForKit = followedLinkedId != null && linkedKit == null && linkedKitError == null
+  // Locked-in clubs and Live Caddie records go to whoever the pick is for.
+  const followKey = liveSnapshot?.multiplayer?.followKey ?? null
+  useEffect(() => {
+    setCaddiedPlayerKey(followedLinkedId ? followKey : null)
+    setLineagePlayer(followedLinkedId && followKey ? { userId: followedLinkedId, playerKey: followKey } : null)
+  }, [followedLinkedId, followKey])
+  useEffect(() => { void loadPlayerLinks().catch(() => undefined) }, [])
+  const sessions = followedLinkedId ? linkedKit?.sessions ?? [] : hostSessions
+  const bagClubs = followedLinkedId ? linkedKit?.bagClubs ?? hostBagClubs : hostBagClubs
+  const quickBagPrior = followedLinkedId ? linkedKit?.quickBagPrior ?? null : hostQuickBagPrior
   // GSPro's course key, once the live round reports it.
   const gkdCourseKey = liveSnapshot?.courseKey ?? null
   const [liveError, setLiveError] = useState<string | null>(null)
@@ -548,6 +572,7 @@ export default function LiveCaddiePage() {
   const endRound = () => {
     const wasPractice = Boolean(liveSnapshot?.practice) || loadActiveLiveCaddieRound()?.onCoursePractice === true
     clearActiveLiveCaddieRound()
+    endLineup()
     // A practice session isn't a round: back to the bag, where its locked-in swings went.
     window.location.assign(wasPractice ? '/bag' : '/rounds')
   }
@@ -564,12 +589,13 @@ export default function LiveCaddiePage() {
   const [chipLabOn] = useState(() => isChipLabEnabled())
   const [armedChip, setArmedChip] = useState<{ shot: string; type: ChipType } | null>(null)
   // The player's own chips and part wedges (launch and spin per flight), from their rounds.
-  const [playerShortGame, setPlayerShortGame] = useState<PlayerShortGame | null>(null)
+  const [hostShortGame, setPlayerShortGame] = useState<PlayerShortGame | null>(null)
   useEffect(() => {
     let alive = true
     void loadPlayerShortGame().then((fit) => { if (alive) setPlayerShortGame(fit) })
     return () => { alive = false }
   }, [])
+  const playerShortGame = followedLinkedId ? linkedKit?.shortGame ?? null : hostShortGame
   const [chipAim, setChipAim] = useState<{ shot: string; type: ChipType; state: ChipAimState; message: string } | null>(null)
   // Clicking a club only previews it; Arm commits (fills, then aims in GSPro).
   const [previewClub, setPreviewClub] = useState<string | null>(null)
@@ -635,7 +661,7 @@ export default function LiveCaddiePage() {
   const [fidelityOpen, setFidelityOpen] = useState<string | null>(null)
   // The note, once per browser (lib/whatsNew.ts). 14 Dec: arming, for new players too.
   // The player's saved course shots, for the count beside a locked-in club.
-  const [courseRecords, setCourseRecords] = useState<readonly RoundShotRecord[]>([])
+  const [hostCourseRecords, setCourseRecords] = useState<readonly RoundShotRecord[]>([])
   useEffect(() => {
     let active = true
     void import('../lib/roundHistoryData')
@@ -644,6 +670,7 @@ export default function LiveCaddiePage() {
       .catch(() => undefined)
     return () => { active = false }
   }, [])
+  const courseRecords = followedLinkedId ? linkedKit?.courseRecords ?? [] : hostCourseRecords
   // What Looper plans with: range sessions plus course full swings, counted the same way (Brian, 9 Dec).
   // The bag of the sim Live Caddie is beside (lib/bagSim, 13 Dec): Muni picks from the Muni bag.
   const bagSim: BagSim = sim === 'muni' ? 'muni' : 'gspro'
@@ -1048,7 +1075,9 @@ export default function LiveCaddiePage() {
       || liveSnapshot.nextShotNumber !== 1
       || sim !== 'gspro'
       || companionStatus?.gspro.status !== 'connected'
-      || nativeVisualActive) return
+      || nativeVisualActive
+      // Someone else is on the tee: GSPro's minimap shows their ball. Take the one read on your turn.
+      || (liveSnapshot.multiplayer?.turn === 'other' && !liveSnapshot.multiplayer.followKey)) return
     const key = teeCaptureKey
     if (triedProvisionalTeeNative.current.has(key)) return
     triedProvisionalTeeNative.current.add(key)
@@ -1080,7 +1109,7 @@ export default function LiveCaddiePage() {
     hole, courseId, holeNumber, liveSnapshot?.holeNumber,
     liveSnapshot?.nextShotNumber, liveSnapshot?.teePlacement,
     companionStatus?.gspro.status, nativeVisualActive,
-    teeCaptureKey, captureRetryNonce, sim,
+    teeCaptureKey, captureRetryNonce, liveSnapshot?.multiplayer?.turn, sim,
   ])
 
   // Wind and lie for every other shot. The tee capture above only runs for a
@@ -1265,6 +1294,112 @@ export default function LiveCaddiePage() {
   }, [nativeProvisionalTee, hole, courseId])
 
   const liveMatchesHole = Boolean(liveSnapshot?.holeNumber === holeNumber)
+  // Whose turn, with others in the round (multiplayer phase 1). Looper follows this account's ball
+  // and waits while someone else is up: GSPro's screen (lie box, player box, minimap) then shows
+  // their ball, so it isn't read and Auto Aim doesn't click. Solo: none of this, as before.
+  // ?players=2 to 4 shows made-up players, for the layout.
+  const [demoPlayers] = useState(() => demoTurnPlayers(typeof window === 'undefined' ? null : demoPlayerCount(window.location.search)))
+  const roundPlayers = liveSnapshot?.multiplayer ?? null
+  const turnPlayers = useMemo(() => roundPlayers
+    ? colorPlayers(roundPlayers.players.map((player) => ({ id: player.key, name: player.name ?? 'Player', kind: player.host ? 'you' as const : player.linkedUserId ? 'linked' as const : 'guest' as const })))
+    : demoPlayers, [roundPlayers, demoPlayers])
+  // A tap on a player says it's their turn, until GSPro's turn moves on.
+  // Any shot by anyone moves the turn on, so a tap or a box read never outlives the shot after it
+  // (Brian, 9 Dec: it stayed on Miranda after her tee shot).
+  const roundShotCount = roundPlayers?.players.reduce((sum, player) => sum + player.shots, 0) ?? 0
+  const turnKey = `${holeNumber}|${roundPlayers?.upKey ?? '-'}|${liveSnapshot?.latestShotKey ?? '-'}|${roundShotCount}`
+  const [upOverride, setUpOverride] = useState<{ id: string; turnKey: string } | null>(null)
+  const multiplayer = roundPlayers != null || turnPlayers.length > 1
+  const hostPlayer = turnPlayers.find((player) => player.kind === 'you') ?? null
+  // GSPro's player box always shows whoever is up; the round file only says so when its next shot
+  // names a player (on Brian's sim it doesn't: "cur none"), and not before a player's first shot
+  // (Brian, 9 Dec: Miranda on the tee while Looper showed his shot 2). A fresh box read, taken after
+  // the latest shot landed, settles whose turn it is.
+  const lastShotSeen = useRef<{ key: string | null; at: number }>({ key: null, at: 0 })
+  if (lastShotSeen.current.key !== turnKey) {
+    lastShotSeen.current = { key: turnKey, at: Date.now() }
+  }
+  const boxRead = nativeObservations?.ocr?.hud
+  const boxAt = Date.parse(nativeObservations?.observedAt ?? '')
+  // Off the green only: near and on the green the box reads short distances unevenly.
+  const boxYds = liveMatchesHole && boxRead?.status === 'READY' && boxRead.distanceToPinYds != null && boxRead.distanceToPinYds > 30
+    && Number.isFinite(boxAt) && Date.now() - boxAt < 45_000 && boxAt > lastShotSeen.current.at + 4_000
+    ? boxRead.distanceToPinYds : null
+  const ownBallYds = liveMatchesHole && liveSnapshot?.nextShotNumber !== 1 ? liveSnapshot?.distanceToPinYds ?? null : null
+  // GSPro's Player.log already said whose turn it is (exact, the moment the ball stopped): the box is only a backup.
+  const turnFromLog = roundPlayers?.turnSource === 'log'
+  const boxTurn = boxYds != null && !turnFromLog ? turnFromPlayerBox(roundPlayers, boxYds, holeNumber, ownBallYds) : null
+  // Everyone on the same tee, nobody hit yet: the box's distance is the same for all, so honors says
+  // who's first (lowest score on the hole before; a tie keeps the order from that tee). Brian, 9 Dec.
+  const boxUpKey = boxTurn?.kind === 'player' ? boxTurn.key
+    : roundPlayers?.turn === 'unknown' ? honorsUp(roundPlayers, holeNumber) : null
+  const [boxMeKey, setBoxMeKey] = useState<string | null>(null)
+  const [, setTurnClock] = useState(0)
+  const boxSaysNotYou = boxTurn?.kind === 'not-you' && boxMeKey !== turnKey
+  const upPlayerId = upOverride?.turnKey === turnKey ? upOverride.id
+    : boxUpKey ?? (roundPlayers ? (roundPlayers.turn === 'unknown' ? hostPlayer?.id ?? roundPlayers.upKey : roundPlayers.upKey)
+      : null)
+  const upPlayer = multiplayer
+    ? turnPlayers.find((player) => player.id === upPlayerId) ?? (roundPlayers ? null : turnPlayers[0])
+    : null
+  // Tell the round reader who is up when a tap or the player box says so, so a linked player's ball
+  // and bag are followed (and yours again on "It's me").
+  const hintKey = roundPlayers && upPlayer && upPlayer.id !== roundPlayers.upKey ? upPlayer.id : null
+  useEffect(() => {
+    setUpPlayerHint(hintKey ? { key: hintKey, shots: roundShotCount } : null)
+  }, [hintKey, roundShotCount])
+  // Right after any shot with others in the round, whose turn it is waits for the player box (Brian,
+  // 9 Dec: "worked the shot out first, then found Miranda; that's backwards"). The box is read a few
+  // seconds after the ball lands (below); until then the card says it's checking and Auto Aim waits.
+  const turnPending = roundPlayers != null && boxYds == null && upOverride?.turnKey !== turnKey
+    && lastShotSeen.current.at > 0 && Date.now() - lastShotSeen.current.at < 25_000
+    && roundPlayers.turn === 'unknown' && honorsUp(roundPlayers, holeNumber) == null
+  // The log says it isn't you but not who (the first tee, before everyone has hit).
+  const logSaysNotYou = turnFromLog && roundPlayers?.turn === 'other' && roundPlayers.upKey == null
+  const someoneElseUp = (upPlayer != null && upPlayer.kind === 'guest') || ((boxSaysNotYou || logSaysNotYou) && upPlayer?.kind !== 'guest')
+  // Who to name on the waiting line when the box says it isn't you but not who (one other player: them).
+  const waitingName = upPlayer?.kind === 'guest' ? upPlayer.name
+    : turnPlayers.filter((player) => player.kind === 'guest').length === 1
+      ? turnPlayers.find((player) => player.kind === 'guest')!.name : 'Someone else'
+  const askWhichPlayer = roundPlayers?.askWhichPlayer === true
+  // "Which one is you?" on Live Caddie: the same claim Rounds uses (gspro_players), so this round's
+  // saved shots and every later round on this sim know too.
+  const claimRoundPlayer = async (key: string) => {
+    const player = roundPlayers?.players.find((candidate) => candidate.key === key)
+    const user = await getCurrentLooperUser().catch(() => null)
+    if (!player || !user) return
+    await savePlayerVerdicts(user.id, [{ player: { key: player.key, name: player.name }, verdict: 'mine' }])
+      .catch((error) => console.warn('[Live Caddie] could not save which player is you', error))
+  }
+  // This account's GSPro players, fresh from the cloud, before the round is read with them
+  // (multiplayer: which ball is yours). The round follow reads them again when they arrive.
+  useEffect(() => {
+    let active = true
+    void getCurrentLooperUser()
+      .then((user) => (user ? loadPlayerClaims(user.id) : null))
+      .then((claims) => {
+        if (active && claims) window.dispatchEvent(new Event(GSPRO_PLAYER_EVENT))
+      })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [])
+  const someoneElseUpRef = useRef(false)
+  someoneElseUpRef.current = someoneElseUp
+  // With others in the round and GSPro not saying whose turn it is (a tee, if its next shot has no
+  // name), a click could move someone else's aim: Auto Aim waits until you tap your name.
+  const turnUncertainRef = useRef(false)
+  const turnUncertain = turnPending || (roundPlayers != null && roundPlayers.turn === 'unknown' && boxUpKey == null
+    && !(upOverride?.turnKey === turnKey && upOverride.id === hostPlayer?.id))
+  turnUncertainRef.current = turnUncertain
+  // Read the player box soon after any shot, not on the 16 s cycle: about when GSPro has moved on.
+  useEffect(() => {
+    if (!roundPlayers) return
+    const reads = [4_500, 9_000, 15_000].map((ms) => window.setTimeout(() => nativeVisualRef.current?.refreshNow(), ms))
+    // And look again when the wait runs out, so the card doesn't sit on "checking".
+    const done = window.setTimeout(() => setTurnClock((value) => value + 1), 25_500)
+    return () => { reads.forEach((id) => window.clearTimeout(id)); window.clearTimeout(done) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turnKey])
   const provisionalTeeRadiusYds = liveMatchesHole && liveSnapshot?.teePlacement === 'provisional'
     && liveSnapshot.nextShotNumber === 1
     ? measuredPreShotTee?.uncertaintyYds ?? liveSnapshot.teeUncertaintyYds ?? 50
@@ -1388,7 +1523,7 @@ export default function LiveCaddiePage() {
   const effectiveDistanceToPinYds = practiceMoveYds ?? (liveMatchesHole
     ? firstTeeDisplay.distanceToPinYds
     : null)
-  const freshHudShotOneYds = liveMatchesHole && liveSnapshot?.nextShotNumber === 1 && !practiceSpot
+  const freshHudShotOneYds = liveMatchesHole && !someoneElseUp && liveSnapshot?.nextShotNumber === 1 && !practiceSpot
     && hudReading?.shotNumber === 1 && hudReading.distanceToPinYds != null
     ? hudReading.distanceToPinYds : null
   // Keep the last reading for this tee: the player box can drop out of a
@@ -1580,7 +1715,8 @@ export default function LiveCaddiePage() {
     const wind = muniWindShot ? muniConditionsRef.current?.wind : null
     if (wind) requestGsproWindRefresh({ status: 'READY', speedMph: wind.speedMph, directionDegrees: wind.fromDeg, convention: 'from', referenceFrame: 'compass' })
   }, [muniWindShot])
-  const lieObservation: GsproLieObservation | null = sim !== 'muni' ? gsproLieObservation
+  // GSPro's lie box shows whoever is up: not your ball while someone else is (multiplayer).
+  const lieObservation: GsproLieObservation | null = sim !== 'muni' ? (someoneElseUp ? null : gsproLieObservation)
     : muniShot && muniScreenLie && muniScreenLie.shot === muniShot ? muniScreenLie.lie : null
   const liveLieSurface = lieObservation?.status === 'READY' && lieObservation.surface?.trim()
     ? lieObservation.surface.trim()
@@ -2038,8 +2174,12 @@ export default function LiveCaddiePage() {
   // was replaced moments later. Hold the first calculation for each shot until
   // both are read, or CONDITIONS_WAIT_MS passes (then go without them).
   const CONDITIONS_WAIT_MS = 12_000
+  // With others in the round, your shot starts afresh when your turn comes: GSPro's screen was someone
+  // else's until then, and a linked player on the same tee is a different shot. Solo: the key as before.
+  const linkedTurnKey = followedLinkedId ? followKey : null
+  const turnPart = someoneElseUp ? '|not-up' : linkedTurnKey ? `|${linkedTurnKey}` : ''
   const shotConditionsKey = liveMatchesHole
-    ? `${captureRoundId ?? 'round'}|${courseId}|${holeNumber}|${nextShotNumber ?? '?'}|${liveSnapshot?.latestShotKey ?? 'start'}`
+    ? `${captureRoundId ?? 'round'}|${courseId}|${holeNumber}|${nextShotNumber ?? '?'}|${liveSnapshot?.latestShotKey ?? 'start'}${turnPart}`
     : null
   const [conditionsWait, setConditionsWait] = useState<{ key: string; expired: boolean } | null>(null)
   useEffect(() => {
@@ -2190,7 +2330,10 @@ export default function LiveCaddiePage() {
   // that, so go ahead after the minimum wait instead of the 12 s cap (Brian, 5 Dec).
   const windReadButUnused = windReadReadyKey === shotConditionsKey && windMinWaitKey === shotConditionsKey
   const windWaitDone = windReadButUnused || windWaitOver(windWait, shotConditionsKey, windMinWaitKey === shotConditionsKey)
+  // Someone else is up: GSPro's screen is theirs, so don't wait on it; the pick shows now and
+  // takes your wind and lie when it's your turn.
   const waitingForConditions = companionReadsConditions
+    && !someoneElseUp
     && shotConditionsKey != null
     && !(conditionsWait?.key === shotConditionsKey && conditionsWait.expired)
     && !((hasLiveWind || windWaitDone) && hasLiveLie)
@@ -2285,7 +2428,7 @@ export default function LiveCaddiePage() {
       setEvaluationPending(false)
       return
     }
-    if (waitingForConditions) {
+    if (waitingForConditions || waitingForKit) {
       setEvaluations([])
       setEvaluationError(null)
       setEvaluationPending(true)
@@ -2464,6 +2607,7 @@ export default function LiveCaddiePage() {
     spatialPositionUnavailable,
     holdFirstTeeRecommendation,
     waitingForConditions,
+    waitingForKit,
     windMph,
     windRelativeDeg,
     elevationDeltaFt,
@@ -2897,6 +3041,15 @@ export default function LiveCaddiePage() {
         })
         return
       }
+      // Someone else is up: GSPro's minimap is theirs, and a click would move their aim.
+      if (someoneElseUpRef.current) {
+        finish({ outcome: 'not-sent', message: "Aim by hand: it's someone else's turn in GSPro.", reason: 'not-your-turn' })
+        return
+      }
+      if (turnUncertainRef.current) {
+        finish({ outcome: 'not-sent', message: "Aim by hand: Looper can't tell whose turn it is. Tap your name if it's yours.", reason: 'turn-unknown' })
+        return
+      }
       void aimInGspro({
         courseId: snap.courseId, courseKey: snap.courseKey, holeNumber: snap.holeNumber,
         ball: snap.ball, pin: snap.pin, target: snap.target,
@@ -2917,7 +3070,8 @@ export default function LiveCaddiePage() {
   // isn't looking at another club. It waits for the pick to sit still for 1.5 s. The aim is clicked
   // when it can be (an exact pin, out of the trees, a companion that aims); the club is locked in
   // either way, with the same words Arm gives when it can't aim.
-  const everyShotTrigger = autoAimSetting === 'every-shot' && !isShotStrategy && !chipLab && !pickPending
+  // With others in the round: only once Looper knows it's the turn of someone it is caddying.
+  const everyShotTrigger = autoAimSetting === 'every-shot' && !someoneElseUp && !turnUncertain && !isShotStrategy && !chipLab && !pickPending
     && !evaluationPending && recommendation != null && !chosenClub && armPhase === 'idle'
     && shotConditionsKey != null && currentAimKey != null
     ? `${shotConditionsKey}#${currentAimKey}` : null
@@ -3010,6 +3164,8 @@ export default function LiveCaddiePage() {
     const lieOnly = chipLieRead(option, chipDistanceYds, hasLiveLie ? lieLeftRightDeg : null, hasLiveLie ? lieUpDownDeg : null)
     const lieRead = { ...lieOnly, aimLeftFt: lieOnly.aimLeftFt + (chipBreak?.[type] ?? 0) + wedgeWindAimLeftFt }
     // Always click, even for a straight line: GSPro's aim may not be on the pin.
+    if (someoneElseUpRef.current) return fail("Aim by hand: it's someone else's turn in GSPro.", 'not-your-turn')
+    if (turnUncertainRef.current) return fail("Aim by hand: Looper can't tell whose turn it is. Tap your name if it's yours.", 'turn-unknown')
     if (!trustedLivePin) return fail("Aim by hand: GSPro hasn't reported this pin yet (it does after your first shot).", 'pin-not-reported')
     if (!companionCanAim) {
       return fail(companionStatus?.gspro.status === 'connected'
@@ -3495,7 +3651,8 @@ export default function LiveCaddiePage() {
   useEffect(() => { if (hole?.par) parByHoleRef.current[holeNumber] = hole.par }, [hole, holeNumber])
   const spokeThisVisitRef = useRef(false)
   const speechKind: SpokenShotKind | null = speechPick ? 'full' : speechShort ? 'short' : speechPutt ? 'putt' : null
-  const speechNow = speechKind && shotNumberNow != null ? {
+  // Nothing is said on someone else's turn, or before Looper knows whose turn it is.
+  const speechNow = speechKind && shotNumberNow != null && !someoneElseUp && !turnUncertain ? {
     kind: speechKind, pick: speechPick, short: speechShort, putt: speechPutt,
     hole: holeNumber, shot: shotNumberNow, par: hole?.par ?? null,
     practice: practiceOn,
@@ -3609,7 +3766,8 @@ export default function LiveCaddiePage() {
   useEffect(() => {
     setArmedClub(null)
     resetArm()
-  }, [courseId, holeNumber, liveSnapshot?.roundId, liveSnapshot?.nextShotNumber])
+    // Nor another player's: a linked player's turn starts with nothing locked in.
+  }, [courseId, holeNumber, liveSnapshot?.roundId, liveSnapshot?.nextShotNumber, linkedTurnKey])
 
   const connectGspro = async () => {
     setLiveError(null)
@@ -3715,6 +3873,45 @@ export default function LiveCaddiePage() {
     H: holeNumber,
   })
 
+  // Players and whose turn: on the shot card and on the putt card alike (Brian, 9 Dec: the putt card
+  // showed his putt while Miranda was up in the sand).
+  const turnUi = (
+    <>
+      {multiplayer ? (
+        <PlayersStack players={turnPlayers} upId={askWhichPlayer ? null : upPlayer?.id ?? null} ask={askWhichPlayer}
+          onPick={(id) => (askWhichPlayer ? void claimRoundPlayer(id) : setUpOverride({ id, turnKey }))} />
+      ) : null}
+      {/* A GSPro name the lineup doesn't have: say so, plainly (Brian, 9 Dec). */}
+      {roundPlayers?.lineupStrays?.length ? (
+        <div className="live-lineup-warn" role="status">
+          GSPro has <strong>{roundPlayers.lineupStrays.join(', ')}</strong>, but your Start a Round lineup doesn&apos;t.
+          Names must match GSPro exactly. Looper is following GSPro&apos;s turns without the lineup this round.
+        </div>
+      ) : null}
+      {/* A linked player is up: this pick is from their bag, and their shot goes to their account. */}
+      {followedLinkedId && upPlayer?.kind === 'linked' ? (
+        <div className="live-linked-bag" style={{ color: upPlayer.color }}>
+          {linkedKitError ? `Couldn't load ${upPlayer.name}'s bag: ${linkedKitError}`
+            : waitingForKit ? `Loading ${upPlayer.name}'s bag…` : `${upPlayer.name}'s bag`}
+        </div>
+      ) : null}
+      {/* Someone else is up at your sim: just their name. Your next shot is worked out behind it
+          and shows the moment it's your turn (Brian, 9 Dec). */}
+      {someoneElseUp || turnPending ? (
+        <div className="live-turn-screen" role="status">
+          {turnPending && !someoneElseUp
+            ? <span className="live-turn-screen__note">Checking whose turn&hellip;</span>
+            : multiplayer ? null : <span className="live-turn-screen__pill">{waitingName} is up</span>}
+          <button type="button" className="live-turn-me" onClick={() => {
+            if (upPlayer?.kind === 'guest' && askWhichPlayer) void claimRoundPlayer(upPlayer.id)
+            else if (hostPlayer) setUpOverride({ id: hostPlayer.id, turnKey })
+            else setBoxMeKey(turnKey)
+          }}>It&apos;s me</button>
+        </div>
+      ) : null}
+    </>
+  )
+
   return (
     <main className="live-caddie-page">
       <div className="live-caddie-backdrop" />
@@ -3802,7 +3999,10 @@ export default function LiveCaddiePage() {
           </p>
         </LooperNoticeModal>
       ) : null}
-      <div className="live-caddie-shell">
+      <div
+        className={`live-caddie-shell${upPlayer ? ' multiplayer' : ''}${someoneElseUp || turnPending ? ' guest-up' : ''}`}
+        style={upPlayer ? { '--turn-color': upPlayer.color } as CSSProperties : undefined}
+      >
         <header className="live-caddie-header">
           <a className="live-caddie-logo-link" href="/bag" aria-label="Looper dashboard">
             <img src={looperLogoWhite} className="live-caddie-logo" alt="Looper" />
@@ -3953,6 +4153,13 @@ export default function LiveCaddiePage() {
           </div>
         ) : null}
         {showDiagnostics ? <LiveFollowDetails /> : null}
+        {showDiagnostics ? (
+          <div className="live-support-line" data-players-line>
+            <span>Players</span>
+            <code>{roundPlayers ? roundPlayers.players.map((player) => `${player.name ?? '?'}${player.host ? ' (you)' : player.linkedUserId ? ' (linked)' : ''}`).join(', ') : 'solo'}</code>
+          </div>
+        ) : null}
+
         {showDiagnostics && voiceSupported && voiceEnabled ? (
           <div className="live-support-line" data-voice-line>
             <span>Voice</span>
@@ -4219,12 +4426,15 @@ export default function LiveCaddiePage() {
             {loadError ? <ScreenOnlyCaddie companionConnected={companionStatus?.gspro.status === 'connected'} /> : null}
           </section>
         ) : isGreenSurface ? (
-          <PuttReadCard
-            distanceFt={puttDistanceFt}
-            riseIn={puttRiseIn}
-            stimp={greenConditions?.stimp ?? null}
-            elevationSource={puttElevationSource}
-          />
+          <div className="live-putt-wrap">
+            {turnUi}
+            <PuttReadCard
+              distanceFt={puttDistanceFt}
+              riseIn={puttRiseIn}
+              stimp={greenConditions?.stimp ?? null}
+              elevationSource={puttElevationSource}
+            />
+          </div>
         ) : holdFirstTeeRecommendation ? (
           <section className="live-empty-state" data-recommendation-gate="first-tee-capture">
             <span className="live-kicker">PROVISIONAL TEE · NOT YET MEASURED</span>
@@ -4275,7 +4485,10 @@ export default function LiveCaddiePage() {
           <>
             <section className="live-caddie-main-grid">
               <aside className="live-decision-column">
-                <article className={`live-decision-card${isShotStrategy && !chipLab ? ' strategy-mode' : ''}${simpleShot || (simpleView && !isShotStrategy && !chipLab && pickPending) ? ' is-simple' : ''}`}>
+                <article
+                  className={`live-decision-card${isShotStrategy && !chipLab ? ' strategy-mode' : ''}${simpleShot || (simpleView && !isShotStrategy && !chipLab && pickPending) ? ' is-simple' : ''}${upPlayer ? ' has-players' : ''}`}
+                  style={upPlayer ? { '--players-stack-space': `${playersStackHeight(turnPlayers.length)}px` } as CSSProperties : undefined}
+                >
                   <div className={`live-decision-label-row${!inTrees && !chipLab && !evaluationPending && !isShotStrategy && !spatialPositionProvisional && !isAlternateClub ? ' is-plain' : ''}`}>
                     {/* The view switch sits on the card, above the club, where the eye already is, and is a
                         two-part toggle so it reads as something to press (Brian, 7 Dec). */}
@@ -4340,6 +4553,8 @@ export default function LiveCaddiePage() {
                       </span>
                     ) : null}
                   </div>
+
+                  {turnUi}
 
                   {/* Around the green the chip options take the shot card's place; the map and the club rail stay. */}
                   {chipLab && chipDistanceYds != null ? (
