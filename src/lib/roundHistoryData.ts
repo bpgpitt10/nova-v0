@@ -56,7 +56,7 @@ const awaitQuery = async <T>(query: unknown): Promise<T> => {
 }
 
 const SHOT_COLUMNS = [
-  'gspro_round_id', 'course_key', 'hole_number', 'hole_shot', 'observed_at',
+  'gspro_round_id', 'course_key', 'hole_number', 'hole_shot', 'global_shot_number', 'observed_at',
   'starting_surface_raw', 'ending_surface_raw', 'distance_to_pin_yards',
   'carry_yards', 'total_yards', 'spin_axis_degrees', 'gspro_club_index',
   'raw_metrics', 'actual_club', 'club_source', 'inferred_club',
@@ -76,9 +76,15 @@ export type RoundRecordsResult = {
 }
 
 type RoundCountState = RoundCountChoice | 'deleted'
-type CloudRoundRow = { gspro_round_id: number; count_state?: RoundCountState | null; looper_counts?: boolean | null; hole_scores?: Record<string, { score?: unknown; conceded?: unknown }> | null }
+type CloudRoundRow = { gspro_round_id: number; count_state?: RoundCountState | null; looper_counts?: boolean | null; hole_scores?: Record<string, { score?: unknown; conceded?: unknown }> | null; played_with?: unknown }
 
 let cloudRoundRows: CloudRoundRow[] = []
+
+/** Who else was in a round (GSPro names), for "Played with". Empty when it was played alone. */
+export const playedWithFor = (roundId: number): string[] => {
+  const names = cloudRoundRows.find((row) => row.gspro_round_id === roundId)?.played_with
+  return Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string' && name.trim() !== '') : []
+}
 // Players this account said are not theirs: their shots, saved before that choice, are left out.
 let otherPlayers: ReadonlySet<string> = new Set()
 
@@ -95,7 +101,8 @@ const loadCloudRecords = async (): Promise<RoundShotRecord[] | null> => {
       .eq('user_id', user.id),
   )
   // hole_scores is a newer column: a database without it yet still loads the rounds.
-  const rounds = await roundRows('gspro_round_id, count_state, hole_scores, looper_counts')
+  const rounds = await roundRows('gspro_round_id, count_state, hole_scores, looper_counts, played_with:round_settings->playedWith')
+    .catch(() => roundRows('gspro_round_id, count_state, hole_scores, looper_counts'))
     .catch(() => roundRows('gspro_round_id, count_state, hole_scores'))
     .catch(() => roundRows('gspro_round_id, count_state'))
   cloudRoundRows = rounds
@@ -711,4 +718,42 @@ export const loadCountedCourseRecords = async (): Promise<RoundShotRecord[]> => 
   // from GSPro's by about 5% either way with spin, so the two are never mixed in one bag.
   // Pureplay's shots never move a number: its terms (3.2) rule out using them to tune or compare flight.
   return data.records.filter((record) => counted.has(record.roundId) && record.sim !== 'pureplay')
+}
+
+/**
+ * A linked player's counted GSPro course shots (multiplayer phase 2), from the cloud only, the same rule
+ * as loadCountedCourseRecords. Read only: nothing in this browser changes.
+ */
+export const loadCountedCourseRecordsForUser = async (userId: string): Promise<RoundShotRecord[]> => {
+  const client = await getSupabaseClient()
+  const rounds = await awaitQuery<CloudRoundRow[]>(
+    client.from<CloudRoundRow[]>('live_course_rounds').select('gspro_round_id, count_state, hole_scores').eq('user_id', userId),
+  )
+  const live = rounds.filter((row) => row.count_state !== 'deleted')
+  const ids = [...new Set(live.map((row) => row.gspro_round_id))]
+  const records: RoundShotRecord[] = []
+  for (let start = 0; start < ids.length; start += ROUNDS_PER_QUERY) {
+    const rows = await awaitQuery<LiveCourseShotRow[]>(
+      client.from<LiveCourseShotRow[]>('live_course_shots').select(SHOT_COLUMNS)
+        .eq('user_id', userId).in('gspro_round_id', ids.slice(start, start + ROUNDS_PER_QUERY)),
+    )
+    rows.forEach((row) => records.push(recordFromCloudRow(row)))
+  }
+  const flags: Record<number, RoundFlags> = {}
+  live.forEach((row) => {
+    const scores: Record<number, { score: number; conceded: boolean }> = {}
+    Object.entries(row.hole_scores ?? {}).forEach(([hole, value]) => {
+      const holeNumber = Number(hole)
+      const score = Number(value?.score)
+      if (Number.isInteger(holeNumber) && holeNumber >= 1 && holeNumber <= 18 && Number.isInteger(score) && score >= 1) {
+        scores[holeNumber] = { score, conceded: value?.conceded === true }
+      }
+    })
+    flags[row.gspro_round_id] = {
+      countState: row.count_state === 'counts' || row.count_state === 'excluded' ? row.count_state : null,
+      holeScores: Object.keys(scores).length > 0 ? scores : undefined,
+    }
+  })
+  const counted = new Set(buildRounds(records, {}, flags).filter((round) => round.counts && round.status !== 'range').map((round) => round.roundId))
+  return records.filter((record) => counted.has(record.roundId) && record.sim !== 'muni')
 }

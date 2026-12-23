@@ -109,7 +109,8 @@ export const planningInputsForSim = <S extends SavedSession>(
   const swings = new Map<string, number>()
   own.forEach((session) => session.shots.forEach((shot) => swings.set(shot.club, (swings.get(shot.club) ?? 0) + 1)))
   ownRecords.forEach((record) => {
-    if (record.clubSource === 'armed' && record.club) swings.set(record.club, (swings.get(record.club) ?? 0) + 1)
+    // A lock of Looper's own that doesn't look like the club isn't a swing with it.
+    if (record.clubSource === 'armed' && record.club && !(record.lockedByLooper && record.lockFits === false)) swings.set(record.club, (swings.get(record.club) ?? 0) + 1)
   })
   const covered = (club: string | null | undefined) => club != null && (swings.get(club) ?? 0) >= OWN_SIM_MIN_SWINGS
   const borrowedSessions = sessionsForSim(sessions, other)

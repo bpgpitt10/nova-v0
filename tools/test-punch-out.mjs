@@ -23,6 +23,14 @@ try {
   assert.equal(ballInTrees(stand, [-85, 200], pin), true)
   // In the rough beside the same stand, with a clear line: not.
   assert.equal(ballInTrees(stand, [-45, 200], pin), false)
+  // At the edge of a tree outline with open ground all the way ahead (Calusa Pines 1, 23 Dec): not.
+  const edge = hole([woods([[[-62, 180], [-49, 180], [-49, 201], [-62, 201]]])])
+  assert.equal(ballInTrees(edge, [-50, 200], pin), false)
+  // The same edge with the trees between the ball and the target: in the trees.
+  const behind = hole([woods([[[-62, 180], [-40, 180], [-40, 215], [-62, 215]]])])
+  assert.equal(ballInTrees(behind, [-50, 200], pin), true)
+  // Under a tree with no target known: as before.
+  assert.equal(ballInTrees(edge, [-50, 200], null), true)
   // On the fairway, even under an overhanging canopy outline: not.
   const overhang = hole([woods([[[-30, 150], [30, 150], [30, 170], [-30, 170]]])])
   assert.equal(ballInTrees(overhang, [0, 160], pin), false)

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import RoundLineupPicker from '../components/RoundLineupPicker'
+import { endLineup, saveLineup, type LineupPlayer } from '../liveCaddie/roundLineup'
 import { COMPANION_DOWNLOAD_URL, COMPANION_RELEASES_PAGE, MUNI_MIN_RELEASE, compareReleases, isWindowsBrowser } from '../lib/companionRelease'
 import { LooperNoticeModal } from '../components/LooperNoticeModal'
 import { MUNI_TEST_EMAIL, markMuniTestNoticeSeen, muniTestNoticeSeen } from '../muni/muniTestNotice'
@@ -100,6 +102,10 @@ export default function RoundSetupPage() {
     return () => { active = false; window.clearTimeout(timer); window.removeEventListener(SIM_CHOICE_EVENT, onChoice) }
   }, [])
   const sim = resolveSim(simChoice, { muniRunning: simSeen?.muniRunning === true, gsproRunning: simSeen?.gspro.status === 'connected', lastSeen: loadLastSimSeen() })
+  // A round, or On Course Practice (Brian, 22 Dec). The front page's practice doors arrive with it picked.
+  const [practice, setPractice] = useState(() => {
+    try { return new URLSearchParams(window.location.search).get('practice') === '1' } catch { return false }
+  })
   const pickSim = (choice: 'gspro' | 'muni') => {
     saveSimChoice(choice)
     setSimChoice(choice)
@@ -151,6 +157,8 @@ export default function RoundSetupPage() {
   const [teeOptionText, setTeeOptionText] = useState<Record<string, string>>({})
   const [loadingTees, setLoadingTees] = useState(true)
   const [starting, setStarting] = useState(false)
+  // Who's playing, in GSPro's order; one entry (or none) is a solo round.
+  const [lineup, setLineup] = useState<LineupPlayer[]>([])
   const [error, setError] = useState<string | null>(null)
   const [activeRound, setActiveRound] = useState<ActiveLiveCaddieRound | null>(() =>
     loadActiveLiveCaddieRound(),
@@ -289,10 +297,13 @@ export default function RoundSetupPage() {
         teeSet: selection.teeSet,
         pinDay: pinDay || null,
         conditions,
+        onCoursePractice: practice,
         assumedTeeLocalYds: provisional?.status === 'provisional'
           ? provisional.point : geometry.markers.tee,
       })
       if (!round) throw new Error('Looper could not arm the round.')
+      if (lineup.length > 1) saveLineup(lineup)
+      else endLineup()
       setActiveRound(round)
       // Straight into Live Caddie: the old "round armed" confirmation page only
       // repeated what was just chosen. A full load (as that page's link did) so a
@@ -307,6 +318,7 @@ export default function RoundSetupPage() {
 
   const resetRound = () => {
     clearActiveLiveCaddieRound()
+    endLineup()
     setActiveRound(null)
   }
 
@@ -353,7 +365,21 @@ export default function RoundSetupPage() {
 
         <section className="round-setup-panel" aria-labelledby="round-setup-title">
           <span className="round-setup-kicker">Live Caddie</span>
-          <h1 id="round-setup-title">Start a Round</h1>
+          <h1 id="round-setup-title">{practice ? 'On Course Practice' : 'Start a Round'}</h1>
+          <div className="round-setup-sims round-setup-mode" role="radiogroup" aria-label="Round or practice">
+            {([false, true] as const).map((choice) => (
+              <button
+                aria-checked={practice === choice}
+                className={practice === choice ? 'is-on' : ''}
+                key={String(choice)}
+                onClick={() => setPractice(choice)}
+                role="radio"
+                type="button"
+              >
+                {choice ? 'On course practice' : 'Play a round'}
+              </button>
+            ))}
+          </div>
           <div className="round-setup-sims" role="radiogroup" aria-label="Sim">
             {(['gspro', 'muni'] as const).map((choice) => (
               <button
@@ -370,8 +396,12 @@ export default function RoundSetupPage() {
             ))}
           </div>
           <p className="round-setup-lead">
-            {sim === 'muni'
+            {practice && sim === 'muni'
+              ? <>On course practice only works beside GSPro for now. Beside Muni Golf, play a round.</>
+              : sim === 'muni'
               ? <>Start your round in Muni. Looper picks up the rest.</>
+              : practice
+              ? <>Pick the course and tees you&apos;re practicing on in GSPro. Same caddie, and nothing goes to Rounds.</>
               : <>Pick the course, tees and pins you&apos;re playing in GSPro.</>}
           </p>
 
@@ -379,14 +409,14 @@ export default function RoundSetupPage() {
             <div className="round-setup-active" role="status">
               <span className="round-setup-active-dot" aria-hidden="true" />
               <span>
-                Round in progress: <strong>{activeCourse.name}</strong>, {activeRound.teeSet} tees.
+                {activeRound.onCoursePractice ? 'Practice' : 'Round'} in progress: <strong>{activeCourse.name}</strong>, {activeRound.teeSet} tees.
               </span>
               <a href="/live-caddie">Resume →</a>
               <button onClick={resetRound} type="button">End it</button>
             </div>
           ) : null}
 
-          {companionGate ?? (sim === 'muni' ? <MuniRoundSetup /> : <>
+          {companionGate ?? (sim === 'muni' ? (practice ? null : <MuniRoundSetup />) : <>
           <div className="round-setup-field">
             <span className="round-setup-label">Course</span>
             <CoursePicker
@@ -446,7 +476,6 @@ export default function RoundSetupPage() {
             <>
               <div className="round-setup-conditions">
                 <span className="round-setup-label">Conditions</span>
-                <span className="round-setup-conditions-hint">Match the stimp to GSPro.</span>
               </div>
               <div className="round-setup-row is-four">
                 <label className="round-setup-field">
@@ -499,6 +528,8 @@ export default function RoundSetupPage() {
             </>
           )}
 
+          <RoundLineupPicker value={lineup} onChange={setLineup} />
+
           {error ? <p className="round-setup-error" role="alert">{error}</p> : null}
 
           <button
@@ -507,7 +538,7 @@ export default function RoundSetupPage() {
             onClick={() => void startRound()}
             type="button"
           >
-            {starting ? 'Starting…' : 'Start Round'}
+            {starting ? 'Starting…' : practice ? 'Start Practice' : 'Start Round'}
           </button>
           {gsproTellsSettings ? (
             conditions.stimp == null ? <p className="round-setup-need">Pick the stimp to start.</p> : null

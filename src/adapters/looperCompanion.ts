@@ -238,6 +238,9 @@ export type LooperCompanionAimClick = {
  * with a JSON body and an intent header, so the browser preflights it and no
  * other site can trigger it.
  */
+/** The longest shot key every companion takes (helpers/gspro_aim_click.py, helpers/muni_aim.py). */
+export const AIM_SHOT_KEY_MAX = 160
+
 export const sendLooperCompanionAimClick = async (
   points: Readonly<{
     ball: Readonly<{ x: number; z: number }>
@@ -261,7 +264,9 @@ export const sendLooperCompanionAimClick = async (
         ballX: points.ball.x, ballZ: points.ball.z,
         pinX: points.pin.x, pinZ: points.pin.z,
         targetX: points.target.x, targetZ: points.target.z,
-        shotKey,
+        // The companion turns down a key over 160 characters ("missing-shot"): a linked player's turn on a
+        // long-named course was 162 (Calusa Pines, 23 Dec). The end is what tells shots apart.
+        shotKey: shotKey.slice(-AIM_SHOT_KEY_MAX),
         ...(sim === 'muni' ? { sim } : {}),
       }),
       targetAddressSpace: 'loopback',
@@ -473,6 +478,23 @@ export type LooperCompanionLiveObservations = {
       elevationArrow?: 'up' | 'down' | null
       hudLayout?: string | null
       rawText?: string | null
+      note?: string | null
+    }
+    /**
+     * GSPro's practice screen, which has no player box: the yards on the pin's flag tag (feet on the
+     * green, sent here as yards) and the hole from the box at the top right. Sent only when the
+     * player box wasn't read. READY means a yardage; the hole can be there without one.
+     */
+    practice?: {
+      status: 'READY' | 'UNKNOWN' | 'UNAVAILABLE'
+      distanceToPinYds: number | null
+      distanceUnit?: 'yards' | 'feet' | null
+      /** 'pin-tag', or 'aim-tag-on-pin' when the aim tag covers the pin's and sits level with it. */
+      distanceFrom?: 'pin-tag' | 'aim-tag-on-pin' | null
+      elevationFt?: number | null
+      holeNumber: number | null
+      par?: number | null
+      holeYds?: number | null
       note?: string | null
     }
   }

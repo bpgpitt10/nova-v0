@@ -305,3 +305,26 @@ export const hydrateQuickBagForUser = async (userId: string): Promise<QuickBagIn
   }
   return parsed
 }
+
+/** A linked player's Quick Bag prior for their clubs (multiplayer phase 2). Read only: this browser's
+ * own Quick Bag is untouched. */
+export const fetchQuickBagPriorForUser = async (userId: string, clubs: readonly Club[]): Promise<QuickBagPrior | null> => {
+  const client = await getSupabaseClient()
+  const result = await client
+    .from<QuickBagRow>('quick_bags')
+    .select('handicap, anchors, clubs, carry_overrides, bag_rescale, handed, saved_at')
+    .eq('user_id', userId)
+    .maybeSingle()
+  if (result.error) throw new Error(result.error.message)
+  if (!result.data) return null
+  const input = parseInput({
+    handicap: result.data.handicap,
+    anchors: result.data.anchors,
+    clubs: result.data.clubs,
+    carryOverrides: result.data.carry_overrides,
+    rescale: result.data.bag_rescale,
+    handed: result.data.handed,
+    savedAt: result.data.saved_at,
+  })
+  return input ? buildQuickBagPrior({ ...input, clubs: [...clubs] }) : null
+}

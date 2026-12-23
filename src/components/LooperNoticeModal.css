@@ -128,3 +128,9 @@
 @media (max-width: 560px) {
   .looper-notice__arm-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 }
+
+/* The one Experimental tag, for pop-ups and pages alike. */
+.looper-tag-experimental {
+  display: inline-block; margin-left: 6px; padding: 2px 9px; border-radius: 999px; vertical-align: 1px;
+  background: #f4d15d; color: #14200f; font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
+}

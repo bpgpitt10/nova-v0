@@ -102,6 +102,8 @@ jobs:
 
       - name: Native course positions (beta)
         run: node tools/test-native-course-positions.mjs
+      - name: Live Caddie measures in GSPro's yards where the map is another size
+        run: node tools/test-gspro-yards.mjs
 
       - name: GSPro-only courses (holes from the course file, no map)
         run: node tools/test-gspro-only-course.mjs
@@ -127,14 +129,26 @@ jobs:
       - name: Which sim (GSPro or Muni) when neither is running yet
         run: node tools/test-sim-choice.mjs
 
-      - name: A Muni round draws on the real hole in Rounds
-        run: node tools/test-muni-round-map.mjs
+      - name: On Course Practice, the ball goes back to where the shot was hit from
+        run: node tools/test-practice-mode.mjs
+
+      - name: Settings, Looper's voice and Aim for me
+        run: node tools/test-caddie-settings.mjs
+
+      - name: Every shot locks in Looper's pick
+        run: node tools/test-every-shot-locks.mjs
+
+      - name: On Course Practice is not a round
+        run: node tools/test-practice-not-a-round.mjs
 
       - name: A 9-hole course has hole headings, so its wind is used
         run: node tools/test-nine-hole-headings.mjs
 
-      - name: Settings, Looper's voice and Aim for me
-        run: node tools/test-caddie-settings.mjs
+      - name: A Muni round draws on the real hole in Rounds
+        run: node tools/test-muni-round-map.mjs
+
+      - name: A club Looper locks in itself is saved, marked and checked
+        run: node tools/test-looper-lock.mjs
 
       - name: Details shows conditions with Simple's sign
         run: node tools/test-details-plays-sign.mjs
@@ -144,6 +158,15 @@ jobs:
 
       - name: Close call wording
         run: node tools/test-close-call.mjs
+
+      - name: Multiplayer - follow your own ball, whose turn it is
+        run: node tools/test-multiplayer-turn.mjs
+      - name: Whose turn from GSPro's Player.log
+        run: node tools/test-turn-log.mjs
+      - name: Linked players (multiplayer phase 2)
+        run: node tools/test-linked-players.mjs
+      - name: A linked player's club, records and aim stay theirs
+        run: node tools/test-linked-locks.mjs
 
       - name: Admin course installs (most-installed courses to load)
         run: node tools/test-course-installs.mjs

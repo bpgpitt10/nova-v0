@@ -133,6 +133,15 @@ export const loadPlayerClaims = async (userId: string, { fresh = false } = {}): 
   }
 }
 
+/** This account's claims without waiting: the in-memory copy, else this browser's saved copy. Live Caddie
+ * reads it on every poll of GSPro's round file; loadPlayerClaims keeps it fresh. */
+export const cachedPlayerClaims = (userId: string | null): PlayerClaims => {
+  if (!userId) return new Map()
+  const cached = cache.get(userId)
+  if (cached) return cached.claims
+  return toMap(readLocal<ClaimRow[]>(`${CACHE_PREFIX}${userId}`, []))
+}
+
 /** Save verdicts for players on this account. */
 export const savePlayerVerdicts = async (
   userId: string,
@@ -332,4 +341,16 @@ export const chooseMyGsproPlayer = async (playerKey: string) => {
     player: { key: player.key, name: player.name },
     verdict: player.key === playerKey ? 'mine' as const : 'not-mine' as const,
   })))
+}
+
+/** Everyone else who has played on this account's sim (GSPro's own profiles, as its rounds named them). */
+export const otherPlayersOnThisSim = async (): Promise<Array<{ id: string; name: string }>> => {
+  if (!isSupabaseConfigured()) return []
+  const user = await getCurrentLooperUser()
+  if (!user) return []
+  const claims = await loadPlayerClaims(user.id)
+  return [...claims.entries()]
+    .filter(([key, claim]) => claim.verdict !== 'mine' && claim.name && key !== UNKNOWN)
+    .map(([key, claim]) => ({ id: key, name: claim.name as string }))
+    .sort((a, b) => a.name.localeCompare(b.name))
 }

@@ -10,13 +10,19 @@ import { flightBlockedAt } from './aimOutcomeSampling'
  * safety.
  *
  * In the trees means off the short grass and either
- * - under mapped canopy (LiDAR trees or mapped woods), or
+ * - under mapped canopy (LiDAR trees or mapped woods) with trees ahead too: a ball at the edge of a
+ *   tree outline with open ground to the target is an ordinary shot (Calusa Pines 1, 23 Dec: in the
+ *   rough beside the fairway, one yard inside the outline of the tree behind it), or
  * - boxed in: every line within PUNCH_FAN_DEG of the target meets trees in the
  *   first 36 yd (the launch check every recommendation already uses).
  */
 const PUNCH_FAN_DEG = 40
 const PUNCH_FAN_STEP_DEG = 5
 const PROBE_YDS = 150
+/** The way out from under a tree's edge: every one of these yards ahead is clear of trees... */
+const EDGE_CLEAR_YDS = [3, 6, 9, 12, 16, 20, 24, 28, 32, 36] as const
+/** ...on the line to the target and this far either side of it. */
+const EDGE_CLEAR_DEG = 5
 
 export const PUNCH_OUT_TITLE = 'Punch out.'
 export const PUNCH_OUT_LINE = "You're in the trees: get it back to the fairway, don't be a hero."
@@ -86,9 +92,15 @@ export const ballInTrees = (
   if (!hole || !ball) return false
   const surface = classifyPoint(hole, ball).kind
   if (surface === 'fairway' || surface === 'green' || surface === 'tee') return false
-  if (woodsNear(hole, ball)) return true
-  if (!target) return false
+  const underTrees = woodsNear(hole, ball)
+  if (!target) return underTrees
   const base = Math.atan2(target[0] - ball[0], target[1] - ball[1])
+  if (underTrees) {
+    return [-EDGE_CLEAR_DEG, 0, EDGE_CLEAR_DEG].some((deg) => {
+      const angle = base + (deg * Math.PI) / 180
+      return EDGE_CLEAR_YDS.some((d) => woodsNear(hole, [ball[0] + Math.sin(angle) * d, ball[1] + Math.cos(angle) * d]))
+    })
+  }
   for (let deg = -PUNCH_FAN_DEG; deg <= PUNCH_FAN_DEG; deg += PUNCH_FAN_STEP_DEG) {
     const angle = base + (deg * Math.PI) / 180
     const end: CoursePointYds = [ball[0] + Math.sin(angle) * PROBE_YDS, ball[1] + Math.cos(angle) * PROBE_YDS]

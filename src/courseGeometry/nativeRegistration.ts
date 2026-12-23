@@ -63,6 +63,11 @@ export type NativeRegistration = Readonly<{
   worldYToElevationOffsetM: number
   holes: Readonly<Record<string, NativeHoleFrame>>
   holeGroups?: readonly NativeRegistrationGroup[]
+  /**
+   * Live Caddie only (never saved): hole yards come out as GSPro's own yards, not the map's. The hole
+   * map is brought to the same yards (gsproYards.ts). See gsproYardFactor.
+   */
+  inGsproYards?: boolean
 }>
 
 // Must match tools/build_osm_course_package.py
@@ -251,6 +256,30 @@ const groundToFrameYds = (headingDegreesTrue: number, east: number, north: numbe
   ]
 }
 
+/** Below this the map and GSPro agree: 0.3% is half a yard at 170. */
+const MIN_YARD_FACTOR_OFF = 0.003
+
+/**
+ * Map yards per GSPro yard on a hole. Some GSPro scenes were built a little bigger or smaller than
+ * the ground the map is drawn from, and the fit takes that up as a scale: on Calusa Pines the map
+ * measured 179 yd where GSPro had 176 (Brian, 23 Dec; every ball in 82 holes there, 1.45%). GSPro's
+ * yards are the ones the ball flies in. 1 where the two agree, and for frames already in GSPro metres.
+ */
+export const gsproYardFactor = (registration: NativeRegistration, holeNumber: number): number => {
+  const frame = registration.holes[String(holeNumber)]
+  if (!frame || frame.anchorWorldXZ) return 1
+  const placed = registrationForHole(registration, holeNumber)
+  const local = (dx: number, dz: number) => {
+    const [x0, z0] = placed.reference.worldXZ
+    return latLonToHoleLocalYds(frame, ...nativeWorldToLatLon(placed, { x: x0 + dx, z: z0 + dz }))
+  }
+  const span = 400
+  const [o, a, b] = [local(0, 0), local(span, 0), local(0, span)]
+  const factor = (Math.hypot(a[0] - o[0], a[1] - o[1]) + Math.hypot(b[0] - o[0], b[1] - o[1]))
+    / (2 * span * GSPRO_M_TO_YD)
+  return Number.isFinite(factor) && factor > 0.5 && factor < 2 && Math.abs(factor - 1) >= MIN_YARD_FACTOR_OFF ? factor : 1
+}
+
 export const nativeWorldToHoleLocalYds = (
   registration: NativeRegistration,
   holeNumber: number,
@@ -267,7 +296,9 @@ export const nativeWorldToHoleLocalYds = (
   }
   const [lat, lon] = nativeWorldToLatLon(registrationForHole(registration, holeNumber), world)
   const local = latLonToHoleLocalYds(frame, lat, lon)
-  return local.every(finite) ? local : null
+  if (!local.every(finite)) return null
+  const factor = registration.inGsproYards ? gsproYardFactor(registration, holeNumber) : 1
+  return factor === 1 ? local : [local[0] / factor, local[1] / factor]
 }
 
 /** Inverse of latLonToHoleLocalYds (the builder's frame is linear). */
@@ -321,7 +352,8 @@ export const nativeHoleLocalYdsToWorld = (
     const direct = { x: frame.anchorWorldXZ[0] + dx, z: frame.anchorWorldXZ[1] + dz }
     return finite(direct.x) && finite(direct.z) ? direct : null
   }
-  const [lat, lon] = holeLocalYdsToLatLon(frame, local)
+  const factor = registration.inGsproYards ? gsproYardFactor(registration, holeNumber) : 1
+  const [lat, lon] = holeLocalYdsToLatLon(frame, [local[0] * factor, local[1] * factor])
   const world = nativeLatLonToWorld(registrationForHole(registration, holeNumber), lat, lon)
   return finite(world.x) && finite(world.z) ? world : null
 }
