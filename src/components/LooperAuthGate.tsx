@@ -491,7 +491,9 @@ export default function LooperAuthGate({ children }: Props) {
                     Settings
                   </a>
                 ) : (
-                  <a className="looper-account-control__logout looper-account-control__link" href="/settings">Settings</a>
+                  <a className="looper-account-control__logout looper-account-control__link"
+                    // Settings sends you back where you came from (Brian, 22 Dec: "go back to Rounds").
+                    href={`/settings?from=${encodeURIComponent(window.location.pathname)}`}>Settings</a>
                 )}
                 <button
                   type="button"

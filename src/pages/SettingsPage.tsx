@@ -30,11 +30,27 @@ const CARD_VIEWS: readonly { id: CardView; label: string; note: string }[] = [
   { id: 'full', label: 'Detailed', note: 'Everything: every club, the map, and why.' },
 ]
 
+const BACK_PLACES: readonly { path: string; label: string }[] = [
+  { path: '/rounds', label: 'Rounds' },
+  { path: '/bag', label: 'Bag' },
+  { path: '/game', label: 'Your game' },
+  { path: '/live-caddie', label: 'Live Caddie' },
+  { path: '/round-setup', label: 'Live Caddie setup' },
+  { path: '/data-management', label: 'Manage Data' },
+  { path: '/data', label: 'Your data' },
+  { path: '/faq', label: 'the FAQ' },
+]
+
 export default function SettingsPage() {
   const [settings, update] = useCaddieSettings()
-  const [fromLiveCaddie] = useState(() => {
-    try { return new URLSearchParams(window.location.search).get('from') === 'live-caddie' } catch { return false }
+  const [from] = useState(() => {
+    try { return new URLSearchParams(window.location.search).get('from') ?? '' } catch { return '' }
   })
+  const fromLiveCaddie = from === 'live-caddie'
+  // Back to the page Settings was opened from, named (Brian, 22 Dec). Only pages of this site.
+  const backTo = BACK_PLACES.find((place) => from === place.path || from.startsWith(`${place.path}/`))
+    ?? { path: '/looper', label: 'Looper' }
+  const backHref = backTo.path === '/looper' || from === backTo.path ? backTo.path : (/^\/[a-z0-9\-/]*$/i.test(from) ? from : backTo.path)
   const [cantClose, setCantClose] = useState(false)
   const closeTab = () => {
     window.close()
@@ -96,16 +112,33 @@ export default function SettingsPage() {
   return (
     <main className="faq-page settings-page">
       <div className="faq-shell settings-shell">
-        <header className="faq-header">
+        <header className="faq-header settings-header">
           <a aria-label="Go to Looper home" href="/looper"><img alt="The Looper" src={looperLogoWhite} /></a>
+          <div>
+            <h1 className="settings-title">Settings</h1>
+            <p className="settings-lead">For Live Caddie. Saved on this browser as you pick.</p>
+          </div>
+          {/* The way back is at the top, not under everything (Brian, 22 Dec). Opened from Live Caddie,
+              this is a second tab and Live Caddie is still open in the first: a link back would open it
+              twice (a tester, 22 Dec: two tabs, every line said twice), so there it closes this tab. */}
+          <div className="settings-back">
+            {fromLiveCaddie ? (
+              <>
+                <button className="settings-done" onClick={closeTab} type="button">Done: back to Live Caddie</button>
+                {cantClose ? <span className="settings-hint">Live Caddie is still open in your other tab. You can close this one.</span> : null}
+              </>
+            ) : (
+              <a className="settings-done" href={backHref}>← Back to {backTo.label}</a>
+            )}
+          </div>
         </header>
-        <h1 className="settings-title">Settings</h1>
-        <p className="settings-lead">For Live Caddie. Saved on this browser.</p>
+
+        <div className="settings-grid">
 
         <section className="settings-section" aria-labelledby="settings-view">
           <h2 id="settings-view">Card view</h2>
           <p className="settings-note">How Live Caddie&rsquo;s card opens. You can still switch on the card during a round.</p>
-          <div className="settings-choices" role="radiogroup" aria-labelledby="settings-view">
+          <div className="settings-choices settings-choices-across" role="radiogroup" aria-labelledby="settings-view">
             {CARD_VIEWS.map((choice) => (
               <button type="button" role="radio" key={choice.id} aria-checked={cardView === choice.id}
                 className="settings-choice" onClick={() => { saveCardView(choice.id); setCardView(choice.id) }}>
@@ -119,7 +152,7 @@ export default function SettingsPage() {
             else would get the browser's stand-in voice, which Brian called "pure robot" (22 Dec), and the
             voice build isn't out to all players yet. */}
         {companionSpeaks === true ? (
-        <section className="settings-section" aria-labelledby="settings-voice">
+        <section className="settings-section settings-section-wide" aria-labelledby="settings-voice">
           {/* Brian, 22 Dec: a big Experimental tag on everything voice. */}
           <h2 id="settings-voice">Voice <span className="settings-experimental">Experimental</span></h2>
           <p className="settings-beta">These features are limited to beta testers for now.</p>
@@ -127,6 +160,9 @@ export default function SettingsPage() {
             Looper says its pick once, when it&rsquo;s your shot. Still being tested: the voices, what they say and how
             they sound may change.
           </p>
+          <div className="settings-voice-grid">
+          <div>
+          <h3>Voice</h3>
           <div className="settings-choices" role="radiogroup" aria-labelledby="settings-voice">
             <button type="button" role="radio" aria-checked={settings.voice === 'off'}
               className="settings-choice" onClick={() => update({ voice: 'off' })}>
@@ -146,8 +182,10 @@ export default function SettingsPage() {
             ))}
           </div>
           {tried ? <p className="settings-hint" role="status">{tried}</p> : null}
+          </div>
           {settings.voice !== 'off' ? (
             <>
+              <div>
               <h3>Style</h3>
               <div className="settings-choices" role="radiogroup" aria-label="Voice style">
                 {STYLE_CHOICES.map((choice) => (
@@ -166,6 +204,8 @@ export default function SettingsPage() {
                   </button>
                 ))}
               </div>
+              </div>
+              <div>
               <h3 id="settings-detail">How much it explains</h3>
               <div className="settings-slider">
                 <input type="range" min={0} max={VOICE_DETAIL_STEPS.length - 1} step={1} value={detailIndex}
@@ -175,8 +215,10 @@ export default function SettingsPage() {
                 <strong>{VOICE_DETAIL_STEPS[detailIndex].label}</strong>
                 <p className="settings-example">&ldquo;{exampleLine}&rdquo;</p>
               </div>
+              </div>
             </>
           ) : null}
+          </div>
           <p className="settings-hint">
             {companionSpeaks == null
               ? 'Checking the companion…'
@@ -187,7 +229,7 @@ export default function SettingsPage() {
         </section>
         ) : companionSpeaks === false ? (
         // Brian, 22 Dec: say it plainly, so nobody thinks they have the voice and can't find it.
-        <section className="settings-section" aria-labelledby="settings-voice">
+        <section className="settings-section settings-section-wide" aria-labelledby="settings-voice">
           <h2 id="settings-voice">Voice <span className="settings-experimental">Experimental</span></h2>
           <p className="settings-beta">
             These features are limited to beta testers for now. Email{' '}
@@ -200,7 +242,7 @@ export default function SettingsPage() {
         <section className="settings-section" aria-labelledby="settings-aim">
           <h2 id="settings-aim">Aim for me</h2>
           <p className="settings-note">Looper clicks the GSPro or Muni minimap to line up its aim.</p>
-          <div className="settings-choices" role="radiogroup" aria-labelledby="settings-aim">
+          <div className="settings-choices settings-choices-across" role="radiogroup" aria-labelledby="settings-aim">
             {AIM_CHOICES.map((choice) => (
               <button type="button" role="radio" key={choice.id} aria-checked={settings.autoAim === choice.id}
                 className="settings-choice" onClick={() => update({ autoAim: choice.id })}>
@@ -208,27 +250,13 @@ export default function SettingsPage() {
               </button>
             ))}
           </div>
-          {settings.autoAim === 'every-shot' ? (
-            <p className="settings-hint">
-              Only once GSPro has reported the pin (after your first shot on a hole), and never in the trees or the chipping labs.
-            </p>
-          ) : null}
         </section>
+
+        </div>
 
         <p className="settings-note">
           Looper listens too: <a href="/faq#voice" rel="noopener" target="_blank">everything you can say to it</a>.
         </p>
-
-        {/* Opened from Live Caddie, this is a second tab and Live Caddie is still open in the first.
-            A link back would open Live Caddie twice (a tester, 22 Dec: two tabs, every line said twice). */}
-        {fromLiveCaddie ? (
-          <p className="settings-back">
-            <button className="settings-done" onClick={closeTab} type="button">Done: back to Live Caddie</button>
-            {cantClose ? <span className="settings-hint"> Live Caddie is still open in your other tab. You can close this one.</span> : null}
-          </p>
-        ) : (
-          <p className="settings-back"><a href="/live-caddie">← Back to Live Caddie</a></p>
-        )}
       </div>
     </main>
   )
