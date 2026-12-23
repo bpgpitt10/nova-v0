@@ -32,6 +32,8 @@ on:
       - "tests/fixtures/gspro_hud_shot1_4926.png"
       - "tests/fixtures/gspro_hud_shot3_2830.png"
       - "helpers/gspro_native_hud_ocr.py"
+      - "helpers/gspro_native_practice_ocr.py"
+      - "tests/test_gspro_companion_practice.py"
       - "tests/test_gspro_companion_hud.py"
       - "helpers/install_looper_companion.ps1"
       - "helpers/gspro_native_lie_ocr.py"
