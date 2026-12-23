@@ -11,6 +11,8 @@
  */
 
 const G_FT_S2 = 32.174
+/** GSPro's ball heights are its center: this far above the green it sits on. */
+const GSPRO_BALL_RADIUS_M = 0.021335
 const SPEED_TERM = 0.00504
 /** GSPro applies about 68% of real gravity along a slope. */
 const SLOPE_GRAVITY = 0.68
@@ -90,6 +92,14 @@ export const readPutt = (distanceFt: number, riseIn: number, stimp: number | nul
   }
 }
 
+/**
+ * Rise (+) or fall (-) from ball to hole, inches, from GSPro's own heights (meters). The ball's height is
+ * its center and the pin's is the green, so the ball comes down to the green first: without that every
+ * putt read 0.8 in too downhill, about a foot of "plays like" (263 putts, 23 Dec).
+ */
+export const gsproPuttRiseIn = (ballCenterYM: number, pinYM: number): number =>
+  (pinYM - (ballCenterYM - GSPRO_BALL_RADIUS_M)) * 39.3701
+
 /** "4 ft 11 in", "8 in": a height in feet and inches. */
 export const feetInches = (inches: number): string => {
   const total = Math.round(Math.abs(inches))
@@ -97,6 +107,12 @@ export const feetInches = (inches: number): string => {
   const rest = total % 12
   if (feet === 0) return `${rest} in`
   return rest === 0 ? `${feet} ft` : `${feet} ft ${rest} in`
+}
+
+/** A putt's length as GSPro shows it: 7.81 ft is 7' 9" (GSPro drops the part inch; Brian, 23 Dec). */
+export const puttLength = (feet: number): string => {
+  const total = Math.floor(feet * 12 + 1e-6)
+  return `${Math.floor(total / 12)}' ${total % 12}"`
 }
 
 // ---- Break: rolling the ball across the green's slope (not yet checked against GSPro's own putts) ----

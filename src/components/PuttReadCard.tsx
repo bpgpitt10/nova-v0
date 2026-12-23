@@ -1,4 +1,4 @@
-import { BASELINE_STIMP, feetInches, readPutt } from '../liveCaddie/puttRead'
+import { BASELINE_STIMP, feetInches, puttLength, readPutt } from '../liveCaddie/puttRead'
 import './PuttReadCard.css'
 
 export type PuttElevationSource = 'green map' | 'GSPro' | 'GSPro HUD' | 'Muni'
@@ -11,7 +11,8 @@ type Props = {
   elevationSource?: PuttElevationSource | null
 }
 
-const ft = (value: number) => (value >= 10 ? `${Math.round(value)} ft` : `${value.toFixed(1)} ft`)
+// Feet and inches, like GSPro's own box: "7.8 ft" beside its 7' 9 read as a miss (Brian, 23 Dec).
+const ft = (value: number) => (value >= 10 ? `${Math.round(value)} ft` : puttLength(value))
 
 /**
  * The green-side card: how hard to hit this putt. Pace only; break isn't measured yet, so no aim line.
@@ -61,7 +62,7 @@ export default function PuttReadCard({ distanceFt, riseIn, stimp }: Props) {
 
       {/* GSPro already shows these two, so they sit under the read, smaller. */}
       <div className="putt-read__line">
-        <strong>{ft(distanceFt)}</strong>
+        <strong>{puttLength(distanceFt)}</strong>
         {direction == null ? <span className="putt-read__slope">rise or fall not read yet</span>
           : direction === 'flat' ? <span className="putt-read__slope">flat</span>
             : (
