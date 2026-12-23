@@ -1,3 +1,4 @@
+import { multiplayerOn } from './experiments'
 import type { BrowserGsproCourseArchiveRound } from '../adapters/browserGsproCourseArchive'
 import { bindPlayerLink, cachedLinkedPlayers, linkedPlayerFor, loadPlayerLinks, profileToBind } from '../cloud/playerLinks'
 import { puttDetailRow } from './livePuttDetails'
@@ -43,6 +44,7 @@ let linksLoadedAt = 0
 let queue: Promise<void> = Promise.resolve()
 /** One at a time, so a shot is never sent twice at once. */
 export const syncLinkedPlayerRounds = (whole: BrowserGsproCourseArchiveRound, observedAt: string, allowArm = true): Promise<void> => {
+  if (!multiplayerOn()) return Promise.resolve()
   // The lock as it is now: by the time their bag has loaded, the next player's may have replaced it.
   const armed = allowArm ? loadArmedLiveClub() : null
   const run = queue.then(() => syncOnce(whole, observedAt, armed))

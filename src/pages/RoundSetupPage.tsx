@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import RoundLineupPicker from '../components/RoundLineupPicker'
 import { endLineup, saveLineup, type LineupPlayer } from '../liveCaddie/roundLineup'
+import { coursePracticeOn, multiplayerOn } from '../lib/experiments'
 import { COMPANION_DOWNLOAD_URL, COMPANION_RELEASES_PAGE, MUNI_MIN_RELEASE, compareReleases, isWindowsBrowser } from '../lib/companionRelease'
 import { LooperNoticeModal } from '../components/LooperNoticeModal'
 import { MUNI_TEST_EMAIL, markMuniTestNoticeSeen, muniTestNoticeSeen } from '../muni/muniTestNotice'
@@ -104,7 +105,7 @@ export default function RoundSetupPage() {
   const sim = resolveSim(simChoice, { muniRunning: simSeen?.muniRunning === true, gsproRunning: simSeen?.gspro.status === 'connected', lastSeen: loadLastSimSeen() })
   // A round, or On Course Practice (Brian, 22 Dec). The front page's practice doors arrive with it picked.
   const [practice, setPractice] = useState(() => {
-    try { return new URLSearchParams(window.location.search).get('practice') === '1' } catch { return false }
+    try { return coursePracticeOn() && new URLSearchParams(window.location.search).get('practice') === '1' } catch { return false }
   })
   const pickSim = (choice: 'gspro' | 'muni') => {
     saveSimChoice(choice)
@@ -366,7 +367,7 @@ export default function RoundSetupPage() {
         <section className="round-setup-panel" aria-labelledby="round-setup-title">
           <span className="round-setup-kicker">Live Caddie</span>
           <h1 id="round-setup-title">{practice ? 'On Course Practice' : 'Start a Round'}</h1>
-          <div className="round-setup-sims round-setup-mode" role="radiogroup" aria-label="Round or practice">
+          {coursePracticeOn() ? <div className="round-setup-sims round-setup-mode" role="radiogroup" aria-label="Round or practice">
             {([false, true] as const).map((choice) => (
               <button
                 aria-checked={practice === choice}
@@ -379,7 +380,7 @@ export default function RoundSetupPage() {
                 {choice ? 'On course practice' : 'Play a round'}
               </button>
             ))}
-          </div>
+          </div> : null}
           <div className="round-setup-sims" role="radiogroup" aria-label="Sim">
             {(['gspro', 'muni'] as const).map((choice) => (
               <button
@@ -528,7 +529,7 @@ export default function RoundSetupPage() {
             </>
           )}
 
-          <RoundLineupPicker value={lineup} onChange={setLineup} />
+          {multiplayerOn() ? <RoundLineupPicker value={lineup} onChange={setLineup} /> : null}
 
           {error ? <p className="round-setup-error" role="alert">{error}</p> : null}
 

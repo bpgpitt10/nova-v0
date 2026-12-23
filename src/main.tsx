@@ -5,6 +5,7 @@ import App from './App.tsx'
 import LooperLandingPage from './pages/LooperLandingPage.tsx'
 import SessionSummaryPage from './pages/SessionSummaryPage.tsx'
 import SessionIntelligencePage from './pages/SessionIntelligencePage.tsx'
+import { coursePracticeOn, multiplayerOn } from './lib/experiments'
 import LiveCaddiePage from './pages/LiveCaddiePage.tsx'
 import RoundSetupPage from './pages/RoundSetupPage.tsx'
 import LoadCoursePage from './pages/LoadCoursePage.tsx'
@@ -515,6 +516,10 @@ window.addEventListener('vite:preloadError', (event) => {
   event.preventDefault()
   window.location.reload()
 })
+
+// A tester's link ("?multiplayer=1") is noted before a sign-in or a redirect drops it (lib/experiments).
+multiplayerOn()
+coursePracticeOn()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

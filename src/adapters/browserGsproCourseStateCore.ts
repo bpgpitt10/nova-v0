@@ -25,6 +25,7 @@ import { gsproOnlyCourseKey } from '../courseGeometry/gsproOnlyCourse'
 import { loadActiveLiveCaddieRound } from '../liveCaddie/roundRuntime'
 import { followedView, honorsOrder, hostRecords, multiplayerView, playerKeyOf, upPlayerHintFor, upPlayerHintVersion, withLineup, withLinkedPlayers, type MultiplayerView } from '../liveCaddie/roundPlayers'
 import { cachedLinkedPlayers, playerLinksVersion } from '../cloud/playerLinks'
+import { coursePracticeOn, multiplayerOn } from '../lib/experiments'
 import { currentLineup } from '../liveCaddie/roundLineup'
 import { logTurnUp, noteTurnLogText, teeUp, turnLogShots, turnLogVersion, type LogShot } from './gsproTurnLog'
 import { cachedPlayerClaims, GSPRO_PLAYER_EVENT } from '../lib/gsproPlayers'
@@ -879,6 +880,7 @@ const activeLocalUserId = (): string | null => {
 
 /** Who is in the current round and whose turn it is (multiplayer phase 1); null in a solo round. */
 export const multiplayerForRound = (roundText: string): MultiplayerView | null => {
+  if (!multiplayerOn()) return null
   let records: RoundShotRecord[]
   let current: RoundShotRecord | null
   try {
@@ -905,6 +907,7 @@ export const multiplayerForRound = (roundText: string): MultiplayerView | null =
  * it was). Null with no lineup.
  */
 export const firstTeeView = (): MultiplayerView | null => {
+  if (!multiplayerOn()) return null
   const host = activeLocalUserId()
   const view = withLineup(null, [], currentLineup(), cachedPlayerClaims(host))
   return view ? withLinkedPlayers(view, cachedLinkedPlayers(host), upPlayerHintFor(view)) : null
@@ -1076,7 +1079,7 @@ const buildBallSnapshot = async (
 
   // On Course Practice: the newest shots in the file (as GSPro wrote them) weren't counted toward a
   // round. Unless GSPro's record of the shot coming up belongs to another round (a round just started).
-  const practiceSession = practiceSessionRecords(records)
+  const practiceSession = coursePracticeOn() ? practiceSessionRecords(records) : []
   if (practiceSession.length > 0
     && (preShotRoundId == null || preShotRoundId === asNumber(practiceSession[0].RoundID))) {
     return buildPracticeSnapshot({

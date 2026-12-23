@@ -1,4 +1,5 @@
 import { isPracticeShotRecord } from './gsproPracticeMode'
+import { coursePracticeOn } from '../lib/experiments'
 import {
   loadGsproDirectoryHandle,
   queryGsproDirectoryPermission,
@@ -125,7 +126,7 @@ const parseRoundIdentity = (text: string): RoundIdentity | null => {
   const written = parseRoundCandidates(text).filter((record) => asString(record.ShotID) != null)
   // On Course Practice shots all carry the same count (0), so the newest is the last one GSPro wrote.
   const newestWritten = written[written.length - 1]
-  const records = isPracticeShotRecord(newestWritten)
+  const records = coursePracticeOn() && isPracticeShotRecord(newestWritten)
     ? written
     : [...written].sort((left, right) => recordSortValue(left) - recordSortValue(right))
 

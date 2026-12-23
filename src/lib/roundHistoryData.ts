@@ -56,7 +56,7 @@ const awaitQuery = async <T>(query: unknown): Promise<T> => {
 }
 
 const SHOT_COLUMNS = [
-  'gspro_round_id', 'course_key', 'hole_number', 'hole_shot', 'global_shot_number', 'observed_at',
+  'gspro_round_id', 'course_key', 'hole_number', 'hole_shot', 'observed_at',
   'starting_surface_raw', 'ending_surface_raw', 'distance_to_pin_yards',
   'carry_yards', 'total_yards', 'spin_axis_degrees', 'gspro_club_index',
   'raw_metrics', 'actual_club', 'club_source', 'inferred_club',

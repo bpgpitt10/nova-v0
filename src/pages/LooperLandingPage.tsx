@@ -1,3 +1,4 @@
+import { coursePracticeOn } from '../lib/experiments'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   isGsproAccessAvailable,
@@ -178,6 +179,7 @@ export default function LooperLandingPage({
   // Practice then opens Live Caddie's setup with practice chosen; it doesn't jump the moment it's
   // clicked (Brian, 22 Dec).
   const [practiceWhere, setPracticeWhere] = useState<'range' | 'course'>('range')
+  const coursePractice = coursePracticeOn()
   const pickRangeSim = (choice: 'gspro' | 'muni') => {
     saveSimChoice(choice)
     setSimChoice(choice)
@@ -495,16 +497,20 @@ export default function LooperLandingPage({
               type="button"
             >
               <span className="looper-landing-mode-kicker">GSPro · Muni Golf</span>
-              <strong>Practice</strong>
+              <strong>{coursePractice ? 'Practice' : 'Practice Range'}</strong>
               <span className="looper-landing-mode-copy">
-                On the range to build your club data, or on the course with the caddie.
+                {coursePractice
+                  ? 'On the range to build your club data, or on the course with the caddie.'
+                  : 'Capture shots, build your club data, and review the session live.'}
               </span>
               <span className="looper-landing-mode-action">
                 Start practice <span aria-hidden="true">→</span>
               </span>
             </button>
 
-            {/* Live Caddie is for a round AND for On Course Practice (Brian, 22 Dec): both doors here. */}
+            {/* Live Caddie is for a round AND for On Course Practice (Brian, 22 Dec): both doors here,
+                once practice is open to everyone (lib/experiments). */}
+            {coursePractice ? (
             <div className="looper-landing-mode-card looper-landing-mode-card--caddie">
               <span className="looper-landing-mode-kicker">GSPro · Muni Golf</span>
               <strong>Live Caddie</strong>
@@ -520,6 +526,22 @@ export default function LooperLandingPage({
                 </a>
               </span>
             </div>
+            ) : (
+            <button
+              className="looper-landing-mode-card looper-landing-mode-card--caddie"
+              onClick={() => navigateWithinApp('/round-setup')}
+              type="button"
+            >
+              <span className="looper-landing-mode-kicker">GSPro · Muni Golf</span>
+              <strong>Live Caddie</strong>
+              <span className="looper-landing-mode-copy">
+                Start a round for live club, target, and risk guidance.
+              </span>
+              <span className="looper-landing-mode-action">
+                Start a round <span aria-hidden="true">→</span>
+              </span>
+            </button>
+            )}
 
             <div className="looper-landing-mode-card looper-landing-mode-card--review">
               <span className="looper-landing-mode-kicker">Review</span>
@@ -545,7 +567,7 @@ export default function LooperLandingPage({
             <section className="looper-landing-range-setup" aria-label="Practice Range setup" ref={rangeSetupRef}>
               <div className="looper-landing-range-heading">
                 <div>
-                  <span>Practice{muniRange ? ' · Muni Golf' : ''}</span>
+                  <span>{coursePractice ? 'Practice' : 'Practice Range'}{muniRange ? ' · Muni Golf' : ''}</span>
                   <strong>
                     {practiceWhere === 'course'
                       ? 'Practice on the course, with the caddie.'
@@ -557,14 +579,14 @@ export default function LooperLandingPage({
 
               {/* Where: a switch, drawn differently from the sim pills under it so the two rows don't read
                   as the same kind of choice (Brian, 22 Dec). */}
-              <div className="looper-landing-practice-where" role="radiogroup" aria-label="Where are you practicing?">
+              {coursePractice ? <div className="looper-landing-practice-where" role="radiogroup" aria-label="Where are you practicing?">
                 {(['range', 'course'] as const).map((where) => (
                   <button aria-checked={practiceWhere === where} className={practiceWhere === where ? 'is-on' : ''} key={where}
                     onClick={() => { setPracticeWhere(where); setSessionStartError(null) }} role="radio" type="button">
                     {where === 'range' ? 'Range' : 'On course'}
                   </button>
                 ))}
-              </div>
+              </div> : null}
 
               <div className="looper-landing-range-sims" role="radiogroup" aria-label="Sim">
                 {(['gspro', 'muni'] as const).map((choice) => (

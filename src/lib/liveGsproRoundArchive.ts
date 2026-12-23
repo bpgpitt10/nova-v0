@@ -24,6 +24,7 @@ import type { ModelBasis } from './quickBag'
 import { syncPuttDetailsToCloud } from './livePuttDetails'
 import { myPartOfRound } from './gsproPlayers'
 import { playedWithNames, syncRoundSettingsToCloud } from './roundSettings'
+import { multiplayerOn } from './experiments'
 import { syncConcededHolesToCloud } from './concededHoles'
 import type { Club } from './bagConfig'
 import { loadSavedSessions } from './sessions'
@@ -647,7 +648,7 @@ export const captureAndPersistLiveGsproCourseRound = async (
   // After the round row exists: the conditions picked at Start a Round, from the browser that started it;
   // without one, what GSPro's own log says for the round being played.
   await syncRoundSettingsToCloud(finalRound.roundId, finalRound.firstObservedAt, finalRound.lastObservedAt,
-    playedWithNames(wholeRound.players, new Set(currentRound.players.map((player) => player.key)))).catch((error) => {
+    multiplayerOn() ? playedWithNames(wholeRound.players, new Set(currentRound.players.map((player) => player.key))) : []).catch((error) => {
     console.warn('[GSPro course archive] round settings not saved yet; will retry.', error)
   })
   // Conceded holes: the score GSPro's log gave them, so the round can count as a full one.

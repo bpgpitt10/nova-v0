@@ -1,3 +1,4 @@
+import { newPicksOn } from '../lib/experiments'
 import { readLooperCompanionCourseLayouts, readLooperCompanionCourseLibrary } from '../adapters/looperCompanion'
 import {
   courseGsproAliases,
@@ -792,7 +793,7 @@ const loadContext = async (courseId: CourseId, courseKey: string | null): Promis
       layoutName: active.name,
       layoutConfirmed: Boolean(named) || layouts.length === 1,
       layouts,
-      registration: { ...registration, inGsproYards: true },
+      registration: { ...registration, inGsproYards: newPicksOn() },
     },
     status: {
       state: 'ready', courseKey: key, grade: registration.grade, courseName: entry.name,

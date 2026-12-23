@@ -86,6 +86,7 @@ import { loadPlayerShortGame, type PlayerShortGame } from '../liveCaddie/playerS
 import { usePlayerKit } from '../liveCaddie/playerKit'
 import { endLineup } from '../liveCaddie/roundLineup'
 import { loadPlayerLinks } from '../cloud/playerLinks'
+import { coursePracticeOn, multiplayerOn } from '../lib/experiments'
 import { setCaddiedPlayerKey } from '../lib/liveClubAttribution'
 import { useGsproRoundConditions } from '../liveCaddie/useGsproRoundConditions'
 import {
@@ -410,7 +411,7 @@ export default function LiveCaddiePage() {
     setCaddiedPlayerKey(followedLinkedId ? followKey : null)
     setLineagePlayer(followedLinkedId && followKey ? { userId: followedLinkedId, playerKey: followKey } : null)
   }, [followedLinkedId, followKey])
-  useEffect(() => { void loadPlayerLinks().catch(() => undefined) }, [])
+  useEffect(() => { if (multiplayerOn()) void loadPlayerLinks().catch(() => undefined) }, [])
   const sessions = followedLinkedId ? linkedKit?.sessions ?? [] : hostSessions
   const bagClubs = followedLinkedId ? linkedKit?.bagClubs ?? hostBagClubs : hostBagClubs
   const quickBagPrior = followedLinkedId ? linkedKit?.quickBagPrior ?? null : hostQuickBagPrior
@@ -1024,7 +1025,7 @@ export default function LiveCaddiePage() {
         }
         // The map first in GSPro's yards; this runs again with the hole in them. Beside Muni the ball
         // comes from Muni's own match to the map, so the map stays as it is.
-        const factor = sim === 'muni' ? 1 : gsproYardFactor(context.registration, rawHole.holeNumber)
+        const factor = sim === 'muni' || !context.registration.inGsproYards ? 1 : gsproYardFactor(context.registration, rawHole.holeNumber)
         const registration = sim === 'muni' ? { ...context.registration, inGsproYards: false } : context.registration
         if (factor !== holeFactor) {
           setYardFactor({ key: `${courseId}|${rawHole.holeNumber}`, factor })
@@ -1396,6 +1397,7 @@ export default function LiveCaddiePage() {
   // This account's GSPro players, fresh from the cloud, before the round is read with them
   // (multiplayer: which ball is yours). The round follow reads them again when they arrive.
   useEffect(() => {
+    if (!multiplayerOn()) return undefined
     let active = true
     void getCurrentLooperUser()
       .then((user) => (user ? loadPlayerClaims(user.id) : null))
@@ -1435,7 +1437,7 @@ export default function LiveCaddiePage() {
   const practiceOn = liveMatchesHole && liveSnapshot?.practice != null
   // Picked "On Course Practice" at the start (Brian, 22 Dec): Looper knows before the first swing.
   // GSPro's own mark on each shot still decides what counts as a round.
-  const [practiceDeclared] = useState(() => loadActiveLiveCaddieRound()?.onCoursePractice === true)
+  const [practiceDeclared] = useState(() => coursePracticeOn() && loadActiveLiveCaddieRound()?.onCoursePractice === true)
   const practiceShown = practiceOn || practiceDeclared
   // Before the first swing GSPro writes nothing at all in practice: no hole, no ball (Brian's sim
   // test, 22 Dec: "I moved the ball to start and it doesn't know it and isn't looking for it").

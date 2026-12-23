@@ -1,3 +1,4 @@
+import { newPicksOn } from '../lib/experiments'
 import { classifyPoint } from '../courseGeometry/geometry'
 import { woodsNear } from '../courseGeometry/tacticalClassification'
 import type { CourseHoleGeometry, CoursePointYds } from '../courseGeometry/types'
@@ -93,6 +94,7 @@ export const ballInTrees = (
   const surface = classifyPoint(hole, ball).kind
   if (surface === 'fairway' || surface === 'green' || surface === 'tee') return false
   const underTrees = woodsNear(hole, ball)
+  if (underTrees && !newPicksOn()) return true
   if (!target) return underTrees
   const base = Math.atan2(target[0] - ball[0], target[1] - ball[1])
   if (underTrees) {

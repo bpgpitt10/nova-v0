@@ -1,3 +1,5 @@
+import { newPicksOn } from './experiments'
+
 /**
  * A short "what's new" note, shown once to returning players when something they'd otherwise miss
  * ships (Brian, 7 Dec: the Simple | Details toggle and voice). To show a new one, change `id` and
@@ -15,8 +17,8 @@
  * Shown to everyone, new players included.
  */
 export const ARM_NOTE_ID = '2026-12-14-arm-your-club'
-/** 23 Dec 2026: playing with others, Every shot, putts in feet and inches, reset and disarm by voice. */
-export const WHATS_NEW_ID = '2026-12-23-play-with-friends'
+/** 23 Dec 2026: Every shot, putts in feet and inches, reset and disarm by voice. */
+export const WHATS_NEW_ID = '2026-12-23-every-shot'
 const SEEN_KEY = 'looper.whats-new.seen.v1'
 
 export type WhatsNewNote = 'arm' | 'new'
@@ -37,7 +39,7 @@ export const whatsNewNote = (store: Pick<Storage, 'getItem'> | null = storage())
   if (!store) return null
   try {
     const seen = store.getItem(SEEN_KEY)
-    return seen === WHATS_NEW_ID ? null : seen === ARM_NOTE_ID ? 'new' : 'arm'
+    return seen === WHATS_NEW_ID ? null : seen === ARM_NOTE_ID ? (newPicksOn() ? 'new' : null) : 'arm'
   } catch {
     return null
   }
