@@ -135,7 +135,7 @@ import type { SavedSession } from '../types'
 import ConditionsMathPanel from './ConditionsMathPanel'
 import ScreenOnlyCaddie from '../components/ScreenOnlyCaddie'
 import PuttReadCard from '../components/PuttReadCard'
-import { readPutt, slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
+import { gsproPuttRiseIn, readPutt, slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
 import ChipOptionsCard, { type ChipAimState } from '../components/ChipOptionsCard'
 import { CHIP_LABEL, CHIP_ZONE_YDS, GREEN_EDGE_DOUBT_YDS, chipBreakAimFt, defaultChip, chipLieRead, chipOptions, type ChipType, type LandingSurface, type ShotFamily } from '../liveCaddie/chipOptions'
 import { isChipLabEnabled } from '../liveCaddie/chipLabSwitch'
@@ -1645,7 +1645,7 @@ export default function LiveCaddiePage() {
     if (!isGreenSurface || !liveMatchesHole || !last?.endWorld || typeof pinY !== 'number') return null
     if (last.holeNumber !== holeNumber || liveSnapshot?.pinSource !== 'native-gkd') return null
     if (last.holeShot == null || liveSnapshot.nextShotNumber !== last.holeShot + 1) return null
-    const rise = (pinY - last.endWorld.y) * 39.3701
+    const rise = gsproPuttRiseIn(last.endWorld.y, pinY)
     // A putt doesn't climb or drop more than a few feet: anything else is a mismatched pin or ball.
     return Number.isFinite(rise) && Math.abs(rise) <= 96 ? rise : null
   })()
@@ -2881,7 +2881,21 @@ export default function LiveCaddiePage() {
       setArmedClub(null)
       resetArm()
       setVoiceArmRequest(null)
-      voiceDid('Cleared')
+      voicePendingKeyRef.current = null
+      // "Reset" and "disarm" also put the sim's own aim back, with its reset key (Brian, 23 Dec).
+      if (command.aim !== 'reset') { voiceDid('Cleared'); return }
+      // "Every shot" leaves this one alone from here: it was asked to let go.
+      const shotKey = latestAimRef.current.shotKey
+      if (shotKey) {
+        everyShotAimRef.current = { shotKey, aimKey: latestAimRef.current.aimKey, result: { outcome: 'not-sent', message: 'Aim reset.', reason: 'reset' } }
+        setEveryShotAim(null)
+      }
+      const keySim = simRef.current === 'muni' ? 'muni' : 'gspro'
+      const simName = keySim === 'muni' ? 'Muni' : 'GSPro'
+      void pressGsproKey('aimreset', keySim).then((result) => {
+        if (result.status === 'sent') voiceDid(`Club unlocked, aim back to ${simName}'s`)
+        else voiceMissed(`Club unlocked. Aim not reset: ${gsproKeyReasonText(result.reason, keySim)}`, heard)
+      })
       return
     }
     // Around the green: "Looper, pitch" / "show me the flop" shows that chip; "arm" (or

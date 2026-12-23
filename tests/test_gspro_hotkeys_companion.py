@@ -45,6 +45,27 @@ class PressHotkeyTest(unittest.TestCase):
         self.assertEqual(press("mulligan")[1], [(0x4D, False)])    # M, no Ctrl
         self.assertEqual(press("greengrid"), ({"status": "blocked", "reason": "unknown-key"}, []))   # GSPro only
 
+    def test_reset_aim_and_the_rest_of_munis_keys(self):
+        self.assertEqual(self.press("aimreset")[1], [(0x41, False)])      # A in GSPro
+        self.assertEqual(self.press("skipflyover")[1], [(0x4F, False)])   # the flyover key stops it there
+        sent = []
+        def press(name):
+            sent.clear()
+            result = hotkeys.press_hotkey(name, keys=hotkeys.MUNI_HOTKEYS, find_window=lambda: CONNECTED,
+                                          front=lambda hwnd: True, send=lambda *keys: sent.append(keys))
+            self.assertEqual(result, {"status": "sent", "key": name})
+            return sent[0]
+        for name, vk in (("aimreset", "R"), ("clubup", "I"), ("clubdown", "K"), ("freecam", "F"), ("teemove", "T")):
+            self.assertEqual(press(name), (ord(vk), False), name)
+        self.assertEqual(press("skipflyover"), (0x0D, False))
+        self.assertEqual(press("nextplayer"), (0xBE, False))
+        self.assertEqual(press("prevplayer"), (0xBC, False))
+        self.assertEqual(press("fastforward"), (0x20, False, hotkeys.HOLD_S["fastforward"]))   # held down
+        self.assertLess(hotkeys.HOLD_S["fastforward"], 3.5)   # the page waits 4 s for an answer
+        # One key, one meaning.
+        used = list(hotkeys.MUNI_HOTKEYS.values())
+        self.assertEqual(len(used), len(set(used)))
+
     def test_only_named_shortcuts(self):
         for name in ("a", "enter", "", None, 79, "FLYOVER", "alt+f4"):
             result, sent = self.press(name)

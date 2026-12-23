@@ -1,4 +1,4 @@
-import { BASELINE_STIMP, feetInches, readPutt } from '../liveCaddie/puttRead'
+import { BASELINE_STIMP, feetInches, puttLength, readPutt } from '../liveCaddie/puttRead'
 import './PuttReadCard.css'
 
 export type PuttElevationSource = 'green map' | 'GSPro' | 'GSPro HUD' | 'Muni'
@@ -11,8 +11,8 @@ type Props = {
   elevationSource?: PuttElevationSource | null
 }
 
-const ft = (value: number) => (value >= 10 ? `${Math.round(value)} ft` : `${value.toFixed(1)} ft`)
-
+// Every length in feet and inches, like GSPro's own box: "7.8 ft" and "15 ft" for 14' 7" both read as
+// misses (Brian, 23 Dec).
 /**
  * The green-side card: how hard to hit this putt. Pace only; break isn't measured yet, so no aim line.
  */
@@ -49,11 +49,11 @@ export default function PuttReadCard({ distanceFt, riseIn, stimp }: Props) {
       ) : (
         <div className="putt-read__plays">
           <span>Plays like</span>
-          <b>{read.playsLikeFt != null ? ft(read.playsLikeFt) : '–'}</b>
+          <b>{read.playsLikeFt != null ? puttLength(read.playsLikeFt) : '–'}</b>
           <small>{flatKnown ? 'on a flat green at this speed' : 'until the slope is read'}</small>
           {sameAsBaseline ? null : (
             <p className="putt-read__baseline">
-              Your stimp-11 stroke: <b>{read.stimp11Ft != null ? ft(read.stimp11Ft) : '–'}</b>
+              Your stimp-11 stroke: <b>{read.stimp11Ft != null ? puttLength(read.stimp11Ft) : '–'}</b>
             </p>
           )}
         </div>
@@ -61,7 +61,7 @@ export default function PuttReadCard({ distanceFt, riseIn, stimp }: Props) {
 
       {/* GSPro already shows these two, so they sit under the read, smaller. */}
       <div className="putt-read__line">
-        <strong>{ft(distanceFt)}</strong>
+        <strong>{puttLength(distanceFt)}</strong>
         {direction == null ? <span className="putt-read__slope">rise or fall not read yet</span>
           : direction === 'flat' ? <span className="putt-read__slope">flat</span>
             : (
