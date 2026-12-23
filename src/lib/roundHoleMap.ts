@@ -142,15 +142,54 @@ const fittedRegistration = async (courseKey: string, courseId: RegisteredCourseI
   return result.registration ?? null
 }
 
+/**
+ * A Muni Golf round's own evidence of where Muni's course sits (22 Dec): where each hole was holed
+ * (that is the pin) and every spot a ball came to rest, in Muni's world as saved with the round.
+ */
+export type MuniRoundPoints = Readonly<{
+  pins: Readonly<Record<string, { x: number; y: number; z: number }>>
+  atRest: readonly { x: number; y: number; z: number }[]
+}>
+
+const MUNI_KEY = /^muni:/i
+/** Saved round positions are Muni's world in GSPro-style metres (muniWorld): back to Muni's centimetres. */
+const muniCm = (point: { x: number; y: number; z: number }) => [point.z * 100, point.x * 100, point.y * 100] as const
+
+/**
+ * Line a Muni course up with Looper's map of it, the way Live Caddie does during the round
+ * (fitMuniCourse): pins against their greens, then heights against the LiDAR. Trusted only when
+ * every pin lands on its own green. Needs three holes finished.
+ */
+const fittedMuniRegistration = async (courseKey: string, courseId: RegisteredCourseId, points: MuniRoundPoints) => {
+  const packageUrl = packageUrlFor(courseId)
+  if (!packageUrl || Object.keys(points.pins).length < 3) return null
+  const packageJson = await fetchJson(packageUrl)
+  if (!packageJson) return null
+  const { fitMuniCourse } = await import('../muni/muniCourseMatch')
+  const match = await fitMuniCourse({ courseId, muniCourseId: courseKey.replace(MUNI_KEY, ''), ...muniFitPoints(points), packageJson })
+  return match.registration
+}
+
+/** The round's points as fitMuniCourse takes them (Muni's centimetres). */
+export const muniFitPoints = (points: MuniRoundPoints) => ({
+  pins: Object.fromEntries(Object.entries(points.pins).map(([hole, point]) => [hole, muniCm(point)])),
+  groundPoints: points.atRest.map(muniCm),
+})
+
 const contexts = new Map<string, Promise<HoleMapContext | null>>()
 
-export const holeMapContext = (courseKey: string, courseName: string | null): Promise<HoleMapContext | null> => {
+export const holeMapContext = (courseKey: string, courseName: string | null, muni: MuniRoundPoints | null = null): Promise<HoleMapContext | null> => {
   const cacheKey = courseKey.toLowerCase()
   const existing = contexts.get(cacheKey)
   if (existing) return existing
   const promise = (async (): Promise<HoleMapContext | null> => {
     const courseId = loadedCourseIdFor(courseKey, courseName)
     if (!courseId) return null
+    if (MUNI_KEY.test(courseKey)) {
+      // Worked out from the round itself each visit: nothing is read from or saved to the account.
+      const fitted = muni ? await fittedMuniRegistration(courseKey, courseId, muni).catch(() => null) : null
+      return fitted ? { courseId, registration: fitted, source: 'fitted' } : null
+    }
     const fromAccount = await accountRegistration(courseKey, courseId).catch(() => null)
     if (fromAccount) return { courseId, registration: fromAccount, source: 'account' }
     const fromPackage = await packageRegistration(courseKey, courseId).catch(() => null)
@@ -182,13 +221,15 @@ export const loadHoleMap = async (
   courseName: string | null,
   holeNumber: number,
   worldPoints: readonly { x: number; z: number }[],
+  muni: MuniRoundPoints | null = null,
 ): Promise<HoleMapResult> => {
   if (!courseKey) return { status: 'unavailable', reason: 'no course', gap: 'other' }
-  const context = await holeMapContext(courseKey, courseName)
+  const context = await holeMapContext(courseKey, courseName, muni)
   if (!context) {
     // A loaded course with no fit yet: the fit needs GSPro's course file, which only the sim PC has.
     const loadedId = loadedCourseIdFor(courseKey, courseName)
     if (!loadedId) return { status: 'unavailable', reason: 'not a loaded course', gap: 'not-loaded' }
+    if (MUNI_KEY.test(courseKey)) return { status: 'unavailable', reason: "Muni's course didn't line up with the map", gap: 'muni' }
     // A map-area course is only ever fitted by Live Caddie, on the sim PC.
     const area = courseRegistry.find((entry) => entry.id === loadedId)?.packageKind === 'area'
     return { status: 'unavailable', reason: 'loaded, not aligned yet', gap: area ? 'area-needs-live-caddie' : 'needs-sim-pc' }

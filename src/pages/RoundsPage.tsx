@@ -36,7 +36,7 @@ import {
   type RangeClubNumbers,
   type StoredCourseInfo,
 } from '../lib/roundHistoryData'
-import { loadHoleMap, type HoleMapGap } from '../lib/roundHoleMap'
+import { loadHoleMap, type HoleMapGap, type MuniRoundPoints } from '../lib/roundHoleMap'
 import { BACKDROP_LABEL, BACKDROPS, isBackdrop, pickBackdrop, type Backdrop } from '../lib/roundBackdrop'
 import type { RoundCountChoice, RoundFlags, RoundHoleScores, RoundShotRecord, ScoringMethod } from '../lib/roundHistory'
 import './RoundsPage.css'
@@ -1089,7 +1089,7 @@ function RoundDetail({
       {hole ? (
         <section className="rounds-hole" id="rounds-hole-panel">
           <div className="rounds-card rounds-map-card">
-            <ShotMap courseKey={round.courseKey} courseName={round.courseName} hole={hole} />
+            <ShotMap courseKey={round.courseKey} courseName={round.courseName} hole={hole} round={round} />
           </div>
           <div className="rounds-hole-side">
             <div className="rounds-card rounds-shots">
@@ -1257,10 +1257,22 @@ type MapState =
   | { status: 'plain'; reason: string; gap: HoleMapGap }
   | { status: 'real'; geometry: CourseHoleGeometry; toLocal: (world: { x: number; z: number }) => CoursePointYds | null; source: string }
 
-function ShotMap({ hole, courseKey, courseName }: { hole: RoundHole; courseKey: string | null; courseName: string }) {
+function ShotMap({ hole, courseKey, courseName, round }: { hole: RoundHole; courseKey: string | null; courseName: string; round: RoundSummary }) {
   const [state, setState] = useState<MapState>({ status: 'loading' })
-  // Muni Golf positions aren't placed on Looper's course maps yet (claude/multi-sim-plan-2026-11-28.md).
-  const shown: MapState = isMuniCourseKey(courseKey) ? { status: 'plain', reason: 'Muni Golf course maps are coming', gap: 'muni' } : state
+  const shown = state
+  // A Muni round lines its course up from its own shots (22 Dec): where each hole was holed is that
+  // hole's pin, and every ball at rest is a point on the ground.
+  const muniPoints = useMemo<MuniRoundPoints | null>(() => {
+    if (!isMuniCourseKey(courseKey)) return null
+    const pins: Record<string, { x: number; y: number; z: number }> = {}
+    const atRest: { x: number; y: number; z: number }[] = []
+    for (const played of round.holes) {
+      for (const shot of played.shots) if (shot.end) atRest.push(shot.end)
+      const last = played.shots[played.shots.length - 1]
+      if (last?.end && (last.holed || last.conceded || last.endLie === 'holed')) pins[String(played.holeNumber)] = last.end
+    }
+    return { pins, atRest }
+  }, [courseKey, round])
   const worldPoints = useMemo(
     () => hole.shots.flatMap((shot) => [shot.start, shot.end]).filter((point): point is NonNullable<typeof point> => point != null),
     [hole],
@@ -1268,7 +1280,7 @@ function ShotMap({ hole, courseKey, courseName }: { hole: RoundHole; courseKey: 
   useEffect(() => {
     let cancelled = false
     setState({ status: 'loading' })
-    void loadHoleMap(courseKey, courseName, hole.holeNumber, worldPoints)
+    void loadHoleMap(courseKey, courseName, hole.holeNumber, worldPoints, muniPoints)
       .then((result) => {
         if (cancelled) return
         setState(result.status === 'ready'
@@ -1281,7 +1293,7 @@ function ShotMap({ hole, courseKey, courseName }: { hole: RoundHole; courseKey: 
     return () => {
       cancelled = true
     }
-  }, [courseKey, courseName, hole, worldPoints])
+  }, [courseKey, courseName, hole, worldPoints, muniPoints])
 
   return (
     <>
@@ -1310,7 +1322,7 @@ const MAP_GAP_NOTE: Record<HoleMapGap, string> = {
   'area-needs-live-caddie': 'Play this course beside Live Caddie once more and the real hole will show on your GSPro PC.',
   'sim-pc-only': "This course's holes are drawn from GSPro's own course file, so the real hole shows on your GSPro PC only.",
   other: "The real hole couldn't be drawn for these shots.",
-  muni: 'Muni Golf course maps are coming.',
+  muni: "Muni's course couldn't be lined up with the map for this round (it needs three finished holes).",
 }
 
 const SURFACE_ORDER: readonly CourseSurfaceKind[] = ['rough', 'deep-rough', 'fairway', 'tee', 'penalty', 'water', 'bunker', 'green']
@@ -1329,16 +1341,23 @@ function RealHoleMap({
     .filter((segment): segment is { shot: RoundShot; from: CoursePointYds; to: CoursePointYds } => segment.from != null && segment.to != null)
   if (segments.length === 0) return <PlainShotMap hole={hole} />
   const pin = hole.pin ? toLocal(hole.pin) : segments[segments.length - 1].to
-  const base = geometry.viewBounds ?? geometry.bounds
+  // The frame is the shots themselves, tee to pin, with a little ground round them. It used to be
+  // the whole mapped hole, which left a wide empty band above the green and below the tee and made
+  // the map far taller than the shot list beside it (Brian, 22 Dec).
   const points = [...segments.flatMap((segment) => [segment.from, segment.to]), ...(pin ? [pin] : [])]
-  const pad = 12
-  const minX = Math.min(base.minX, ...points.map((p) => p[0])) - pad
-  const maxX = Math.max(base.maxX, ...points.map((p) => p[0])) + pad
-  const minY = Math.min(base.minY, ...points.map((p) => p[1])) - pad
-  const maxY = Math.max(base.maxY, ...points.map((p) => p[1])) + pad
+  const pad = 22
+  const fit = (low: number, high: number, least: number): [number, number] => {
+    const mid = (low + high) / 2
+    const half = Math.max(least, high - low + 2 * pad) / 2
+    return [mid - half, mid + half]
+  }
+  const [minX, maxX] = fit(Math.min(...points.map((p) => p[0])), Math.max(...points.map((p) => p[0])), 110)
+  const [minY, maxY] = fit(Math.min(...points.map((p) => p[1])), Math.max(...points.map((p) => p[1])), 90)
   const width = 320
   const scale = width / (maxX - minX)
-  const height = Math.max(260, Math.min(560, (maxY - minY) * scale))
+  // No taller than the shot list is likely to be. A long hole is fitted by its length, and the
+  // course either side fills the width.
+  const height = Math.max(220, Math.min(400, (maxY - minY) * scale))
   // Keep yards square: if the hole is taller than the frame allows, fit by height.
   const s = Math.min(scale, height / (maxY - minY))
   const offsetX = (width - (maxX - minX) * s) / 2
@@ -1377,7 +1396,7 @@ function PlainShotMap({ hole }: { hole: RoundHole }) {
   const map = holeShotMap(hole)
   if (!map) return <p className="rounds-muted">No positions recorded for this hole.</p>
   const width = 320
-  const height = 440
+  const height = 400
   const pad = 26
   const points = [map.tee, map.pin, ...map.segments.flatMap((segment) => [segment.from, segment.to])]
   const minForward = Math.min(...points.map((p) => p.forward))
