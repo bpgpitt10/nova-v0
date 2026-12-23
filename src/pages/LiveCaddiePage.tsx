@@ -2690,28 +2690,57 @@ export default function LiveCaddiePage() {
     }, ARM_FILL_MS)
   }
 
-  // Settings → Aim for me → Every shot (21 Dec): Looper aims its own pick, once a shot, with no Arm.
-  // Only an exact pin (GSPro reports it after the first shot on a hole; Muni saves it with the round),
-  // a full shot (not Shot Strategy, the chip or wedge lab, or the trees), and the player not
-  // looking at another club. It waits for the pick to sit still for 1.5 s, then clicks once.
-  // Nothing is locked in: Arm is still how a club counts toward the bag.
+  // Settings → Aim for me → Every shot: Looper aims its own pick AND locks it in, once a shot, with
+  // no tap. Brian, 22 Dec: "we have the option in settings now. I think we allow it. People know the
+  // choice they are getting into... make it work for both on course and real." (On 21 Dec it only
+  // aimed, and the Arm button sat hollow beside "Aimed GSPro for Looper's pick".)
+  // A full shot only (not Shot Strategy or the chip and wedge labs), and only while the player
+  // isn't looking at another club. It waits for the pick to sit still for 1.5 s. The aim is clicked
+  // when it can be (an exact pin, out of the trees, a companion that aims); the club is locked in
+  // either way, with the same words Arm gives when it can't aim.
   const everyShotTrigger = autoAimSetting === 'every-shot' && !isShotStrategy && !chipLab && !pickPending
-    && !evaluationPending && recommendation != null && !chosenClub && armPhase === 'idle' && !inTrees
-    && shotConditionsKey != null && currentAimKey != null && (sim === 'muni' || trustedLivePin != null) && companionCanAim
+    && !evaluationPending && recommendation != null && !chosenClub && armPhase === 'idle'
+    && shotConditionsKey != null && currentAimKey != null
     ? `${shotConditionsKey}#${currentAimKey}` : null
+  const everyShotCanAim = !inTrees && (sim === 'muni' || trustedLivePin != null) && companionCanAim
+  const everyShotCanAimRef = useRef(everyShotCanAim)
+  everyShotCanAimRef.current = everyShotCanAim
+  // The shot Looper locked in by itself, so a later change of its mind can undo only its own lock.
+  const autoArmedRef = useRef<{ shotKey: string; club: string } | null>(null)
   useEffect(() => {
     if (!everyShotTrigger) return
     const timer = window.setTimeout(() => {
       const snap = latestAimRef.current
       const shotKey = snap.shotKey
-      if (!shotKey || everyShotAimRef.current?.shotKey === shotKey) return
-      if (!snap.ball || !snap.pin || !snap.target) return
+      if (!shotKey || !snap.club || everyShotAimRef.current?.shotKey === shotKey) return
       const aimKey = snap.aimKey
+      const armedOffset = latestAimOffsetRef.current
+      const club = snap.club
+      const run = armRunRef.current
       everyShotAimRef.current = { shotKey, aimKey, result: { outcome: 'not-sent', message: 'Aiming…', reason: 'pending' } }
       const done = (result: AimInGsproResult) => {
         everyShotAimRef.current = { shotKey, aimKey, result }
         noteLiveAutoAim({ outcome: result.outcome, kind: 'every-shot', reason: result.outcome === 'aimed' ? null : result.reason ?? null })
         setEveryShotAim({ shotKey, result })
+        // Lock it in, exactly as Arm does, unless the player armed or picked a club meanwhile or
+        // the shot has moved on.
+        const now = latestAimRef.current
+        if (run !== armRunRef.current || now.shotKey !== shotKey || now.club !== club) return
+        autoArmedRef.current = { shotKey, club }
+        setArmedClub(club)
+        setPreviewClub(club)
+        setAimResult(result)
+        setArmedAimKey(aimKey)
+        setArmedAimOffsetYds(armedOffset)
+        setArmPhase('armed')
+      }
+      if (snap.inTrees) { done({ outcome: 'not-sent', message: PUNCH_OUT_AIM_NOTE, reason: 'punch-out' }); return }
+      if (!everyShotCanAimRef.current || !snap.ball || !snap.pin || !snap.target) {
+        done({
+          outcome: 'not-sent', reason: 'cannot-aim',
+          message: 'Club locked in. Aim by hand: Looper can\u2019t aim this one (no exact pin yet, or the companion can\u2019t click).',
+        })
+        return
       }
       const aiming = snap.sim === 'muni'
         ? aimInMuni({ ball: snap.ball, pin: snap.pin, target: snap.target, shotKey })
@@ -2723,6 +2752,25 @@ export default function LiveCaddiePage() {
     }, 1500)
     return () => window.clearTimeout(timer)
   }, [everyShotTrigger])
+  // Looper changed its mind after locking in by itself (a late wind or lie read): let go of its own
+  // lock, so it locks and aims the new pick. A club the player armed is never touched here.
+  const recommendedClub = recommendation?.club ?? null
+  useEffect(() => {
+    const auto = autoArmedRef.current
+    if (!auto || autoAimSetting !== 'every-shot' || armPhase !== 'armed' || armedClub !== auto.club) return
+    if (auto.shotKey !== shotConditionsKey || !recommendedClub || recommendedClub === auto.club) return
+    if (isShotStrategy || chipLab || pickPending || evaluationPending) return
+    autoArmedRef.current = null
+    everyShotAimRef.current = null
+    armRunRef.current += 1
+    setArmedClub(null)
+    setPreviewClub(null)
+    setArmPhase('idle')
+    setAimResult(null)
+    setArmedAimKey(null)
+    setArmedAimOffsetYds(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recommendedClub, armPhase, armedClub, shotConditionsKey, autoAimSetting, pickPending, evaluationPending])
   const everyShotNote = everyShotAim && everyShotAim.shotKey === shotConditionsKey && !armedHere && !chipLab
     ? everyShotAim.result : null
 
@@ -4130,7 +4178,7 @@ export default function LiveCaddiePage() {
                   {everyShotNote && everyShotNote.reason !== 'pending' ? (
                     <p className={`live-arm-note${everyShotNote.outcome === 'not-sent' || everyShotNote.outcome === 'clicked-mismatch' ? ' is-failed' : ''}`}
                       data-every-shot-aim={everyShotNote.outcome}>
-                      {everyShotNote.outcome === 'aimed' ? `Aimed ${sim === 'muni' ? 'Muni' : 'GSPro'} for Looper’s pick. Arm to lock in the club.` : everyShotNote.message}
+                      {everyShotNote.outcome === 'aimed' ? `Aimed ${sim === 'muni' ? 'Muni' : 'GSPro'} for Looper’s pick.` : everyShotNote.message}
                     </p>
                   ) : null}
                   {!chipLab && armedHere && aimResult && aimResult.outcome !== 'aimed' ? (
