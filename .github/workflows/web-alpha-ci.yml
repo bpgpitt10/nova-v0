@@ -163,6 +163,8 @@ jobs:
         run: node tools/test-turn-log.mjs
       - name: Linked players (multiplayer phase 2)
         run: node tools/test-linked-players.mjs
+      - name: A linked player's club, records and aim stay theirs
+        run: node tools/test-linked-locks.mjs
 
       - name: Admin course installs (most-installed courses to load)
         run: node tools/test-course-installs.mjs

@@ -250,6 +250,9 @@ export type LiveCaddieLineageRecord = {
 // Whose ball the records are about now (multiplayer phase 2): a linked player, or null for this account.
 let lineagePlayer: { userId: string; playerKey: string } | null = null
 export const setLineagePlayer = (player: { userId: string; playerKey: string } | null) => { lineagePlayer = player }
+// The spot on screen now. With two players up in turn, going back to a ball already recorded adds no
+// new spot, so the newest one is the other player's (23 Dec: the host's 9i saved on the guest's spot).
+let currentSpotId: string | null = null
 
 export type LiveCaddieLineageStore = {
   version: 1
@@ -346,6 +349,8 @@ export const loadLiveCaddieLineageStore = (): LiveCaddieLineageStore => {
         gsproRoundId: finite(candidate.gsproRoundId) ? candidate.gsproRoundId : null,
         gsproShotId: typeof candidate.gsproShotId === 'string' ? candidate.gsproShotId : null,
         payload,
+        // Lost here until 23 Dec: after a reload a linked player's records were sent as this account's own.
+        ...(typeof candidate.ownerUserId === 'string' && candidate.ownerUserId ? { ownerUserId: candidate.ownerUserId } : {}),
       }]
     })
     return {
@@ -483,10 +488,21 @@ const syncRecordsToCloud = async (records: readonly LiveCaddieLineageRecord[]) =
     if (result.error) throw new Error(result.error.message)
   }
   if (linked.length) {
-    const result = await client.from<unknown>('live_caddie_lineage_records').upsert(linked.map(row), { onConflict: 'id', ignoreDuplicates: true })
-    if (result.error) throw new Error(result.error.message)
+    // A plain insert, never an upsert: "on conflict" makes Postgres ask for read access to the row, which
+    // this account doesn't have, and every linked record was refused (23 Dec, 27 of 27 tries).
+    const result = await client.from<unknown>('live_caddie_lineage_records').insert(linked.map(row))
+    if (result.error && !isAlreadySavedError(result.error.message)) throw new Error(result.error.message)
+    if (result.error && linked.length > 1) {
+      for (const record of linked) {
+        const single = await client.from<unknown>('live_caddie_lineage_records').insert([row(record)])
+        if (single.error && !isAlreadySavedError(single.error.message)) throw new Error(single.error.message)
+      }
+    }
   }
 }
+
+/** This very record (its id) is in the cloud already: it was sent before. */
+export const isAlreadySavedError = (message: string) => /live_caddie_lineage_records_pkey/.test(message)
 
 /** The cloud already has an attempt for this GSPro shot (saved under another id, e.g. before a reload). */
 export const isDuplicateShotAttemptError = (error: unknown) =>
@@ -673,7 +689,9 @@ const handleArmedClubChanged = () => {
     // holing putt) is written after the next tee's spot, so it is the newest
     // record but never where the ball is now. Picks on the next tee were saved
     // on it: 24 tee picks in 30 days sat on the last hole's green, under 2 yd out.
-    const currentState = newestRecord(
+    const currentState = newestRecord(store, (record) => (
+      record.id === currentSpotId && record.lineageRoundId === lineageRoundId
+    )) ?? newestRecord(
       store,
       (record) => record.lineageRoundId === lineageRoundId
         && record.recordType === 'state'
@@ -846,6 +864,7 @@ const stateForPhysicalPreShot = (
   for (let index = active.length - 1; index >= 0; index -= 1) {
     const record = active[index]
     if (record.recordType !== 'state' || record.id === postState?.id) continue
+    if (record.ownerUserId) continue // a linked player's ball, never this account's shot
     if (record.payload.holeNumber !== shot.holeNumber) continue
     if (!fromSameGsproRound(record, shot)) continue
     if (shot.holeShot != null && record.payload.nextShotNumber !== shot.holeShot) continue
@@ -1290,7 +1309,18 @@ const baselineShotBelongsToActiveRound = (
   return observedMs >= startedMs - BASELINE_FIRST_SHOT_RACE_TOLERANCE_MS
 }
 
+/** This account's own shots only, whoever is up now: nothing made here belongs to a linked player. */
 const reconcileArchive = (baselinePhysicalKeys: Set<string>) => {
+  const up = lineagePlayer
+  lineagePlayer = null
+  try {
+    reconcileOwnShots(baselinePhysicalKeys)
+  } finally {
+    lineagePlayer = up
+  }
+}
+
+const reconcileOwnShots = (baselinePhysicalKeys: Set<string>) => {
   const store = loadLiveCaddieLineageStore()
   if (!store.activeRoundId) return
   const archive = loadLiveGsproRoundArchive()
@@ -1347,13 +1377,17 @@ export const startLiveCaddieShotLineage = () => {
     if (!detail?.key) return
     const store = loadLiveCaddieLineageStore()
     const lineageRoundId = ensureActiveRound(store)
+    // Whose ball it is comes with the spot; Live Caddie's own note of it lands a render later.
+    if (detail.player !== undefined) setLineagePlayer(detail.player)
     const existingState = newestRecord(store, (record) => (
       record.lineageRoundId === lineageRoundId
       && record.recordType === 'state'
       && record.payload.shotStateKey === detail.key
     ))
-    if (!existingState) {
+    if (existingState) currentSpotId = existingState.id
+    else {
       const stateId = uuid()
+      currentSpotId = stateId
       appendRecord(store, {
         id: stateId,
         lineageRoundId,

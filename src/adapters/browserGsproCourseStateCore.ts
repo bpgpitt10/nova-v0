@@ -103,7 +103,11 @@ export type BrowserGsproCourseSnapshot = {
    * else in the snapshot is then this account's own ball. Absent in a solo round.
    */
   multiplayer?: MultiplayerView
+  /** With others in the round: every ball that has stopped on this hole, to name the pin. */
+  sameHoleSpots?: readonly SameHoleSpot[]
 }
+
+export type SameHoleSpot = Readonly<{ world: Readonly<{ x: number; y: number; z: number }>; distanceToPinYds: number }>
 
 export type BrowserGsproCourseConnection = {
   disconnect: () => void
@@ -896,6 +900,17 @@ export const multiplayerForRound = (roundText: string): MultiplayerView | null =
 }
 
 /**
+ * Who is up before anyone has hit: the Start a Round lineup alone, while Looper holds hole 1 and
+ * GSPro's file still has the last round in it (Brian, 23 Dec: nothing on the first tee said whose turn
+ * it was). Null with no lineup.
+ */
+export const firstTeeView = (): MultiplayerView | null => {
+  const host = activeLocalUserId()
+  const view = withLineup(null, [], currentLineup(), cachedPlayerClaims(host))
+  return view ? withLinkedPlayers(view, cachedLinkedPlayers(host), upPlayerHintFor(view)) : null
+}
+
+/**
  * Whose turn by GSPro's Player.log (gsproTurnLog): exact and immediate, where the round file never
  * says (its CurrentShot names nobody). The log numbers players; a number gets its name when one of
  * its shots stops at the distance a shot record of this round finished at.
@@ -955,6 +970,25 @@ export const withLogTurn = (view: MultiplayerView, records: readonly RoundShotRe
   }
 }
 
+/**
+ * Where everyone's balls stopped on this hole and GSPro's distance to the pin from there, newest
+ * first. The pin is the same for all of them, so any one names it: the second player on a tee has no
+ * shot there yet (Calusa Pines 2, 23 Dec: "no exact pin yet" after the first had hit).
+ */
+export const sameHoleSpots = (roundText: string, holeNumber: number | null): SameHoleSpot[] => {
+  if (holeNumber == null) return []
+  const records = parseRoundRecords(roundText).sort((a, b) => recordSortValue(a) - recordSortValue(b))
+  const roundId = asNumber(records.at(-1)?.RoundID)
+  return records
+    .filter((record) => asNumber(record.RoundID) === roundId && asNumber(record.Hole) === holeNumber - 1)
+    .flatMap((record) => {
+      const world = vec3(record.EndingPOS)
+      const metres = asNumber(record.DistanceToPin)
+      return world && metres != null && metres > 0 ? [{ world, distanceToPinYds: metres * METERS_TO_YARDS }] : []
+    })
+    .reverse()
+}
+
 const buildSnapshot = async (
   roundText: string,
   logTail: string,
@@ -967,7 +1001,9 @@ const buildSnapshot = async (
   const snapshot = await buildBallSnapshot(roundText, logTail, selectedCourseId, logHoleIsFresh,
     multiplayer ? followedView(multiplayer) : null)
   // On Course Practice has no turns: Looper follows the last ball hit, as in a solo session.
-  return multiplayer && !snapshot.practice ? { ...snapshot, multiplayer } : snapshot
+  return multiplayer && !snapshot.practice
+    ? { ...snapshot, sameHoleSpots: sameHoleSpots(roundText, snapshot.holeNumber), multiplayer: { ...multiplayer, newestShotId: latestRecordIdentity(roundText)?.split(':').pop() ?? null } }
+    : snapshot
 }
 
 const buildBallSnapshot = async (

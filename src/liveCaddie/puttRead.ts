@@ -99,6 +99,12 @@ export const feetInches = (inches: number): string => {
   return rest === 0 ? `${feet} ft` : `${feet} ft ${rest} in`
 }
 
+/** A putt's length as GSPro shows it: 7.81 ft is 7' 9" (GSPro drops the part inch; Brian, 23 Dec). */
+export const puttLength = (feet: number): string => {
+  const total = Math.floor(feet * 12 + 1e-6)
+  return `${Math.floor(total / 12)}' ${total % 12}"`
+}
+
 // ---- Break: rolling the ball across the green's slope (not yet checked against GSPro's own putts) ----
 
 /** Rise over run at a point, along +x and +y (hole-local yards). Null off the green. */

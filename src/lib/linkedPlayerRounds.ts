@@ -42,12 +42,14 @@ let linksLoadedAt = 0
 let queue: Promise<void> = Promise.resolve()
 /** One at a time, so a shot is never sent twice at once. */
 export const syncLinkedPlayerRounds = (whole: BrowserGsproCourseArchiveRound, observedAt: string, allowArm = true): Promise<void> => {
-  const run = queue.then(() => syncOnce(whole, observedAt, allowArm))
+  // The lock as it is now: by the time their bag has loaded, the next player's may have replaced it.
+  const armed = allowArm ? loadArmedLiveClub() : null
+  const run = queue.then(() => syncOnce(whole, observedAt, armed))
   queue = run.catch(() => undefined)
   return run
 }
 
-const syncOnce = async (whole: BrowserGsproCourseArchiveRound, observedAt: string, allowArm: boolean) => {
+const syncOnce = async (whole: BrowserGsproCourseArchiveRound, observedAt: string, armed: ReturnType<typeof loadArmedLiveClub>) => {
   if (!isSupabaseConfigured()) return
   const user = await getCurrentLooperUser()
   if (!user) return
@@ -83,7 +85,6 @@ const syncOnce = async (whole: BrowserGsproCourseArchiveRound, observedAt: strin
     const fresh = part.shots.filter((shot) => !known.has(shot.shotId))
     if (fresh.length > 0) {
       const kit = await loadPlayerKit(link.userId).catch(() => null)
-      const armed = allowArm ? loadArmedLiveClub() : null
       const theirArm = armed?.playerKey === player.key ? armed : null
       let armUsed = false
       const shots = fresh.map((incoming): ArchivedGsproCourseShot => {
@@ -123,7 +124,8 @@ const syncOnce = async (whole: BrowserGsproCourseArchiveRound, observedAt: strin
       }
       await saveLinkedRound(round, link.userId, known.size + shots.length, whole.roundId)
       shots.forEach((shot) => known.add(shot.shotId))
-      if (armUsed) clearArmedLiveClub()
+      // Only the lock this shot took, never one made since for whoever is up now.
+      if (armUsed && loadArmedLiveClub()?.armedAt === theirArm?.armedAt) clearArmedLiveClub()
     }
     // Their putts' roll details (for their Putting page), once each.
     const putts = part.puttDetails.filter((putt) => !sentPutts.has(`${link.userId}:${putt.roundId}:${putt.shotId}`))

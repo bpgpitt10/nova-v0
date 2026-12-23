@@ -228,6 +228,20 @@ try {
     assert.match(page, /liveSnapshot\?\.nextShotNumber, linkedTurnKey\]\)/)
   }
 
+  // Before anyone has hit, the lineup alone says who is up (Brian, 23 Dec: the first tee named nobody).
+  {
+    const { saveLineup } = await server.ssrLoadModule('/src/liveCaddie/roundLineup.ts')
+    const { firstTeeView } = await server.ssrLoadModule('/src/adapters/browserGsproCourseStateCore.ts')
+    assert.equal(firstTeeView(), null, 'solo: nothing')
+    saveLineup([{ kind: 'you', name: 'You' }, { kind: 'guest', name: 'Mike' }])
+    const you = firstTeeView()
+    assert.equal(you.turn, 'host')
+    assert.deepEqual(you.players.map((p) => [p.host, p.up]), [[true, true], [false, false]])
+    saveLineup([{ kind: 'guest', name: 'Mike' }, { kind: 'you', name: 'You' }])
+    assert.equal(firstTeeView().turn, 'other', 'Mike was added first in GSPro')
+    saveLineup([])
+  }
+
   console.log('multiplayer turn ok')
 } finally {
   await server.close()

@@ -5,7 +5,7 @@ import { createServer } from 'vite'
 
 const server = await createServer({ appType: 'custom', logLevel: 'silent', server: { middlewareMode: true } })
 try {
-  const { readPutt, puttRollFt, puttSpeedFor, runawayGrade, puttFriction, feetInches, rollOnGreen, aimPutt } = await server.ssrLoadModule('/src/liveCaddie/puttRead.ts')
+  const { readPutt, puttRollFt, puttSpeedFor, runawayGrade, puttFriction, feetInches, puttLength, rollOnGreen, aimPutt } = await server.ssrLoadModule('/src/liveCaddie/puttRead.ts')
   const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} vs ${b}`)
 
   near(puttFriction(11), 0.0320, 0.0002, 'c0 at stimp 11')
@@ -44,6 +44,10 @@ try {
   assert.equal(readPutt(10, 0, 40).stimp, 11)
   assert.equal(feetInches(-59), '4 ft 11 in')
   assert.equal(feetInches(7.4), '7 in')
+  // The same words as GSPro's box: 93.72 in was 7' 9 on its screen (Calusa Pines 1, 23 Dec).
+  assert.equal(puttLength(93.7188 / 12), `7' 9"`)
+  assert.equal(puttLength(8), `8' 0"`)
+  assert.equal(puttLength(0.5), `0' 6"`)
   // Break on a plane: rolling across the slope matches the 1-D model along it, and a side slope bends it downhill.
   const flatGreen = () => [0, 0]
   const flatRoll = rollOnGreen(flatGreen, [0, 0], 0, puttSpeedFor(20, 11), 11)

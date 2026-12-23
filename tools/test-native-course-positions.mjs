@@ -175,6 +175,17 @@ try {
   })
   assert.equal(shotTwo.confirmed, null, 'shot 2 started off the tee: no tee to confirm')
 
+  // The second player on a tee has no shot there yet: the first player's ball names the pin, over a
+  // wrong pin day too (Calusa Pines 2, 23 Dec: "no exact pin yet" with a ball already in the fairway).
+  const secondOnTee = snap.applyNativeCourseSnapshot({
+    base: { ...base, sameHoleSpots: [{ world: pos(30, 100), distanceToPinYds: 35 * Y }] },
+    context, holeNumber: 1, teeContext: true, preShotStart: null, normalizedTeeSet: 'black',
+    rememberedPinSlot: null, pinDay: 'Friday',
+  })
+  assert.equal(secondOnTee.pinSlot, 1)
+  assert.equal(secondOnTee.snapshot.pinSource, 'native-gkd')
+  assert.equal(secondOnTee.confirmed, null, "no tee of this player's own to confirm")
+
   // GSPro's round layout (output_log) is no longer a pin source (11/9: fewer
   // layers). Its tee still places the ball when its pin is one of this hole's
   // GKD pins (that match vouches for the layout belonging to this hole).

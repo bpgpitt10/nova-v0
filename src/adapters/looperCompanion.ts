@@ -238,6 +238,9 @@ export type LooperCompanionAimClick = {
  * with a JSON body and an intent header, so the browser preflights it and no
  * other site can trigger it.
  */
+/** The longest shot key every companion takes (helpers/gspro_aim_click.py, helpers/muni_aim.py). */
+export const AIM_SHOT_KEY_MAX = 160
+
 export const sendLooperCompanionAimClick = async (
   points: Readonly<{
     ball: Readonly<{ x: number; z: number }>
@@ -261,7 +264,9 @@ export const sendLooperCompanionAimClick = async (
         ballX: points.ball.x, ballZ: points.ball.z,
         pinX: points.pin.x, pinZ: points.pin.z,
         targetX: points.target.x, targetZ: points.target.z,
-        shotKey,
+        // The companion turns down a key over 160 characters ("missing-shot"): a linked player's turn on a
+        // long-named course was 162 (Calusa Pines, 23 Dec). The end is what tells shots apart.
+        shotKey: shotKey.slice(-AIM_SHOT_KEY_MAX),
         ...(sim === 'muni' ? { sim } : {}),
       }),
       targetAddressSpace: 'loopback',

@@ -29,6 +29,7 @@ import { loadGsproDirectoryHandle } from './browserGsproAccess'
 import { noteLiveFollow, reportLiveFollowDiagnostic } from '../lib/gsproFollowDiagnostics'
 import {
   connectToBrowserGsproCourseState as connectCoreCourseState,
+  firstTeeView,
   loadGsproCourseStateDirectoryHandle,
   staleCurrentShotHole,
   type BrowserGsproCourseSnapshot as CoreBrowserGsproCourseSnapshot,
@@ -567,10 +568,14 @@ export const releasesHoldOnHoleChange = (lastHole: number | null, hole: number |
 // The shot's own id (last part of "round:hole:shotId"). A read where the
 // RoundID was briefly missing ("round:2:<id>" vs "273:2:<id>") is the same
 // stale shot, not a new one, and must not end the manual Start Round hold.
-const physicalSnapshotIdentity = (snapshot: CoreBrowserGsproCourseSnapshot | null) =>
-  snapshot?.latestShotKey
+// With others in the round it is the newest shot by ANYONE: after yours the snapshot follows the
+// next player's ball, who has no shot yet, and the hold never saw that you had hit (23 Dec).
+export const physicalSnapshotIdentity = (
+  snapshot: Pick<CoreBrowserGsproCourseSnapshot, 'latestShotKey' | 'multiplayer'> | null,
+) => snapshot?.multiplayer?.newestShotId
+  ?? (snapshot?.latestShotKey
     ? snapshot.latestShotKey.split(':').pop() || snapshot.latestShotKey
-    : null
+    : null)
 
 const snapshotSignature = (
   snapshot: BrowserGsproCourseSnapshot,
@@ -593,7 +598,7 @@ const snapshotSignature = (
   snapshot.gsproLayoutTee?.distanceYds ?? null,
   snapshot.warnings,
   // Whose turn changes without this account's ball moving (multiplayer).
-  snapshot.multiplayer ? [snapshot.multiplayer.turn, snapshot.multiplayer.upKey, snapshot.multiplayer.players.map((p) => `${p.key}:${p.host ? 1 : 0}`)] : null,
+  snapshot.multiplayer ? [snapshot.multiplayer.turn, snapshot.multiplayer.upKey, snapshot.multiplayer.followKey ?? null, snapshot.multiplayer.players.map((p) => `${p.key}:${p.host ? 1 : 0}`)] : null,
 ])
 
 export const connectToBrowserGsproCourseState = ({
@@ -616,6 +621,8 @@ export const connectToBrowserGsproCourseState = ({
   let enrichBusy = false
   let pendingCore: CoreBrowserGsproCourseSnapshot | null = null
   let overtaken = 0
+  // The hole 1 tee shown while a Start Round waits for its first shot.
+  let heldTee: BrowserGsproCourseSnapshot | null = null
 
   const publishSnapshot = (
     snapshot: BrowserGsproCourseSnapshot,
@@ -636,6 +643,7 @@ export const connectToBrowserGsproCourseState = ({
           ? `:drop:${snapshot.distanceToPinYds == null ? 'spot' : Math.round(snapshot.distanceToPinYds)}` : '')
     if (key === lastPublishedShotStateKey) return
     lastPublishedShotStateKey = key
+    const followed = snapshot.multiplayer?.players.find((player) => player.key === snapshot.multiplayer?.followKey)
     dispatchLiveCaddieShotStateChanged({
       key,
       courseKey: snapshot.courseKey,
@@ -649,11 +657,21 @@ export const connectToBrowserGsproCourseState = ({
       latestShotKey: snapshot.latestShotKey,
       source,
       practice: snapshot.practice?.from ?? null,
+      player: followed?.linkedUserId ? { userId: followed.linkedUserId, playerKey: followed.key } : null,
     })
+  }
+
+  // Who is up on the first tee, from the lineup; again when a linked player, your own GSPro name or a
+  // tapped name changes it. publishSnapshot drops a repeat, and a solo round has no players to add.
+  const publishHeldTee = () => {
+    if (!heldTee || !manualRoundStart.active) return
+    const players = firstTeeView()
+    publishSnapshot(players ? { ...heldTee, multiplayer: players } : heldTee, 'manual-start')
   }
 
   const onStartRound = () => {
     if (disconnected) return
+    heldTee = null
     const selectedCourseId = loadLastSelectedCourseId()
     const armedRound = loadActiveLiveCaddieRound()
     if (selectedCourseId === UNSELECTED_COURSE_ID || !armedRound
@@ -695,7 +713,8 @@ export const connectToBrowserGsproCourseState = ({
     void buildManualStartSnapshot(selectedCourseId)
       .then((snapshot) => {
         if (disconnected || sequence !== snapshotSequence || !manualRoundStart.active) return
-        publishSnapshot(snapshot, 'manual-start')
+        heldTee = snapshot
+        publishHeldTee()
       })
       .catch((error) => {
         if (disconnected || sequence !== snapshotSequence) return
@@ -803,6 +822,7 @@ export const connectToBrowserGsproCourseState = ({
           // GSPro's files changed but nothing here counts as a new shot. A few
           // of these are normal (GSPro writes its pre-shot record); a run of
           // them after the player has hit is the caddie stuck on the tee.
+          publishHeldTee()
           unreleasedReads += 1
           noteLiveFollow({ unreleasedReads })
           if (STUCK_REPORT_AT.has(unreleasedReads)) {
@@ -815,6 +835,7 @@ export const connectToBrowserGsproCourseState = ({
         }
 
         manualRoundStart.active = false
+        heldTee = null
         manualRoundStart.baselineCaptured = false
         manualRoundStart.baselineIdentity = null
         manualRoundStart.lastHole = null

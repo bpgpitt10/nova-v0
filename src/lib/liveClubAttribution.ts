@@ -136,6 +136,9 @@ export const loadArmedLiveClub = (): ArmedLiveClub | null => {
       intent: parseIntent(parsed.intent),
       spot: parseSpot(parsed.spot),
       ...(parsed.lockedBy === 'looper' ? { lockedBy: 'looper' as const } : {}),
+      // Whose lock it is. Dropped here until 23 Dec: a linked player's club never reached their shot,
+      // and read as the host's own, so it could have gone on the host's.
+      ...(typeof parsed.playerKey === 'string' && parsed.playerKey ? { playerKey: parsed.playerKey } : {}),
     }
   } catch {
     return null

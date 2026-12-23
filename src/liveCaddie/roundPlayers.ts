@@ -88,6 +88,8 @@ export type MultiplayerView = Readonly<{
   followKey?: string | null
   /** GSPro players the Start a Round lineup doesn't have (a name that doesn't match): the lineup is off. */
   lineupStrays?: readonly string[]
+  /** The newest shot in the round file, whoever hit it (Start a Round's hold on hole 1 ends with it). */
+  newestShotId?: string | null
 }>
 
 const SAME_SPOT_M = 0.75

@@ -99,7 +99,12 @@ export const applyNativeCourseSnapshot = ({
       ? resolveNativePinSlot(hole, latestSpotWorld, latest.distanceToPinYds / NATIVE_METERS_TO_YARDS)
       : null
     : null
-  const observed = preShotPin?.status === 'matched' ? preShotPin : latestPin?.status === 'matched' ? latestPin : null
+  // Then anyone else's ball on this hole: it is the same pin.
+  const othersPin = (base.sameHoleSpots ?? [])
+    .map((spot) => resolveNativePinSlot(hole, spot.world, spot.distanceToPinYds / NATIVE_METERS_TO_YARDS))
+    .find((match) => match.status === 'matched')
+  const observed = preShotPin?.status === 'matched' ? preShotPin : latestPin?.status === 'matched' ? latestPin
+    : othersPin?.status === 'matched' ? othersPin : null
   // Pin, in order (Brian, 11/9: few layers, each one explainable):
   //   1. GSPro's own shot evidence (pre-shot start or latest shot + DistanceToPin);
   //   2. the pin day the player picked in GSPro's round setup;
