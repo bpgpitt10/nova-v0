@@ -99,6 +99,10 @@
   border-color: var(--turn-color) !important;
   background: color-mix(in srgb, var(--turn-color) 18%, transparent) !important;
 }
+/* The tag under the club was the dark ink of the gold fill, unreadable on this one. */
+.live-caddie-shell.multiplayer .live-club-strip button.armed span {
+  color: #e8efe9;
+}
 
 /* Someone else is up at your sim (Brian, 9 Dec): only the players' pills show. Your next shot is
    worked out behind it and comes back the moment it's your turn. */

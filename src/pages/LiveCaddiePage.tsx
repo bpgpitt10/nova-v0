@@ -4072,7 +4072,7 @@ export default function LiveCaddiePage() {
               <i />
               <span>{sim === 'muni' ? `Muni Golf ${LIVE_STATUS_WORDS[liveStatus]}` : livePrepared
                 // GSPro never starts a "round" in practice, so "waiting for a round" read as broken.
-                ? (practiceShown && liveStatus === 'waiting' ? 'GSPro practice' : `GSPro ${LIVE_STATUS_WORDS[liveStatus]}`) : 'GSPro not connected'}</span>
+                ? (practiceShown && (liveStatus === 'waiting' || liveStatus === 'received-state') ? 'GSPro practice' : `GSPro ${LIVE_STATUS_WORDS[liveStatus]}`) : 'GSPro not connected'}</span>
             </div>
             {companionStatus?.gspro.status === 'connected' ? (
               <div className="live-connection-state state-connected"
