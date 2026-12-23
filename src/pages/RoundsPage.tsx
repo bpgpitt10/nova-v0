@@ -36,7 +36,7 @@ import {
   type RangeClubNumbers,
   type StoredCourseInfo,
 } from '../lib/roundHistoryData'
-import { loadHoleMap, type HoleMapGap } from '../lib/roundHoleMap'
+import { loadHoleMap, type HoleMapGap, type MuniRoundPoints } from '../lib/roundHoleMap'
 import { BACKDROP_LABEL, BACKDROPS, isBackdrop, pickBackdrop, type Backdrop } from '../lib/roundBackdrop'
 import type { RoundCountChoice, RoundFlags, RoundHoleScores, RoundShotRecord, ScoringMethod } from '../lib/roundHistory'
 import './RoundsPage.css'
@@ -1089,7 +1089,7 @@ function RoundDetail({
       {hole ? (
         <section className="rounds-hole" id="rounds-hole-panel">
           <div className="rounds-card rounds-map-card">
-            <ShotMap courseKey={round.courseKey} courseName={round.courseName} hole={hole} />
+            <ShotMap courseKey={round.courseKey} courseName={round.courseName} hole={hole} round={round} />
           </div>
           <div className="rounds-hole-side">
             <div className="rounds-card rounds-shots">
@@ -1257,10 +1257,22 @@ type MapState =
   | { status: 'plain'; reason: string; gap: HoleMapGap }
   | { status: 'real'; geometry: CourseHoleGeometry; toLocal: (world: { x: number; z: number }) => CoursePointYds | null; source: string }
 
-function ShotMap({ hole, courseKey, courseName }: { hole: RoundHole; courseKey: string | null; courseName: string }) {
+function ShotMap({ hole, courseKey, courseName, round }: { hole: RoundHole; courseKey: string | null; courseName: string; round: RoundSummary }) {
   const [state, setState] = useState<MapState>({ status: 'loading' })
-  // Muni Golf positions aren't placed on Looper's course maps yet (claude/multi-sim-plan-2026-11-28.md).
-  const shown: MapState = isMuniCourseKey(courseKey) ? { status: 'plain', reason: 'Muni Golf course maps are coming', gap: 'muni' } : state
+  const shown = state
+  // A Muni round lines its course up from its own shots (22 Dec): where each hole was holed is that
+  // hole's pin, and every ball at rest is a point on the ground.
+  const muniPoints = useMemo<MuniRoundPoints | null>(() => {
+    if (!isMuniCourseKey(courseKey)) return null
+    const pins: Record<string, { x: number; y: number; z: number }> = {}
+    const atRest: { x: number; y: number; z: number }[] = []
+    for (const played of round.holes) {
+      for (const shot of played.shots) if (shot.end) atRest.push(shot.end)
+      const last = played.shots[played.shots.length - 1]
+      if (last?.end && (last.holed || last.conceded || last.endLie === 'holed')) pins[String(played.holeNumber)] = last.end
+    }
+    return { pins, atRest }
+  }, [courseKey, round])
   const worldPoints = useMemo(
     () => hole.shots.flatMap((shot) => [shot.start, shot.end]).filter((point): point is NonNullable<typeof point> => point != null),
     [hole],
@@ -1268,7 +1280,7 @@ function ShotMap({ hole, courseKey, courseName }: { hole: RoundHole; courseKey: 
   useEffect(() => {
     let cancelled = false
     setState({ status: 'loading' })
-    void loadHoleMap(courseKey, courseName, hole.holeNumber, worldPoints)
+    void loadHoleMap(courseKey, courseName, hole.holeNumber, worldPoints, muniPoints)
       .then((result) => {
         if (cancelled) return
         setState(result.status === 'ready'
@@ -1281,7 +1293,7 @@ function ShotMap({ hole, courseKey, courseName }: { hole: RoundHole; courseKey: 
     return () => {
       cancelled = true
     }
-  }, [courseKey, courseName, hole, worldPoints])
+  }, [courseKey, courseName, hole, worldPoints, muniPoints])
 
   return (
     <>
@@ -1310,7 +1322,7 @@ const MAP_GAP_NOTE: Record<HoleMapGap, string> = {
   'area-needs-live-caddie': 'Play this course beside Live Caddie once more and the real hole will show on your GSPro PC.',
   'sim-pc-only': "This course's holes are drawn from GSPro's own course file, so the real hole shows on your GSPro PC only.",
   other: "The real hole couldn't be drawn for these shots.",
-  muni: 'Muni Golf course maps are coming.',
+  muni: "Muni's course couldn't be lined up with the map for this round (it needs three finished holes).",
 }
 
 const SURFACE_ORDER: readonly CourseSurfaceKind[] = ['rough', 'deep-rough', 'fairway', 'tee', 'penalty', 'water', 'bunker', 'green']
