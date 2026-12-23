@@ -174,6 +174,10 @@ export default function LooperLandingPage({
     muniRunning: simSeen?.muniRunning === true, gsproRunning: simSeen?.gsproRunning === true, lastSeen: loadLastSimSeen(),
   }) === 'muni' ? 'muni' : 'gspro'
   const muniRange = rangeSim === 'muni'
+  // Range or On course, picked in the Practice panel. On course hides the club pickers, and Start
+  // Practice then opens Live Caddie's setup with practice chosen; it doesn't jump the moment it's
+  // clicked (Brian, 22 Dec).
+  const [practiceWhere, setPracticeWhere] = useState<'range' | 'course'>('range')
   const pickRangeSim = (choice: 'gspro' | 'muni') => {
     saveSimChoice(choice)
     setSimChoice(choice)
@@ -542,18 +546,24 @@ export default function LooperLandingPage({
               <div className="looper-landing-range-heading">
                 <div>
                   <span>Practice{muniRange ? ' · Muni Golf' : ''}</span>
-                  <strong>{muniRange ? 'Pick your club, then press Start Practice.' : 'Choose what you’re working on.'}</strong>
+                  <strong>
+                    {practiceWhere === 'course'
+                      ? 'Practice on the course, with the caddie.'
+                      : muniRange ? 'Pick your club, then press Start Practice.' : 'Choose what you’re working on.'}
+                  </strong>
                 </div>
                 <button onClick={() => setRangeOpen(false)} type="button">Close</button>
               </div>
 
-              {/* Range is already picked, so the range stays as fast as it was. On course goes straight to
-                  Live Caddie's setup with practice already chosen (Brian, 22 Dec). */}
+              {/* Where: a switch, drawn differently from the sim pills under it so the two rows don't read
+                  as the same kind of choice (Brian, 22 Dec). */}
               <div className="looper-landing-practice-where" role="radiogroup" aria-label="Where are you practicing?">
-                <button aria-checked="true" className="is-on" role="radio" type="button">Range</button>
-                <button aria-checked="false" onClick={() => window.location.assign('/round-setup?practice=1')} role="radio" type="button">
-                  On course <span aria-hidden="true">→</span>
-                </button>
+                {(['range', 'course'] as const).map((where) => (
+                  <button aria-checked={practiceWhere === where} className={practiceWhere === where ? 'is-on' : ''} key={where}
+                    onClick={() => { setPracticeWhere(where); setSessionStartError(null) }} role="radio" type="button">
+                    {where === 'range' ? 'Range' : 'On course'}
+                  </button>
+                ))}
               </div>
 
               <div className="looper-landing-range-sims" role="radiogroup" aria-label="Sim">
@@ -566,7 +576,13 @@ export default function LooperLandingPage({
                 ))}
               </div>
               {/* Only when something is wrong. The everyday line here explained nothing (Brian, 22 Dec). */}
-              {muniRange && simSeen && !simSeen.muniRunning ? (
+              {practiceWhere === 'course' ? (
+                <p className="looper-landing-range-note">
+                  {rangeSim === 'muni'
+                    ? 'On course practice only works beside GSPro for now.'
+                    : 'Next you pick the course and tees. Same caddie, and nothing goes to Rounds.'}
+                </p>
+              ) : muniRange && simSeen && !simSeen.muniRunning ? (
                 <p className="looper-landing-range-note">
                   Looper doesn’t see Muni Golf running on this PC yet. Open Muni’s range, then start.
                 </p>
@@ -586,6 +602,7 @@ export default function LooperLandingPage({
                 </button>
               ) : null}
 
+              {practiceWhere === 'range' ? (
               <div className="looper-landing-club-variant-row">
                 <label className="looper-landing-session-field">
                   <span className="looper-landing-field-label">Club</span>
@@ -625,11 +642,12 @@ export default function LooperLandingPage({
                   </span>
                 </label>
               </div>
+              ) : null}
 
               <button
                 className="looper-landing-start"
                 disabled={isStartingSession}
-                onClick={() => void startSession()}
+                onClick={() => (practiceWhere === 'course' ? window.location.assign('/round-setup?practice=1') : void startSession())}
                 type="button"
               >
                 {isStartingSession ? 'Starting…' : 'Start Practice'}

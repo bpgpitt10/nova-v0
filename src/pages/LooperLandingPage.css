@@ -654,35 +654,41 @@ a.looper-welcome-secondary {
   color: #b4bfb3;
 }
 
-/* Practice: range (already picked) or on the course, which opens Live Caddie's setup. */
+/* A switch, not a pill: one track with two halves, the picked half filled. It sits above the sim
+   pills, and the two rows looked like the same control (Brian, 22 Dec). */
 .looper-landing-practice-where {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: 0;
+  padding: 4px;
+  border: 1px solid rgba(185, 217, 191, 0.22);
+  border-radius: 12px;
+  background: rgba(6, 13, 8, 0.66);
 }
 
 .looper-landing-practice-where button {
-  min-height: 42px;
-  border: 1px solid rgba(185, 217, 191, 0.32);
-  border-radius: 999px;
-  background: rgba(8, 18, 11, 0.55);
-  color: #d8e2d6;
+  min-height: 36px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #aebcab;
   font: inherit;
-  font-size: 14px;
+  font-size: 12.5px;
   font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   cursor: pointer;
 }
 
 .looper-landing-practice-where button.is-on {
-  border-color: #eab308;
-  background: rgba(234, 179, 8, 0.16);
-  color: #f5f7f4;
+  border: 0;
+  background: #f1f4ee;
+  color: #10190f;
   cursor: default;
 }
 
 .looper-landing-practice-where button:not(.is-on):hover,
 .looper-landing-practice-where button:not(.is-on):focus-visible {
-  border-color: #eab308;
   color: #ffffff;
   outline: none;
 }

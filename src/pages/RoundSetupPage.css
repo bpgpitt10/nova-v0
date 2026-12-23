@@ -449,6 +449,45 @@
   font-weight: 600;
 }
 
+/* A switch, not a pill: one track with two halves, the picked half filled. It sits above the sim
+   pills, and the two rows looked like the same control (Brian, 22 Dec). */
+.round-setup-sims.round-setup-mode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+  padding: 4px;
+  border: 1px solid rgba(185, 217, 191, 0.22);
+  border-radius: 12px;
+  background: rgba(6, 13, 8, 0.66);
+}
+
+.round-setup-sims.round-setup-mode button {
+  min-height: 36px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #aebcab;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.round-setup-sims.round-setup-mode button.is-on {
+  border: 0;
+  background: #f1f4ee;
+  color: #10190f;
+  cursor: default;
+}
+
+.round-setup-sims.round-setup-mode button:not(.is-on):hover,
+.round-setup-sims.round-setup-mode button:not(.is-on):focus-visible {
+  color: #ffffff;
+  outline: none;
+}
+
 .round-setup-sim-auto {
   margin: 6px 0 0;
   color: #8fa08d;
