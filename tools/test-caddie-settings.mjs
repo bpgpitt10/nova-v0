@@ -108,10 +108,10 @@ try {
   // ---- The cheeky caddie's book of lines (22 Dec: "that's not 25 things, that's 400 or 500, maybe more") ----
   const b = await load('/src/lib/caddieBanter.ts')
   const all = Object.values(b.BANTER).flat()
-  assert.ok(b.banterLineCount() >= 900, `${b.banterLineCount()} lines`)
+  assert.ok(b.banterLineCount() >= 1300, `${b.banterLineCount()} lines`)
   assert.equal(new Set(all).size, all.length, 'no line is in the book twice')
   for (const [group, lines] of Object.entries(b.BANTER)) {
-    assert.ok(lines.length >= 6, `${group} has ${lines.length}`)
+    assert.ok(lines.length >= 8, `${group} has ${lines.length}`)
     // Plain lines the companion says as written, short enough to say in a breath.
     for (const line of lines) {
       assert.match(line, /^[A-Za-z0-9 ,.'!?-]+$/, line)
@@ -131,7 +131,7 @@ try {
   const saidSoFar = []
   const groupOf = (line) => Object.entries(b.BANTER).find(([, lines]) => lines.includes(line))[0]
   let comeBacks = 0
-  for (let i = 0; i < 120; i += 1) {
+  for (let i = 0; i < 220; i += 1) {
     const built = s.buildPickSpeech(pick, 'full', 'cheeky', `round|${i}`, saidSoFar)
     assert.equal(built.banter.length, 1)
     const line = built.banter[0]
@@ -146,7 +146,66 @@ try {
     }
     saidSoFar.push(line)
   }
-  assert.ok(comeBacks > 0, '120 seven irons is more than the two groups hold')
+  assert.ok(comeBacks > 0, '220 seven irons is more than the two groups hold')
+
+  // ---- Lines with a bit of home in them (22 Dec: "if someone chose the English or Scottish one, have
+  // things with their slang in it"; the American voice keeps to the main book) ----
+  const v = await load('/src/lib/caddieBanterVoices.ts')
+  const mainBook = new Set(all)
+  for (const [name, pack] of Object.entries({ british: v.BRITISH, english: v.ENGLISH, scottish: v.SCOTTISH, northern: v.NORTHERN })) {
+    const lines = Object.values(pack).flat()
+    assert.equal(new Set(lines).size, lines.length, `${name}: no line twice`)
+    for (const [group, groupLines] of Object.entries(pack)) {
+      assert.ok(group in b.BANTER, `${name}: ${group} is a real group`)
+      for (const line of groupLines) {
+        assert.ok(!mainBook.has(line), `${name}: "${line}" is already in the main book`)
+        assert.match(line, /^[A-Za-z0-9 ,.'!?-]+$/, line)
+        assert.ok(line.length <= 80, line)
+        assert.doesNotMatch(line, /\d/, line)
+        // Nobody is "he", "sir", "lad" or "lass", and no jokes about the people.
+        assert.doesNotMatch(line, /\b(sir|lad|laddie|lass|lassie|son|mate|whisky|whiskey|pint|haggis|kilt|tight|stingy)\b/i, line)
+      }
+    }
+  }
+  for (const voice of ['english', 'scottish', 'northern']) {
+    assert.ok(v.voiceBanterCount(voice) >= 150, `${voice} has ${v.voiceBanterCount(voice)} lines of its own`)
+    // No line is shared between a voice's own pack and the British one it also draws from.
+    const own = { english: v.ENGLISH, scottish: v.SCOTTISH, northern: v.NORTHERN }[voice]
+    const shared = new Set(Object.values(v.BRITISH).flat())
+    for (const line of Object.values(own).flat()) assert.ok(!shared.has(line), `${voice}: "${line}" is in the British set too`)
+  }
+  assert.equal(v.voiceBanter('american', 'afterWater').length, 0, 'the American voice keeps to the main book')
+  assert.equal(v.voiceBanter(null, 'afterWater').length, 0)
+  assert.ok(v.voiceBanter('scottish', 'afterWater').includes("Och. That's in the burn."))
+  // In play: the American voice never says one; a British voice says one a fair share of the time,
+  // always for the right moment, and never twice before the whole lot (main and home) has gone round.
+  for (const voice of ['american', 'english', 'scottish', 'northern']) {
+    const saidHere = []
+    let home = 0
+    const pool = [...b.BANTER.afterWater, ...v.voiceBanter(voice, 'afterWater')]
+    for (let i = 0; i < pool.length; i += 1) {
+      const line = b.banterLine('afterWater', (i * 2654435761) >>> 0, saidHere, voice)
+      assert.ok(pool.includes(line), `${voice}: ${line} is a water line`)
+      assert.ok(!saidHere.includes(line), `${voice}: ${line} came back before the group had gone round`)
+      if (!b.BANTER.afterWater.includes(line)) home += 1
+      saidHere.push(line)
+    }
+    if (voice === 'american') assert.equal(home, 0)
+    else assert.equal(home, v.voiceBanter(voice, 'afterWater').length, `${voice}: every home line gets its turn`)
+    // Then the oldest comes back.
+    assert.equal(b.banterLine('afterWater', 7, saidHere, voice), saidHere[0])
+  }
+  {
+    // Early in a round it is seasoning, not every line: between one in five and three in five.
+    let home = 0
+    for (let i = 0; i < 400; i += 1) {
+      const line = b.banterLine('any', (i * 2654435761) >>> 0, [], 'scottish')
+      if (!b.BANTER.any.includes(line)) home += 1
+    }
+    assert.ok(home > 80 && home < 240, `${home} of 400`)
+    const spoken = s.buildPickSpeech({ ...pick, lastShot: 'penalty' }, 'full', 'cheeky', 'burn|1', [], 'scottish')
+    assert.ok(spoken.line.length <= 300)
+  }
 
   // Cheeky after a bad one: a quick word on it, then the facts.
   const after = s.pickSpeechLine({ ...rough, lastShot: 'penalty' }, 'full', 'cheeky', 'k1')
@@ -230,7 +289,10 @@ try {
   assert.equal(s.lastShotResult({ ...from, shotNumber: 4, kind: 'putt', toPinYds: 4, before: chipBefore }), null)
   const puttBefore = { kind: 'putt', toPinYds: 10, expectedYds: null, drive: false, aimedAtPin: false }
   assert.equal(s.lastShotResult({ ...from, shotNumber: 5, kind: 'putt', toPinYds: 1, before: puttBefore }), 'lag-good', '30 ft to 3 ft')
-  assert.equal(s.lastShotResult({ ...from, shotNumber: 5, kind: 'putt', toPinYds: 2.5, before: puttBefore }), 'putt-missed')
+  // A long putt left a long way short of close gets its own word; a middling one gets none.
+  assert.equal(s.lastShotResult({ ...from, shotNumber: 5, kind: 'putt', toPinYds: 2.5, before: puttBefore }), 'lag-poor', '30 ft to 7.5 ft')
+  assert.equal(s.lastShotResult({ ...from, shotNumber: 5, kind: 'putt', toPinYds: 1.8, before: puttBefore }), null, '30 ft to 5 ft: just a putt')
+  assert.ok(b.BANTER.afterLagPoor.length >= 12)
   assert.equal(s.lastShotResult({ ...from, shotNumber: 5, kind: 'putt', toPinYds: 1, before: { ...puttBefore, toPinYds: 3 } }), 'putt-missed', 'a 9-footer left 3 ft is a miss, not a lag')
   // What counts as a bad one: only what Looper can tell for sure.
   const base = { finishedInWater: false, lie: null, shotNumber: 2, before: null, toPinYds: 150 }

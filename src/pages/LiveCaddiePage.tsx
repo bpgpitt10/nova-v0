@@ -3419,15 +3419,15 @@ export default function LiveCaddiePage() {
       lastSpokenFactsRef.current = `${now.hole}|${spokenFacts}`
       const said = caddieSettings.voiceStyle === 'cheeky' ? loadSaidBanter() : []
       const built = now.kind === 'full' && now.pick
-        ? buildPickSpeech({ ...now.pick, lastShot, lastHole, firstTee }, caddieSettings.voiceDetail, caddieSettings.voiceStyle, speakTrigger, said)
+        ? buildPickSpeech({ ...now.pick, lastShot, lastHole, firstTee }, caddieSettings.voiceDetail, caddieSettings.voiceStyle, speakTrigger, said, caddieSettings.voice)
         : now.kind === 'short' && now.short
-          ? buildShortGameSpeech({ ...now.short, lastShot }, caddieSettings.voiceDetail, caddieSettings.voiceStyle, speakTrigger, said)
+          ? buildShortGameSpeech({ ...now.short, lastShot }, caddieSettings.voiceDetail, caddieSettings.voiceStyle, speakTrigger, said, caddieSettings.voice)
           : now.putt
             ? buildPuttSpeech({
               ...now.putt, lastShot,
               // What holing it would be, unless a ball went in the water on this hole (the count isn't trusted then).
               forScore: waterHolesRef.current.has(now.hole) ? null : puttForScore(now.shot, now.par),
-            }, caddieSettings.voiceDetail, caddieSettings.voiceStyle, speakTrigger, said)
+            }, caddieSettings.voiceDetail, caddieSettings.voiceStyle, speakTrigger, said, caddieSettings.voice)
             : null
       if (!built) return
       noteSaidBanter(built.banter)

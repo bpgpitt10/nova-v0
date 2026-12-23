@@ -164,7 +164,7 @@ export type PickSpeech = {
 export type LastShotTrouble = 'penalty' | 'sand' | 'deep-rough' | 'duff'
 /** The shot before this one: the four kinds of trouble, and (22 Dec) the good ones and the near misses. */
 export type LastShotResult = LastShotTrouble
-  | 'rough' | 'fairway' | 'bomb' | 'green' | 'close' | 'missed-green' | 'putt-missed' | 'lag-good' | 'chip-close'
+  | 'rough' | 'fairway' | 'bomb' | 'green' | 'close' | 'missed-green' | 'putt-missed' | 'lag-good' | 'lag-poor' | 'chip-close'
 export type LastHoleResult = 'eagle' | 'birdie' | 'par' | 'bogey' | 'double' | 'blowup'
 /** What kind of shot Looper is talking about: a full swing, a chip or part wedge, or a putt. */
 export type SpokenShotKind = 'full' | 'short' | 'putt'
@@ -327,13 +327,13 @@ const MAX_LINE = 290
 const AFTER_SHOT: Record<LastShotResult, BanterGroup> = {
   penalty: 'afterWater', sand: 'afterSand', 'deep-rough': 'afterDeepRough', duff: 'afterDuff', rough: 'afterRough',
   fairway: 'afterFairway', bomb: 'afterBomb', green: 'afterGreen', close: 'afterClose', 'missed-green': 'afterMissedGreen',
-  'putt-missed': 'afterPuttMissed', 'lag-good': 'afterLagGood', 'chip-close': 'afterChipClose',
+  'putt-missed': 'afterPuttMissed', 'lag-good': 'afterLagGood', 'lag-poor': 'afterLagPoor', 'chip-close': 'afterChipClose',
 }
 const AFTER_HOLE: Record<LastHoleResult, BanterGroup> = {
   eagle: 'lastHoleEagle', birdie: 'lastHoleBirdie', par: 'lastHolePar', bogey: 'lastHoleBogey', double: 'lastHoleDouble', blowup: 'lastHoleBlowup',
 }
 /** A bad one always gets a word. A good one gets one two times in three, so praise stays rare enough to mean something. */
-const BAD_SHOTS: readonly LastShotResult[] = ['penalty', 'sand', 'deep-rough', 'duff', 'rough', 'missed-green', 'putt-missed']
+const BAD_SHOTS: readonly LastShotResult[] = ['penalty', 'sand', 'deep-rough', 'duff', 'rough', 'missed-green', 'putt-missed', 'lag-poor']
 
 /** The word before the facts: on the last shot, or on the tee the last hole. Null when there's nothing to say. */
 const openerGroup = (
@@ -380,11 +380,11 @@ export type BuiltSpeech = { line: string; banter: string[] }
 
 /** Put a line together: a word before, the facts, a word after. The facts are always said. */
 const withBanter = (
-  facts: string, opener: BanterGroup | null, closer: BanterGroup, seed: number, said: readonly string[],
+  facts: string, opener: BanterGroup | null, closer: BanterGroup, seed: number, said: readonly string[], voice: string | null,
 ): BuiltSpeech => {
-  const before = opener ? banterLine(opener, seed, said) : null
+  const before = opener ? banterLine(opener, seed, said, voice) : null
   // With a word before, a word after only one time in three: a caddie who never stops isn't funny.
-  const after = !before || seed % 3 === 0 ? banterLine(closer, seed >>> 2, said) : null
+  const after = !before || seed % 3 === 0 ? banterLine(closer, seed >>> 2, said, voice) : null
   const full = [before, facts, after].filter((part): part is string => Boolean(part)).join(' ')
   if (full.length <= MAX_LINE) return { line: full, banter: [before, after].filter((part): part is string => Boolean(part)) }
   const shorter = [before, facts].filter((part): part is string => Boolean(part)).join(' ')
@@ -398,23 +398,25 @@ const withBanter = (
  */
 export const buildPickSpeech = (
   pick: PickSpeech, detail: CaddieVoiceDetail, style: CaddieVoiceStyle = 'facts', shotKey = '', said: readonly string[] = [],
+  voice: string | null = null,
 ): BuiltSpeech => {
   const facts = factsLine(pick, detail)
   if (style !== 'cheeky') return { line: facts, banter: [] }
   const seed = seedOf(`${shotKey}|${pick.club}`)
   // In the trees the line already says what to do.
   if (pick.inTrees) {
-    const word = banterLine('inTrees', seed, said)
-    const out = banterLine('punchOut', seed >>> 2, said)
+    const word = banterLine('inTrees', seed, said, voice)
+    const out = banterLine('punchOut', seed >>> 2, said, voice)
     return { line: `${word} ${out}`, banter: [word, out] }
   }
-  return withBanter(facts, openerGroup(pick, seed), fullShotGroup(pick, seed), seed, said)
+  return withBanter(facts, openerGroup(pick, seed), fullShotGroup(pick, seed), seed, said, voice)
 }
 
 /** What Looper says on a full swing. `detail` is how much it explains; `style` is whether it gives you a hard time. */
 export const pickSpeechLine = (
   pick: PickSpeech, detail: CaddieVoiceDetail, style: CaddieVoiceStyle = 'facts', shotKey = '', said: readonly string[] = [],
-): string => buildPickSpeech(pick, detail, style, shotKey, said).line
+  voice: string | null = null,
+): string => buildPickSpeech(pick, detail, style, shotKey, said, voice).line
 
 // ---- Around the green and on it (22 Dec: the voice went quiet inside 50 yards) ----
 
@@ -463,6 +465,7 @@ const shortFacts = (shot: ShortGameSpeech, detail: CaddieVoiceDetail): string =>
 /** What Looper says around the green: the shot on the card, how far to fly it and how far it runs. */
 export const buildShortGameSpeech = (
   shot: ShortGameSpeech, detail: CaddieVoiceDetail, style: CaddieVoiceStyle = 'facts', shotKey = '', said: readonly string[] = [],
+  voice: string | null = null,
 ): BuiltSpeech => {
   const facts = shortFacts(shot, detail)
   if (style !== 'cheeky') return { line: facts, banter: [] }
@@ -470,7 +473,7 @@ export const buildShortGameSpeech = (
   const closer: BanterGroup = shot.fromSand ? (shot.toPinYds <= 45 ? 'bunker' : 'fromSandFull')
     : shot.type === 'feel' ? (shot.lie === 'deep rough' ? 'fromDeepRough' : shot.lie === 'rough' ? 'fromRough' : 'partWedge')
       : SHORT_GROUPS[shot.type] ?? 'chip'
-  return withBanter(facts, openerGroup({ lastShot: shot.lastShot }, seed), closer, seed, said)
+  return withBanter(facts, openerGroup({ lastShot: shot.lastShot }, seed), closer, seed, said, voice)
 }
 
 export type PuttSpeech = {
@@ -534,11 +537,12 @@ const puttGroup = (putt: PuttSpeech, seed: number): BanterGroup => {
 /** What Looper says on the green: pace only. */
 export const buildPuttSpeech = (
   putt: PuttSpeech, detail: CaddieVoiceDetail, style: CaddieVoiceStyle = 'facts', shotKey = '', said: readonly string[] = [],
+  voice: string | null = null,
 ): BuiltSpeech => {
   const facts = puttFacts(putt, detail)
   if (style !== 'cheeky') return { line: facts, banter: [] }
   const seed = seedOf(`${shotKey}|putt`)
-  return withBanter(facts, openerGroup({ lastShot: putt.lastShot }, seed), puttGroup(putt, seed), seed, said)
+  return withBanter(facts, openerGroup({ lastShot: putt.lastShot }, seed), puttGroup(putt, seed), seed, said, voice)
 }
 
 /**
@@ -570,7 +574,12 @@ export const lastShotResult = (input: {
   const nowFt = input.toPinYds != null ? input.toPinYds * 3 : null
   if (input.kind === 'putt') {
     if (!before || nowFt == null) return null
-    if (before.kind === 'putt') return before.toPinYds * 3 >= 25 && nowFt <= 4 ? 'lag-good' : 'putt-missed'
+    if (before.kind === 'putt') {
+      // From 20 ft and out it was a lag: close is good, a long one back is poor, in between is just a putt.
+      // Inside 20 ft it was one to make, and it didn't go in.
+      if (before.toPinYds * 3 < 20) return 'putt-missed'
+      return nowFt <= 4 ? 'lag-good' : nowFt >= 7 ? 'lag-poor' : null
+    }
     if (before.toPinYds >= 50) return nowFt <= 10 ? 'close' : 'green'
     return nowFt <= 5 ? 'chip-close' : null
   }

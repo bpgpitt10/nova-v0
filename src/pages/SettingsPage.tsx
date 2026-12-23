@@ -54,7 +54,7 @@ export default function SettingsPage() {
 
   const detailIndex = Math.max(0, VOICE_DETAIL_STEPS.findIndex((step) => step.id === settings.voiceDetail))
   // The same made-up shot at every step, so the only thing that changes is how much is said.
-  const exampleLine = pickSpeechLine(SAMPLE_PICK, settings.voiceDetail, settings.voiceStyle, 'example')
+  const exampleLine = pickSpeechLine(SAMPLE_PICK, settings.voiceDetail, settings.voiceStyle, 'example', [], settings.voice)
 
   // "Hear it" plays the real voice or says why not. It never stands in with the browser's robot
   // voice when the companion can speak: that made every voice sound the same (Brian, 22 Dec).
@@ -64,7 +64,7 @@ export default function SettingsPage() {
     const run = tryRun.current + 1
     tryRun.current = run
     const label = VOICE_CHOICES.find((choice) => choice.id === voice)?.label ?? 'This'
-    const line = pickSpeechLine(SAMPLE_PICK, settings.voiceDetail, settings.voiceStyle, String(Date.now()))
+    const line = pickSpeechLine(SAMPLE_PICK, settings.voiceDetail, settings.voiceStyle, String(Date.now()), [], settings.voice)
     if (companionSpeaks !== true) {
       await sayLine(line, voice, false, settings.voiceSpeed)
       setTried('That was your browser\u2019s stand-in voice, so every choice sounds the same. The real voices play through the Looper companion on your sim PC: update it, then reload this page.')
