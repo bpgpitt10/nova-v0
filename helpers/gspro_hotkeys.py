@@ -26,6 +26,7 @@ KEYEVENTF_SCANCODE = 0x0008
 # name -> (virtual key, needs Ctrl)
 HOTKEYS: dict[str, tuple[int, bool]] = {
     "flyover": (0x4F, False),    # O
+    "skipflyover": (0x4F, False),  # O  the same key stops it
     "scorecard": (0x54, False),  # T
     "heatmap": (0x59, False),    # Y
     "greengrid": (0x47, False),  # G
@@ -41,6 +42,7 @@ HOTKEYS: dict[str, tuple[int, bool]] = {
     "dots": (0x44, False),       # D  vertical dots on the green
     "aimcam": (0x72, False),     # F3 camera: aim point, hole, ball in turn
     "ballcam": (0x35, False),    # 5  camera back on the ball
+    "aimreset": (0x41, False),   # A  GSPro's own aim back (its published shortcut list)
     # On Course Practice only; nothing happens in a normal round.
     "gotoball": (0x38, False),   # 8  play the next shot from where the ball finished
     "prevhole": (0x39, False),   # 9
@@ -64,10 +66,24 @@ MUNI_HOTKEYS: dict[str, tuple[int, bool]] = {
     "replay": (0x56, False),     # V  trigger replay
     "preview": (0x50, False),    # P  toggle shot preview
     "zoom": (0x09, False),       # Tab  toggle zoom
+    # Added 23 Dec from a player's full list of its keys (golfsimulatorforum.com, 13 Oct 2026), which
+    # agrees with the Controls screen on every key above that both have. Not yet pressed on a sim.
+    "aimreset": (0x52, False),   # R  Muni's own aim back
+    "skipflyover": (0x0D, False),  # Enter
+    "clubup": (0x49, False),     # I
+    "clubdown": (0x4B, False),   # K
+    "freecam": (0x46, False),    # F  free camera on or off
+    "teemove": (0x54, False),    # T  tee move mode (then the arrow keys)
+    "nextplayer": (0xBE, False),  # .
+    "prevplayer": (0xBC, False),  # ,
+    "fastforward": (0x20, False),  # Space, held: speeds up the ball flight or the flyover
 }
 
+# Keys that only work while held down. Under the page's 4 s wait for an answer.
+HOLD_S = {"fastforward": 2.5}
 
-def _send_keys(vk: int, ctrl: bool) -> None:
+
+def _send_keys(vk: int, ctrl: bool, hold_s: float = KEY_HOLD_S) -> None:
     """One real key press (hardware-style scan codes, which Unity reads)."""
     user32 = ctypes.WinDLL("user32", use_last_error=True)
 
@@ -79,7 +95,7 @@ def _send_keys(vk: int, ctrl: bool) -> None:
         press(VK_CONTROL, False)
         time.sleep(0.02)
     press(vk, False)
-    time.sleep(KEY_HOLD_S)
+    time.sleep(hold_s)
     press(vk, True)
     if ctrl:
         time.sleep(0.02)
@@ -102,7 +118,7 @@ def press_hotkey(
     *,
     find_window: Callable[[], dict],
     front: Callable[[int], bool] | None = None,
-    send: Callable[[int, bool], None] | None = None,
+    send: Callable[..., None] | None = None,
     keys: dict[str, tuple[int, bool]] | None = None,
 ) -> dict:
     """Press the named shortcut (GSPro's keys, or `keys` for another sim). Returns {"status": "sent" | "blocked", ...}."""
@@ -125,5 +141,8 @@ def press_hotkey(
         send = send or _send_keys
     if not front(hwnd):
         return {"status": "blocked", "reason": "gspro-not-in-front", "key": name}
-    send(vk, ctrl)
+    if name in HOLD_S:
+        send(vk, ctrl, HOLD_S[name])
+    else:
+        send(vk, ctrl)
     return {"status": "sent", "key": name}

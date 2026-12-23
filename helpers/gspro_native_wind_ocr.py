@@ -579,6 +579,45 @@ def _v4_speed_crop(frame: np.ndarray, bounds: tuple[int, int, int, int], target_
                               cv2.BORDER_CONSTANT, value=255)
 
 
+def v4_shows_lone_zero(frame: np.ndarray, bounds: tuple[int, int, int, int]) -> bool:
+    """True when the speed reads "0 MPH": the text reader drops a 0 standing alone and returns only
+    "MPH" (Brian, 23 Dec: a whole calm round with the wind unread). Seen from the shapes instead:
+    four glyphs, the first a tall round ring whose one hole fills most of its height. A 6 or 9 has a
+    small hole, a 4 isn't round, an 8 has two, the other digits none, and a two-digit speed has five
+    glyphs. Anything in doubt stays unread: never calm by mistake."""
+    left, top, right, bottom = bounds
+    roi = frame[top:bottom, left:right]
+    if roi.size == 0 or bottom - top < 12:
+        return False
+    scale = max(1.0, 100 / (bottom - top))
+    big = cv2.resize(roi, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC).astype(np.float32)
+    lum = 0.0722 * big[:, :, 0] + 0.7152 * big[:, :, 1] + 0.2126 * big[:, :, 2]
+    mask = np.where(lum >= WIND_BINARY_THRESHOLD, 255, 0).astype(np.uint8)
+    contours, tree = cv2.findContours(mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
+    if tree is None:
+        return False
+    height = mask.shape[0]
+    glyphs = sorted((cv2.boundingRect(contour), index) for index, contour in enumerate(contours)
+                    if tree[0][index][3] < 0 and cv2.boundingRect(contour)[3] >= 0.15 * height)
+    if len(glyphs) != 4:
+        return False
+    (x, y, w, h), index = glyphs[0]
+    letters = [box[3] for box, _ in glyphs[1:]]
+    if not (0.45 * h <= w <= 0.95 * h and all(0.8 * h <= letter <= 1.2 * h for letter in letters)):
+        return False
+    holes = [contours[i] for i in range(len(contours)) if tree[0][i][3] == index and cv2.contourArea(contours[i]) >= 6]
+    if len(holes) != 1:
+        return False
+    hx, hy, hw, hh = cv2.boundingRect(holes[0])
+    outline = contours[index]
+    round_outside = cv2.contourArea(outline) >= 0.94 * cv2.contourArea(cv2.convexHull(outline))
+    round_inside = cv2.contourArea(holes[0]) >= 0.6 * hw * hh
+    if not (round_outside and round_inside):
+        return False
+    centred = (abs((hx + hw / 2) - (x + w / 2)) <= 0.08 * w + 1 and abs((hy + hh / 2) - (y + h / 2)) <= 0.08 * h + 1)
+    return centred and hh >= 0.58 * h and hw >= 0.3 * w
+
+
 def read_v4_wind(report: dict) -> dict | None:
     """GSPro 4.0 wind box, or None when the capture doesn't show one (older GSPro)."""
     frame = _frame_bgr(report)
@@ -601,6 +640,8 @@ def read_v4_wind(report: dict) -> dict | None:
         if _agreed(reads)[0] is not None:
             break
     speed, _ = _agreed(reads)
+    if speed is None and not any(char.isdigit() for _, text in reads for char in text) and v4_shows_lone_zero(frame, box["speed"]):
+        speed = 0.0
     calm = speed == 0
     missing = ([] if speed is not None else ["speed"]) + ([] if degrees is not None or calm else ["arrow"])
     return {
