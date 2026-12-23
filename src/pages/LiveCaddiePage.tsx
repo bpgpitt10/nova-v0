@@ -947,22 +947,25 @@ export default function LiveCaddiePage() {
       .then((context) => {
         if (!alive) return
         if (!context) {
+          setYardFactor(null)
           setGkdOverlay(null)
           return
         }
-        // The map first in GSPro's yards; this runs again with the hole in them.
-        const factor = gsproYardFactor(context.registration, rawHole.holeNumber)
+        // The map first in GSPro's yards; this runs again with the hole in them. Beside Muni the ball
+        // comes from Muni's own match to the map, so the map stays as it is.
+        const factor = sim === 'muni' ? 1 : gsproYardFactor(context.registration, rawHole.holeNumber)
+        const registration = sim === 'muni' ? { ...context.registration, inGsproYards: false } : context.registration
         if (factor !== holeFactor) {
           setYardFactor({ key: `${courseId}|${rawHole.holeNumber}`, factor })
           return
         }
         // Greens and pins are shared by every layout of the scene: use the active one.
         // Anchor the green first, so island-green cut-outs follow GSPro's green.
-        const anchor = anchorGreenToGkd(rawHole, context.layout, context.registration)
+        const anchor = anchorGreenToGkd(rawHole, context.layout, registration)
         const anchoredHole = anchor.surfaces ? { ...rawHole, surfaces: anchor.surfaces } : rawHole
         const layout = layoutWithHazards(context.layouts.map((l) => l.layout))
         const hazards = layout
-          ? gkdHazardSurfaces(layout, context.registration, anchoredHole)
+          ? gkdHazardSurfaces(layout, registration, anchoredHole)
           : { surfaces: [], summary: { penaltyAreas: 0, innerOob: 0, obMode: null, obOnHole: false } }
         const placed = registrationForHole(context.registration, rawHole.holeNumber)
         // The same course file gives the hole's true heading: fill it in if the
@@ -985,7 +988,7 @@ export default function LiveCaddiePage() {
       })
       .catch(() => undefined)
     return () => { alive = false }
-  }, [rawHole, courseId, gkdCourseKey, holeFactor])
+  }, [rawHole, courseId, gkdCourseKey, holeFactor, sim])
 
   // Preserve production's detailed green terrain loading and exact-pin
   // approach targeting; do not assert exact targeting from provisional frames.
