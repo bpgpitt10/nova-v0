@@ -136,6 +136,9 @@ jobs:
       - name: Settings, Looper's voice and Aim for me
         run: node tools/test-caddie-settings.mjs
 
+      - name: Details shows conditions with Simple's sign
+        run: node tools/test-details-plays-sign.mjs
+
       - name: Manage Data, a delete stays deleted
         run: node tools/test-range-deletes.mjs
 
