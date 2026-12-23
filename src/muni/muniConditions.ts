@@ -31,6 +31,8 @@ export type MuniConditions = Readonly<{
   liePenaltiesOn: boolean
   /** How much of the slope under the ball Muni applies: its "lie angle strength", 0 (off) to 1 and over. */
   lieAngleStrength: number
+  /** Muni's name for the flight mode the round is played in (it has a standard and a beta one). Null when not given. */
+  physicsModel: string | null
 }>
 
 const num = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null)
@@ -71,7 +73,9 @@ export const muniConditions = (payload: MuniLivePayload | null | undefined): Mun
     stimp: num(round.green_stimp) ?? num(settings.greenStimp),
     greenFirmness: firmness(round.green_firmness, settings.greenFirmness),
     fairwayFirmness: firmness(round.fairway_firmness, settings.fairwayFirmness),
-    altitudeFt: num(round.altitude_feet),
+    // A round on the course's own elevation can be saved as 0 ft (6 Dec: a course at 5,004 ft, and the ball
+    // flew like it). Then it is not known here, and Looper's map gives the altitude.
+    altitudeFt: num(round.altitude_feet) === 0 && settings.bUseCourseElevation === true ? null : num(round.altitude_feet),
     wind,
     lies,
     liePenaltiesOn: !(penalties === 0 || penalties === false),
@@ -79,6 +83,7 @@ export const muniConditions = (payload: MuniLivePayload | null | undefined): Mun
     bunkerFairwayYds: num(round.bunker_fairway_yd) ?? 60,
     lieAngleStrength: round.enable_lie_angles === 0 || round.enable_lie_angles === false ? 0
       : Math.min(2, Math.max(0, (num(round.lie_angle_strength_pct) ?? 100) / 100)),
+    physicsModel: text(round.physics_model) ?? (num(round.physics_model) != null ? String(round.physics_model) : null),
   }
 }
 
