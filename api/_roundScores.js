@@ -337,6 +337,10 @@ const PGA_TOUR_PUTTING_TABLE = [
 ];
 //#endregion
 //#region src/lib/roundHistory.ts
+const lockOf = (record) => record.lockedByLooper ? {
+	lockedByLooper: true,
+	lockFits: record.lockFits ?? null
+} : {};
 /**
 * Whether a round goes into stats. Every round does unless the player (or Brian) marks it as not
 * counting; the practice range never does. Looper no longer guesses which rounds are tests (Brian,
@@ -708,6 +712,7 @@ const buildHoleByDistance = (holeNumber, records, par, autoPutt) => {
 			number: record.holeShot,
 			club: isPutt ? "Putter" : record.club,
 			clubSource: isPutt ? null : record.clubSource,
+			...lockOf(record),
 			clubConfidence: record.clubConfidence,
 			recommendedClub: record.recommendedClub,
 			paperCostStrokes: record.paperCostStrokes ?? null,
@@ -928,6 +933,7 @@ const shotsAlongHole = (holeNumber, kept, marks, pin, startsAtTee, par, autoPutt
 			number: record.holeShot,
 			club: isPutt && !(record.clubSource === "armed" && record.club) ? "Putter" : record.club,
 			clubSource: isPutt && record.clubSource !== "armed" ? putterByIndex ? "gspro-putter" : null : record.clubSource,
+			...lockOf(record),
 			clubConfidence: record.clubConfidence,
 			recommendedClub: record.recommendedClub,
 			paperCostStrokes: record.paperCostStrokes ?? null,
@@ -1193,9 +1199,13 @@ const launchFromRaw = (raw) => {
 		passHole: point(putt?.passHole)
 	};
 };
+const savedLockFits = (lock) => {
+	const fits = lock && typeof lock === "object" ? lock.fits : null;
+	return typeof fits === "boolean" ? fits : null;
+};
 const recordFromCloudRow = (row) => {
 	const raw = row.raw_metrics ?? {};
-	const armed = row.club_source === "user" && row.actual_club != null;
+	const armed = (row.club_source === "user" || row.club_source === "looper") && row.actual_club != null;
 	const simClub = row.club_source === "sim" && row.actual_club != null;
 	return {
 		roundId: row.gspro_round_id,
@@ -1217,6 +1227,10 @@ const recordFromCloudRow = (row) => {
 		end: point(raw.endingPositionMeters),
 		club: armed ? row.actual_club : row.inferred_club ?? row.actual_club,
 		clubSource: armed ? "armed" : row.inferred_club || simClub ? "inferred" : null,
+		...armed && row.club_source === "looper" ? {
+			lockedByLooper: true,
+			lockFits: savedLockFits(raw.looperLock)
+		} : {},
 		clubConfidence: armed ? 1 : num(row.inference_confidence),
 		recommendedClub: row.recommended_club,
 		paperCostStrokes: num(row.paper_cost_strokes),

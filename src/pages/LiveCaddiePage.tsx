@@ -4,7 +4,7 @@ import { noteLiveAutoAim, noteLivePickInputs, noteLivePickTiming, noteLivePuttRi
 import { nextWindMemory, type WindMemory } from '../liveCaddie/windAnchor'
 import { GIVE_UP_AFTER_MS, afterWindRead, directionOfFailedRead, roundWindMiddleMph, windReadFailed, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait, type WindDirectionRead } from '../liveCaddie/windWait'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { armClubOnCard, setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
+import { armClubOnCard, releaseLooperLock, setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
 import {
   connectBrowserGsproCourseStateFolder,
   connectToBrowserGsproCourseState,
@@ -583,7 +583,13 @@ export default function LiveCaddiePage() {
   const latestAimOffsetRef = useRef<number | null>(null)
   const armTimerRef = useRef<number | null>(null)
   const armRunRef = useRef(0)
+  // Who locked in the club on the card: Looper by itself ("Every shot") or the player's own tap.
+  const [lockedByLooper, setLockedByLooper] = useState(false)
+  // The shot it locked in by itself, so a later change of its mind undoes only its own lock.
+  const autoArmedRef = useRef<{ shotKey: string; club: string } | null>(null)
   const resetArm = () => {
+    setLockedByLooper(false)
+    autoArmedRef.current = null
     if (armTimerRef.current != null) window.clearTimeout(armTimerRef.current)
     armTimerRef.current = null
     armRunRef.current += 1 // drop any aim result still in flight
@@ -2732,12 +2738,12 @@ export default function LiveCaddiePage() {
   const armedHere = armPhase === 'armed' && eligibleArmedClub != null && eligibleArmedClub === displayedClub
   // Beside Muni, the armed club is kept for the shot it was armed for and saved with it at sync
   // (muniPickLog): that is what lets Muni course swings build the Muni bag (13 Dec).
-  const muniArmKey = sim === 'muni' && armPhase === 'armed' && eligibleArmedClub ? `${muniPickRef.current?.key ?? ''}|${eligibleArmedClub}` : null
+  const muniArmKey = sim === 'muni' && armPhase === 'armed' && eligibleArmedClub ? `${muniPickRef.current?.key ?? ''}|${eligibleArmedClub}|${lockedByLooper ? 'looper' : 'tap'}` : null
   useEffect(() => {
     const muni = muniPickRef.current
     if (!muniArmKey || !muni || !eligibleArmedClub) return
-    noteMuniArm({ roundId: muni.roundId, holeNumber, toPinYds: typeof muni.detail.toPinYds === 'number' ? muni.detail.toPinYds : null, tee: muni.tee }, eligibleArmedClub)
-  }, [muniArmKey, eligibleArmedClub, holeNumber])
+    noteMuniArm({ roundId: muni.roundId, holeNumber, toPinYds: typeof muni.detail.toPinYds === 'number' ? muni.detail.toPinYds : null, tee: muni.tee }, eligibleArmedClub, lockedByLooper)
+  }, [muniArmKey, eligibleArmedClub, holeNumber, lockedByLooper])
   // "Use real course shots", step 1: with a club locked in, how many of the player's full swings
   // on the course already count toward its number. Shown, never used for the pick.
   const courseShotsLine = useMemo(() => {
@@ -2785,6 +2791,8 @@ export default function LiveCaddiePage() {
       return
     }
     const run = ++armRunRef.current
+    setLockedByLooper(false)
+    autoArmedRef.current = null
     setArmPhase('filling')
     armTimerRef.current = window.setTimeout(() => {
       armTimerRef.current = null
@@ -2904,8 +2912,6 @@ export default function LiveCaddiePage() {
     && !practiceAimHeld
   const everyShotCanAimRef = useRef(everyShotCanAim)
   everyShotCanAimRef.current = everyShotCanAim
-  // The shot Looper locked in by itself, so a later change of its mind can undo only its own lock.
-  const autoArmedRef = useRef<{ shotKey: string; club: string } | null>(null)
   useEffect(() => {
     if (!everyShotTrigger) return
     const timer = window.setTimeout(() => {
@@ -2926,6 +2932,11 @@ export default function LiveCaddiePage() {
         const now = latestAimRef.current
         if (run !== armRunRef.current || now.shotKey !== shotKey || now.club !== club) return
         autoArmedRef.current = { shotKey, club }
+        // Save the lock with the shot. A tap on Arm does this through the click bridge; this has no
+        // click (the first cut only filled the button, and no swing kept its club: 22 Dec, 30 shots).
+        // Marked as Looper's own, so a ball that doesn't look like the club never reaches the bag.
+        armClubOnCard('looper')
+        setLockedByLooper(true)
         setArmedClub(club)
         setPreviewClub(club)
         setAimResult(result)
@@ -2961,6 +2972,7 @@ export default function LiveCaddiePage() {
     if (isShotStrategy || chipLab || pickPending || evaluationPending) return
     autoArmedRef.current = null
     everyShotAimRef.current = null
+    releaseLooperLock()
     armRunRef.current += 1
     setArmedClub(null)
     setPreviewClub(null)
@@ -3014,6 +3026,13 @@ export default function LiveCaddiePage() {
 
   const pickClub = (club: string) => {
     if (isShotStrategy) { setArmedClub(club); return }
+    // The player's own tap: from here the club is theirs. A tap on the same club confirms it; another
+    // club lets go of Looper's lock, so the shot is never saved under a club they moved off.
+    if (lockedByLooper) {
+      if (club !== eligibleArmedClub) releaseLooperLock()
+      setLockedByLooper(false)
+      autoArmedRef.current = null
+    }
     setPreviewClub(club)
     if (eligibleArmedClub && eligibleArmedClub !== club) {
       if (armTimerRef.current != null) window.clearTimeout(armTimerRef.current)

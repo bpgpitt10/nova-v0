@@ -19,6 +19,9 @@ for (const needs of ["autoAimSetting === 'every-shot'", '!isShotStrategy', '!chi
 for (const step of ['setArmedClub(club)', 'setPreviewClub(club)', 'setAimResult(result)', 'setArmedAimKey(aimKey)', "setArmPhase('armed')"]) {
   assert.ok(block.includes(step), `locks in with ${step}`)
 }
+// ...and saves it with the shot, marked as Looper's own (test-looper-lock.mjs follows it to the row).
+assert.ok(block.includes("armClubOnCard('looper')"), 'without this the button fills and no swing keeps its club')
+assert.ok(block.includes('releaseLooperLock()'))
 // ...but not over the player: nothing if they armed or picked a club while Looper was aiming,
 // or if the shot or the shown club has changed.
 assert.match(block, /if \(run !== armRunRef\.current \|\| now\.shotKey !== shotKey \|\| now\.club !== club\) return/)

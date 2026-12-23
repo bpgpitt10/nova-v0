@@ -52,6 +52,8 @@ export type ArmedLiveClub = {
   recommendedClub: Club | null
   intent: ArmedLiveShotIntent | null
   spot?: ArmedLiveSpot | null
+  /** Who locked it in: the player (absent, as every lock before 22 Dec), or Looper by itself ("Every shot"). */
+  lockedBy?: 'looper'
 }
 
 export type ClubInferenceAlternative = {
@@ -127,6 +129,7 @@ export const loadArmedLiveClub = (): ArmedLiveClub | null => {
       recommendedClub: isClub(parsed.recommendedClub) ? parsed.recommendedClub : null,
       intent: parseIntent(parsed.intent),
       spot: parseSpot(parsed.spot),
+      ...(parsed.lockedBy === 'looper' ? { lockedBy: 'looper' as const } : {}),
     }
   } catch {
     return null
@@ -191,12 +194,14 @@ export const armLiveClub = (
   club: Club,
   recommendedClub: Club | null = null,
   intent: ArmedLiveShotIntent | null = null,
+  lockedBy: 'player' | 'looper' = 'player',
 ): ArmedLiveClub => {
   const armed: ArmedLiveClub = {
     club,
     armedAt: new Date().toISOString(),
     recommendedClub,
     intent,
+    ...(lockedBy === 'looper' ? { lockedBy } : {}),
   }
   const serialized = JSON.stringify(armed)
   armedInMemory = serialized
@@ -208,6 +213,11 @@ export const armLiveClub = (
   }
   window.dispatchEvent(new Event(LIVE_CADDIE_ARMED_CLUB_UPDATED_EVENT))
   return armed
+}
+
+/** Lets go of a club Looper locked in by itself. A club the player locked in is left alone. */
+export const releaseLooperLock = () => {
+  if (loadArmedLiveClub()?.lockedBy === 'looper') clearArmedLiveClub()
 }
 
 export const clearArmedLiveClub = () => {
@@ -561,11 +571,12 @@ const armFromCurrentUi = (
   source: ArmedLiveShotIntent['source'],
   /** Re-read the club when the numbers are read, so the two always describe the same card. */
   clubAtCapture: (() => Club | null) | null = null,
+  lockedBy: 'player' | 'looper' = 'player',
 ) => {
   // React updates the viewed alternate club before this task runs. Deferring the
   // capture prevents an alternate-club click from freezing the prior club's intent.
   window.setTimeout(() => {
-    armLiveClub(clubAtCapture?.() ?? club, recommendedClub, shotIntentFromUi(source))
+    armLiveClub(clubAtCapture?.() ?? club, recommendedClub, shotIntentFromUi(source), lockedBy)
     scheduleVisibleArmedClubSync()
   }, 0)
 }
@@ -745,8 +756,9 @@ const sampleShownRecommendation = () => {
  * too. Until 15 Dec they didn't: "Looper, arm it" filled the button and aimed GSPro without a click,
  * so the club was never saved (a player armed 32 shots by voice in one round; none reached his
  * rounds or his bag). Returns whether there was a club to arm.
+ * `lockedBy`: 'looper' when "Every shot" locks in Looper's pick with no tap.
  */
-export const armClubOnCard = (): boolean => {
+export const armClubOnCard = (lockedBy: 'player' | 'looper' = 'player'): boolean => {
   if (typeof document === 'undefined') return false
   const recommendedClub = recommendedClubFromUi()
   const displayedClub = clubOnCardFromUi() ?? recommendedClub
@@ -759,6 +771,7 @@ export const armClubOnCard = (): boolean => {
     recommendedClub,
     safeChosen ? 'live-caddie-safe-pick' : 'live-caddie-recommendation',
     clubOnCardFromUi,
+    lockedBy,
   )
   return true
 }

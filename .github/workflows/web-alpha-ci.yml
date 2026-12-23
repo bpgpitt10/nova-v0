@@ -145,6 +145,8 @@ jobs:
       - name: A Muni round draws on the real hole in Rounds
         run: node tools/test-muni-round-map.mjs
 
+      - name: A club Looper locks in itself is saved, marked and checked
+        run: node tools/test-looper-lock.mjs
 
       - name: Manage Data, a delete stays deleted
         run: node tools/test-range-deletes.mjs

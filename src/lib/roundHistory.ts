@@ -45,6 +45,9 @@ export type RoundShotRecord = {
   end: WorldPoint | null
   club: string | null
   clubSource: 'armed' | 'inferred' | null
+  /** The armed club was Looper's own lock ("Every shot"), not a tap; `lockFits` false: the ball doesn't look like it. */
+  lockedByLooper?: boolean
+  lockFits?: boolean | null
   clubConfidence: number | null
   recommendedClub: string | null
   /** armed − recommended expected strokes at arm time; null when Looper didn't price it. */
@@ -83,6 +86,9 @@ export type RoundShotRecord = {
   passHole?: WorldPoint | null
 }
 
+const lockOf = (record: RoundShotRecord) =>
+  record.lockedByLooper ? { lockedByLooper: true, lockFits: record.lockFits ?? null } : {}
+
 export type ShotLie = 'tee' | 'fairway' | 'fringe' | 'rough' | 'deep-rough' | 'sand' | 'green' | 'unknown'
 
 export type ShotCategory = 'off-the-tee' | 'approach' | 'around-green' | 'putting'
@@ -92,6 +98,9 @@ export type RoundShot = {
   number: number
   club: string | null
   clubSource: 'armed' | 'inferred' | 'gspro-putter' | null
+  /** As on the record: Looper locked it in with no tap, and whether the ball looks like the club. */
+  lockedByLooper?: boolean
+  lockFits?: boolean | null
   clubConfidence: number | null
   recommendedClub: string | null
   paperCostStrokes: number | null
@@ -548,6 +557,7 @@ const buildHoleByDistance = (holeNumber: number, records: RoundShotRecord[], par
       number: record.holeShot,
       club: isPutt ? 'Putter' : record.club,
       clubSource: isPutt ? null : record.clubSource,
+      ...lockOf(record),
       clubConfidence: record.clubConfidence,
       recommendedClub: record.recommendedClub,
       paperCostStrokes: record.paperCostStrokes ?? null,
@@ -799,6 +809,7 @@ const shotsAlongHole = (
       clubSource: isPutt && record.clubSource !== 'armed'
         ? (putterByIndex ? 'gspro-putter' : null)
         : record.clubSource,
+      ...lockOf(record),
       clubConfidence: record.clubConfidence,
       recommendedClub: record.recommendedClub,
       paperCostStrokes: record.paperCostStrokes ?? null,
@@ -1175,6 +1186,7 @@ export const onCourseCarriesByClub = (rounds: readonly RoundSummary[]) => {
     .flatMap(scoredShots)
     .forEach((shot) => {
       if (shot.isPutt || !shot.club || shot.club === 'Putter') return
+      if (shot.lockFits === false) return // Looper's own lock, and the ball doesn't look like the club
       if (shot.startLie !== 'tee' && shot.startLie !== 'fairway') return
       if (shot.carryYards == null || shot.carryYards < 40) return
       const entry = byClub.get(shot.club) ?? { carries: [], confidences: [], armed: 0 }
@@ -1231,6 +1243,11 @@ const launchFromRaw = (raw: Record<string, unknown> | null | undefined) => {
   }
 }
 
+const savedLockFits = (lock: unknown): boolean | null => {
+  const fits = lock && typeof lock === 'object' ? (lock as { fits?: unknown }).fits : null
+  return typeof fits === 'boolean' ? fits : null
+}
+
 /** A `live_course_shots` row from Supabase. */
 export type LiveCourseShotRow = {
   gspro_round_id: number
@@ -1262,7 +1279,8 @@ export const recordFromCloudRow = (row: LiveCourseShotRow): RoundShotRecord => {
   const raw = row.raw_metrics ?? {}
   // 'sim': the club set in the sim itself (Muni writes one on every shot). Shown, but not trusted as
   // the club hit (Brian, 13 Dec: players rarely change it in Muni), so it counts as a guess, not armed.
-  const armed = row.club_source === 'user' && row.actual_club != null
+  // 'looper': locked in by Looper with no tap ("Every shot"). Armed, with who did it kept beside it.
+  const armed = (row.club_source === 'user' || row.club_source === 'looper') && row.actual_club != null
   const simClub = row.club_source === 'sim' && row.actual_club != null
   return {
     roundId: row.gspro_round_id,
@@ -1284,6 +1302,7 @@ export const recordFromCloudRow = (row: LiveCourseShotRow): RoundShotRecord => {
     end: point(raw.endingPositionMeters),
     club: armed ? row.actual_club : row.inferred_club ?? row.actual_club,
     clubSource: armed ? 'armed' : row.inferred_club || simClub ? 'inferred' : null,
+    ...(armed && row.club_source === 'looper' ? { lockedByLooper: true, lockFits: savedLockFits(raw.looperLock) } : {}),
     clubConfidence: armed ? 1 : num(row.inference_confidence),
     recommendedClub: row.recommended_club,
     paperCostStrokes: num(row.paper_cost_strokes),
@@ -1312,7 +1331,8 @@ export type ArchivedShotLike = {
   isGimme: boolean
   rawMetrics: Record<string, unknown>
   actualClub?: string | null
-  clubSource?: 'user' | null
+  clubSource?: 'user' | 'looper' | null
+  looperLock?: { fits?: boolean | null } | null
   recommendedClub?: string | null
   paperCostStrokes?: number | null
   recommendedExpectedStrokes?: number | null
@@ -1321,7 +1341,7 @@ export type ArchivedShotLike = {
 }
 
 export const recordFromArchivedShot = (shot: ArchivedShotLike): RoundShotRecord => {
-  const armed = shot.clubSource === 'user' && shot.actualClub != null
+  const armed = (shot.clubSource === 'user' || shot.clubSource === 'looper') && shot.actualClub != null
   const inferred = shot.clubInference?.predictedClub ?? null
   return {
     roundId: shot.roundId,
@@ -1343,6 +1363,7 @@ export const recordFromArchivedShot = (shot: ArchivedShotLike): RoundShotRecord 
     end: point(shot.rawMetrics?.endingPositionMeters),
     club: armed ? shot.actualClub ?? null : inferred ?? shot.actualClub ?? null,
     clubSource: armed ? 'armed' : inferred ? 'inferred' : null,
+    ...(armed && shot.clubSource === 'looper' ? { lockedByLooper: true, lockFits: savedLockFits(shot.looperLock) } : {}),
     clubConfidence: armed ? 1 : shot.clubInference?.confidence ?? null,
     recommendedClub: shot.recommendedClub ?? null,
     paperCostStrokes: shot.paperCostStrokes ?? null,
