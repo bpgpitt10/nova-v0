@@ -271,6 +271,14 @@ const consumeImplicitAuthRedirect = async (client: SupabaseClientLike) => {
   )
 }
 
+/** The error with the service's status kept, so the sign-in screen can tell an outage from a real answer. */
+const serviceError = (error: SupabaseError, status?: number) => {
+  const failure = new Error(error.message) as Error & { status?: number }
+  const known = status ?? (error as { status?: number }).status
+  if (typeof known === 'number') failure.status = known
+  return failure
+}
+
 export const getCurrentLooperUser = async () => {
   const client = await getSupabaseClient()
   await consumeImplicitAuthRedirect(client)
@@ -282,7 +290,7 @@ export const getCurrentLooperUser = async () => {
     if (result.error.message.toLowerCase().includes('auth session missing')) {
       return null
     }
-    throw new Error(result.error.message)
+    throw serviceError(result.error)
   }
   return result.data.user
 }
@@ -303,7 +311,7 @@ export const getAllowedUserRecord = async (
     .maybeSingle()
 
   if (result.error) {
-    throw new Error(result.error.message)
+    throw serviceError(result.error, (result as { status?: number }).status)
   }
 
   return result.data
