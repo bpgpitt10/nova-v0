@@ -5,10 +5,12 @@ import App from './App.tsx'
 import LooperLandingPage from './pages/LooperLandingPage.tsx'
 import SessionSummaryPage from './pages/SessionSummaryPage.tsx'
 import SessionIntelligencePage from './pages/SessionIntelligencePage.tsx'
+import { coursePracticeOn, multiplayerOn } from './lib/experiments'
 import LiveCaddiePage from './pages/LiveCaddiePage.tsx'
 import RoundSetupPage from './pages/RoundSetupPage.tsx'
 import LoadCoursePage from './pages/LoadCoursePage.tsx'
 import FaqPage, { LooperFooter } from './pages/FaqPage'
+import LinkPlayerPage from './pages/LinkPlayerPage'
 import YourDataPage from './pages/YourDataPage'
 import SettingsPage from './pages/SettingsPage'
 import OAuthConsentPage from './pages/OAuthConsentPage'
@@ -357,6 +359,8 @@ function RootRouter() {
   const showPuttReadPreview = pathname === '/dev/putt-read'
   const showChipLabPreview = pathname === '/dev/chip-lab'
   const showFaq = pathname === '/faq' || pathname === '/help'
+  // Multiplayer phase 2 on a player's phone: no GSPro, no bag setup needed.
+  const showLinkPlayer = pathname.startsWith('/link/') || pathname === '/players'
   // Your data, live: a personal key for the player's own AI assistant or charts.
   const showYourData = pathname === '/data'
   const showSettings = pathname === '/settings'
@@ -404,6 +408,7 @@ function RootRouter() {
     if (showPuttReadPreview) return <PuttReadPreviewPage />
     if (showChipLabPreview) return <ChipLabPreviewPage />
     if (showFaq) return <FaqPage />
+    if (showLinkPlayer) return <LinkPlayerPage code={pathname.startsWith('/link/') ? decodeURIComponent(pathname.slice('/link/'.length)) : null} />
     if (showYourData) return <YourDataPage />
     if (showSettings) return <SettingsPage />
     if (showOAuthConsent) return <OAuthConsentPage />
@@ -452,6 +457,7 @@ function RootRouter() {
     showDecisionAudit,
     showDecisionReplay,
     showFaq,
+    showLinkPlayer,
     showYourData,
     showSettings,
     showOAuthConsent,
@@ -487,7 +493,7 @@ function RootRouter() {
       <LiveGsproRoundArchiveBridge />
       <GsproPlayerQuestion />
       {/* The starting-bag question lives on the Bag and Rounds pages now (BagQuestionCard), not here. */}
-      {(showDevPage || showFaq || showYourData || showSettings || showOAuthConsent) && !showLiveCaddie
+      {(showDevPage || showFaq || showLinkPlayer || showYourData || showSettings || showOAuthConsent) && !showLiveCaddie
         ? view
         : <BrowserGsproSetupGate>{normalContent}</BrowserGsproSetupGate>}
       {showDevPage ? null : <LooperFooter />}
@@ -510,6 +516,10 @@ window.addEventListener('vite:preloadError', (event) => {
   event.preventDefault()
   window.location.reload()
 })
+
+// A tester's link ("?multiplayer=1") is noted before a sign-in or a redirect drops it (lib/experiments).
+multiplayerOn()
+coursePracticeOn()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

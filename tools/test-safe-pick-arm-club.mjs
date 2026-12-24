@@ -89,14 +89,18 @@ const card = ({ recommended, heroNodes, blockClub, stock, modeled, safeChosen })
   dom.set('.live-aim-hero', { textContent: 'Aim 6 yd left' })
   if (safeChosen) dom.set('.live-safe-pick.is-chosen', new FakeElement())
 }
+// The arm button finishing its fill: Live Caddie calls armClubOnCard() (a tap or a voice arm).
+let attribution = null
 const pressArm = async () => {
-  clickListener({ target: new FakeButton({ classes: ['live-arm-recommendation'] }) })
+  attribution.armClubOnCard()
   await settle()
 }
 
 try {
-  const { loadArmedLiveClub } = await load('/src/lib/liveClubAttribution.ts')
-  assert.ok(clickListener, 'the click bridge is installed')
+  attribution = await load('/src/lib/liveClubAttribution.ts')
+  const { loadArmedLiveClub } = attribution
+  // One arm state (15 Dec): nothing is saved by watching clicks on the page any more.
+  assert.equal(clickListener, null, 'no click listener saves arms')
   const text = (value) => new FakeNode(3, value)
   const tag = (value) => new FakeElement({ children: [text(value)] })
 
@@ -129,17 +133,29 @@ try {
   assert.equal(armed?.club, '8i', 'the close-call club the card shows')
   assert.equal(armed?.intent?.source, 'live-caddie-recommendation')
 
-  // A voice arm ("Looper, arm it") has no click: it saves the club through the same code (15 Dec:
-  // voice arms filled the button and aimed GSPro, but the club was never saved).
-  const { armClubOnCard, clearArmedLiveClub } = await load('/src/lib/liveClubAttribution.ts')
-  clearArmedLiveClub()
-  card({ recommended: '7i', heroNodes: [text('7i')], blockClub: '7i', stock: 160, modeled: 158, safeChosen: false })
-  assert.equal(armClubOnCard(), true)
+  // Clear (button or voice), or picking another club, drops the saved club too.
+  const { armPickedClub, dropArmedClub } = attribution
+  dropArmedClub()
+  assert.equal(loadArmedLiveClub(), null, 'dropped: nothing rides onto the next shot')
+  // Short of the shortest club there is no arm button: the tapped club is the armed one.
+  card({ recommended: null, heroNodes: [text('SW')], blockClub: null, stock: 90, modeled: 60, safeChosen: false })
+  armPickedClub('SW')
   await settle()
   armed = loadArmedLiveClub()
-  assert.equal(armed?.club, '7i', 'a voice arm saves the club on the card')
-  assert.equal(armed?.recommendedClub, '7i')
-  assert.equal(armed?.intent?.stockCarryYds, 160)
+  assert.equal(armed?.club, 'SW')
+  assert.equal(armed?.intent?.source, 'manual-club-selection')
+  dropArmedClub()
+
+  // The page arms and clears through these calls and nothing else (the holes found on 15 Dec).
+  const { readFileSync } = await import('node:fs')
+  const page = readFileSync(new URL('../src/pages/LiveCaddiePage.tsx', import.meta.url), 'utf8')
+  assert.match(page, /setArmedClub\(snap\.club\)\s*\n\s*\/\/[^\n]*\n\s*armClubOnCard\(\)/, 'the arm is saved when the button finishes filling')
+  assert.match(page, /command\.action === 'clear'\) \{\s*setArmedClub\(null\)\s*resetArm\(\)\s*dropArmedClub\(\)/, 'voice "clear" drops the saved club')
+  assert.match(page, /eligibleArmedClub !== club\) \{\s*dropArmedClub\(\)/, 'picking another club drops the saved club')
+  assert.match(page, /setArmedClub\(null\); resetArm\(\); dropArmedClub\(\)/, 'the Clear button drops the saved club')
+  assert.match(page, /isShotStrategy\) \{ setArmedClub\(club\); armPickedClub\(club\); return \}/)
+  const lib = readFileSync(new URL('../src/lib/liveClubAttribution.ts', import.meta.url), 'utf8')
+  assert.ok(!/addEventListener\('click'/.test(lib), 'no click listener in the arm code')
 
   // Plain arm of Looper's pick is unchanged.
   card({ recommended: '7i', heroNodes: [text('7i')], blockClub: '7i', stock: 155, modeled: 154.1, safeChosen: false })

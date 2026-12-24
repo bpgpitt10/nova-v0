@@ -52,7 +52,15 @@ export type ArmedLiveClub = {
   recommendedClub: Club | null
   intent: ArmedLiveShotIntent | null
   spot?: ArmedLiveSpot | null
+  /** Who locked it in: the player (absent, as every lock before 22 Dec), or Looper by itself ("Every shot"). */
+  lockedBy?: 'looper'
+  /** Multiplayer phase 2: the linked player's GSPro player the club was locked in for; absent for the host. */
+  playerKey?: string | null
 }
+
+// Whose pick the card shows now (multiplayer phase 2): a linked player's GSPro player, or null for the host.
+let caddiedPlayerKey: string | null = null
+export const setCaddiedPlayerKey = (key: string | null) => { caddiedPlayerKey = key }
 
 export type ClubInferenceAlternative = {
   club: Club
@@ -127,6 +135,10 @@ export const loadArmedLiveClub = (): ArmedLiveClub | null => {
       recommendedClub: isClub(parsed.recommendedClub) ? parsed.recommendedClub : null,
       intent: parseIntent(parsed.intent),
       spot: parseSpot(parsed.spot),
+      ...(parsed.lockedBy === 'looper' ? { lockedBy: 'looper' as const } : {}),
+      // Whose lock it is. Dropped here until 23 Dec: a linked player's club never reached their shot,
+      // and read as the host's own, so it could have gone on the host's.
+      ...(typeof parsed.playerKey === 'string' && parsed.playerKey ? { playerKey: parsed.playerKey } : {}),
     }
   } catch {
     return null
@@ -191,12 +203,15 @@ export const armLiveClub = (
   club: Club,
   recommendedClub: Club | null = null,
   intent: ArmedLiveShotIntent | null = null,
+  lockedBy: 'player' | 'looper' = 'player',
 ): ArmedLiveClub => {
   const armed: ArmedLiveClub = {
     club,
     armedAt: new Date().toISOString(),
     recommendedClub,
     intent,
+    ...(lockedBy === 'looper' ? { lockedBy } : {}),
+    ...(caddiedPlayerKey ? { playerKey: caddiedPlayerKey } : {}),
   }
   const serialized = JSON.stringify(armed)
   armedInMemory = serialized
@@ -208,6 +223,11 @@ export const armLiveClub = (
   }
   window.dispatchEvent(new Event(LIVE_CADDIE_ARMED_CLUB_UPDATED_EVENT))
   return armed
+}
+
+/** Lets go of a club Looper locked in by itself. A club the player locked in is left alone. */
+export const releaseLooperLock = () => {
+  if (loadArmedLiveClub()?.lockedBy === 'looper') clearArmedLiveClub()
 }
 
 export const clearArmedLiveClub = () => {
@@ -447,30 +467,6 @@ export const inferClubForGsproShot = (
   }
 }
 
-const syncVisibleArmedClubState = () => {
-  if (typeof document === 'undefined') return
-  const armed = loadArmedLiveClub()
-
-  document.querySelectorAll<HTMLButtonElement>('.live-club-strip button').forEach((button) => {
-    const clubText = button.querySelector('strong')?.textContent?.trim()
-    const isArmed = Boolean(armed && clubText === armed.club)
-    button.classList.toggle('armed', isArmed)
-    button.setAttribute('aria-pressed', isArmed ? 'true' : 'false')
-  })
-
-  const heading = document.querySelector<HTMLElement>('.live-club-strip-heading strong')
-  if (heading) {
-    heading.textContent = armed
-      ? `${armed.club} armed for the next physical shot`
-      : 'Tap the club you are actually hitting'
-  }
-}
-
-const scheduleVisibleArmedClubSync = () => {
-  if (typeof window === 'undefined') return
-  window.setTimeout(syncVisibleArmedClubState, 0)
-}
-
 const recommendedClubFromUi = (): Club | null => {
   const recommendationText = document
     .querySelector('.live-club-strip button.recommended strong')
@@ -561,12 +557,12 @@ const armFromCurrentUi = (
   source: ArmedLiveShotIntent['source'],
   /** Re-read the club when the numbers are read, so the two always describe the same card. */
   clubAtCapture: (() => Club | null) | null = null,
+  lockedBy: 'player' | 'looper' = 'player',
 ) => {
   // React updates the viewed alternate club before this task runs. Deferring the
   // capture prevents an alternate-club click from freezing the prior club's intent.
   window.setTimeout(() => {
-    armLiveClub(clubAtCapture?.() ?? club, recommendedClub, shotIntentFromUi(source))
-    scheduleVisibleArmedClubSync()
+    armLiveClub(clubAtCapture?.() ?? club, recommendedClub, shotIntentFromUi(source), lockedBy)
   }, 0)
 }
 
@@ -593,6 +589,8 @@ const SHOWN_KEEP = 90
 const shownSamples: ShownRecommendation[] = []
 
 export const noteShownRecommendation = (sample: ShownRecommendation) => {
+  // A linked player's card (multiplayer phase 2) says nothing about this account's shots.
+  if (caddiedPlayerKey) return
   shownSamples.push(sample)
   if (shownSamples.length > SHOWN_KEEP) shownSamples.splice(0, shownSamples.length - SHOWN_KEEP)
 }
@@ -672,6 +670,7 @@ export const setShortGameCardSource = (source: (() => Omit<ShownShortGameCard, '
 }
 
 export const noteShownShortGameCard = (card: ShownShortGameCard) => {
+  if (caddiedPlayerKey) return
   shownCards.push(card)
   if (shownCards.length > SHOWN_KEEP) shownCards.splice(0, shownCards.length - SHOWN_KEEP)
 }
@@ -741,12 +740,22 @@ const sampleShownRecommendation = () => {
 }
 
 /**
- * Save the club on the card as the armed club: what a tap on the arm button does. Voice arms call it
- * too. Until 15 Dec they didn't: "Looper, arm it" filled the button and aimed GSPro without a click,
- * so the club was never saved (a player armed 32 shots by voice in one round; none reached his
- * rounds or his bag). Returns whether there was a club to arm.
+ * One arm state (15 Dec 2026). The club is saved as armed when Live Caddie itself says it is armed,
+ * and dropped when the player drops it, by calls from the page:
+ *   - armClubOnCard(): the arm button finished filling (a tap, "Looper, arm it", or a club tapped
+ *     with Aim for me on "Every shot"); armClubOnCard('looper'): "Every shot" locked in Looper's own
+ *     pick with no tap.
+ *   - armPickedClub(club): a club tapped where there is no arm button (short of the shortest club).
+ *   - dropArmedClub(): Clear (button or voice), or another club picked.
+ * Until now a click listener saved the arm by watching the page. Anything that armed or cleared
+ * without that exact click left the screen and the saved club disagreeing: voice arms never saved
+ * (43 of 347 arms in 8 days), voice "clear" and a voice club change left the old club saved, a tap on
+ * a club in the strip, or a fill cancelled halfway, saved a club the button never showed as armed
+ * (17 shots), and "Every shot" showed a lock that was never saved (22 Dec). A new shot, hole or course
+ * still doesn't drop the saved club here: the round archive uses it on the shot it was armed for, or
+ * drops it (spot check, 30 minutes).
  */
-export const armClubOnCard = (): boolean => {
+export const armClubOnCard = (lockedBy: 'player' | 'looper' = 'player'): boolean => {
   if (typeof document === 'undefined') return false
   const recommendedClub = recommendedClubFromUi()
   const displayedClub = clubOnCardFromUi() ?? recommendedClub
@@ -759,54 +768,32 @@ export const armClubOnCard = (): boolean => {
     recommendedClub,
     safeChosen ? 'live-caddie-safe-pick' : 'live-caddie-recommendation',
     clubOnCardFromUi,
+    lockedBy,
   )
   return true
 }
 
-/**
- * Transitional UI bridge: Live Caddie already owns the visible armed state.
- * Capture those existing clicks into the durable attribution state while also
- * keeping the strip visibly synchronized with the persisted armed selection.
- */
-const installLiveCaddieClubClickBridge = () => {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return
-  const bridgedWindow = window as Window & { __looperLiveClubClickBridge?: boolean }
-  if (bridgedWindow.__looperLiveClubClickBridge) return
-  bridgedWindow.__looperLiveClubClickBridge = true
-
-  window.addEventListener(LIVE_CADDIE_ARMED_CLUB_UPDATED_EVENT, scheduleVisibleArmedClubSync)
-  window.setInterval(sampleShownRecommendation, SHOWN_SAMPLE_MS)
-
-  document.addEventListener('click', (event) => {
-    const target = event.target
-    if (!(target instanceof Element)) return
-    const button = target.closest('button')
-    if (!(button instanceof HTMLButtonElement)) return
-
-    if (button.closest('.live-club-strip-heading') && button.textContent?.trim() === 'Clear') {
-      clearArmedLiveClub()
-      scheduleVisibleArmedClubSync()
-      return
-    }
-
-    const recommendedClub = recommendedClubFromUi()
-
-    if (button.closest('.live-club-strip')) {
-      const clubText = button.querySelector('strong')?.textContent?.trim()
-      if (isClub(clubText)) {
-        armFromCurrentUi(clubText, recommendedClub, 'manual-club-selection')
-      }
-      return
-    }
-
-    if (button.classList.contains('live-arm-recommendation')) armClubOnCard()
-  })
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', scheduleVisibleArmedClubSync, { once: true })
-  } else {
-    scheduleVisibleArmedClubSync()
-  }
+/** A club tapped as the club in hand where Live Caddie has no arm button (shot strategy). */
+export const armPickedClub = (club: string) => {
+  if (typeof document === 'undefined' || !isClub(club)) return
+  armFromCurrentUi(club, recommendedClubFromUi(), 'manual-club-selection')
 }
 
-installLiveCaddieClubClickBridge()
+/** The player dropped the armed club: Clear, or another club picked. */
+export const dropArmedClub = () => {
+  clearArmedLiveClub()
+}
+
+/**
+ * What Live Caddie shows is sampled for shots hit without arming (see ShownRecommendation). The
+ * page renders its own armed state; nothing here writes to the page any more.
+ */
+const installShownRecommendationSampler = () => {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return
+  const sampledWindow = window as Window & { __looperLiveClubClickBridge?: boolean }
+  if (sampledWindow.__looperLiveClubClickBridge) return
+  sampledWindow.__looperLiveClubClickBridge = true
+  window.setInterval(sampleShownRecommendation, SHOWN_SAMPLE_MS)
+}
+
+installShownRecommendationSampler()

@@ -30,6 +30,7 @@ import {
   saveRoundFlags,
   saveRoundCountState,
   noteLooperCounts,
+  playedWithFor,
   deleteRounds,
   toCourseInfoMap,
   unresolvedCourseKeys,
@@ -102,11 +103,13 @@ const distance = (yards: number, lie: ShotLie | 'holed') =>
   lie === 'green' ? `${Math.round(yards * 3)} ft` : `${Math.round(yards)} yd`
 
 /** "same club" when the player took the pick; otherwise the engine's price of the change. */
-const paperCostText = (shot: { club: string | null; clubSource?: string | null; recommendedClub: string | null; paperCostStrokes: number | null; modelBasis: string | null }) => {
+const paperCostText = (shot: { club: string | null; clubSource?: string | null; lockedByLooper?: boolean; recommendedClub: string | null; paperCostStrokes: number | null; modelBasis: string | null }) => {
   // A pick made on the Quick Bag prior is shown, but labelled: those numbers
   // were Looper's starting guess, not the player's measured game.
   const tag = shot.modelBasis === 'starting-bag' ? ' (starting bag)' : shot.modelBasis === 'learning' ? ' (still learning)' : ''
-  // Only an armed club is the club hit: a guessed one can't say the player took the pick.
+  // Only an armed club is the club hit: a guessed one can't say the player took the pick. Nor can one
+  // Looper locked in by itself.
+  if (shot.lockedByLooper) return null
   if (shot.clubSource === 'armed' && shot.club && shot.recommendedClub && shot.club === shot.recommendedClub) return `took the pick${tag}`
   if (shot.paperCostStrokes == null) return null
   const cost = shot.paperCostStrokes
@@ -128,7 +131,9 @@ const changedClub = (shot: RoundShot) => Boolean(shot.clubSource === 'armed' && 
  * What the player hit next to Looper's pick. Without an armed club Looper only guesses the club, and a
  * guess isn't the club hit (Brian, 14 Dec), so it says so instead (picks with no club armed, 15 Dec).
  */
-const youHit = (shot: RoundShot) => (shot.clubSource === 'armed' ? `, you hit ${clubName(shot.club)}` : ' · no club armed')
+const youHit = (shot: RoundShot) => (shot.lockedByLooper
+  ? ` · locked in by Looper${shot.lockFits === false ? ', but the ball doesn\u2019t look like it' : ''}`
+  : shot.clubSource === 'armed' ? `, you hit ${clubName(shot.club)}` : ' · no club armed')
 
 function CaddieResult({ shot }: { shot: RoundShot }) {
   const outcome = caddieOutcome(shot)
@@ -171,7 +176,7 @@ const shotTo = (shot: RoundShot) => {
 const keyShotHeadline = (shot: RoundShot) => {
   // The club is named only when it was locked in beside Live Caddie; GSPro's own label is a guess
   // from the bag mapping, which most players never set (Brian, 7 Dec).
-  const who = shot.clubSource === 'armed' && shot.club ? clubName(shot.club) : `Shot ${shot.number}`
+  const who = shot.clubSource === 'armed' && shot.club && shot.lockFits !== false ? clubName(shot.club) : `Shot ${shot.number}`
   if (shot.isPutt && shot.startYds != null) {
     const feet = (yards: number) => `${Math.max(1, Math.round(yards * 3))} ft`
     return `Hole ${shot.holeNumber} · ${Math.round(shot.startYds * 3)}-ft putt, ${shot.holed ? 'holed' : `left ${feet(shot.endYds)}`}`
@@ -796,6 +801,7 @@ function RoundDetail({
   onBackdrop: (backdrop: Backdrop | null) => void
 }) {
   const scoredHoles = round.holes.filter((hole) => hole.complete)
+  const playedWith = playedWithFor(round.roundId)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   // A link to one shot (Your game's hero shots and carnage, Putting's list) names its hole: open on it.
@@ -889,6 +895,7 @@ function RoundDetail({
             <a className="rounds-back" href="/rounds">← All rounds</a>
             <span className="rounds-eyebrow">Round · {formatDate(round.playedAt)}{isMuniCourseKey(round.courseKey) ? ' · Muni Golf' : ''}</span>
             <h1 className="rounds-course-title">{round.courseName}</h1>
+            {playedWith.length > 0 ? <p className="rounds-played-with">Played with: <strong>{playedWith.join(', ')}</strong></p> : null}
             <p className="rounds-muted rounds-meta">
               {round.completeHoles === round.holesPlayed ? `${round.completeHoles} holes` : `${round.completeHoles} of ${round.holesPlayed} holes finished`} · {STATUS_LABEL[round.status].toLowerCase()} · {isLiveCaddieRound(round) ? 'Live Caddie' : 'no Live Caddie'} · {parNote} ·{' '}
               <button
@@ -1114,6 +1121,9 @@ function RoundDetail({
                             <strong>{clubName(shot.club)}</strong>
                             {shot.clubSource === 'inferred' && shot.clubConfidence != null && shot.clubConfidence < 0.6 ? (
                               <span className="rounds-muted rounds-small"> guess</span>
+                            ) : null}
+                            {shot.lockedByLooper && shot.lockFits === false ? (
+                              <span className="rounds-muted rounds-small" title="Looper locked this club in and the ball doesn&#8217;t look like it. It isn&#8217;t used for your bag."> ?</span>
                             ) : null}
                             {(() => {
                               // How far it went (Brian, 8 Dec): feet on the green, yards elsewhere.

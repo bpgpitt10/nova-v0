@@ -4,7 +4,7 @@
  * once a minute; does nothing without the experimental companion or without Muni on the sim PC.
  * A round the player deleted in Looper stays deleted. GSPro rounds are never touched.
  */
-import { muniArmsForShots, muniPicksForShots } from './muniPickLog'
+import { muniArmsForShots, muniLooperLocksForShots, muniPicksForShots } from './muniPickLog'
 import { readLooperCompanionMuniRounds } from '../adapters/looperCompanion'
 import {
   getAllowedUserRecord,
@@ -127,11 +127,12 @@ const sync = async (): Promise<number> => {
     const anyPick = picks.some((pick) => pick != null)
     // The club armed in Looper: that is the club hit (as beside GSPro), Muni's own stays in raw_metrics.
     const arms = muniArmsForShots(round.gsproRoundId, round.shots)
+    const byLooper = muniLooperLocksForShots(round.gsproRoundId, round.shots)
     for (let start = 0; start < round.shots.length; start += SHOTS_PER_BATCH) {
       const rows = round.shots.slice(start, start + SHOTS_PER_BATCH).map((shot, offset) => ({
         ...shot, user_id: user.id, updated_at: now,
         ...(anyPick ? { recommended_club: picks[start + offset] } : {}),
-        ...(arms[start + offset] ? { actual_club: arms[start + offset], club_source: 'user' } : {}),
+        ...(arms[start + offset] ? { actual_club: arms[start + offset], club_source: byLooper[start + offset] ? 'looper' : 'user' } : {}),
       }))
       const shotResult = await client.from<unknown>('live_course_shots').upsert(rows, { onConflict: 'user_id,gspro_round_id,shot_id' })
       if (shotResult.error) throw new Error(shotResult.error.message)

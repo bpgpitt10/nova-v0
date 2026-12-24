@@ -1,3 +1,5 @@
+import { isPracticeShotRecord } from './gsproPracticeMode'
+import { coursePracticeOn } from '../lib/experiments'
 import {
   loadGsproDirectoryHandle,
   queryGsproDirectoryPermission,
@@ -121,9 +123,12 @@ const recordSortValue = (record: RoundRecord) =>
   asNumber(record.GlobalShotNumber) ?? asNumber(record.HoleShot) ?? 0
 
 const parseRoundIdentity = (text: string): RoundIdentity | null => {
-  const records = parseRoundCandidates(text)
-    .filter((record) => asString(record.ShotID) != null)
-    .sort((left, right) => recordSortValue(left) - recordSortValue(right))
+  const written = parseRoundCandidates(text).filter((record) => asString(record.ShotID) != null)
+  // On Course Practice shots all carry the same count (0), so the newest is the last one GSPro wrote.
+  const newestWritten = written[written.length - 1]
+  const records = coursePracticeOn() && isPracticeShotRecord(newestWritten)
+    ? written
+    : [...written].sort((left, right) => recordSortValue(left) - recordSortValue(right))
 
   const latest = records[records.length - 1]
   if (!latest) return null
@@ -275,18 +280,25 @@ const sanitizeSnapshot = (
     && snapshot.holeNumber !== identity.holeNumber
   ) {
     const shotMatchesRoundHole = snapshot.latestShot?.holeNumber === identity.holeNumber
+    // The next shot is from where the last one finished; in practice, from where it started.
+    const lastSpotYds = snapshot.latestShot?.practice
+      ? snapshot.latestShot.startLocalYds : snapshot.latestShot?.endLocalYds
     warnings.push(
       `Ignoring stale output_log hole state; currentRound.dat says Hole ${identity.holeNumber}.`,
     )
     return {
       ...snapshot,
       holeNumber: identity.holeNumber,
-      ballLocalYds: shotMatchesRoundHole ? snapshot.latestShot?.endLocalYds ?? null : null,
-      ballSource: shotMatchesRoundHole && snapshot.latestShot?.endLocalYds
-        ? snapshot.latestShot.positionQuality === 'provisional' ? 'world-provisional' : 'currentRound'
+      ballLocalYds: shotMatchesRoundHole ? lastSpotYds ?? null : null,
+      ballSource: shotMatchesRoundHole && lastSpotYds
+        ? snapshot.latestShot?.positionQuality === 'provisional' ? 'world-provisional' : 'currentRound'
         : 'unavailable',
-      surface: shotMatchesRoundHole ? snapshot.latestShot?.endingSurface ?? null : null,
-      surfaceSource: shotMatchesRoundHole && snapshot.latestShot?.endingSurface ? 'currentRound' : 'unavailable',
+      // A practice shot's finishing surface isn't the next lie; the core's own surface is kept.
+      surface: shotMatchesRoundHole
+        ? snapshot.latestShot?.practice ? snapshot.surface : snapshot.latestShot?.endingSurface ?? null
+        : null,
+      surfaceSource: shotMatchesRoundHole && (snapshot.latestShot?.practice ? snapshot.surface : snapshot.latestShot?.endingSurface)
+        ? 'currentRound' : 'unavailable',
       distanceToPinYds: shotMatchesRoundHole ? snapshot.latestShot?.distanceToPinYds ?? null : null,
       warnings,
       health: { ...health, integrity: 'degraded' },

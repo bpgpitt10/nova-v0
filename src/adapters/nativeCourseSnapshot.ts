@@ -91,12 +91,20 @@ export const applyNativeCourseSnapshot = ({
     ? resolveNativePinSlot(hole, preShotStart.world, preShotStart.distanceToPinYds / NATIVE_METERS_TO_YARDS)
     : null
   const latest = base.latestShot
+  // GSPro's DistanceToPin is from where the next shot is played: where the ball finished in a
+  // round, where the shot started in On Course Practice (the ball goes back there).
+  const latestSpotWorld = latest?.practice ? latest.startWorld : latest?.endWorld
   const latestPin = !preShotPin || preShotPin.status !== 'matched'
-    ? latest?.holeNumber === holeNumber && latest.endWorld && latest.distanceToPinYds != null
-      ? resolveNativePinSlot(hole, latest.endWorld, latest.distanceToPinYds / NATIVE_METERS_TO_YARDS)
+    ? latest?.holeNumber === holeNumber && latestSpotWorld && latest.distanceToPinYds != null
+      ? resolveNativePinSlot(hole, latestSpotWorld, latest.distanceToPinYds / NATIVE_METERS_TO_YARDS)
       : null
     : null
-  const observed = preShotPin?.status === 'matched' ? preShotPin : latestPin?.status === 'matched' ? latestPin : null
+  // Then anyone else's ball on this hole: it is the same pin.
+  const othersPin = (base.sameHoleSpots ?? [])
+    .map((spot) => resolveNativePinSlot(hole, spot.world, spot.distanceToPinYds / NATIVE_METERS_TO_YARDS))
+    .find((match) => match.status === 'matched')
+  const observed = preShotPin?.status === 'matched' ? preShotPin : latestPin?.status === 'matched' ? latestPin
+    : othersPin?.status === 'matched' ? othersPin : null
   // Pin, in order (Brian, 11/9: few layers, each one explainable):
   //   1. GSPro's own shot evidence (pre-shot start or latest shot + DistanceToPin);
   //   2. the pin day the player picked in GSPro's round setup;
@@ -141,7 +149,10 @@ export const applyNativeCourseSnapshot = ({
     ? latest.startWorld : null
   const confirmTeeWorld = shotOneStart ?? preShotStart?.world ?? null
   const confirmTee = confirmTeeWorld ? resolveNativeTee(hole, confirmTeeWorld) : null
+  // Practice shots aren't numbered like a round's (shot "1" needn't be the tee shot), so they
+  // confirm nothing for other players.
   const confirmed = observed && pin && confirmTee && confirmTee.status !== 'no-match' && confirmTeeWorld
+    && !latest?.practice && !base.practice
     ? { teeName: confirmTee.status === 'matched' ? confirmTee.tee.name : null, teeWorld: confirmTeeWorld,
         pinSlot: pin.slot, pinLabel: pin.label, pinWorld: { x: pin.x, y: pin.y, z: pin.z } }
     : null

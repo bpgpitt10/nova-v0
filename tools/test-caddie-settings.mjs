@@ -27,6 +27,9 @@ try {
   assert.equal(s.parseCaddieSettings('{"voiceSpeed":"quick"}').voiceSpeed, 'quick')
   assert.equal(s.voiceSpeedTimes('normal'), 1.15, '15% faster than the voice itself is the usual pace')
   assert.equal(s.voiceSpeedTimes('relaxed'), 1)
+  assert.equal(s.parseCaddieSettings('{"voiceSpeed":"slow"}').voiceSpeed, 'slow')
+  assert.equal(s.voiceSpeedTimes('slow'), 0.85, 'a clear step under Relaxed (23 Dec)')
+  assert.deepEqual(s.VOICE_SPEEDS.map((choice) => choice.label), ['Slow', 'Relaxed', 'Normal', 'Quick'])
   assert.equal(s.parseCaddieSettings('{"voiceStyle":"savage"}').voiceStyle, 'facts')
   // Saved and read back.
   s.saveCaddieSettings({ voice: 'english', voiceDetail: 'full', voiceStyle: 'cheeky', voiceSpeed: 'quick', autoAim: 'never' })

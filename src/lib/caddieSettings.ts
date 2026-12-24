@@ -13,9 +13,13 @@ export type CaddieVoiceStyle = 'facts' | 'cheeky'
 /** When Looper clicks GSPro's or Muni's minimap for you. 'arm' is how it has always worked. */
 export type CaddieAutoAim = 'arm' | 'every-shot' | 'never'
 
-/** How fast Looper talks. 'normal' is 15% faster than the voice's own pace (Brian, 22 Dec: the voices are slow). */
-export type CaddieVoiceSpeed = 'relaxed' | 'normal' | 'quick'
+/**
+ * How fast Looper talks. 'normal' is 15% faster than the voice's own pace (Brian, 22 Dec: the voices are
+ * slow); 'slow' is 15% under it (23 Dec: a tester wanted it slower still). The companion takes 0.8 to 1.6.
+ */
+export type CaddieVoiceSpeed = 'slow' | 'relaxed' | 'normal' | 'quick'
 export const VOICE_SPEEDS: readonly { id: CaddieVoiceSpeed; label: string; times: number }[] = [
+  { id: 'slow', label: 'Slow', times: 0.85 },
   { id: 'relaxed', label: 'Relaxed', times: 1 },
   { id: 'normal', label: 'Normal', times: 1.15 },
   { id: 'quick', label: 'Quick', times: 1.3 },
@@ -67,7 +71,7 @@ export const parseCaddieSettings = (raw: string | null): CaddieSettings => {
     voice: pick(data.voice, ['off', 'american', 'english', 'scottish', 'northern'], DEFAULT_CADDIE_SETTINGS.voice),
     voiceDetail: pick(data.voiceDetail, ['club', 'full', 'more', 'read'], DEFAULT_CADDIE_SETTINGS.voiceDetail),
     voiceStyle: pick(data.voiceStyle, ['facts', 'cheeky'], DEFAULT_CADDIE_SETTINGS.voiceStyle),
-    voiceSpeed: pick(data.voiceSpeed, ['relaxed', 'normal', 'quick'], DEFAULT_CADDIE_SETTINGS.voiceSpeed),
+    voiceSpeed: pick(data.voiceSpeed, ['slow', 'relaxed', 'normal', 'quick'], DEFAULT_CADDIE_SETTINGS.voiceSpeed),
     autoAim: pick(data.autoAim, ['arm', 'every-shot', 'never'], DEFAULT_CADDIE_SETTINGS.autoAim),
   }
 }

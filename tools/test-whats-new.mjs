@@ -1,24 +1,29 @@
-// The "what's new" note (7 Dec): once per browser, and only for one that has played a round before.
+// The pop-up notes (7 Dec, 23 Dec): arming for a browser that never saw it, then what's new, once each.
 import assert from 'node:assert/strict'
 import { createServer } from 'vite'
 const server = await createServer({ appType: 'custom', logLevel: 'silent', server: { middlewareMode: true } })
 try {
-  const { shouldShowWhatsNew, markWhatsNewSeen, WHATS_NEW_ID } = await server.ssrLoadModule('/src/lib/whatsNew.ts')
-  const store = () => { const map = new Map(); return { getItem: (key) => map.get(key) ?? null, setItem: (key, value) => { map.set(key, String(value)) }, map } }
+  const { whatsNewNote, markWhatsNewSeen, ARM_NOTE_ID } = await server.ssrLoadModule('/src/lib/whatsNew.ts')
+  const store = () => { const map = new Map(); return { getItem: (key) => map.get(key) ?? null, setItem: (key, value) => { map.set(key, String(value)) } } }
   const fresh = store()
-  assert.equal(shouldShowWhatsNew(false, fresh), false, 'a new player is not told what changed')
-  assert.equal(shouldShowWhatsNew(true, fresh), true, 'a returning player sees it')
-  markWhatsNewSeen(fresh)
-  assert.equal(shouldShowWhatsNew(true, fresh), false, 'once')
-  // An older note already seen: the new one still shows.
+  assert.equal(whatsNewNote(fresh), 'arm', 'a new player learns to arm first')
+  markWhatsNewSeen('arm', fresh)
+  assert.equal(whatsNewNote(fresh), 'new', "then what's new, next time")
+  markWhatsNewSeen('new', fresh)
+  assert.equal(whatsNewNote(fresh), null, 'once')
+  // Everyone who closed the 14 Dec arming note before this shipped goes straight to what's new.
+  const returning = store()
+  returning.setItem('looper.whats-new.seen.v1', '2026-12-14-arm-your-club')
+  assert.equal(ARM_NOTE_ID, '2026-12-14-arm-your-club')
+  assert.equal(whatsNewNote(returning), 'new')
+  // An older note seen: arming still shows.
   const older = store()
   older.setItem('looper.whats-new.seen.v1', '2026-01-01-something-else')
-  assert.notEqual(WHATS_NEW_ID, '2026-01-01-something-else')
-  assert.equal(shouldShowWhatsNew(true, older), true)
+  assert.equal(whatsNewNote(older), 'arm')
   // No storage, or storage that throws: never shown, never crashes.
-  assert.equal(shouldShowWhatsNew(true, null), false)
-  assert.equal(shouldShowWhatsNew(true, { getItem: () => { throw new Error('blocked') } }), false)
-  markWhatsNewSeen({ setItem: () => { throw new Error('blocked') } })
+  assert.equal(whatsNewNote(null), null)
+  assert.equal(whatsNewNote({ getItem: () => { throw new Error('blocked') } }), null)
+  markWhatsNewSeen('new', { setItem: () => { throw new Error('blocked') } })
   console.log('whats new ok')
 } finally {
   await server.close()

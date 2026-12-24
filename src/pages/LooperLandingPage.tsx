@@ -1,3 +1,4 @@
+import { coursePracticeOn } from '../lib/experiments'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   isGsproAccessAvailable,
@@ -174,6 +175,11 @@ export default function LooperLandingPage({
     muniRunning: simSeen?.muniRunning === true, gsproRunning: simSeen?.gsproRunning === true, lastSeen: loadLastSimSeen(),
   }) === 'muni' ? 'muni' : 'gspro'
   const muniRange = rangeSim === 'muni'
+  // Range or On course, picked in the Practice panel. On course hides the club pickers, and Start
+  // Practice then opens Live Caddie's setup with practice chosen; it doesn't jump the moment it's
+  // clicked (Brian, 22 Dec).
+  const [practiceWhere, setPracticeWhere] = useState<'range' | 'course'>('range')
+  const coursePractice = coursePracticeOn()
   const pickRangeSim = (choice: 'gspro' | 'muni') => {
     saveSimChoice(choice)
     setSimChoice(choice)
@@ -491,15 +497,36 @@ export default function LooperLandingPage({
               type="button"
             >
               <span className="looper-landing-mode-kicker">GSPro · Muni Golf</span>
-              <strong>Practice Range</strong>
+              <strong>{coursePractice ? 'Practice' : 'Practice Range'}</strong>
               <span className="looper-landing-mode-copy">
-                Capture shots, build your club data, and review the session live.
+                {coursePractice
+                  ? 'On the range to build your club data, or on the course with the caddie.'
+                  : 'Capture shots, build your club data, and review the session live.'}
               </span>
               <span className="looper-landing-mode-action">
                 Start practice <span aria-hidden="true">→</span>
               </span>
             </button>
 
+            {/* Live Caddie is for a round AND for On Course Practice (Brian, 22 Dec): both doors here,
+                once practice is open to everyone (lib/experiments). */}
+            {coursePractice ? (
+            <div className="looper-landing-mode-card looper-landing-mode-card--caddie">
+              <span className="looper-landing-mode-kicker">GSPro · Muni Golf</span>
+              <strong>Live Caddie</strong>
+              <span className="looper-landing-mode-copy">
+                Live club, target, and risk guidance, for a round or for practice on the course.
+              </span>
+              <span className="looper-landing-mode-links">
+                <a className="looper-landing-mode-action" href="/round-setup">
+                  Play a round <span aria-hidden="true">→</span>
+                </a>
+                <a className="looper-landing-mode-action" href="/round-setup?practice=1">
+                  On course practice <span aria-hidden="true">→</span>
+                </a>
+              </span>
+            </div>
+            ) : (
             <button
               className="looper-landing-mode-card looper-landing-mode-card--caddie"
               onClick={() => navigateWithinApp('/round-setup')}
@@ -514,6 +541,7 @@ export default function LooperLandingPage({
                 Start a round <span aria-hidden="true">→</span>
               </span>
             </button>
+            )}
 
             <div className="looper-landing-mode-card looper-landing-mode-card--review">
               <span className="looper-landing-mode-kicker">Review</span>
@@ -539,11 +567,26 @@ export default function LooperLandingPage({
             <section className="looper-landing-range-setup" aria-label="Practice Range setup" ref={rangeSetupRef}>
               <div className="looper-landing-range-heading">
                 <div>
-                  <span>Practice Range{muniRange ? ' · Muni Golf' : ''}</span>
-                  <strong>{muniRange ? 'Pick your club, then press Start Practice.' : 'Choose what you’re working on.'}</strong>
+                  <span>{coursePractice ? 'Practice' : 'Practice Range'}{muniRange ? ' · Muni Golf' : ''}</span>
+                  <strong>
+                    {practiceWhere === 'course'
+                      ? 'Practice on the course, with the caddie.'
+                      : muniRange ? 'Pick your club, then press Start Practice.' : 'Choose what you’re working on.'}
+                  </strong>
                 </div>
                 <button onClick={() => setRangeOpen(false)} type="button">Close</button>
               </div>
+
+              {/* Where: a switch, drawn differently from the sim pills under it so the two rows don't read
+                  as the same kind of choice (Brian, 22 Dec). */}
+              {coursePractice ? <div className="looper-landing-practice-where" role="radiogroup" aria-label="Where are you practicing?">
+                {(['range', 'course'] as const).map((where) => (
+                  <button aria-checked={practiceWhere === where} className={practiceWhere === where ? 'is-on' : ''} key={where}
+                    onClick={() => { setPracticeWhere(where); setSessionStartError(null) }} role="radio" type="button">
+                    {where === 'range' ? 'Range' : 'On course'}
+                  </button>
+                ))}
+              </div> : null}
 
               <div className="looper-landing-range-sims" role="radiogroup" aria-label="Sim">
                 {(['gspro', 'muni'] as const).map((choice) => (
@@ -555,7 +598,13 @@ export default function LooperLandingPage({
                 ))}
               </div>
               {/* Only when something is wrong. The everyday line here explained nothing (Brian, 22 Dec). */}
-              {muniRange && simSeen && !simSeen.muniRunning ? (
+              {practiceWhere === 'course' ? (
+                <p className="looper-landing-range-note">
+                  {rangeSim === 'muni'
+                    ? 'On course practice only works beside GSPro for now.'
+                    : 'Next you pick the course and tees. Same caddie, and nothing goes to Rounds.'}
+                </p>
+              ) : muniRange && simSeen && !simSeen.muniRunning ? (
                 <p className="looper-landing-range-note">
                   Looper doesn’t see Muni Golf running on this PC yet. Open Muni’s range, then start.
                 </p>
@@ -575,6 +624,7 @@ export default function LooperLandingPage({
                 </button>
               ) : null}
 
+              {practiceWhere === 'range' ? (
               <div className="looper-landing-club-variant-row">
                 <label className="looper-landing-session-field">
                   <span className="looper-landing-field-label">Club</span>
@@ -614,11 +664,12 @@ export default function LooperLandingPage({
                   </span>
                 </label>
               </div>
+              ) : null}
 
               <button
                 className="looper-landing-start"
                 disabled={isStartingSession}
-                onClick={() => void startSession()}
+                onClick={() => (practiceWhere === 'course' ? window.location.assign('/round-setup?practice=1') : void startSession())}
                 type="button"
               >
                 {isStartingSession ? 'Starting…' : 'Start Practice'}

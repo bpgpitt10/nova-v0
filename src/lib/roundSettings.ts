@@ -36,7 +36,18 @@ export type RoundSettingsPayload = Readonly<{
   conditionsFromGspro: boolean
   /** GSPro's altitude for the round, feet; null when not seen. */
   altitudeFt: number | null
+  /** The others in the round, by their GSPro names. Absent when playing alone. */
+  playedWith?: readonly string[]
 }>
+
+/** Who else has hit in this round: every named player but `mine`. */
+export const playedWithNames = (
+  players: ReadonlyArray<Readonly<{ key: string; name: string | null }>>,
+  mine: ReadonlySet<string>,
+): string[] => [...new Set(players.flatMap((player) => (player.name?.trim() && !mine.has(player.key) ? [player.name.trim()] : [])))]
+
+const withPlayers = (settings: RoundSettingsPayload, playedWith: readonly string[]): RoundSettingsPayload =>
+  playedWith.length > 0 ? { ...settings, playedWith } : settings
 
 /** The settings to save on a GSPro round first seen at `firstObservedAt`, or null when Start Round doesn't cover it. */
 export const roundSettingsFor = (
@@ -105,17 +116,36 @@ const boundToAnotherRound = (activeId: string, roundId: number) => {
   }
 }
 
+/**
+ * The same round's settings for a linked player's own account (multiplayer phase 2): this sim set the
+ * course up for both. Not the tees, which each player picks. Null when nothing is known.
+ */
+export const settingsForLinkedRound = (
+  roundId: number,
+  firstObservedAt: string | null,
+  lastObservedAt: string | null,
+  playedWith: readonly string[],
+): RoundSettingsPayload | null => {
+  const active = loadActiveLiveCaddieRound()
+  const picked = roundSettingsFor(active, firstObservedAt)
+  const settings = active && picked && !boundToAnotherRound(active.id, roundId) ? picked
+    : gsproLogSettingsFor(latestGsproLogConditions(), lastObservedAt)
+  return settings ? withPlayers({ ...settings, teeSet: null }, playedWith) : null
+}
+
 export const syncRoundSettingsToCloud = async (
   roundId: number,
   firstObservedAt: string | null,
   lastObservedAt: string | null = null,
+  playedWith: readonly string[] = [],
 ) => {
   if (!isSupabaseConfigured()) return false
   const active = loadActiveLiveCaddieRound()
   const picked = roundSettingsFor(active, firstObservedAt)
   const fromStart = active && picked && !boundToAnotherRound(active.id, roundId) ? picked : null
-  const settings = fromStart ?? gsproLogSettingsFor(latestGsproLogConditions(), lastObservedAt)
-  if (!settings) return false
+  const known = fromStart ?? gsproLogSettingsFor(latestGsproLogConditions(), lastObservedAt)
+  if (!known) return false
+  const settings = withPlayers(known, playedWith)
   // The time moves with every shot; the settings are what count.
   const fingerprint = JSON.stringify({ ...settings, recordedAt: settings.source === 'gspro-log' ? '' : settings.recordedAt })
   if (sent.get(roundId) === fingerprint) return false
