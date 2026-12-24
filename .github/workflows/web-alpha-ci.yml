@@ -117,6 +117,9 @@ jobs:
       - name: Live Caddie records are made once and sent in small pieces
         run: node tools/test-lineage-no-resend-loop.mjs
 
+      - name: Signing in while the database is in trouble
+        run: node tools/test-account-check.mjs
+
       - name: GSPro / Muni / both on Rounds and Your game
         run: node tools/test-round-sim-filter.mjs
 
