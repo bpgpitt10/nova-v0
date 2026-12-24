@@ -14,7 +14,10 @@ from threading import Lock
 
 
 _CAPTURE_LOCK = Lock()
-MAX_CAPTURE_PIXELS = 3840 * 2160
+# Up to 5K (5120 x 2880). The limit was exactly 4K until 14 Dec 2026, and a GSPro window maximized
+# on a 4K display measures a few pixels more than that with its borders (3856 x 2176): the capture
+# refused it, so that player had no wind, no lie and no Auto Aim.
+MAX_CAPTURE_PIXELS = 5120 * 2880
 
 
 class BITMAPINFOHEADER(ctypes.Structure):
