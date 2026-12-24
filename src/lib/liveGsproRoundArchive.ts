@@ -369,6 +369,63 @@ export const looperLockOf = (archived: ArchivedGsproCourseShot, armed: ArmedLive
     ),
   })
 
+/** How long after a locked-in swing a re-hit of the same stroke still takes its club. */
+export const REHIT_LOCK_MAX_GAP_MS = ARMED_CLUB_MAX_AGE_MS
+
+/**
+ * A re-hit of a stroke that already took a locked-in club (a GSPro mulligan: same player, round,
+ * hole and stroke number, from the same lie) was hit with that club too. The lock is used up by the
+ * first ball, so without this the ball the player kept has no club while the replaced one keeps it
+ * (overnight, 24 Dec: 46 of 48 tagged re-hits in 30 days on 8 players, 14 in one two-player round).
+ * Returns the club fields to copy onto `shot`, or null. Never for putts, and never over a club the
+ * shot already has.
+ */
+export const rehitLockFrom = (
+  earlier: readonly ArchivedGsproCourseShot[],
+  shot: ArchivedGsproCourseShot,
+): Partial<ArchivedGsproCourseShot> | null => {
+  if (shot.holeShot == null || shot.startingSurfaceRaw === 5 || isArmedAttribution(shot)) return null
+  const shotMs = Date.parse(shot.observedAt)
+  const source = [...earlier].reverse().find((candidate) =>
+    candidate.shotId !== shot.shotId
+    && candidate.player?.key === shot.player?.key
+    && candidate.roundId === shot.roundId
+    && candidate.holeNumber === shot.holeNumber
+    && candidate.holeShot === shot.holeShot
+    && candidate.startingSurfaceRaw === shot.startingSurfaceRaw
+    && isArmedAttribution(candidate)
+    && candidate.attributedAt != null
+    && Number.isFinite(shotMs)
+    && shotMs >= Date.parse(candidate.attributedAt)
+    && shotMs - Date.parse(candidate.attributedAt) <= REHIT_LOCK_MAX_GAP_MS)
+  if (!source) return null
+  // Looper's own lock: the same "does the ball look like the club?" check, on this ball.
+  const looperLock = source.clubSource === 'looper'
+    ? {
+      stockCarryYds: source.looperLock?.stockCarryYds ?? null,
+      fits: looperLockFits(
+        flatCarryFromLaunch(
+          finiteOrNull(shot.rawMetrics?.ballSpeedRaw) ?? shot.ballSpeedMph,
+          shot.verticalLaunchAngleDegrees, shot.backSpinRpm ?? shot.totalSpinRpm,
+        ),
+        source.looperLock?.stockCarryYds,
+      ),
+    }
+    : null
+  return {
+    actualClub: source.actualClub,
+    recommendedClub: source.recommendedClub,
+    clubSource: source.clubSource,
+    includeInAnalysis: !looperLock || looperLock.fits === true,
+    ...(looperLock ? { looperLock } : {}),
+    attributedAt: shot.observedAt,
+    armedExpectedStrokes: source.armedExpectedStrokes ?? null,
+    recommendedExpectedStrokes: source.recommendedExpectedStrokes ?? null,
+    paperCostStrokes: source.paperCostStrokes ?? null,
+    modelBasis: source.modelBasis ?? null,
+  }
+}
+
 export const annotateNewShots = ({
   round,
   newShots,
@@ -467,6 +524,18 @@ export const annotateNewShots = ({
     if (JSON.stringify(next) !== JSON.stringify(archived)) changed = true
     return next
   })
+
+  // A re-hit of a stroke that took the lock (a mulligan) was hit with that club too (overnight, 24 Dec).
+  if (allowArm) {
+    const newInOrder = shots.filter((shot) => orderedNewKeys.has(shot.key)).sort(shotOrder)
+    newInOrder.forEach((shot) => {
+      const index = shots.findIndex((candidate) => candidate.key === shot.key)
+      const inherited = rehitLockFrom(shots, shots[index])
+      if (!inherited) return
+      shots[index] = { ...shots[index], ...inherited }
+      changed = true
+    })
+  }
 
   const annotated = changed ? { ...round, shots } : round
   if (changed) replaceRoundInArchive(annotated)

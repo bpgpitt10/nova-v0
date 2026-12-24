@@ -410,6 +410,9 @@ jobs:
       - name: Pureplay rounds are saved like every other round, and never reach the bag
         run: node tools/test-pureplay-rounds.mjs
 
+      - name: A re-hit of a stroke (mulligan) takes the club locked in for it
+        run: node tools/test-rehit-lock.mjs
+
       # 31 test scripts were written with their fixes but never added here (found 15 Dec).
       - name: Tests that were never in CI
         run: |

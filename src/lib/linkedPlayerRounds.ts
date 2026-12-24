@@ -14,7 +14,9 @@ import {
 } from './liveClubAttribution'
 import {
   archivedFromIncoming,
+  isArmedAttribution,
   looperLockOf,
+  rehitLockFrom,
   rawShotPayload,
   shotUploadBatches,
   type ArchivedGsproCourseShot,
@@ -38,6 +40,8 @@ const sent = new Map<string, Set<string>>()
 const roundStart = new Map<string, string>()
 const sentPutts = new Set<string>()
 const bindTried = new Set<string>()
+/** Each linked player's recent locked-in shots, so a re-hit (mulligan) of one takes the same club. */
+const lockedShots = new Map<string, ArchivedGsproCourseShot[]>()
 let linksLoadedAt = 0
 
 /** `allowArm` false for shots read after the fact (the companion's backlog): no locked-in club applies. */
@@ -90,7 +94,14 @@ const syncOnce = async (whole: BrowserGsproCourseArchiveRound, observedAt: strin
       const kit = await loadPlayerKit(link.userId).catch(() => null)
       const theirArm = armed?.playerKey === player.key ? armed : null
       let armUsed = false
-      const shots = fresh.map((incoming): ArchivedGsproCourseShot => {
+      const locked = lockedShots.get(memoryKey) ?? []
+      const withRehit = (shot: ArchivedGsproCourseShot): ArchivedGsproCourseShot => {
+        const inherited = rehitLockFrom(locked, shot)
+        const result = inherited ? { ...shot, ...inherited } : shot
+        if (isArmedAttribution(result)) locked.push(result)
+        return result
+      }
+      const fromArm = (incoming: (typeof fresh)[number]): ArchivedGsproCourseShot => {
         const archived = archivedFromIncoming(incoming, observedAt, undefined)
         const inference = kit ? inferClubForGsproShot(kit.sessions, rawShotPayload(archived), observedAt, kit.quickBagPrior) : null
         const fits = theirArm && !armUsed
@@ -115,7 +126,10 @@ const syncOnce = async (whole: BrowserGsproCourseArchiveRound, observedAt: strin
           paperCostStrokes: paperCostStrokes(options, theirArm.club, theirArm.recommendedClub),
           modelBasis: decisionBasis(options),
         }
-      })
+      }
+      // A re-hit of a stroke that took their lock (a mulligan) was hit with that club too (overnight, 24 Dec).
+      const shots = fresh.map((incoming) => withRehit(fromArm(incoming)))
+      lockedShots.set(memoryKey, locked.slice(-20))
       const round: ArchivedGsproRound = {
         id: `gspro-course-round-${theirRoundId}`,
         roundId: theirRoundId,
