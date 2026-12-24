@@ -37,7 +37,7 @@ export type WhatsNewItem = Readonly<{
  * dropping the oldest as new ones go in, and move the date.
  */
 export const WHATS_NEW: Readonly<{ updated: string; items: readonly WhatsNewItem[] }> = {
-  updated: 'December 23, 2026',
+  updated: 'December 24, 2026',
   items: [
     {
       title: 'Looper works beside Muni Golf',
@@ -58,8 +58,9 @@ export const WHATS_NEW: Readonly<{ updated: string; items: readonly WhatsNewItem
     },
     {
       title: 'Looper talks back',
-      body: 'Your caddie says its pick out loud when it is your shot: four voices, just the facts or cheeky. Limited to beta testers for now.',
-      link: { href: '#voice-out', label: 'How to try it' },
+      body: 'Your caddie says its pick out loud when it is your shot: four voices, just the facts or cheeky. Experimental, and off until you pick a voice in Settings.',
+      needs: 'Companion 1.4.0',
+      link: { href: '#voice-out', label: 'How it works' },
     },
     {
       title: 'Ask Claude or Gemini about your game',
@@ -227,7 +228,7 @@ export const FAQ_SECTIONS: readonly FaqSection[] = [
           head: ['Choice', 'What it does'],
           rows: [
             ['When I lock in a club', 'Looper aims when you arm. This is how it starts out.'],
-            ['Every shot', 'Looper aims its pick as soon as it has one. Lock in a club to change it.'],
+            ['Every shot', 'Looper locks in its pick and aims it as soon as it has one. Tap another club to change it.'],
             ['Never', 'Arming still tells Looper your club. You aim yourself.'],
           ],
         },
@@ -352,7 +353,7 @@ export const FAQ_SECTIONS: readonly FaqSection[] = [
             ['Looper, lock it in', 'lock it · lock · arm it · send it. Arms the club and line on screen.'],
             ['Looper, lock your pick', 'your call · your pick · the play. Arms Looper\u2019s recommended club.'],
             ['Looper, clear', 'cancel · never mind · stop. Lets go of the club; the aim stays.'],
-            ['Looper, reset aim', 'reset · disarm · disarm club · default aim. Lets go of the club and puts the sim\u2019s own aim line back.'],
+            ['Looper, reset aim', 'reset · disarm · disarm club · default aim. Lets go of the club and puts the sim\u2019s own aim line back. Needs Companion 1.4.0.'],
             ['Looper, retry', 'try again · aim again. Aims again for what is on screen.'],
             ['Looper, pitch', 'bump and run · chip · flop · show me the pitch shot. Inside 40 yards: shows that chip. “Arm the pitch” aims it.'],
             ['Looper, standard', 'runner · flighted · high · the stock shot. From 40 yards to your shortest club: shows that wedge flight. “Arm the standard” aims it.'],
@@ -430,10 +431,11 @@ export const FAQ_SECTIONS: readonly FaqSection[] = [
         q: 'Can Looper talk to me?',
         id: 'voice-out',
         a: [
-          'Yes, but it is limited to beta testers for now. Looper says its pick once, when it is your shot, and covers chips and putts too.',
+          'Yes, as an experiment. It is off until you turn it on. Looper says its pick once, when it is your shot, and covers chips and putts too.',
           'You choose the voice (American, English commentator, Scottish or Northern English), just the facts or cheeky, how fast it talks and how much it explains.',
-          'Want to try it? Email thelooper.golf.admin@gmail.com. It needs a test version of the Companion.',
+          'It needs Companion 1.4.0 or newer. Each voice downloads once, about 60 MB, the first time you use it.',
         ],
+        link: { href: '/settings?from=%2Ffaq', label: 'Settings' },
       },
       {
         q: 'Is my voice recorded?',

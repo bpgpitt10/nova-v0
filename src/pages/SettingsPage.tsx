@@ -5,8 +5,7 @@ import {
   SAMPLE_PICK, VOICE_CHOICES, VOICE_DETAIL_STEPS, VOICE_SPEEDS, askCompanionToSpeak, loadCardView, saveCardView, pickSpeechLine, sayLine, useCaddieSettings,
   type CaddieAutoAim, type CaddieVoice, type CaddieVoiceStyle, type CardView,
 } from '../lib/caddieSettings'
-// The one Looper address (the same one the FAQ and the Muni notice give).
-import { MUNI_TEST_EMAIL as SUPPORT_EMAIL } from '../muni/muniTestNotice'
+import { COMPANION_DOWNLOAD_URL, COMPANION_RELEASES_PAGE, VOICE_MIN_RELEASE, isWindowsBrowser } from '../lib/companionRelease'
 import './FaqPage.css'
 import './SettingsPage.css'
 
@@ -148,14 +147,13 @@ export default function SettingsPage() {
           </div>
         </section>
 
-        {/* Voice shows only where the companion on this PC can speak (the test build, for now). Everyone
-            else would get the browser's stand-in voice, which Brian called "pure robot" (22 Dec), and the
-            voice build isn't out to all players yet. */}
+        {/* The choices show only where the companion on this PC can speak (1.4.0 and newer). Everyone else
+            would get the browser's stand-in voice, which Brian called "pure robot" (22 Dec), so they are
+            told what to install instead. */}
         {companionSpeaks === true ? (
         <section className="settings-section settings-section-wide" aria-labelledby="settings-voice">
           {/* Brian, 22 Dec: a big Experimental tag on everything voice. */}
           <h2 id="settings-voice">Voice <span className="settings-experimental">Experimental</span></h2>
-          <p className="settings-beta">These features are limited to beta testers for now.</p>
           <p className="settings-note">
             Looper says its pick once, when it&rsquo;s your shot. Still being tested: the voices, what they say and how
             they sound may change.
@@ -228,12 +226,12 @@ export default function SettingsPage() {
           </p>
         </section>
         ) : companionSpeaks === false ? (
-        // Brian, 22 Dec: say it plainly, so nobody thinks they have the voice and can't find it.
+        // Say it plainly, so nobody thinks they have the voice and can't find it (Brian, 22 Dec).
         <section className="settings-section settings-section-wide" aria-labelledby="settings-voice">
           <h2 id="settings-voice">Voice <span className="settings-experimental">Experimental</span></h2>
           <p className="settings-beta">
-            These features are limited to beta testers for now. Email{' '}
-            <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> if you&rsquo;d like to try it.
+            Needs Looper Companion {VOICE_MIN_RELEASE} or newer, running on the PC with your sim.{' '}
+            <a href={isWindowsBrowser() ? COMPANION_DOWNLOAD_URL : COMPANION_RELEASES_PAGE}>Get the newest Companion</a>, then reload this page.
           </p>
           <p className="settings-note">Looper says its pick out loud, once, when it&rsquo;s your shot.</p>
         </section>

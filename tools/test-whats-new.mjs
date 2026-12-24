@@ -16,6 +16,10 @@ try {
   returning.setItem('looper.whats-new.seen.v1', '2026-12-14-arm-your-club')
   assert.equal(ARM_NOTE_ID, '2026-12-14-arm-your-club')
   assert.equal(whatsNewNote(returning), 'new')
+  // A multiplayer tester who closed the 23 Dec note gets the new one, not arming again.
+  const tester = store()
+  tester.setItem('looper.whats-new.seen.v1', '2026-12-23-every-shot')
+  assert.equal(whatsNewNote(tester), 'new')
   // An older note seen: arming still shows.
   const older = store()
   older.setItem('looper.whats-new.seen.v1', '2026-01-01-something-else')
