@@ -693,6 +693,31 @@ const recordNumber = (value: unknown) => {
 }
 
 /**
+ * The GSPro version the companion stamped on each shot when it was hit, put on the round's shots.
+ * This page only knows the version from GSPro's latest opening, so a round uploaded days later had
+ * none (23 Dec: 2,009 shots). A shot the companion didn't stamp is left as it was.
+ */
+export const withCompanionVersions = <T extends { shots: readonly BrowserGsproCourseArchiveShot[] }>(
+  round: T,
+  entries: readonly CompanionRoundRecordEntry[],
+): T => {
+  const versions = new Map<string, string>()
+  for (const entry of entries) {
+    if (typeof entry.gsproVersion !== 'string' || !entry.gsproVersion) continue
+    const key = `${recordNumber(entry.record.RoundID)}:${String(entry.record.ShotID)}`
+    if (!versions.has(key)) versions.set(key, entry.gsproVersion)
+  }
+  if (versions.size === 0) return round
+  return {
+    ...round,
+    shots: round.shots.map((shot) => {
+      const gsproVersion = versions.get(`${shot.roundId}:${shot.shotId}`)
+      return gsproVersion ? { ...shot, rawMetrics: { ...shot.rawMetrics, gsproVersion } } : shot
+    }),
+  }
+}
+
+/**
  * Rounds the Looper Companion kept while this browser was closed.
  *
  * Idempotent: shots already archived are unchanged. The round GSPro may still
@@ -757,7 +782,8 @@ export const ingestCompanionRoundBacklog = async (nowMs = Date.now()) => {
     let rounds = 0
     const waitingRounds = new Set<number>()
     const gsproDbHandle = await loadGsproDirectoryHandle().catch(() => null)
-    for (const whole of archiveRoundsFromRecords(usable.map((entry) => entry.record))) {
+    for (const parsed of archiveRoundsFromRecords(usable.map((entry) => entry.record))) {
+      const whole = withCompanionVersions(parsed, usable)
       // A shared sim: only this account's player. A round waiting on "which one is you?" is re-read next time.
       // Linked players' shots hit while the page was closed still go to their accounts.
       void import('./linkedPlayerRounds').then((linked) => linked.syncLinkedPlayerRounds(whole, new Date().toISOString(), false)).catch(() => undefined)

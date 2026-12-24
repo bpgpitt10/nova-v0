@@ -143,6 +143,68 @@ OLD_GAME_PARS = [4, 5, 3, 5, 4, 4, 5, 4, 3, 4, 5, 3, 4, 3, 4, 5, 4, 4]  # GSPro'
 PINS = [(i * 50.0, 300.0 + i) for i in range(18)]
 
 
+class RoundVersionTests(unittest.TestCase):
+    """Each new shot carries the GSPro version it was hit on, so a round uploaded days later still has it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.store = Path(self.tmp.name) / "rounds"
+        self.shots = []
+        self.version = "4.2.3"
+        self.recorder = self.start()
+
+    def start(self):
+        return bridge.RoundRecorder(self.store, lambda: json.dumps(self.shots), read_version=lambda: self.version)
+
+    def stamps(self):
+        return [(e["record"]["ShotID"], e.get("gsproVersion")) for e in self.recorder.records_after(0)["records"]]
+
+    def test_new_shots_keep_the_version_they_were_hit_on(self):
+        self.recorder.poll_once()
+        self.shots = [shot(1, "a")]
+        self.recorder.poll_once()
+        self.version = "4.2.4"  # GSPro updated
+        self.shots = [{**shot(1, "a"), "Changed": 1}, shot(1, "b")]
+        self.recorder.poll_once()
+        self.assertEqual(self.stamps(), [("a", "4.2.3"), ("a", None), ("b", "4.2.4")])
+
+    def test_shots_already_in_the_file_at_start_are_not_guessed(self):
+        self.shots = [shot(1, "old")]
+        self.recorder.poll_once()
+        self.shots = [shot(1, "old"), shot(1, "new")]
+        self.recorder.poll_once()
+        self.assertEqual(self.stamps(), [("old", None), ("new", "4.2.3")])
+
+    def test_a_half_written_file_at_start_does_not_stamp_old_shots(self):
+        text = ['[{"RoundID": 1, "Shot']
+        self.recorder = bridge.RoundRecorder(self.store, lambda: text[0], read_version=lambda: self.version)
+        self.recorder.poll_once()
+        text[0] = json.dumps([shot(1, "old")])
+        self.recorder.poll_once()
+        self.assertEqual(self.stamps(), [("old", None)])
+
+    def test_a_version_that_cannot_be_read_never_stops_recording(self):
+        def broken():
+            raise OSError("busy")
+        self.recorder = bridge.RoundRecorder(self.store, lambda: json.dumps(self.shots), read_version=broken)
+        self.recorder.poll_once()
+        self.shots = [shot(1, "a")]
+        self.assertEqual(self.recorder.poll_once(), 1)
+        self.assertEqual(self.stamps(), [("a", None)])
+
+    def test_version_is_read_from_the_top_of_gspros_log(self):
+        folder = Path(self.tmp.name) / "gspro"
+        folder.mkdir()
+        read = bridge.gspro_version_reader(bridge.DataFolder(discover=lambda: {"directory": str(folder)}))
+        self.assertIsNone(read(), "no log")
+        log = folder / "Player.log"
+        log.write_bytes(b"[Physics::Module] SDK Version: 4.1.2\n" + b"x" * 280_000 + b"\nGSPro Version: 4.2.3\r\n")
+        self.assertEqual(read(), "4.2.3")
+        log.write_bytes(b"GSPro Version: 4.2.4\n" + b"a shot\n" * 100_000)  # reopened, and already longer
+        self.assertEqual(read(), "4.2.4")
+
+
 class RoundParsTests(unittest.TestCase):
     """GSPro's own par per hole (The Old Game's course file says hole 7 is a
     par 4; GSPro's scorecard scores it as a 5)."""

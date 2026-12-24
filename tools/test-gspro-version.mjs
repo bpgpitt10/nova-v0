@@ -89,6 +89,18 @@ try {
   assert.equal(again.round.shots[0].gsproVersion, '4.1.13', 'a shot re-read after an update keeps the version it was hit on')
   const old = archive.upsertLiveGsproRoundArchive({ roundId: 8, courseKey: 'c', shots: [{ ...shot, key: '8:1:1', roundId: 8 }], observedAt: new Date(Date.now() - 30 * DAY).toISOString() })
   assert.equal(old.round.shots[0].gsproVersion, null, 'a shot from before Looper knew the version has none')
+
+  // A round the companion kept, uploaded days later: its own stamp, not the version running now (23 Dec).
+  v.noteGsproVersion('4.2.4', Date.now() + 2 * DAY)
+  const hit = new Date(Date.now() - 9 * DAY).toISOString()
+  const kept = [{ ...shot, key: '9:1:1', roundId: 9, shotId: 'a' }, { ...shot, key: '9:1:2', roundId: 9, shotId: 'b', holeShot: 2, globalShotNumber: 2 }]
+  const entry = (seq, ShotID, gsproVersion) => ({ seq, observedAt: hit, record: { RoundID: 9, ShotID }, ...(gsproVersion ? { gsproVersion } : {}) })
+  const stamped = archive.withCompanionVersions({ shots: kept }, [entry(1, 'a', '4.2.3'), entry(2, 'a'), entry(3, 'b')])
+  assert.equal(stamped.shots[0].rawMetrics.gsproPlayer, 'P', 'the rest of the shot is untouched')
+  const late = archive.upsertLiveGsproRoundArchive({ roundId: 9, courseKey: 'c', shots: stamped.shots, observedAt: hit })
+  assert.deepEqual(late.round.shots.map((s) => s.gsproVersion), ['4.2.3', null], 'stamped by the companion; not stamped: not guessed')
+  const older = { shots: kept }
+  assert.equal(archive.withCompanionVersions(older, [entry(1, 'a')]), older, 'an older companion: nothing changes')
   console.log('gspro version ok')
 } finally {
   await server.close()

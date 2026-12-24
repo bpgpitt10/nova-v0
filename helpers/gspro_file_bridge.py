@@ -45,6 +45,10 @@ PARS_CHECK_SECONDS = 20.0
 # A logged pin belongs to this round when GSPro's distance to the pin after
 # each shot matches the distance from where the ball stopped to that pin.
 PIN_MATCH_METERS = 3.0
+# GSPro writes "GSPro Version: 4.2.4" about 280 KB into Player.log each time it
+# opens (the same line and reach as the web app's src/lib/gsproVersion.ts).
+VERSION_HEAD_BYTES = 1_500_000
+_VERSION_LINE = re.compile(rb"GSPro Version:\s*(\d+(?:\.\d+){1,3})")
 
 
 def _utc_now() -> str:
@@ -154,6 +158,14 @@ def parse_round_records(text: str) -> list[dict]:
     return records
 
 
+def _is_json(text: str | None) -> bool:
+    try:
+        json.loads(text or "")
+    except ValueError:
+        return False
+    return True
+
+
 def _number(value) -> float:
     try:
         number = float(value)
@@ -258,10 +270,15 @@ class RoundRecorder:
         read_current_round: Callable[[], str | None],
         read_log_tail: Callable[[], str | None] | None = None,
         clock: Callable[[], float] = time.monotonic,
+        read_version: Callable[[], str | None] | None = None,
     ) -> None:
         self._store_dir = Path(store_dir)
         self._read = read_current_round
         self._read_log = read_log_tail
+        self._read_version = read_version
+        # Shots already in GSPro's file when this recorder starts may be from an
+        # earlier opening of GSPro, on another version: those are not stamped.
+        self._watching = False
         self._clock = clock
         self._lock = threading.Lock()
         self._seen: dict[str, str] = {}
@@ -364,14 +381,25 @@ class RoundRecorder:
             if records:
                 self._active_round_id = active_round_id(records)
             fresh = []
+            version: str | None = None
+            version_read = False
             for record in records:
                 key = self._key(record)
                 fingerprint = _fingerprint(record)
                 if self._seen.get(key) == fingerprint:
                     continue
                 self._seq += 1
-                fresh.append({"seq": self._seq, "observedAt": self._last_poll, "record": record})
+                entry = {"seq": self._seq, "observedAt": self._last_poll, "record": record}
+                # Only a shot seen for the first time: GSPro can change an old one after an update.
+                if self._watching and key not in self._seen:
+                    if not version_read:
+                        version, version_read = self._running_version(), True
+                    if version:
+                        entry["gsproVersion"] = version
+                fresh.append(entry)
                 self._seen[key] = fingerprint
+            if not self._watching and (records or _is_json(text)):
+                self._watching = True  # a half-written file at start doesn't count
             if fresh:
                 self._store_dir.mkdir(parents=True, exist_ok=True)
                 with open(self.path, "a", encoding="utf-8") as handle:
@@ -385,6 +413,15 @@ class RoundRecorder:
             except Exception:
                 pass  # pars are a bonus; never stop recording shots
         return written
+
+    def _running_version(self) -> str | None:
+        """The GSPro version running now; None when it can't be read. Never raises."""
+        if self._read_version is None:
+            return None
+        try:
+            return self._read_version()
+        except Exception:
+            return None
 
     def records_after(self, after: int, limit: int = 500) -> dict:
         limit = max(1, min(int(limit), MAX_RECORDS_PER_PAGE))
@@ -449,6 +486,22 @@ def log_tail_reader(folder: DataFolder) -> Callable[[], str | None]:
         size = info["size"]
         info, data = read_gspro_file(folder.directory(), "output_log.txt", max(0, size - MAX_LOG_TAIL_BYTES), size)
         return data.decode("utf-8", errors="replace") if info["status"] == "ok" else None
+
+    return read
+
+
+def parse_gspro_version(log_head: bytes) -> str | None:
+    """The version GSPro named in the top of its log (the last one named), or None."""
+    found = _VERSION_LINE.findall(log_head)
+    return found[-1].decode("ascii") if found else None
+
+
+def gspro_version_reader(folder: DataFolder) -> Callable[[], str | None]:
+    """The running GSPro's version, from the top of Player.log (read-only). GSPro
+    starts the log again each time it opens, so it is read afresh for each new shot."""
+    def read() -> str | None:
+        info, data = read_gspro_file(folder.directory(), "Player.log", 0, VERSION_HEAD_BYTES)
+        return parse_gspro_version(data) if info["status"] == "ok" else None
 
     return read
 
