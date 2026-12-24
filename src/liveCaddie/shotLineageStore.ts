@@ -439,6 +439,21 @@ export const dropCloudDuplicateAttempts = (
   })
 }
 
+/**
+ * One attempt per GSPro shot in what is sent: the cloud allows one, and a second one in the same send
+ * refused the whole lot (23 Dec). The first is the real one.
+ */
+export const oneAttemptPerShot = (records: readonly LiveCaddieLineageRecord[]): LiveCaddieLineageRecord[] => {
+  const seen = new Set<string>()
+  return records.filter((record) => {
+    if (record.recordType !== 'shot_attempt' || record.gsproRoundId == null || record.gsproShotId == null) return true
+    const key = `${record.ownerUserId ?? ''}:${record.gsproRoundId}:${record.gsproShotId}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
 const syncRecordsToCloud = async (records: readonly LiveCaddieLineageRecord[]) => {
   if (!isSupabaseConfigured() || records.length === 0) return
   const user = await getCurrentLooperUser()
@@ -465,7 +480,7 @@ const syncRecordsToCloud = async (records: readonly LiveCaddieLineageRecord[]) =
     gspro_shot_id: record.gsproShotId,
     payload: record.payload,
   })
-  let own = records.filter((record) => !record.ownerUserId || record.ownerUserId === user.id)
+  let own = oneAttemptPerShot(records.filter((record) => !record.ownerUserId || record.ownerUserId === user.id))
   // A linked player's records (multiplayer phase 2): this account may add them, not read them back,
   // so a record sent twice is skipped, not rewritten.
   const linked = records.filter((record) => record.ownerUserId && record.ownerUserId !== user.id)
@@ -478,6 +493,9 @@ const syncRecordsToCloud = async (records: readonly LiveCaddieLineageRecord[]) =
       .eq('user_id', user.id)
       .eq('record_type', 'shot_attempt')
       .in('gspro_round_id', attemptRounds)
+      // Changes nothing in the answer (every attempt has a shot), but without it Postgres can't use the
+      // one-attempt-per-shot index and reads every record the player has (23 Dec: 1.4 s a time).
+      .not('gspro_shot_id', 'is', null)
     // If the check fails, send everything: the 409 path below still drops duplicates.
     if (!existing.error && Array.isArray(existing.data)) {
       own = dropCloudDuplicateAttempts(own, existing.data)
@@ -508,40 +526,64 @@ export const isAlreadySavedError = (message: string) => /live_caddie_lineage_rec
 export const isDuplicateShotAttemptError = (error: unknown) =>
   /live_caddie_lineage_attempt_gspro_shot_unique/.test(error instanceof Error ? error.message : String(error))
 
-const flushCloud = () => {
+/** Records in one send, so a backlog goes up in small pieces. */
+export const CLOUD_BATCH_RECORDS = 200
+const CLOUD_RETRY_MS = 5000
+const CLOUD_RETRY_MAX_MS = 5 * 60 * 1000
+/** Wait longer after each failure in a row, so a database in trouble isn't pushed further down. */
+export const cloudRetryDelayMs = (failures: number) =>
+  Math.min(CLOUD_RETRY_MAX_MS, CLOUD_RETRY_MS * 2 ** Math.max(0, failures - 1))
+
+let cloudBusy = false
+let cloudFailures = 0
+
+const scheduleCloudFlush = () => {
+  if (cloudTimer != null || cloudBusy || pendingCloud.size === 0 || typeof window === 'undefined') return
+  cloudTimer = window.setTimeout(() => void flushCloud(), cloudFailures > 0 ? cloudRetryDelayMs(cloudFailures) : CLOUD_FLUSH_DELAY_MS)
+}
+
+/**
+ * One send at a time. Until 23 Dec each new record could start another while the last was still going,
+ * every one with the whole backlog in it: one browser took the database down for everyone.
+ */
+const flushCloud = async () => {
   cloudTimer = null
-  const batch = [...pendingCloud.values()]
+  if (cloudBusy) return
+  const batch = [...pendingCloud.values()].slice(0, CLOUD_BATCH_RECORDS)
   if (batch.length === 0) return
-  void syncRecordsToCloud(batch)
-    .then(() => batch.forEach((record) => pendingCloud.delete(record.id)))
-    .catch(async (error) => {
-      // One duplicate shot attempt used to fail the whole batch, every 5 s, for the
-      // rest of the page: nothing else reached the cloud (Brian, 5 Dec). Send the
-      // batch one record at a time and drop only the duplicates, which the cloud has.
-      if (isDuplicateShotAttemptError(error)) {
-        for (const record of batch) {
-          try {
-            await syncRecordsToCloud([record])
-            pendingCloud.delete(record.id)
-          } catch (single) {
-            if (isDuplicateShotAttemptError(single)) pendingCloud.delete(record.id)
-          }
+  cloudBusy = true
+  try {
+    await syncRecordsToCloud(batch)
+    batch.forEach((record) => pendingCloud.delete(record.id))
+    cloudFailures = 0
+  } catch (error) {
+    // One duplicate shot attempt used to fail the whole batch, every 5 s, for the
+    // rest of the page: nothing else reached the cloud (Brian, 5 Dec). Send the
+    // batch one record at a time and drop only the duplicates, which the cloud has.
+    let failed = !isDuplicateShotAttemptError(error)
+    if (failed) {
+      console.warn('[Live Caddie lineage] cloud sync failed; local lineage retained.', error)
+    } else {
+      for (const record of batch) {
+        try {
+          await syncRecordsToCloud([record])
+          pendingCloud.delete(record.id)
+        } catch (single) {
+          if (isDuplicateShotAttemptError(single)) pendingCloud.delete(record.id)
+          else { failed = true; break } // the cloud itself is in trouble: wait, don't go through the rest
         }
-        if (pendingCloud.size === 0) return
-      } else {
-        console.warn('[Live Caddie lineage] cloud sync failed; local lineage retained.', error)
       }
-      if (cloudTimer == null && typeof window !== 'undefined') {
-        cloudTimer = window.setTimeout(flushCloud, 5000)
-      }
-    })
+    }
+    cloudFailures = failed ? cloudFailures + 1 : 0
+  } finally {
+    cloudBusy = false
+    scheduleCloudFlush()
+  }
 }
 
 const queueCloudRecord = (record: LiveCaddieLineageRecord) => {
   pendingCloud.set(record.id, record)
-  if (cloudTimer == null && typeof window !== 'undefined') {
-    cloudTimer = window.setTimeout(flushCloud, CLOUD_FLUSH_DELAY_MS)
-  }
+  scheduleCloudFlush()
 }
 
 const STAMPED_RECORDS = new Set<string>(['decision', 'shot_spec', 'shot_attempt'])
@@ -1124,8 +1166,17 @@ const nextShotPreState = (
   return state && state.lineageRoundId === store.activeRoundId ? state : null
 }
 
+/**
+ * Shots this page has already made an attempt for. The browser keeps only the newest records, so in a
+ * long record round (it ends only at the next Start Round) an old shot's attempt is dropped. It then
+ * looked new, was made again, and pushed out the next one: every shot, every second, for as long as the
+ * page was open, all of it sent to the cloud (23 Dec: up to 48 MB a send, the database down 25 minutes).
+ */
+const attemptedShots = new Set<string>()
+
 const processPhysicalShot = (store: LiveCaddieLineageStore, shot: ArchivedGsproCourseShot) => {
   if (!store.activeRoundId) return
+  const shotKey = `${store.activeRoundId}:${shot.roundId}:${shot.shotId}`
   const existingAttempt = newestRecord(store, (record) => (
     record.lineageRoundId === store.activeRoundId
     && record.recordType === 'shot_attempt'
@@ -1140,12 +1191,15 @@ const processPhysicalShot = (store: LiveCaddieLineageStore, shot: ArchivedGsproC
   const postState = keyedPostState ?? (existingAttempt ? nextShotPreState(store, shot) : null)
 
   if (existingAttempt) {
+    attemptedShots.add(shotKey)
     const preState = existingAttempt.stateId
       ? store.records.find((record) => record.id === existingAttempt.stateId) ?? null
       : null
     if (preState) createOutcome(store, existingAttempt, shot, preState, postState)
     return
   }
+
+  if (attemptedShots.has(shotKey)) return
 
   const isPutt = rawSurfaceLabel(shot.startingSurfaceRaw) === 'green'
   // The archive writes inference synchronously after first seeing a physical shot.
@@ -1277,6 +1331,7 @@ const processPhysicalShot = (store: LiveCaddieLineageStore, shot: ArchivedGsproC
     },
   })
 
+  attemptedShots.add(shotKey)
   createOutcome(store, attempt, shot, preState, postState)
 }
 

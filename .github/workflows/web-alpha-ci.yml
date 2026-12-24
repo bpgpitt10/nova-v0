@@ -114,6 +114,9 @@ jobs:
       - name: Live Caddie records survive a full browser
         run: node tools/test-lineage-durable.mjs
 
+      - name: Live Caddie records are made once and sent in small pieces
+        run: node tools/test-lineage-no-resend-loop.mjs
+
       - name: GSPro / Muni / both on Rounds and Your game
         run: node tools/test-round-sim-filter.mjs
 

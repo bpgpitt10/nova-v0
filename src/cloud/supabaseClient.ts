@@ -26,6 +26,7 @@ type SupabaseQueryBuilder<T> = PromiseLike<SupabaseQueryResult<T>> & {
   select(columns?: string): SupabaseQueryBuilder<T>
   eq(column: string, value: unknown): SupabaseQueryBuilder<T>
   is(column: string, value: null | boolean): SupabaseQueryBuilder<T>
+  not(column: string, operator: 'is', value: null): SupabaseQueryBuilder<T>
   in(column: string, values: readonly unknown[]): SupabaseQueryBuilder<T>
   gt(column: string, value: unknown): SupabaseQueryBuilder<T>
   lt(column: string, value: unknown): SupabaseQueryBuilder<T>
