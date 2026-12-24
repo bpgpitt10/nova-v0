@@ -138,6 +138,9 @@ jobs:
       - name: Every shot locks in Looper's pick
         run: node tools/test-every-shot-locks.mjs
 
+      - name: Two players, no switching back and forth
+        run: node tools/test-turn-loop.mjs
+
       - name: Multiplayer and on-course practice stay off on the live site
         run: node tools/test-experiments.mjs
 

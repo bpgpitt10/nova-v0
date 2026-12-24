@@ -25,6 +25,7 @@ export type RecordLike = {
   StartingPOS?: unknown
   EndingPOS?: unknown
   DistanceToPin?: unknown
+  activeShot?: { sd?: { isHoled?: unknown; isGimme?: unknown } | null } | null
 }
 
 export type RoundPlayerKey = Readonly<{ key: string; name: string | null; guid: string | null }>
@@ -82,8 +83,8 @@ export type MultiplayerView = Readonly<{
   upKey: string | null
   /** Nobody in the round is known to be this account: ask "Which one is you?". */
   askWhichPlayer: boolean
-  /** 'log': whose turn came from GSPro's Player.log (exact). */
-  turnSource?: 'log'
+  /** 'log': whose turn came from GSPro's Player.log (exact). 'order': golf's order, from where the balls lie. */
+  turnSource?: 'log' | 'order'
   /** A linked player is up (phase 2): Looper caddies their ball, from their bag. Null: the host's ball. */
   followKey?: string | null
   /** GSPro players the Start a Round lineup doesn't have (a name that doesn't match): the lineup is off. */
@@ -93,6 +94,8 @@ export type MultiplayerView = Readonly<{
 }>
 
 const SAME_SPOT_M = 0.75
+/** GSPro's longest gimme, about 10 ft. */
+const GIMME_MAX_M = 3.1
 const YARDS_PER_METRE = 1.0936133
 
 /** Whose shot GSPro's CurrentShot is: by name, else by a starting spot only one player's ball is on. */
@@ -140,7 +143,10 @@ export const multiplayerView = (
     if (holeShot >= entry.strokes) {
       entry.strokes = holeShot
       const metres = num(record.DistanceToPin)
-      entry.holed = metres != null && metres < 0.3
+      const sd = record.activeShot?.sd
+      const inTheHole = sd?.isHoled === true || sd?.isGimme === true
+      // GSPro's own mark counts near the hole only: it also marks a putt that ran 5 yd past (23 Dec).
+      entry.holed = metres != null && (metres < 0.3 || (inTheHole && metres <= GIMME_MAX_M))
     }
     if (holeShot === 1 && entry.tee == null) entry.tee = index
     holes.set(hole0 + 1, entry)
@@ -401,3 +407,43 @@ export const withLineup = (
     turnSource: 'log',
   }
 }
+
+/**
+ * Whose turn by golf's order, when GSPro's log doesn't say: still to tee off (honors), then farthest from
+ * the hole. The file has every ball's hole and distance the moment it stops, so nobody waits on a read of
+ * the screen (a tester's first two-player round, 23 Dec). The player box can still say otherwise.
+ * `knowsEveryone`: a lineup was set, so nobody unseen is still to hit on the first tee.
+ */
+export const withGolfOrder = (view: MultiplayerView, knowsEveryone: boolean): MultiplayerView => {
+  if (view.turn !== 'unknown' || view.upKey != null || view.players.length < 2) return view
+  if (!knowsEveryone && view.players.every((player) => player.shots <= 1)) return view
+  const hole = Math.max(...view.players.map((player) => player.lastHole ?? 0))
+  if (hole < 1) return view
+  const holed = (player: LivePlayer) => player.holeScores?.[hole] != null
+  const onTee = view.players.filter((player) => player.lastHole !== hole)
+  let up: string | null
+  if (onTee.length === 1) up = onTee[0].key
+  else if (onTee.length > 1) up = honorsOrder(view, hole)?.find((key) => onTee.some((player) => player.key === key)) ?? null
+  else if (view.players.every(holed)) up = honorsOrder(view, hole + 1)?.[0] ?? null
+  else {
+    const playing = view.players.filter((player) => !holed(player))
+    up = playing.some((player) => player.distanceYds == null) ? null
+      : playing.reduce((far, player) => (player.distanceYds! > far.distanceYds! ? player : far)).key
+  }
+  if (up == null) return view
+  return {
+    ...view, upKey: up, turnSource: 'order',
+    turn: view.hostKeys.size === 0 ? 'unknown' : view.hostKeys.has(up) ? 'host' : 'other',
+    players: view.players.map((player) => ({ ...player, up: player.key === up })),
+  }
+}
+
+/**
+ * What a tap or a player-box read holds for: until anyone hits, or GSPro says someone else is up. It must
+ * not change with whose ball is on screen: it did (the followed ball's shot and hole were in it), so
+ * following the other player ended the very read that said to follow them, and Live Caddie went back and
+ * forth between the two (a tester's first hole, 23 Dec).
+ */
+export const turnKeyOf = (view: MultiplayerView | null, holeNumber: number, latestShotKey: string | null): string => (
+  view ? `${view.newestShotId ?? '-'}|${view.players.reduce((sum, player) => sum + player.shots, 0)}|${view.upKey ?? '-'}`
+    : `${holeNumber}|-|${latestShotKey ?? '-'}|0`)

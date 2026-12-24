@@ -161,7 +161,8 @@ export const logHonors = (shots: readonly LogShot[], players: readonly number[],
  */
 export const teeUp = (shots: readonly LogShot[]): { player: number | null; teed: Set<number> } | null => {
   const last = shots.at(-1)
-  if (!last?.nextTee || last.holed) return null
+  // Only a tee shot can be followed by another: the same line after a second shot is a ball placed elsewhere.
+  if (!last?.nextTee || last.holed || last.previousScore > 0) return null
   const teed = new Set(shots.filter((shot) => shot.hole === last.hole).map((shot) => shot.player))
   const before = shots.filter((shot) => shot.hole === last.hole - 1)
   if (before.length === 0) return { player: last.player + 1, teed }

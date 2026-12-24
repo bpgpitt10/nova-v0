@@ -145,7 +145,7 @@ import PlayersStack from '../components/PlayersStack'
 import { getCurrentLooperUser } from '../cloud/supabaseClient'
 import { GSPRO_PLAYER_EVENT, loadPlayerClaims, savePlayerVerdicts } from '../lib/gsproPlayers'
 import { colorPlayers, demoPlayerCount, demoTurnPlayers, playersStackHeight } from '../liveCaddie/turnPlayers'
-import { honorsUp, turnFromPlayerBox, setUpPlayerHint } from '../liveCaddie/roundPlayers'
+import { honorsUp, turnFromPlayerBox, turnKeyOf, setUpPlayerHint } from '../liveCaddie/roundPlayers'
 import PuttReadCard from '../components/PuttReadCard'
 import WhatsNewNotice from '../components/WhatsNewNotice'
 import { gsproPuttRiseIn, readPutt, slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
@@ -1330,7 +1330,7 @@ export default function LiveCaddiePage() {
   // Any shot by anyone moves the turn on, so a tap or a box read never outlives the shot after it
   // (Brian, 9 Dec: it stayed on Miranda after her tee shot).
   const roundShotCount = roundPlayers?.players.reduce((sum, player) => sum + player.shots, 0) ?? 0
-  const turnKey = `${holeNumber}|${roundPlayers?.upKey ?? '-'}|${liveSnapshot?.latestShotKey ?? '-'}|${roundShotCount}`
+  const turnKey = turnKeyOf(roundPlayers, holeNumber, liveSnapshot?.latestShotKey ?? null)
   const [upOverride, setUpOverride] = useState<{ id: string; turnKey: string } | null>(null)
   const multiplayer = roundPlayers != null || turnPlayers.length > 1
   const hostPlayer = turnPlayers.find((player) => player.kind === 'you') ?? null
@@ -1339,6 +1339,7 @@ export default function LiveCaddiePage() {
   // (Brian, 9 Dec: Miranda on the tee while Looper showed his shot 2). A fresh box read, taken after
   // the latest shot landed, settles whose turn it is.
   const lastShotSeen = useRef<{ key: string | null; at: number }>({ key: null, at: 0 })
+  const boxNamedRef = useRef<{ turnKey: string; key: string } | null>(null)
   if (lastShotSeen.current.key !== turnKey) {
     lastShotSeen.current = { key: turnKey, at: Date.now() }
   }
@@ -1349,12 +1350,16 @@ export default function LiveCaddiePage() {
     && Number.isFinite(boxAt) && Date.now() - boxAt < 45_000 && boxAt > lastShotSeen.current.at + 4_000
     ? boxRead.distanceToPinYds : null
   const ownBallYds = liveMatchesHole && liveSnapshot?.nextShotNumber !== 1 ? liveSnapshot?.distanceToPinYds ?? null : null
-  // GSPro's Player.log already said whose turn it is (exact, the moment the ball stopped): the box is only a backup.
-  const turnFromLog = roundPlayers?.turnSource === 'log'
+  // GSPro's Player.log, or golf's order from where the balls lie, already said whose turn it is: the box is
+  // only a backup (right after a shot it can still show the player who just hit).
+  const turnFromLog = roundPlayers?.turnSource != null
   const boxTurn = boxYds != null && !turnFromLog ? turnFromPlayerBox(roundPlayers, boxYds, holeNumber, ownBallYds) : null
   // Everyone on the same tee, nobody hit yet: the box's distance is the same for all, so honors says
   // who's first (lowest score on the hole before; a tie keeps the order from that tee). Brian, 9 Dec.
-  const boxUpKey = boxTurn?.kind === 'player' ? boxTurn.key
+  // Once the box has named someone it holds until the next shot: one missed read isn't a new turn.
+  if (boxTurn?.kind === 'player') boxNamedRef.current = { turnKey, key: boxTurn.key }
+  const boxNamed = !turnFromLog && boxNamedRef.current?.turnKey === turnKey ? boxNamedRef.current.key : null
+  const boxUpKey = boxNamed != null ? boxNamed
     : roundPlayers?.turn === 'unknown' ? honorsUp(roundPlayers, holeNumber) : null
   const [boxMeKey, setBoxMeKey] = useState<string | null>(null)
   const [, setTurnClock] = useState(0)

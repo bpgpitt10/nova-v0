@@ -636,6 +636,7 @@ export const connectToBrowserGsproCourseState = ({
   let enrichBusy = false
   let pendingCore: CoreBrowserGsproCourseSnapshot | null = null
   let overtaken = 0
+  let followFlips: { shot: string | null; followed: string | null; count: number } = { shot: null, followed: null, count: 0 }
   // The hole 1 tee shown while a Start Round waits for its first shot.
   let heldTee: BrowserGsproCourseSnapshot | null = null
 
@@ -809,8 +810,19 @@ export const connectToBrowserGsproCourseState = ({
           turn: snapshot.multiplayer.turn,
           knowsYou: !snapshot.multiplayer.askWhichPlayer,
           fromLog: snapshot.multiplayer.turnSource === 'log',
+          source: snapshot.multiplayer.turnSource ?? null,
+          shots: snapshot.multiplayer.players.reduce((sum, player) => sum + player.shots, 0),
+          flips: followFlips.count,
         } : null,
       })
+      // Back and forth between players with nobody hitting is never right: say so, once per shot.
+      const followed = snapshot.multiplayer ? snapshot.multiplayer.followKey ?? 'host' : null
+      if (followed != null) {
+        const shot = physicalSnapshotIdentity(snapshot)
+        if (followFlips.shot !== shot) followFlips = { shot, followed, count: 0 }
+        else if (followFlips.followed !== followed) followFlips = { shot, followed, count: followFlips.count + 1 }
+        if (followFlips.count === 4) void reportLiveFollowDiagnostic('turn-flips', `flips:${shot ?? 'none'}`)
+      }
 
       if (manualRoundStart.active) {
         if (!manualRoundStart.baselineCaptured) {
