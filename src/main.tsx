@@ -39,6 +39,7 @@ import DecisionAuditDevPage from './dev/DecisionAuditDevPage.tsx'
 import OcrTestPage from './dev/OcrTestPage.tsx'
 import PuttReadPreviewPage from './dev/PuttReadPreviewPage.tsx'
 import ChipLabPreviewPage from './dev/ChipLabPreviewPage.tsx'
+import ClubRackPage from './dev/ClubRackPage.tsx'
 import BrowserGsproSetupGate from './components/BrowserGsproSetupGate.tsx'
 import LooperAuthGate from './components/LooperAuthGate.tsx'
 import { BagRescalePreview } from './components/BagRescalePrompt.tsx'
@@ -486,6 +487,8 @@ function RootRouter() {
   if (showInsights) return <InsightsPage />
   // The bag adjustment pop-ups with made-up numbers: no account, nothing saved.
   if (pathname === '/dev/bag-rescale') return <BagRescalePreview />
+  // The club rack camera test: a phone over the rack. No account, nothing uploaded, not in Live Caddie.
+  if (pathname === '/dev/club-rack') return <ClubRackPage />
   if (showTour) return <IntroTour audience="visitor" />
 
   return (
