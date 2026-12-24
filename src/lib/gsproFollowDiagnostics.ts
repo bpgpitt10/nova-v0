@@ -28,7 +28,7 @@ export type LiveFollowState = {
     warnings: number
   } | null
   /** Others in the round (multiplayer): how many players, whose turn, and whether Looper knows which is you. */
-  players: { count: number; turn: 'host' | 'other' | 'unknown'; knowsYou: boolean; fromLog?: boolean } | null
+  players: { count: number; turn: 'host' | 'other' | 'unknown'; knowsYou: boolean; fromLog?: boolean; source?: string | null; shots?: number; flips?: number } | null
   /** What Live Caddie was last given: Looper's own Hole 1 tee, or GSPro's state. */
   published: 'manual-start' | 'gspro' | null
   /** GSPro reads that arrived while an earlier one was still being placed. */

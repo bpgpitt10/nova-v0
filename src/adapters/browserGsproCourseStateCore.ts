@@ -23,7 +23,7 @@ import {
 import { nativeWorldToHoleLocalYds } from '../courseGeometry/nativeRegistration'
 import { gsproOnlyCourseKey } from '../courseGeometry/gsproOnlyCourse'
 import { loadActiveLiveCaddieRound } from '../liveCaddie/roundRuntime'
-import { followedView, honorsOrder, hostRecords, multiplayerView, playerKeyOf, upPlayerHintFor, upPlayerHintVersion, withLineup, withLinkedPlayers, type MultiplayerView } from '../liveCaddie/roundPlayers'
+import { followedView, honorsOrder, hostRecords, multiplayerView, playerKeyOf, upPlayerHintFor, upPlayerHintVersion, withGolfOrder, withLineup, withLinkedPlayers, type MultiplayerView } from '../liveCaddie/roundPlayers'
 import { cachedLinkedPlayers, playerLinksVersion } from '../cloud/playerLinks'
 import { coursePracticeOn, multiplayerOn } from '../lib/experiments'
 import { currentLineup } from '../liveCaddie/roundLineup'
@@ -896,8 +896,10 @@ export const multiplayerForRound = (roundText: string): MultiplayerView | null =
   const claims = cachedPlayerClaims(host)
   const view = multiplayerView(inRound, current, claims)
   // The first tee goes by the lineup set on Start a Round; after it, by GSPro's log.
-  const turned = withLineup(view ? withLogTurn(view, inRound, turnLogShots()) : null, inRound, currentLineup(), claims)
-  if (!turned) return turned
+  const lineup = currentLineup()
+  const lined = withLineup(view ? withLogTurn(view, inRound, turnLogShots()) : null, inRound, lineup, claims)
+  if (!lined) return lined
+  const turned = withGolfOrder(lined, lineup.length >= lined.players.length)
   return withLinkedPlayers(turned, cachedLinkedPlayers(host), upPlayerHintFor(turned))
 }
 
