@@ -780,6 +780,7 @@ def start_round_recorder() -> "threading.Event":
             file_bridge.default_store_dir(),
             file_bridge.current_round_reader(GSPRO_DATA_FOLDER),
             file_bridge.log_tail_reader(GSPRO_DATA_FOLDER),
+            read_version=file_bridge.gspro_version_reader(GSPRO_DATA_FOLDER),
         )
     except Exception:
         ROUND_RECORDER = None  # never stop the companion over the recorder

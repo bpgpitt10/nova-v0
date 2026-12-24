@@ -188,6 +188,8 @@ export type CompanionRoundRecordEntry = {
   seq: number
   observedAt: string
   record: Record<string, unknown>
+  /** The GSPro version running when the companion first saw this shot (companions that stamp it). */
+  gsproVersion?: string | null
 }
 
 export type CompanionRoundRecordsPage = {
