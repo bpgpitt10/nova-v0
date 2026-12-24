@@ -1,0 +1,14 @@
+.admin-rack { max-width: 1200px; margin: 0 auto; padding: 24px 16px 48px; color: #ece6d2; display: grid; gap: 14px; }
+.admin-rack__error { padding: 12px; border-radius: 10px; background: #4a1d17; color: #ffe1d8; }
+.admin-rack__table { overflow-x: auto; }
+.admin-rack table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.admin-rack th, .admin-rack td { padding: 8px 10px; text-align: left; border-bottom: 1px solid rgba(232, 224, 200, 0.14); white-space: nowrap; }
+.admin-rack tr.is-open { background: rgba(234, 179, 8, 0.1); }
+.admin-rack button { min-height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid rgba(232, 224, 200, 0.3); background: transparent; color: inherit; cursor: pointer; }
+.admin-rack__session { display: grid; gap: 12px; }
+.admin-rack__session img { max-width: 100%; border-radius: 8px; }
+.admin-rack__setup { max-height: 420px; }
+.admin-rack article { display: grid; gap: 6px; padding: 12px; border-radius: 10px; background: rgba(12, 21, 15, 0.78); border: 1px solid rgba(232, 224, 200, 0.14); }
+.admin-rack article.is-wrong { border-color: #ff6a52; }
+.admin-rack article h3 { margin: 0; font-size: 16px; }
+.admin-rack small { color: #b9c2b3; }

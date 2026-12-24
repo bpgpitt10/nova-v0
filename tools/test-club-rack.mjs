@@ -10,7 +10,7 @@ try {
 
   assert.equal(clubName('7i'), '7 iron')
   assert.equal(clubName('3H'), '3 hybrid')
-  assert.equal(clubName('54'), '54 degree')
+  assert.equal(clubName('GW'), 'gap wedge')
   const size = workingSize(1080, 1920)
   assert.ok(size.height > size.width && Math.abs(size.width * size.height - 410_000) < 2000)
 
@@ -23,8 +23,8 @@ try {
     '6i': { x: 330, y: 320, a: 34, b: 13, r: 0.9, c: [182, 180, 188] },
     '7i': { x: 400, y: 330, a: 34, b: 13, r: 0.9, c: [186, 184, 190] },
     PW: { x: 140, y: 520, a: 36, b: 13, r: 0.8, c: [184, 182, 186] },
-    54: { x: 240, y: 515, a: 34, b: 13, r: 0.8, c: [196, 120, 70] },
-    58: { x: 345, y: 510, a: 34, b: 13, r: 0.8, c: [190, 188, 192] },
+    SW: { x: 240, y: 515, a: 34, b: 13, r: 0.8, c: [196, 120, 70] },
+    LW: { x: 345, y: 510, a: 34, b: 13, r: 0.8, c: [190, 188, 192] },
   }
   /** One picture. `out`: clubs gone; `lean`: clubs sitting elsewhere; `arm`: something crossing the rack. */
   const picture = ({ out = [], lean = {}, arm = null, light = 1, move = [0, 0, 0], seed = 0 } = {}) => {
@@ -79,11 +79,11 @@ try {
   assert.deepEqual(play(visible, [[12, {}]]).calls, [], 'nothing touched, nothing called')
   assert.deepEqual(play(visible, [[6, {}], [3, { arm: [240, 420] }], [8, {}]]).calls, [], 'an arm over the rack is not a pulled club')
   assert.deepEqual(play(visible, [[6, {}], [6, { light: 0.6 }], [6, { light: 1.15 }]]).calls, [], 'the light changing is not a pulled club')
-  for (const id of ['Driver', '6i', 'PW', '54']) {
+  for (const id of ['Driver', '6i', 'PW', 'SW']) {
     assert.deepEqual(play(visible, [[6, {}], [2, { arm: [heads[id].x, heads[id].y] }], [10, { out: [id] }], [2, { out: [id], arm: [heads[id].x, heads[id].y] }], [10, {}]]).calls,
       [`${id} out`, `${id} back`], `${id} out and back`)
   }
-  assert.deepEqual(play(visible, [[6, {}], [10, { out: ['58'] }], [12, { lean: { 58: [10, 14] } }]]).calls, ['58 out', '58 back'], 'back, but leaning')
+  assert.deepEqual(play(visible, [[6, {}], [10, { out: ['LW'] }], [12, { lean: { LW: [10, 14] } }]]).calls, ['LW out', 'LW back'], 'back, but leaning')
   const bump = [9, -7, 0.03]
   assert.deepEqual(play(visible, [[6, {}], [6, { move: bump }], [10, { move: bump, out: ['7i'] }]]).calls, ['7i out'], 'a bumped tripod')
 
@@ -98,6 +98,18 @@ try {
   assert.ok(turned.found && turned.missing.length === 0, `turned: ${JSON.stringify(turned)}`)
   const blank = { width: W, height: H, data: new Uint8ClampedArray(W * H * 4).fill(90) }
   assert.equal(new RackWatcher(picture(), visible).locate(blank).found, false)
+
+  // What a player may send: only the clubs and a hand's width around them.
+  const { cropAround, keepMask, cutOut } = await server.ssrLoadModule('/src/clubRack/rackCapture.ts')
+  const crop = cropAround(visible, W, H)
+  const mask = keepMask(visible, crop)
+  const kept = mask.reduce((n, v) => n + v, 0) / mask.length
+  assert.ok(kept > 0.2 && kept < 0.8, `kept ${kept}`)
+  const at = (x, y) => mask[(Math.round(y) - crop.y) * crop.w + Math.round(x) - crop.x]
+  assert.equal(at(heads.PW.x, heads.PW.y), 1, 'a club is kept')
+  assert.equal(at(crop.x + crop.w - 2, crop.y + crop.h / 2 + 20), 0, 'the room beside the rack is not')
+  const cut = cutOut(picture(), crop.x - 30, crop.y, 60, 4)
+  assert.deepEqual([...cut.subarray(0, 4)], [0, 0, 0, 0], 'outside the picture is empty')
 
   console.log('club rack: ok')
 } finally {

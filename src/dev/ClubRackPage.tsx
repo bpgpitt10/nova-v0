@@ -1,19 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import RackMarker from '../clubRack/RackMarker'
-import { RACK_CLUBS, clubName } from '../clubRack/rackClubs'
+import { RackCapture, croppedPhoto, type Burst } from '../clubRack/rackCapture'
+import { ALL_RACK_CLUBS, clubName, rackClubsFor } from '../clubRack/rackClubs'
 import { RackWatcher, workingSize, type RackMark, type RackStep, type RgbaFrame } from '../clubRack/rackDetector'
+import { RackUpload, SESSIONS_ASKED, readSharing, setSharing, type Sharing } from '../clubRack/rackShare'
+import { BAG_CONFIG_UPDATED_EVENT, getActiveBagClubIds, hasSavedBagConfig } from '../lib/bagConfig'
 import './ClubRackPage.css'
 
 /**
- * /dev/club-rack: a phone on a tripod over the club rack, calling out which club was pulled.
+ * /rack: a phone on a tripod over the club rack, calling out which club was pulled.
  *
- * A test page. No account, nothing is uploaded, and it isn't connected to Live Caddie: the pictures
- * stay on the phone unless the player shares the test log. The matching is in clubRack/rackDetector.ts.
+ * A test page for a handful of players. It needs a Looper account and bag (the club buttons are the
+ * bag's clubs). It isn't connected to Live Caddie yet. Pictures stay on the phone unless the player
+ * says yes to sending snapshots (clubRack/rackShare.ts) or shares the test log themselves.
+ * The matching is in clubRack/rackDetector.ts.
  */
 
 type Setup = { photo: string; width: number; height: number; marks: RackMark[]; facing: Facing }
 type Facing = 'user' | 'environment'
-type LogEntry = { n: number; at: string; club: string; what: 'out' | 'back' | 'missed'; guess?: boolean; score?: number; wrong?: boolean; picture: string }
+type LogEntry = {
+  n: number; at: string; club: string; what: 'out' | 'back' | 'missed'; guess?: boolean; score?: number; wrong?: boolean; picture: string
+  outBefore: string[]
+  /** The snapshots for this call, kept in memory in case the player sends it. */
+  burst?: Burst | null
+  sent?: 'sending' | 'yes' | 'failed'
+  sentId?: number
+}
 
 const SETUP_KEY = 'looper.club-rack.setup'
 const FRAME_MS = 200
@@ -67,6 +79,19 @@ export default function ClubRackPage() {
   const [size, setSize] = useState({ width: 9, height: 16 })
   const [log, setLog] = useState<LogEntry[]>([])
   const [voice, setVoice] = useState(true)
+  const readBag = () => (hasSavedBagConfig() ? rackClubsFor(getActiveBagClubIds()) : null)
+  const [bag, setBag] = useState(readBag)
+  // On a phone that has never opened Looper, the bag arrives from the account a moment after sign-in.
+  useEffect(() => {
+    const again = () => setBag(readBag())
+    window.addEventListener(BAG_CONFIG_UPDATED_EVENT, again)
+    const soon = window.setTimeout(again, 2500)
+    return () => { window.removeEventListener(BAG_CONFIG_UPDATED_EVENT, again); window.clearTimeout(soon) }
+  }, [])
+  const [allClubs, setAllClubs] = useState(false)
+  // undefined: still asking Looper; null: this player has never been asked.
+  const [sharing, setSharingState] = useState<Sharing | null | undefined>(undefined)
+  const [shareProblem, setShareProblem] = useState<string | null>(null)
 
   const video = useRef<HTMLVideoElement>(null)
   const canvas = useRef<HTMLCanvasElement | null>(null)
@@ -76,6 +101,23 @@ export default function ClubRackPage() {
   const pulls = useRef<string[]>([])
   const voiceOn = useRef(true)
   const fromFile = useRef(false)
+  const capture = useRef<RackCapture | null>(null)
+  const upload = useRef<RackUpload | null>(null)
+  const handUpload = useRef<RackUpload | null>(null)
+  const makeUpload = useRef<(byHand: boolean) => RackUpload>(null)
+  const counter = useRef(0)
+  const lastOut = useRef<string[]>([])
+  /** Which of the five sessions this one is, fixed when watching starts. */
+  const [sessionNo, setSessionNo] = useState(0)
+
+  useEffect(() => {
+    readSharing().then(setSharingState).catch(() => setSharingState(null))
+  }, [])
+
+  const answerSharing = async (yes: boolean) => {
+    setShareProblem(null)
+    try { setSharingState(await setSharing(yes)) } catch (e) { setShareProblem(`Looper could not save that: ${e instanceof Error ? e.message : String(e)}`) }
+  }
 
   const stopCamera = useCallback(() => {
     stream.current?.getTracks().forEach((t) => t.stop())
@@ -180,7 +222,7 @@ export default function ClubRackPage() {
       const frame = grab()
       if (!frame) { setProblem('The camera has no picture yet. Try again in a second.'); return }
       setSetup({ photo: picture(4000, 0.92), width: frame.width, height: frame.height, marks: [], facing })
-      setSelected('Driver')
+      setSelected(bag?.[0] ?? 'Driver')
       setStage('mark')
     }
     if (fromFile.current) run()
@@ -215,6 +257,14 @@ export default function ClubRackPage() {
         }
         if (voiceOn.current) say(r.missing.length ? `Watching. I can’t see the ${r.missing.map(clubName).join(', ')}` : `Watching ${use.marks.length} clubs`)
         pulls.current = []
+        lastOut.current = []
+        counter.current = 0
+        capture.current = new RackCapture(use.marks, use.width, use.height)
+        const shared = { width: use.width, height: use.height, facing: use.facing, marks: use.marks, crop: capture.current.crop }
+        makeUpload.current = (byHand) => new RackUpload(shared, () => croppedPhoto(use.photo, use.width, use.height, use.marks), byHand)
+        upload.current = sharing?.enabled ? makeUpload.current(false) : null
+        setSessionNo(sharing?.enabled ? Math.min(SESSIONS_ASKED, sharing.sessionsSent + 1) : 0)
+        handUpload.current = null
         watcher.current = w
         setLog([])
         setStep(null)
@@ -224,11 +274,34 @@ export default function ClubRackPage() {
     })
   }
 
-  const addLog = useCallback((entry: Omit<LogEntry, 'n' | 'at' | 'picture'>) => {
-    const at = fromFile.current ? `${(video.current?.currentTime ?? 0).toFixed(1)}s` : new Date().toLocaleTimeString()
-    const shot = picture(360, 0.6)
-    setLog((l) => [{ ...entry, n: l.length + 1, at, picture: shot }, ...l])
+  const change = (n: number, with_: Partial<LogEntry>) => setLog((l) => l.map((e) => (e.n === n ? { ...e, ...with_ } : e)))
+
+  /** Send one call's snapshots. `byHand`: the player tapped Send with sharing off. */
+  const send = useCallback(async (entry: LogEntry, burst: Burst | null, byHand: boolean) => {
+    const to = byHand ? (handUpload.current ??= makeUpload.current!(true)) : upload.current
+    if (!to) return
+    change(entry.n, { sent: 'sending' })
+    try {
+      const id = await to.send({ n: entry.n, club: entry.club, kind: entry.what, guess: entry.guess, score: entry.score, outBefore: entry.outBefore }, burst)
+      if (entry.wrong) await to.markWrong(id, true)
+      change(entry.n, { sent: 'yes', sentId: id })
+      // The third call is when a session counts toward the five.
+      if (!byHand && entry.n >= 3) void readSharing().then((s) => { if (s) setSharingState(s) }).catch(() => undefined)
+    } catch {
+      change(entry.n, { sent: 'failed' })
+    }
   }, [])
+
+  const addLog = useCallback((entry: Pick<LogEntry, 'club' | 'what' | 'guess' | 'score'>) => {
+    const at = fromFile.current ? `${(video.current?.currentTime ?? 0).toFixed(1)}s` : new Date().toLocaleTimeString()
+    counter.current += 1
+    const full: LogEntry = { ...entry, n: counter.current, at, picture: picture(360, 0.6), outBefore: [...lastOut.current] }
+    setLog((l) => [full, ...l])
+    void (capture.current?.burst(entry.what === 'missed') ?? Promise.resolve(null)).catch(() => null).then((burst) => {
+      change(full.n, { burst })
+      if (upload.current) void send(full, burst, false)
+    })
+  }, [send])
 
   useEffect(() => {
     if (stage !== 'watch') return
@@ -241,6 +314,7 @@ export default function ClubRackPage() {
       const frame = w && !(v?.ended || v?.paused) ? grab() : null
       if (w && frame) {
         const s = w.step(frame, began)
+        capture.current?.push(frame, (x, y) => w.place(x, y), s.quiet, s.events.length > 0)
         for (const e of s.events) {
           pulls.current = pulls.current.filter((id) => id !== e.id)
           if (e.kind === 'out') pulls.current.push(e.id)
@@ -249,6 +323,7 @@ export default function ClubRackPage() {
         }
         if (s.status === 'lost' && !wasLost && voiceOn.current) say('I can’t see the rack')
         wasLost = s.status === 'lost'
+        lastOut.current = s.out
         setStep(s)
         setShapes(w.outlines())
         setSize({ width: frame.width, height: frame.height })
@@ -260,16 +335,22 @@ export default function ClubRackPage() {
   }, [stage, grab, addLog])
 
   const markWrong = (entry: LogEntry) => {
-    if (!entry.wrong && entry.what !== 'missed') {
+    // Only the newest call about a club says where that club is now; an older one is just marked.
+    const newest = log.find((e) => e.club === entry.club && e.what !== 'missed')?.n === entry.n
+    if (!entry.wrong && entry.what !== 'missed' && newest) {
       watcher.current?.correct(entry.club)
       pulls.current = pulls.current.filter((id) => id !== entry.club)
       if (entry.what === 'back') pulls.current.push(entry.club)
     }
-    setLog((l) => l.map((e) => (e.n === entry.n ? { ...e, wrong: !e.wrong } : e)))
+    change(entry.n, { wrong: !entry.wrong })
+    if (entry.sentId) void (entry.sent === 'yes' && upload.current ? upload.current : handUpload.current)?.markWrong(entry.sentId, !entry.wrong).catch(() => undefined)
   }
+  /** With snapshots off, the player can still send the calls Looper got wrong. */
+  const toSend = log.filter((e) => !e.sent && (e.wrong || e.what === 'missed'))
+  const sendThese = () => { for (const e of toSend) void send(e, e.burst ?? null, true) }
 
   const shareLog = async () => {
-    const body = JSON.stringify({ page: 'club-rack', made: new Date().toISOString(), device: navigator.userAgent, camera: size, setup, log }, null, 1)
+    const body = JSON.stringify({ page: 'club-rack', made: new Date().toISOString(), device: navigator.userAgent, camera: size, setup, log: log.map(({ burst, ...rest }) => ({ ...rest, snapshots: burst?.frames.tiles ?? 0 })) }, null, 1)
     const file = new File([body], 'looper-club-rack-test.json', { type: 'application/json' })
     try {
       if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return }
@@ -309,19 +390,67 @@ export default function ClubRackPage() {
         {countdown ? <strong className="club-rack__count">{countdown}</strong> : null}
       </div>
 
-      {stage === 'start' ? (
+      {stage === 'start' && !bag ? (
+        <section className="club-rack__body">
+          <p>This test uses the clubs in your Looper bag. Set up your bag, then come back to this page.</p>
+          <a className="club-rack__link is-main" href="/bag-setup">Set up my bag</a>
+        </section>
+      ) : null}
+
+      {stage === 'start' && bag ? (
         <section className="club-rack__body">
           <button type="button" className="is-main" onClick={() => void begin('user')}>Open the front camera</button>
           <button type="button" onClick={() => void begin('environment')}>Use the back camera</button>
           {last ? (
             <button type="button" onClick={() => { setSetup(last); void begin(last.facing) }}>Use my last setup ({last.marks.length} clubs)</button>
           ) : null}
-          <ul>
-            <li>Pick a spot from the side and above, where no head hides behind another.</li>
-            <li>Keep the phone plugged in with this page open.</li>
-            <li>Pictures stay on this phone unless you share the test log.</li>
-            <li>This is a test. It doesn’t change anything in Live Caddie.</li>
-          </ul>
+
+          <details className="club-rack__guide" open={!last}>
+            <summary>Where to put the phone</summary>
+            <div className="club-rack__sketches" aria-hidden="true">
+              <figure>
+                <svg viewBox="0 0 120 70"><g className="is-good">{[14, 36, 58, 80, 102].map((x) => <ellipse key={x} cx={x} cy="28" rx="8" ry="15" transform={`rotate(20 ${x} 28)`} />)}</g><path d="M6 60h108" /></svg>
+                <figcaption>Good: every head on its own</figcaption>
+              </figure>
+              <figure>
+                <svg viewBox="0 0 120 70"><g className="is-bad">{[40, 50, 60, 70, 80].map((x) => <ellipse key={x} cx={x} cy="28" rx="8" ry="15" transform={`rotate(20 ${x} 28)`} />)}</g><path d="M6 60h108" /></svg>
+                <figcaption>Hard: heads stacked behind each other</figcaption>
+              </figure>
+            </div>
+            <ul>
+              <li>High and off to one side usually works best. Try a corner of the rack.</li>
+              <li>Use the front camera so you can see the screen while you line it up.</li>
+              <li>Somewhere you won’t stand between the phone and the rack, or hit it with a swing.</li>
+              <li>Play in your normal light. Keep the phone plugged in with this page open.</li>
+              <li>A club that stays hidden is fine if it’s only one: you can mark it “tucked”.</li>
+              <li>Clubs standing in a golf bag won’t work yet.</li>
+            </ul>
+          </details>
+
+          {sharing === null || (sharing && !sharing.enabled && sharing.endedBy === 'five-sessions') ? (
+            <div className="club-rack__ask" data-testid="rack-ask">
+              <h2>{sharing ? `Thanks for your ${SESSIONS_ASKED} sessions` : 'Help Looper learn (optional)'}</h2>
+              {sharing ? <p>Changed your rack, your phone spot or your lighting? Another {SESSIONS_ASKED} sessions would help.</p> : null}
+              <ul>
+                <li><b>Sent:</b> your setup photo and a short burst of small snapshots each time Looper calls a club. Everything but the clubs and a hand’s width around them is blacked out first. They may show your hand or arm.</li>
+                <li><b>Not sent:</b> video, sound, or anything away from the clubs.</li>
+                <li>It stops by itself after {SESSIONS_ASKED} sessions. You can turn it off, or delete what you sent, in Settings at any time.</li>
+                <li>It lets us fix what Looper gets wrong on setups like yours, and helps every Looper player.</li>
+              </ul>
+              <div className="club-rack__row">
+                <button type="button" className="is-main" onClick={() => void answerSharing(true)}>Yes, send them</button>
+                <button type="button" onClick={() => void answerSharing(false)}>Not now</button>
+              </div>
+            </div>
+          ) : sharing ? (
+            <p className="club-rack__sharing">
+              {sharing.enabled ? `Sending snapshots: session ${Math.min(SESSIONS_ASKED, sharing.sessionsSent + 1)} of ${SESSIONS_ASKED}.` : 'Snapshots are off. Pictures stay on this phone.'}{' '}
+              <a href="/settings#club-rack">Change in Settings</a>
+            </p>
+          ) : null}
+          {shareProblem ? <p className="club-rack__problem" role="alert">{shareProblem}</p> : null}
+
+          <p className="club-rack__small">This is a test. It doesn’t change anything in Live Caddie yet.</p>
           <label className="club-rack__file">
             Or try it on a video
             <input type="file" accept="video/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) void openFile(f) }} />
@@ -350,10 +479,11 @@ export default function ClubRackPage() {
         <section className="club-rack__body">
           <p>Pick a club, then drag along its head from end to end. Pinch to zoom.</p>
           <div className="club-rack__chips" role="listbox" aria-label="Clubs">
-            {RACK_CLUBS.map((id) => (
+            {(allClubs || !bag ? ALL_RACK_CLUBS : bag).map((id) => (
               <button key={id} type="button" role="option" aria-selected={selected === id}
                 className={setup.marks.some((m) => m.id === id) ? 'is-marked' : ''} onClick={() => setSelected(id)}>{id}</button>
             ))}
+            {bag && !allClubs ? <button type="button" onClick={() => setAllClubs(true)}>More clubs</button> : null}
           </div>
           <RackMarker photo={setup.photo} width={setup.width} height={setup.height} marks={setup.marks} selected={selected} onMark={setMark} />
           {chosen ? (
@@ -397,6 +527,15 @@ export default function ClubRackPage() {
             <button type="button" onClick={() => { addLog({ club: '?', what: 'missed' }) }}>It missed a club</button>
             <button type="button" aria-pressed={voice} onClick={() => setVoice(!voice)}>Voice {voice ? 'on' : 'off'}</button>
           </div>
+          {toSend.length ? (
+            <div className="club-rack__ask">
+              <p>Snapshots are off. Send the {toSend.length === 1 ? 'call' : `${toSend.length} calls`} Looper got wrong, so we can see why? Only {toSend.length === 1 ? 'that one is' : 'those are'} sent.</p>
+              <button type="button" className="is-main" onClick={sendThese}>Send {toSend.length === 1 ? 'it' : 'them'} to Looper</button>
+            </div>
+          ) : null}
+          <p className="club-rack__sharing" data-testid="rack-sharing">
+            {sessionNo ? `Sending snapshots of your clubs · session ${sessionNo} of ${SESSIONS_ASKED}${sessionNo === SESSIONS_ASKED ? ', the last one' : ''}` : 'Snapshots off: pictures stay on this phone'}
+          </p>
           <div className="club-rack__row">
             <button type="button" onClick={() => void shareLog()} disabled={!log.length}>Share the test log</button>
             <button type="button" onClick={() => { watcher.current = null; setStage(fromFile.current ? 'mark' : 'aim') }}>Stop</button>
@@ -405,7 +544,7 @@ export default function ClubRackPage() {
             {log.map((e) => (
               <li key={e.n} className={e.wrong ? 'is-wrong' : ''}>
                 <img src={e.picture} alt="" />
-                <span><b>{e.what === 'missed' ? 'Missed a club' : `${e.club} ${e.what}`}</b><small>{e.at}{e.guess ? ' · best guess' : ''}</small></span>
+                <span><b>{e.what === 'missed' ? 'Missed a club' : `${e.club} ${e.what}`}</b><small>{e.at}{e.guess ? ' · best guess' : ''}{e.sent === 'yes' ? ' · sent' : e.sent === 'sending' ? ' · sending' : e.sent === 'failed' ? ' · not sent' : ''}</small></span>
                 {e.what === 'missed' ? null : <button type="button" onClick={() => markWrong(e)}>{e.wrong ? 'Marked wrong' : 'Wrong?'}</button>}
               </li>
             ))}

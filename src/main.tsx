@@ -40,6 +40,7 @@ import OcrTestPage from './dev/OcrTestPage.tsx'
 import PuttReadPreviewPage from './dev/PuttReadPreviewPage.tsx'
 import ChipLabPreviewPage from './dev/ChipLabPreviewPage.tsx'
 import ClubRackPage from './dev/ClubRackPage.tsx'
+import AdminClubRackPage from './pages/AdminClubRackPage.tsx'
 import BrowserGsproSetupGate from './components/BrowserGsproSetupGate.tsx'
 import LooperAuthGate from './components/LooperAuthGate.tsx'
 import { BagRescalePreview } from './components/BagRescalePrompt.tsx'
@@ -366,6 +367,10 @@ function RootRouter() {
   const showYourData = pathname === '/data'
   const showSettings = pathname === '/settings'
   const showOAuthConsent = pathname === '/oauth/consent'
+  // The club rack camera test (24 Dec): a phone over the rack. Unlisted; on a phone, so no GSPro setup.
+  const showClubRack = pathname === '/rack' || pathname === '/dev/club-rack'
+  // What the rack testers sent. Read on a phone or a Mac too, so it skips the GSPro setup as well.
+  const showAdminClubRack = pathname === '/admin/club-rack'
   // Public: GSPro physics, measured. No account, so it sits outside the sign-in gate.
   const showInsights = pathname === '/insights' || pathname.startsWith('/insights/')
   // Public: how Looper works, five cards. Linked from Insights and the sign-in card.
@@ -413,6 +418,8 @@ function RootRouter() {
     if (showYourData) return <YourDataPage />
     if (showSettings) return <SettingsPage />
     if (showOAuthConsent) return <OAuthConsentPage />
+    if (showClubRack) return <ClubRackPage />
+    if (showAdminClubRack) return <AdminClubRackPage />
     if (showSignOut) return <SignOutPage />
     if (showAdminUsers) return <AdminUsersPage />
     if (showAdminCourses) return <AdminCoursesPage />
@@ -462,6 +469,8 @@ function RootRouter() {
     showYourData,
     showSettings,
     showOAuthConsent,
+    showClubRack,
+    showAdminClubRack,
     showGsproReplay,
     showLiveCaddie,
     showOcrTest,
@@ -487,8 +496,6 @@ function RootRouter() {
   if (showInsights) return <InsightsPage />
   // The bag adjustment pop-ups with made-up numbers: no account, nothing saved.
   if (pathname === '/dev/bag-rescale') return <BagRescalePreview />
-  // The club rack camera test: a phone over the rack. No account, nothing uploaded, not in Live Caddie.
-  if (pathname === '/dev/club-rack') return <ClubRackPage />
   if (showTour) return <IntroTour audience="visitor" />
 
   return (
@@ -496,10 +503,10 @@ function RootRouter() {
       <LiveGsproRoundArchiveBridge />
       <GsproPlayerQuestion />
       {/* The starting-bag question lives on the Bag and Rounds pages now (BagQuestionCard), not here. */}
-      {(showDevPage || showFaq || showLinkPlayer || showYourData || showSettings || showOAuthConsent) && !showLiveCaddie
+      {(showDevPage || showFaq || showLinkPlayer || showYourData || showSettings || showOAuthConsent || showClubRack || showAdminClubRack) && !showLiveCaddie
         ? view
         : <BrowserGsproSetupGate>{normalContent}</BrowserGsproSetupGate>}
-      {showDevPage ? null : <LooperFooter />}
+      {showDevPage || showClubRack ? null : <LooperFooter />}
     </LooperAuthGate>
   )
 }

@@ -9,6 +9,9 @@
  *  - a club that comes back leaning differently is learned again where it now sits.
  */
 
+/** Saved with every shared session, so a replay knows which rules made the calls. Bump on any change to them. */
+export const DETECTOR_VERSION = '2026-12-24.1'
+
 export type RackMark = {
   id: string
   /** Ellipse over the club's head, in pixels of the setup photo at working size. */
@@ -33,6 +36,8 @@ export type RackStep = {
   status: 'watching' | 'busy' | 'lost'
   out: string[]
   scores: Record<string, number>
+  /** Nothing has moved near any club for half a second. */
+  quiet: boolean
 }
 
 /** Frame size the matching works at: about 410,000 pixels whatever the camera's shape. */
@@ -534,6 +539,11 @@ export class RackWatcher {
     }
   }
 
+  /** Where a point of the setup photo is in the latest frame. */
+  place(x: number, y: number): [number, number] {
+    return apply(this.t, x, y)
+  }
+
   /** Where each club is in the latest frame, for drawing over it. */
   outlines(): (RackMark & { out: boolean })[] {
     const turn = Math.atan2(this.t.q, this.t.p), scale = Math.hypot(this.t.p, this.t.q)
@@ -571,13 +581,14 @@ export class RackWatcher {
     const isLow = (c: Club) => { const h = hits.get(c)!; return !h.same && h.score < bar(c) }
     const low = visible.filter((c) => c.state === 'in' && isLow(c))
     const outNow = () => this.clubs.filter((c) => c.state === 'out').map((c) => c.mark.id)
+    const quiet = this.clubs.every((c) => c.still >= 3)
 
     // Half the rack gone at once is the camera or somebody standing there, not four clubs in a hand.
     this.manyLow = low.length >= Math.max(4, visible.length / 2) ? this.manyLow + 1 : 0
     if (this.manyLow > 0 || this.lostFrames > 0) {
       this.settled = 0
       for (const c of this.clubs) c.votes = 0
-      return { events, status: this.manyLow > 12 || this.lostFrames > 10 ? 'lost' : 'busy', out: outNow(), scores }
+      return { events, status: this.manyLow > 12 || this.lostFrames > 10 ? 'lost' : 'busy', out: outNow(), scores, quiet: false }
     }
 
     for (const c of visible) {
@@ -587,7 +598,10 @@ export class RackWatcher {
         : h.score >= HERE && !(c.empty && sameView(img, this.t, c.empty.img, c.empty.t, h.look.tight.pts, h.cx, h.cy, h.rot - h.look.rot))
       c.votes = changed ? c.votes + 1 : 0
       // The view over this club has to be clear first. Several gone at once is usually an arm: wait longer.
-      const wait = c.state === 'out' ? 3 : low.length <= 1 ? 4 : 10
+      // A club already in the player's hand is the likeliest thing to be covering this one (a shaft
+      // held across the rack for two seconds did, 24 Dec), so a second club out has to stay gone longer.
+      const inHand = this.clubs.some((o) => o !== c && o.state === 'out')
+      const wait = c.state === 'out' ? 3 : inHand ? 13 : low.length <= 1 ? 4 : 10
       if (c.votes < wait || (c.still < 3 && c.votes < 15)) continue
       // An arm at another slot throws shadows over this one. Movement on a club that's plainly still
       // there is only a reflection, so that doesn't count.
@@ -632,6 +646,6 @@ export class RackWatcher {
       events.push({ atMs, id: c.mark.id, kind: c.state === 'out' ? 'out' : 'back', guess: true, score: 0 })
     }
     const blocked = low.length > 0 || visible.some((c) => c.votes > 0)
-    return { events, status: blocked ? 'busy' : 'watching', out: outNow(), scores }
+    return { events, status: blocked ? 'busy' : 'watching', out: outNow(), scores, quiet: quiet && !blocked }
   }
 }

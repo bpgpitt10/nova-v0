@@ -1,31 +1,32 @@
 import type { RackMark } from './rackDetector'
 
-/** The clubs offered at setup. The putter is marked by its grip or its head, whichever shows. */
-export const RACK_CLUBS = [
-  'Driver', 'Mini', '3W', '5W', '7W', '2H', '3H', '4H', '5H',
-  '2i', '3i', '4i', '5i', '6i', '7i', '8i', '9i',
-  'PW', 'GW', 'SW', 'LW', '50', '52', '54', '56', '58', '60', 'Putter',
+/** Every club Looper knows, in bag order, plus the putter. The ids are the bag's, so a call can lock in that club later. */
+export const ALL_RACK_CLUBS = [
+  'Driver', 'Mini Driver', '2W', '3W', '4W', '5W', '7W', '9W', '2H', '3H', '4H', '5H', '6H', '7H',
+  '1i', '2i', '3i', '4i', '5i', '6i', '7i', '8i', '9i', 'PW', 'AW', 'GW', 'SW', 'LW', 'Putter',
 ]
 
+/** The putter isn't in a Looper bag, but it is in the rack. */
+export const rackClubsFor = (bag: readonly string[]) => [...bag, 'Putter']
+
 const NAMES: Record<string, string> = {
-  Mini: 'mini driver', PW: 'pitching wedge', GW: 'gap wedge', SW: 'sand wedge', LW: 'lob wedge',
+  'Mini Driver': 'mini driver', PW: 'pitching wedge', AW: 'approach wedge', GW: 'gap wedge', SW: 'sand wedge', LW: 'lob wedge',
 }
 
-/** "7i" → "7 iron", for saying it and for headlines. */
+/** "7i" → "7 iron", for saying it. */
 export function clubName(id: string): string {
   if (NAMES[id]) return NAMES[id]
   if (/^\d+i$/.test(id)) return `${id.slice(0, -1)} iron`
   if (/^\d+W$/.test(id)) return `${id.slice(0, -1)} wood`
   if (/^\d+H$/.test(id)) return `${id.slice(0, -1)} hybrid`
-  if (/^\d+$/.test(id)) return `${id} degree`
   return id.toLowerCase()
 }
 
 /** How wide a head is against its length, seen from above. A starting point; Wider and Thinner adjust it. */
 function widthShare(id: string): number {
-  if (id === 'Driver' || id === 'Mini') return 0.85
-  if (/W$/.test(id) && /^\d/.test(id)) return 0.75
-  if (/H$/.test(id)) return 0.5
+  if (id === 'Driver' || id === 'Mini Driver') return 0.85
+  if (/^\d+W$/.test(id)) return 0.75
+  if (/^\d+H$/.test(id)) return 0.5
   return 0.28
 }
 
