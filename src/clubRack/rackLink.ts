@@ -8,14 +8,18 @@ import { getCurrentLooperUser, getSupabaseClient } from '../cloud/supabaseClient
 
 export type RackLogLine = { n: number; at: string; club: string; what: 'out' | 'back' | 'missed'; guess?: boolean; wrong?: boolean; sent?: string }
 export type RackState = {
-  status: 'watching' | 'busy' | 'lost' | 'stopped'
+  status: 'watching' | 'busy' | 'lost' | 'stopped' | 'learning'
   inHand: string | null
   guessed: boolean
   alsoOut: string[]
   clubs: number
   log: RackLogLine[]
+  /** While Looper is learning the clubs: which one it's on and what it's waiting for. */
+  teach?: { club: string; phase: 'steady' | 'pull' | 'putBack'; n: number; of: number; blocked: boolean } | null
+  /** Clubs Looper could barely see leave. Tape behind them helps. */
+  weak?: string[]
 }
-export type RackCommand = { do: 'wrong'; n: number } | { do: 'missed' }
+export type RackCommand = { do: 'wrong'; n: number } | { do: 'missed' } | { do: 'skip'; tucked: boolean } | { do: 'teach'; clubs: 'weak' | 'all' }
 
 type Channel = {
   on(kind: 'broadcast', filter: { event: string }, heard: (message: { payload: unknown }) => void): Channel

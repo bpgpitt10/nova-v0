@@ -22,16 +22,21 @@ export function clubName(id: string): string {
   return id.toLowerCase()
 }
 
-/** How wide a head is against its length, seen from above. A starting point; Wider and Thinner adjust it. */
-function widthShare(id: string): number {
-  if (id === 'Driver' || id === 'Mini Driver') return 0.85
-  if (/^\d+W$/.test(id)) return 0.75
-  if (/^\d+H$/.test(id)) return 0.5
-  return 0.28
+/**
+ * How big a head looks from a phone over the rack, as a share of the picture's width. Only a starting
+ * point: pulling the club once teaches Looper its real outline. Driver biggest, then woods, hybrids, irons.
+ */
+function headSize(id: string): number {
+  if (id === 'Driver') return 0.054
+  if (id === 'Mini Driver') return 0.05
+  if (/^\d+W$/.test(id)) return 0.046
+  if (/^\d+H$/.test(id)) return 0.038
+  if (id === 'Putter') return 0.034
+  return 0.029
 }
 
-/** A drag along the head becomes an ellipse over it. */
-export function markFromDrag(id: string, x1: number, y1: number, x2: number, y2: number): RackMark {
-  const a = Math.max(8, Math.hypot(x2 - x1, y2 - y1) / 2)
-  return { id, cx: (x1 + x2) / 2, cy: (y1 + y2) / 2, a, b: Math.max(5, a * widthShare(id)), angle: Math.atan2(y2 - y1, x2 - x1) }
+/** A tap on a club head becomes a dot over it. */
+export function markFromTap(id: string, x: number, y: number, pictureWidth: number): RackMark {
+  const r = Math.max(6, headSize(id) * pictureWidth)
+  return { id, cx: x, cy: y, a: r, b: r, angle: 0 }
 }

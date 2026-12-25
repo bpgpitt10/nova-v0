@@ -26,6 +26,8 @@ export default function RackScreenPage() {
   }, [])
 
   const live = fresh && state && state.status !== 'stopped'
+  const teach = live && state.status === 'learning' ? state.teach ?? null : null
+  const weak = (live && state.weak) || []
   const wrongs = state?.log.filter((e) => e.wrong || e.what === 'missed').length ?? 0
   const calls = state?.log.filter((e) => e.what !== 'missed').length ?? 0
 
@@ -34,7 +36,30 @@ export default function RackScreenPage() {
       <header><h1>Club rack test</h1></header>
       {problem ? <p className="club-rack__problem" role="alert">{problem}</p> : null}
       <section className="club-rack__body">
-        <div className={`club-rack__call${live && state.inHand ? ' is-out' : ''}`} aria-live="polite" data-testid="screen-call">
+        {teach ? (
+          <>
+            <div className={`club-rack__call${teach.phase === 'steady' ? '' : ' is-out'}`} aria-live="polite" data-testid="screen-teach">
+              <strong>{teach.phase === 'putBack' ? 'Put it back' : teach.phase === 'pull' ? `Pull the ${teach.club}` : `Next: ${teach.club}`}</strong>
+              <span>
+                {teach.blocked ? 'Step aside so the phone can see the rack.'
+                  : teach.phase === 'steady' ? 'Hands off the rack for a moment.'
+                    : teach.phase === 'pull' ? `Club ${teach.n} of ${teach.of}. Take it right out and step back.` : `Club ${teach.n} of ${teach.of}. Same slot it came from.`}
+              </span>
+            </div>
+            <div className="club-rack__row">
+              <button type="button" onClick={() => link.current?.send('command', { do: 'skip', tucked: false })}>Skip this club</button>
+              <button type="button" onClick={() => link.current?.send('command', { do: 'skip', tucked: true })}>Its head is hidden</button>
+            </div>
+            <p className="club-rack__sharing">Looper is learning your clubs: it needs to see each one leave its spot once.</p>
+          </>
+        ) : null}
+        {weak.length && !teach ? (
+          <div className="club-rack__ask" data-testid="screen-tape">
+            <p><b>Hard to see: {weak.join(', ')}.</b> Stick a strip of bright tape (painter’s tape is fine) in the slot where {weak.length > 1 ? 'each club' : 'the club'} covers it, so the tape shows only when the club is out. Then teach {weak.length > 1 ? 'them' : 'it'} again.</p>
+            <button type="button" onClick={() => link.current?.send('command', { do: 'teach', clubs: 'weak' })}>Teach {weak.length > 1 ? 'those clubs' : `the ${weak[0]}`} again</button>
+          </div>
+        ) : null}
+        <div hidden={Boolean(teach)} className={`club-rack__call${live && state.inHand ? ' is-out' : ''}`} aria-live="polite" data-testid="screen-call">
           <strong>{!live ? 'No phone yet' : state.status === 'lost' ? 'Can’t see the rack' : state.inHand ?? 'All in'}</strong>
           <span>
             {!live ? (up ? 'On your phone, open this site’s /rack page, signed in to the same account, and start watching.' : 'Connecting…')
@@ -43,7 +68,7 @@ export default function RackScreenPage() {
                   : state.status === 'busy' ? 'Waiting for a clear view' : `Watching ${state.clubs} clubs`}
           </span>
         </div>
-        <div className="club-rack__row">
+        <div className="club-rack__row" hidden={Boolean(teach)}>
           <button type="button" disabled={!live} onClick={() => link.current?.send('command', { do: 'missed' })}>It missed a club</button>
           <p className="club-rack__sharing" data-testid="screen-tally">{calls ? `${calls} calls, ${wrongs} wrong or missed` : 'Mark a call wrong right after it happens.'}</p>
         </div>

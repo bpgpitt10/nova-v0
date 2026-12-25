@@ -10,7 +10,7 @@
  */
 
 /** Saved with every shared session, so a replay knows which rules made the calls. Bump on any change to them. */
-export const DETECTOR_VERSION = '2026-12-24.2'
+export const DETECTOR_VERSION = '2026-12-25.1'
 
 export type RackMark = {
   id: string
@@ -25,6 +25,21 @@ export type RackMark = {
   /** Tucked behind another club: never matched, worked out from what else is still there. */
   hidden?: boolean
 }
+
+/** What teaching one club is waiting for. */
+export type TeachStep = {
+  /** steady: waiting for a still view. pull: take it out. putBack: seen it go. done: learned. */
+  phase: 'steady' | 'pull' | 'putBack' | 'done'
+  /** Something reached into this club's spot since "pull" began. */
+  reached: boolean
+  /** Too much changed at once: somebody is standing in the way. */
+  blocked: boolean
+  /** Looper could barely see this club leave. A strip of bright tape behind it would help. */
+  weak: boolean
+}
+
+/** One club's learned spot, as saved between sessions. */
+export type SavedSpot = { id: string; pts: number[]; mask: number[]; inVals: number[]; emptyVals: number[]; drift: number[]; mark: RackMark; weak: boolean }
 
 export type RgbaFrame = { width: number; height: number; data: Uint8ClampedArray | Uint8Array }
 
@@ -355,6 +370,58 @@ const degrees = (list: number[]) => list.map((d) => d * Math.PI / 180)
 const TILTS = degrees([-8, 0, 8])
 const RETURN_TILTS = degrees([-21, -14, -7, 0, 7, 14, 21])
 
+/**
+ * A club's spot, learned by pulling it once: a grid of points round it, what they look like with the
+ * club there and with it gone, and which of them the club covers. With this Looper doesn't have to
+ * recognise the club at all: it asks whether the spot looks empty.
+ */
+type Spot = {
+  /** Absolute x, y pairs in setup-photo pixels. */
+  pts: Float32Array
+  /** 1 where the club was (the view changed when it left). */
+  mask: Uint8Array
+  maskCount: number
+  inVals: Float32Array
+  emptyVals: Float32Array
+  /** The phone's exposure drift when it was learned. */
+  drift: number[]
+  weak: boolean
+}
+
+/** Spot looks empty at this share of the club's own points or more: the club is out. */
+const EMPTY = 0.62
+/** ...and at this share or less, something is sitting there again. */
+const NOT_EMPTY = 0.38
+const LIKE = 0.24
+
+function sampleAt(img: Features, t: Similarity, pts: Float32Array): Float32Array {
+  const out = new Float32Array((pts.length / 2) * 3)
+  for (let i = 0, o = 0; i < pts.length; i += 2, o += 3) {
+    const [x, y] = apply(t, pts[i], pts[i + 1])
+    const a = at(img, x - 1, y), b = at(img, x + 1, y), c = at(img, x, y - 1), d = at(img, x, y + 1)
+    for (let k = 0; k < 3; k += 1) out[o + k] = (img.f[a + k] + img.f[b + k] + img.f[c + k] + img.f[d + k]) / 4
+  }
+  return out
+}
+
+/**
+ * For each point, how far `now` is from `then`, with exposure drift and an even shadow taken out.
+ * `only` limits the shadow estimate (and the answer that matters) to the masked points.
+ */
+function distances(now: Float32Array, then: Float32Array, drift: number[], only?: Uint8Array): Float32Array {
+  const n = now.length / 3
+  const light: number[] = []
+  for (let i = 0; i < n; i += 1) if (!only || only[i]) light.push(now[3 * i] - then[3 * i] - drift[0])
+  light.sort((p, q) => p - q)
+  const shade = light.length ? Math.max(-0.3, Math.min(0.3, light[light.length >> 1])) : 0
+  const out = new Float32Array(n)
+  for (let i = 0; i < n; i += 1) {
+    out[i] = Math.abs(now[3 * i] - then[3 * i] - drift[0] - shade) * 0.5
+      + Math.abs(now[3 * i + 1] - then[3 * i + 1] - drift[1]) + Math.abs(now[3 * i + 2] - then[3 * i + 2] - drift[2])
+  }
+  return out
+}
+
 type Look = { drift: number[]; cx: number; cy: number; rot: number; wide: Patch; tight: Patch; core: Patch }
 type Club = {
   mark: RackMark
@@ -367,6 +434,8 @@ type Club = {
   filled: number
   /** Its spot, less the parts other clubs sit in. */
   zone: Float32Array
+  /** Where it was tapped: the movement watch stays here even when the outline is relearned. */
+  home: number[]
   /** Frames since something last moved over this club. */
   still: number
   /** Frames something moved over it since the last decision about it. Only used for hidden clubs. */
@@ -375,6 +444,8 @@ type Club = {
   usual: { n: number; mean: number; spread: number }
   /** The view when this club was found gone. It's back only where something new has appeared since. */
   empty: { img: Features; t: Similarity } | null
+  /** Learned by pulling it once at setup; null for a club that never was. */
+  spot: Spot | null
 }
 /** The score a club has to keep: stricter for one that usually scores high and steady. */
 const bar = (c: Club) => (c.usual.n < 15 ? HERE : Math.min(SURE, Math.max(HERE, c.usual.mean - 0.06 - 4 * c.usual.spread)))
@@ -395,7 +466,8 @@ export class RackWatcher {
   private drift = [0, 0, 0]
   /** For tuning: how much of each doubtful club still looked the same. */
   readonly shares: Record<string, number> = {}
-  private setupView: Float32Array | null = null
+  private setupView: Float32Array = new Float32Array(0)
+  private teaching: { id: string; phase: 'steady' | 'pull' | 'putBack'; win: Float32Array; base: Float32Array | null; past: Float32Array[]; calm: number; reached: boolean; noise: number; drift: number[] } | null = null
 
   constructor(setup: RgbaFrame, marks: RackMark[]) {
     this.ref = features(setup)
@@ -419,11 +491,15 @@ export class RackWatcher {
       votes: 0,
       filled: 0,
       zone: zoneOf(mark),
+      home: [mark.cx, mark.cy],
       still: 0,
       touched: 0,
       usual: { n: 0, mean: 0, spread: 0 },
       empty: null,
+      spot: null,
     }))
+    // Exposure drift is measured against the setup photo, so a spot learned in one session still fits the next.
+    this.setupView = this.motionView(this.ref, IDENTITY)
   }
 
   private learn(img: Features, t: Similarity, m: RackMark, cx: number, cy: number, rot: number): Look {
@@ -530,19 +606,22 @@ export class RackWatcher {
     return hits
   }
 
-  /** Note what moved over each club during the last 0.4 seconds. */
-  private noteMovement(img: Features) {
+  private motionView(img: Features, t: Similarity): Float32Array {
     const now: number[] = []
     for (const c of this.clubs) {
       for (let i = 0; i < c.motion.length; i += 2) {
-        const [x, y] = apply(this.t, c.mark.cx + c.motion[i], c.mark.cy + c.motion[i + 1])
+        const [x, y] = apply(t, c.home[0] + c.motion[i], c.home[1] + c.motion[i + 1])
         for (let k = 0; k < 3; k += 1) {
           now.push((img.f[at(img, x - 2, y) + k] + img.f[at(img, x + 2, y) + k] + img.f[at(img, x, y - 2) + k] + img.f[at(img, x, y + 2) + k]) / 4)
         }
       }
     }
-    const next = Float32Array.from(now)
-    if (!this.setupView) this.setupView = next
+    return Float32Array.from(now)
+  }
+
+  /** Note what moved over each club during the last 0.4 seconds. */
+  private noteMovement(img: Features) {
+    const next = this.motionView(img, this.t)
     const setup = this.setupView
     this.drift = [0, 1, 2].map((k) => {
       const list = new Float32Array(next.length / 3)
@@ -574,6 +653,162 @@ export class RackWatcher {
       for (let i = 0; i < n; i += 1, o += 1) if (change[o] > limit) here += 1
       c.still = here / n > 0.2 ? 0 : c.still + 1
       if (here / n > 0.3) c.touched += 1
+    }
+  }
+
+  /** How much of a learned club's own points look like its empty spot right now, 0 to 1. */
+  private emptiness(img: Features, c: Club): number {
+    const sp = c.spot!
+    const d = distances(sampleAt(img, this.t, sp.pts), sp.emptyVals, this.drift.map((v, k) => v - sp.drift[k]), sp.mask)
+    let like = 0
+    for (let i = 0; i < d.length; i += 1) if (sp.mask[i] && d[i] < LIKE) like += 1
+    return like / sp.maskCount
+  }
+
+  /** A learned club is out, and something new sits round its spot (it may have come back leaning well away). */
+  private windowFilled(img: Features, c: Club): boolean {
+    const sp = c.spot!
+    const d = distances(sampleAt(img, this.t, sp.pts), sp.emptyVals, this.drift.map((v, k) => v - sp.drift[k]))
+    let unlike = 0
+    for (let i = 0; i < d.length; i += 1) if (d[i] > 0.36) unlike += 1
+    return unlike >= Math.max(25, 0.5 * sp.maskCount)
+  }
+
+  /** The club is back, however it sits: this is how its spot looks with it in, and which points it covers now. */
+  private resettle(img: Features, c: Club) {
+    const sp = c.spot!
+    const now = sampleAt(img, this.t, sp.pts)
+    const d = distances(now, sp.emptyVals, this.drift.map((v, k) => v - sp.drift[k]))
+    const mask = new Uint8Array(d.length)
+    let count = 0
+    for (let i = 0; i < d.length; i += 1) if (d[i] > 0.3) { mask[i] = 1; count += 1 }
+    sp.inVals = now
+    if (count >= 30) { sp.mask = mask; sp.maskCount = count; this.outlineFromMask(c) }
+  }
+
+  /** Draw the club where its points are, for the screen and for the old matching. */
+  private outlineFromMask(c: Club) {
+    const sp = c.spot!
+    let mx = 0, my = 0
+    for (let i = 0; i < sp.mask.length; i += 1) if (sp.mask[i]) { mx += sp.pts[2 * i] / sp.maskCount; my += sp.pts[2 * i + 1] / sp.maskCount }
+    let xx = 0, yy = 0, xy = 0
+    for (let i = 0; i < sp.mask.length; i += 1) if (sp.mask[i]) {
+      const dx = sp.pts[2 * i] - mx, dy = sp.pts[2 * i + 1] - my
+      xx += dx * dx / sp.maskCount; yy += dy * dy / sp.maskCount; xy += dx * dy / sp.maskCount
+    }
+    const mid = (xx + yy) / 2, half = Math.sqrt(((xx - yy) / 2) ** 2 + xy * xy)
+    const a = Math.max(8, Math.min(90, 2 * Math.sqrt(mid + half))), b = Math.max(5, Math.min(a, 2 * Math.sqrt(Math.max(0, mid - half))))
+    c.mark = { ...c.mark, cx: mx, cy: my, a, b, angle: 0.5 * Math.atan2(2 * xy, xx - yy) }
+  }
+
+  /**
+   * Teach one club: call with every frame while the player pulls it and puts it back. Looper is told
+   * which club it is, so nothing has to be recognised; it only watches that spot change.
+   */
+  teach(frame: RgbaFrame, id: string): TeachStep {
+    const img = features(frame)
+    const aligned = refine(img, this.anchors, this.t, 5)
+    if (aligned && aligned.share > 0.25) this.t = aligned.t
+    this.noteMovement(img)
+    const c = this.clubs.find((x) => x.mark.id === id)
+    if (!c) return { phase: 'done', reached: false, blocked: false, weak: false }
+    if (!this.teaching || this.teaching.id !== id) {
+      const reach = Math.max(46, 3.2 * Math.max(c.mark.a, c.mark.b))
+      const win: number[] = []
+      for (let y = -reach; y <= reach; y += 3) for (let x = -reach; x <= reach; x += 3) if (x * x + y * y <= reach * reach) win.push(c.home[0] + x, c.home[1] + y)
+      this.teaching = { id, phase: 'steady', win: Float32Array.from(win), base: null, past: [], calm: 0, reached: false, noise: 0, drift: [0, 0, 0] }
+    }
+    const T = this.teaching
+    const now = sampleAt(img, this.t, T.win)
+    const n = now.length / 3
+    T.past.push(now)
+    if (T.past.length > 3) T.past.shift()
+    const moved = distances(now, T.past[0], [0, 0, 0])
+    let moving = 0
+    for (let i = 0; i < n; i += 1) if (moved[i] > 0.3) moving += 1
+    T.calm = T.past.length === 3 && moving < 0.04 * n ? T.calm + 1 : 0
+    if (T.phase !== 'steady' && moving > 0.12 * n) T.reached = true
+    const answer = (phase: TeachStep['phase'], blocked = false, weak = false): TeachStep => ({ phase, reached: T.reached, blocked, weak })
+
+    if (T.phase === 'steady') {
+      if (T.calm >= 3) {
+        // How much a point jumps about with nothing happening: a dim room is noisy, and that isn't a club leaving.
+        T.noise = Float32Array.from(moved).sort()[Math.floor(n * 0.9)]
+        T.base = now
+        T.drift = [...this.drift]
+        T.phase = 'pull'
+      }
+      return answer(T.phase)
+    }
+    if (T.calm < 4) return answer(T.phase)
+    if (T.phase === 'pull') {
+      const since = this.drift.map((v, k) => v - T.drift[k])
+      const limit = Math.max(0.3, 3 * T.noise)
+      // Changed now and two frames ago: a club that left stays left, a flicker doesn't.
+      const d = distances(now, T.base!, since), before = distances(T.past[0], T.base!, since)
+      const mask = new Uint8Array(n)
+      let count = 0
+      for (let i = 0; i < n; i += 1) if (d[i] > limit && before[i] > limit) { mask[i] = 1; count += 1 }
+      if (count > 0.85 * n) return answer('pull', true)
+      if (count < Math.max(24, 0.025 * n) || !T.reached) return answer('pull')
+      // Few points, or points that hardly differ, mean a dark club on a dark wall: ask for tape.
+      let contrast = 0
+      for (let i = 0; i < n; i += 1) if (mask[i]) contrast += d[i] / count
+      c.spot = { pts: T.win, mask, maskCount: count, inVals: T.base!, emptyVals: now, drift: [...this.drift], weak: count < 45 || contrast < 0.5 }
+      c.state = 'out'
+      T.phase = 'putBack'
+      return answer('putBack')
+    }
+    // putBack: something sits in the spot again, wherever exactly.
+    if (this.emptiness(img, c) > NOT_EMPTY && !this.windowFilled(img, c)) return answer('putBack')
+    this.resettle(img, c)
+    c.state = 'in'
+    c.votes = 0
+    if (!c.mark.hidden) c.looks = [this.learn(img, this.t, c.mark, c.mark.cx, c.mark.cy, 0)]
+    c.usual = { n: 0, mean: 0, spread: 0 }
+    const weak = c.spot!.weak
+    this.teaching = null
+    // The reaching during a lesson says nothing about a tucked club.
+    for (const o of this.clubs) o.touched = 0
+    this.settled = 0
+    return answer('done', false, weak)
+  }
+
+  /** Stop teaching the current club without learning it. `tucked`: it can't be seen, so work it out from the others. */
+  skipTeaching(id: string, tucked: boolean) {
+    const c = this.clubs.find((x) => x.mark.id === id)
+    this.teaching = null
+    for (const o of this.clubs) o.touched = 0
+    this.settled = 0
+    if (!c) return
+    c.state = 'in'
+    c.spot = null
+    if (tucked) { c.mark = { ...c.mark, hidden: true }; c.looks = [] }
+  }
+
+  /** Which clubs have a learned spot, and which of those were hard to see. */
+  learned(): { id: string; weak: boolean }[] {
+    return this.clubs.filter((c) => c.spot).map((c) => ({ id: c.mark.id, weak: c.spot!.weak }))
+  }
+
+  /** The learned spots, to keep for next time. */
+  saveSpots(): SavedSpot[] {
+    const round = (list: ArrayLike<number>) => Array.from(list, (v) => Math.round(v * 1000) / 1000)
+    return this.clubs.filter((c) => c.spot).map((c) => ({
+      id: c.mark.id, pts: round(c.spot!.pts), mask: Array.from(c.spot!.mask), inVals: round(c.spot!.inVals), emptyVals: round(c.spot!.emptyVals),
+      drift: round(c.spot!.drift), mark: c.mark, weak: c.spot!.weak,
+    }))
+  }
+
+  /** Use spots learned in an earlier session. Call before `locate`. */
+  loadSpots(saved: SavedSpot[]) {
+    for (const sv of saved) {
+      const c = this.clubs.find((x) => x.mark.id === sv.id)
+      if (!c || !sv.pts?.length) continue
+      const mask = Uint8Array.from(sv.mask)
+      c.spot = { pts: Float32Array.from(sv.pts), mask, maskCount: mask.reduce((k, v) => k + v, 0) || 1, inVals: Float32Array.from(sv.inVals), emptyVals: Float32Array.from(sv.emptyVals), drift: sv.drift, weak: sv.weak }
+      c.mark = { ...sv.mark, hidden: c.mark.hidden }
+      if (!c.mark.hidden) c.looks = [this.learn(this.ref, IDENTITY, c.mark, c.mark.cx, c.mark.cy, 0)]
     }
   }
 
@@ -616,7 +851,10 @@ export class RackWatcher {
     for (const [c, h] of hits) scores[c.mark.id] = Math.round(h.score * 100) / 100
 
     const visible = this.clubs.filter((c) => !c.mark.hidden)
-    const isLow = (c: Club) => { const h = hits.get(c)!; return !h.same && h.score < bar(c) }
+    // A club taught at setup is judged by one thing: does its spot look empty?
+    const empty = new Map<Club, number>()
+    for (const c of visible) if (c.spot) { const e = this.emptiness(img, c); empty.set(c, e); scores[c.mark.id] = Math.round((1 - e) * 100) / 100 }
+    const isLow = (c: Club) => { if (c.spot) return empty.get(c)! >= EMPTY; const h = hits.get(c)!; return !h.same && h.score < bar(c) }
     const low = visible.filter((c) => c.state === 'in' && isLow(c))
     const outNow = () => this.clubs.filter((c) => c.state === 'out').map((c) => c.mark.id)
     const quiet = this.clubs.every((c) => c.still >= 3)
@@ -633,9 +871,11 @@ export class RackWatcher {
       const h = hits.get(c)!
       const changed = c.state === 'in'
         ? isLow(c)
+        : c.spot ? empty.get(c)! <= NOT_EMPTY
         : h.score >= HERE && !(c.empty && sameView(img, this.t, c.empty.img, c.empty.t, h.look.tight.pts, h.cx, h.cy, h.rot - h.look.rot))
       // Out, and it doesn't look like itself anywhere near: is something new sitting still in its spot?
-      const somethingThere = c.state === 'out' && !changed && c.empty !== null && c.zone.length >= 40 && c.still >= 3
+      const somethingThere = c.spot ? c.state === 'out' && !changed && c.still >= 3 && this.windowFilled(img, c)
+        : c.state === 'out' && !changed && c.empty !== null && c.zone.length >= 40 && c.still >= 3
         && filledShare(img, this.t, c.empty.img, c.empty.t, c.zone, c.mark.cx, c.mark.cy) >= 0.22
       c.filled = somethingThere ? c.filled + 1 : 0
       if (c.filled >= 8 && low.length === 0) {
@@ -645,6 +885,7 @@ export class RackWatcher {
         c.empty = null
         events.push({ atMs, id: c.mark.id, kind: 'back', guess: false, score: scores[c.mark.id] })
         // However it sits now is how it looks from here on.
+        if (c.spot) this.resettle(img, c)
         c.looks = [c.looks[0], this.learn(img, this.t, c.mark, c.mark.cx, c.mark.cy, 0)]
         c.usual = { n: 0, mean: 0, spread: 0 }
         continue
@@ -664,7 +905,11 @@ export class RackWatcher {
       c.state = c.state === 'in' ? 'out' : 'in'
       c.empty = c.state === 'out' ? { img, t: this.t } : null
       events.push({ atMs, id: c.mark.id, kind: c.state === 'out' ? 'out' : 'back', guess: false, score: scores[c.mark.id] })
-      if (c.state === 'in') {
+      if (c.state === 'in' && c.spot) {
+        this.resettle(img, c)
+        c.looks = [c.looks[0], this.learn(img, this.t, c.mark, c.mark.cx, c.mark.cy, 0)]
+        c.usual = { n: 0, mean: 0, spread: 0 }
+      } else if (c.state === 'in') {
         c.looks = [c.looks[0], this.learn(img, this.t, c.mark, h.cx, h.cy, h.rot)]
         c.usual = { n: 0, mean: 0, spread: 0 }
       }
@@ -672,13 +917,13 @@ export class RackWatcher {
       for (const o of visible) {
         const g = hits.get(o)!
         const near = Math.hypot(g.cx - h.cx, g.cy - h.cy) < o.mark.a + c.mark.a
-        if (o === c || o.state !== 'in' || !near || isLow(o) || o.still < 3 || g.score > 0.93) continue
+        if (o === c || o.spot || o.state !== 'in' || !near || isLow(o) || o.still < 3 || g.score > 0.93) continue
         o.looks = [o.looks[0], this.learn(img, this.t, o.mark, g.cx, g.cy, g.rot)]
         o.usual = { n: 0, mean: 0, spread: 0 }
       }
     }
     for (const c of visible) {
-      if (c.state !== 'in' || c.still < 3 || isLow(c)) continue
+      if (c.spot || c.state !== 'in' || c.still < 3 || isLow(c)) continue
       const u = c.usual, k = Math.max(1 / (u.n + 1), 0.03), d = hits.get(c)!.score - u.mean
       u.n += 1
       u.mean += k * d

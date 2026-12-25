@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import RackMarker from '../clubRack/RackMarker'
 import { RackCapture, croppedPhoto, type Burst } from '../clubRack/rackCapture'
-import { ALL_RACK_CLUBS, clubName, rackClubsFor } from '../clubRack/rackClubs'
-import { RackWatcher, workingSize, type RackMark, type RackStep, type RgbaFrame } from '../clubRack/rackDetector'
+import { ALL_RACK_CLUBS, clubName, markFromTap, rackClubsFor } from '../clubRack/rackClubs'
+import { DETECTOR_VERSION, RackWatcher, workingSize, type RackMark, type RackStep, type RgbaFrame, type SavedSpot, type TeachStep } from '../clubRack/rackDetector'
 import { openRackLink, type RackCommand, type RackLink, type RackState } from '../clubRack/rackLink'
 import { RackUpload, SESSIONS_ASKED, readSharing, setSharing, type Sharing } from '../clubRack/rackShare'
 import { BAG_CONFIG_UPDATED_EVENT, getActiveBagClubIds, hasSavedBagConfig } from '../lib/bagConfig'
@@ -17,7 +17,14 @@ import './ClubRackPage.css'
  * The matching is in clubRack/rackDetector.ts.
  */
 
-type Setup = { photo: string; width: number; height: number; marks: RackMark[]; facing: Facing }
+type Setup = {
+  photo: string; width: number; height: number; marks: RackMark[]; facing: Facing
+  /** What Looper learned when each club was pulled once, and which detector learned it. */
+  spots?: SavedSpot[]; detector?: string; taught?: boolean
+}
+type Teaching = NonNullable<RackState['teach']>
+/** One run through "pull each club once". */
+type Lesson = { use: Setup; again: boolean; queue: string[]; at: number; phase: TeachStep['phase']; asked: number; reachedAt: number | null; nagged: number; tucked: string[] }
 type Facing = 'user' | 'environment'
 type LogEntry = {
   n: number; at: string; club: string; what: 'out' | 'back' | 'missed'; guess?: boolean; score?: number; wrong?: boolean; picture: string
@@ -30,6 +37,8 @@ type LogEntry = {
 
 const SETUP_KEY = 'looper.club-rack.setup'
 const FRAME_MS = 200
+/** A hand went in this long ago and Looper still can't see the club gone: it's hidden behind another. */
+const CANT_SEE_MS = 10000
 
 const savedSetup = (): Setup | null => {
   try {
@@ -67,7 +76,7 @@ const cameraProblem = (error: unknown): string => {
 }
 
 export default function ClubRackPage() {
-  const [stage, setStage] = useState<'start' | 'aim' | 'mark' | 'watch'>('start')
+  const [stage, setStage] = useState<'start' | 'aim' | 'mark' | 'learn' | 'watch'>('start')
   const [facing, setFacing] = useState<Facing>('user')
   const [setup, setSetup] = useState<Setup | null>(null)
   const [last] = useState(savedSetup)
@@ -90,6 +99,11 @@ export default function ClubRackPage() {
     return () => { window.removeEventListener(BAG_CONFIG_UPDATED_EVENT, again); window.clearTimeout(soon) }
   }, [])
   const [allClubs, setAllClubs] = useState(false)
+  const [asHidden, setAsHidden] = useState(false)
+  const [notHere, setNotHere] = useState<string[]>([])
+  const [teach, setTeach] = useState<Teaching | null>(null)
+  const [weak, setWeak] = useState<string[]>([])
+  const lesson = useRef<Lesson | null>(null)
   // undefined: still asking Looper; null: this player has never been asked.
   const [sharing, setSharingState] = useState<Sharing | null | undefined>(undefined)
   const [shareProblem, setShareProblem] = useState<string | null>(null)
@@ -224,28 +238,127 @@ export default function ClubRackPage() {
       if (!frame) { setProblem('The camera has no picture yet. Try again in a second.'); return }
       setSetup({ photo: picture(4000, 0.92), width: frame.width, height: frame.height, marks: [], facing })
       setSelected(bag?.[0] ?? 'Driver')
+      setNotHere([])
+      setAsHidden(false)
       setStage('mark')
     }
     if (fromFile.current) run()
     else after(3, run)
   }
 
-  const setMark = (mark: RackMark) => setSetup((s) => {
-    if (!s) return s
-    const old = s.marks.find((m) => m.id === mark.id)
-    return { ...s, marks: [...s.marks.filter((m) => m.id !== mark.id), { ...mark, hidden: old?.hidden }] }
-  })
-  const changeMark = (id: string, change: (m: RackMark) => RackMark) =>
-    setSetup((s) => s && { ...s, marks: s.marks.map((m) => (m.id === id ? change(m) : m)) })
+  const clubList = allClubs || !bag ? ALL_RACK_CLUBS : bag
+  /** The next club without a dot, going down the bag from `from`. */
+  const nextClub = (from: string | null, marks: RackMark[], skipped: string[]) => {
+    const at = from ? clubList.indexOf(from) : -1
+    const order = [...clubList.slice(at + 1), ...clubList.slice(0, at + 1)]
+    return order.find((id) => id !== from && !skipped.includes(id) && !marks.some((m) => m.id === id)) ?? null
+  }
+  const tapClub = (x: number, y: number) => {
+    if (!setup || !selected) return
+    const marks = [...setup.marks.filter((m) => m.id !== selected), { ...markFromTap(selected, x, y, setup.width), hidden: asHidden || undefined }]
+    setSetup({ ...setup, marks, spots: undefined, taught: false })
+    setAsHidden(false)
+    setSelected(nextClub(selected, marks, notHere))
+  }
+  const skipMark = () => {
+    if (!setup || !selected) return
+    const skipped = [...notHere, selected]
+    const marks = setup.marks.filter((m) => m.id !== selected)
+    setNotHere(skipped)
+    setSetup({ ...setup, marks, spots: undefined, taught: false })
+    setAsHidden(false)
+    setSelected(nextClub(selected, marks, skipped))
+  }
+
+  const keep = (use: Setup) => {
+    try { window.localStorage.setItem(SETUP_KEY, JSON.stringify(use)) } catch {
+      // Too big for this phone: keep the dots, and teach again next time.
+      try { window.localStorage.setItem(SETUP_KEY, JSON.stringify({ ...use, spots: undefined, taught: false })) } catch { /* private mode: it just won't be remembered */ }
+    }
+  }
+
+  /** Watching proper: calls, snapshots, the log. */
+  const beginWatching = (w: RackWatcher, use: Setup, hello: string) => {
+    if (voiceOn.current) say(hello)
+    const cut = use.marks
+    pulls.current = []
+    lastOut.current = []
+    counter.current = 0
+    capture.current = new RackCapture(cut, use.width, use.height)
+    const shared = { width: use.width, height: use.height, facing: use.facing, marks: cut, crop: capture.current.crop }
+    makeUpload.current = (byHand) => new RackUpload(shared, () => croppedPhoto(use.photo, use.width, use.height, cut), byHand)
+    upload.current = sharing?.enabled ? makeUpload.current(false) : null
+    setSessionNo(sharing?.enabled ? Math.min(SESSIONS_ASKED, sharing.sessionsSent + 1) : 0)
+    handUpload.current = null
+    lesson.current = null
+    setTeach(null)
+    setWeak(w.learned().filter((c) => c.weak).map((c) => c.id))
+    setLog([])
+    setStep(null)
+    setStage('watch')
+  }
+
+  /** "Pull each club once": Looper learns what each spot looks like with the club in it and without. */
+  const beginLearning = (use: Setup, ids: string[], again = false) => {
+    const queue = ALL_RACK_CLUBS.filter((id) => ids.includes(id))
+    lesson.current = { use, again, queue, at: 0, phase: 'steady', asked: 0, reachedAt: null, nagged: 0, tucked: [] }
+    setTeach({ club: queue[0], phase: 'steady', n: 1, of: queue.length, blocked: false })
+    setStage('learn')
+  }
+
+  const finishLearning = () => {
+    const w = watcher.current, L = lesson.current
+    if (!w || !L) return
+    const marks = L.use.marks.map((m) => (L.tucked.includes(m.id) ? { ...m, hidden: true } : m))
+    const done: Setup = { ...L.use, marks, spots: w.saveSpots(), detector: DETECTOR_VERSION, taught: true }
+    setSetup(done)
+    keep(done)
+    const hard = w.learned().filter((c) => c.weak).map((c) => clubName(c.id))
+    const names = (list: string[]) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0])
+    const hello = [
+      `All set. Watching ${marks.length} clubs.`,
+      hard.length ? `The ${names(hard)} ${hard.length > 1 ? 'were' : 'was'} hard to see. Bright tape behind ${hard.length > 1 ? 'them' : 'it'} would help.` : '',
+      L.tucked.length ? `I couldn’t see the ${names(L.tucked.map(clubName))} leave, so I’ll work ${L.tucked.length > 1 ? 'those' : 'that one'} out from the others.` : '',
+    ].filter(Boolean).join(' ')
+    if (!L.again) { beginWatching(w, done, hello); return }
+    // Teaching again in the middle of a session keeps its log and its snapshots going.
+    if (voiceOn.current) say(hello)
+    lesson.current = null
+    setTeach(null)
+    setWeak(w.learned().filter((c) => c.weak).map((c) => c.id))
+    setStage('watch')
+  }
+
+  /** Move on from the club being taught. `tucked`: it can't be seen, so Looper works it out from the others. */
+  const leaveClub = (how: 'learned' | 'skip' | 'tucked' | 'skip-rest') => {
+    const w = watcher.current, L = lesson.current
+    if (!w || !L) return
+    if (how !== 'learned') w.skipTeaching(L.queue[L.at], how === 'tucked')
+    if (how === 'tucked') L.tucked.push(L.queue[L.at])
+    L.at = how === 'skip-rest' ? L.queue.length : L.at + 1
+    L.phase = 'steady'
+    L.reachedAt = null
+    if (L.at >= L.queue.length) finishLearning()
+    else setTeach({ club: L.queue[L.at], phase: 'steady', n: L.at + 1, of: L.queue.length, blocked: false })
+  }
+
+  const teachAgain = (which: 'weak' | 'all') => {
+    if (!setup || !watcher.current) return
+    const ids = which === 'weak' ? weak : setup.marks.filter((m) => !m.hidden).map((m) => m.id)
+    if (ids.length) beginLearning(setup, ids, true)
+  }
 
   const startWatching = (use: Setup) => {
     // Phones only let a page talk after a tap, so this is the moment to ask for the voice.
     if (voice) say('Looper is getting ready')
     setProblem(null)
-    try { window.localStorage.setItem(SETUP_KEY, JSON.stringify(use)) } catch { /* full or private: it just won't be remembered */ }
+    keep(use)
     after(fromFile.current ? 1 : 4, () => {
       void loadFrame(use.photo, use.width, use.height).then((ref) => {
         const w = new RackWatcher(ref, use.marks)
+        // Spots learned by an older detector don't fit this one: teach again.
+        const taught = Boolean(use.taught && use.detector === DETECTOR_VERSION)
+        if (taught && use.spots?.length) w.loadSpots(use.spots)
         const now = grab()
         if (!now) { setProblem('The camera has no picture. Open it again.'); return }
         const r = w.locate(now)
@@ -256,20 +369,10 @@ export default function ClubRackPage() {
           if (voiceOn.current) say('I can’t see the rack the way it was')
           return
         }
-        if (voiceOn.current) say(r.missing.length ? `Watching. I can’t see the ${r.missing.map(clubName).join(', ')}` : `Watching ${use.marks.length} clubs`)
-        pulls.current = []
-        lastOut.current = []
-        counter.current = 0
-        capture.current = new RackCapture(use.marks, use.width, use.height)
-        const shared = { width: use.width, height: use.height, facing: use.facing, marks: use.marks, crop: capture.current.crop }
-        makeUpload.current = (byHand) => new RackUpload(shared, () => croppedPhoto(use.photo, use.width, use.height, use.marks), byHand)
-        upload.current = sharing?.enabled ? makeUpload.current(false) : null
-        setSessionNo(sharing?.enabled ? Math.min(SESSIONS_ASKED, sharing.sessionsSent + 1) : 0)
-        handUpload.current = null
         watcher.current = w
-        setLog([])
-        setStep(null)
-        setStage('watch')
+        const toTeach = taught ? [] : use.marks.filter((m) => !m.hidden).map((m) => m.id)
+        if (toTeach.length) beginLearning(use, toTeach)
+        else beginWatching(w, use, r.missing.length ? `Watching. I can’t see the ${r.missing.map(clubName).join(', ')}` : `Watching ${use.marks.length} clubs`)
         if (fromFile.current) void video.current?.play()
       }).catch((e: unknown) => setProblem(e instanceof Error ? e.message : String(e)))
     })
@@ -335,6 +438,48 @@ export default function ClubRackPage() {
     return () => window.clearTimeout(timer)
   }, [stage, grab, addLog])
 
+  useEffect(() => {
+    if (stage !== 'learn') return
+    let timer = 0
+    const speak = (text: string) => { if (voiceOn.current) say(text) }
+    const run = () => {
+      const began = performance.now()
+      const w = watcher.current, L = lesson.current, v = video.current
+      const frame = w && L && !(v?.ended || v?.paused) ? grab() : null
+      if (w && L && frame) {
+        const id = L.queue[L.at]
+        const t = w.teach(frame, id)
+        if (t.phase !== L.phase) {
+          if (t.phase === 'pull') { speak(L.at ? `Good. Pull the ${clubName(id)}` : `Pull the ${clubName(id)}, then step back`); L.asked = began; L.reachedAt = null }
+          if (t.phase === 'putBack') speak('Got it. Put it back')
+          L.phase = t.phase
+        }
+        setShapes(w.outlines())
+        setSize({ width: frame.width, height: frame.height })
+        if (t.phase === 'done') leaveClub('learned')
+        else {
+          setTeach((was) => (was && was.club === id && was.phase === t.phase && was.blocked === t.blocked ? was : { club: id, phase: t.phase as Teaching['phase'], n: L.at + 1, of: L.queue.length, blocked: t.blocked }))
+          if (t.phase === 'pull') {
+            if (t.blocked) {
+              // Somebody is in the way: that isn't the club failing to show.
+              if (L.reachedAt !== null) L.reachedAt = began
+              if (began - L.nagged > 8000) { speak('Step aside. I can’t see the rack'); L.nagged = began }
+            } else if (t.reached && L.reachedAt === null) L.reachedAt = began
+            else if (L.reachedAt !== null && began - L.reachedAt > CANT_SEE_MS) {
+              speak(`I can’t see the ${clubName(id)} leave. Put it back`)
+              leaveClub('tucked')
+            } else if (L.reachedAt === null && began - L.asked > 20000) { speak(`Pull the ${clubName(id)}`); L.asked = began }
+          }
+        }
+      }
+      timer = window.setTimeout(run, Math.max(20, FRAME_MS - (performance.now() - began)))
+    }
+    run()
+    return () => window.clearTimeout(timer)
+    // leaveClub reads everything it needs from refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage, grab])
+
   const markWrong = (entry: LogEntry) => {
     // Only the newest call about a club says where that club is now; an older one is just marked.
     const newest = log.find((e) => e.club === entry.club && e.what !== 'missed')?.n === entry.n
@@ -357,11 +502,14 @@ export default function ClubRackPage() {
   useEffect(() => {
     heard.current = (c) => {
       if (c.do === 'missed') addLog({ club: '?', what: 'missed' })
+      else if (c.do === 'skip') { if (stage === 'learn') leaveClub(c.tucked ? 'tucked' : 'skip') }
+      else if (c.do === 'teach') { if (stage === 'watch') teachAgain(c.clubs) }
       else { const entry = log.find((e) => e.n === c.n); if (entry) markWrong(entry) }
     }
   })
+  const linked = stage === 'watch' || stage === 'learn'
   useEffect(() => {
-    if (stage !== 'watch') return
+    if (!linked) return
     let closed = false
     void openRackLink({ command: (c) => heard.current(c) }).then((l) => { if (closed) l.close(); else link.current = l }).catch(() => undefined)
     const hello = window.setInterval(() => { if (told.current) link.current?.send('state', told.current) }, 2000)
@@ -372,7 +520,7 @@ export default function ClubRackPage() {
       link.current?.close()
       link.current = null
     }
-  }, [stage])
+  }, [linked])
 
   const shareLog = async () => {
     const body = JSON.stringify({ page: 'club-rack', made: new Date().toISOString(), device: navigator.userAgent, camera: size, setup, log: log.map(({ burst, ...rest }) => ({ ...rest, snapshots: burst?.frames.tiles ?? 0 })) }, null, 1)
@@ -389,6 +537,7 @@ export default function ClubRackPage() {
   }
 
   const chosen = setup?.marks.find((m) => m.id === selected) ?? null
+  const names = (list: string[]) => list.join(', ')
   const hidden = setup?.marks.filter((m) => m.hidden) ?? []
   const inHand = step ? pulls.current.filter((id) => step.out.includes(id)).at(-1) ?? null : null
   const guessed = inHand ? log.find((e) => e.club === inHand && e.what === 'out')?.guess : false
@@ -398,9 +547,15 @@ export default function ClubRackPage() {
     told.current = {
       status: step.status, inHand, guessed: Boolean(guessed), alsoOut: step.out.filter((id) => id !== inHand), clubs: setup?.marks.length ?? 0,
       log: log.slice(0, 40).map((e) => ({ n: e.n, at: e.at, club: e.club, what: e.what, guess: e.guess, wrong: e.wrong, sent: e.sent })),
+      weak,
     }
     link.current?.send('state', told.current)
-  }, [stage, step?.status, inHand, guessed, log, step, setup])
+  }, [stage, step?.status, inHand, guessed, log, step, setup, weak])
+  useEffect(() => {
+    if (stage !== 'learn' || !teach) return
+    told.current = { status: 'learning', inHand: null, guessed: false, alsoOut: [], clubs: setup?.marks.length ?? 0, log: [], teach }
+    link.current?.send('state', told.current)
+  }, [stage, teach, setup])
 
   return (
     <main className={`club-rack club-rack--${stage}`}>
@@ -411,12 +566,12 @@ export default function ClubRackPage() {
 
       {problem ? <p className="club-rack__problem" role="alert">{problem}</p> : null}
 
-      <div className="club-rack__camera" hidden={stage === 'start' || stage === 'mark'} style={{ aspectRatio: stage === 'watch' ? `${size.width} / ${size.height}` : undefined }}>
+      <div className="club-rack__camera" hidden={stage === 'start' || stage === 'mark'} style={{ aspectRatio: stage === 'watch' || stage === 'learn' ? `${size.width} / ${size.height}` : undefined }}>
         <video ref={video} playsInline muted autoPlay />
-        {stage === 'watch' ? (
+        {stage === 'watch' || stage === 'learn' ? (
           <svg viewBox={`0 0 ${size.width} ${size.height}`} aria-hidden="true">
             {shapes.map((m) => (
-              <ellipse key={m.id} className={m.out ? 'is-out' : ''} cx={m.cx} cy={m.cy} rx={m.a} ry={m.b}
+              <ellipse key={m.id} className={m.out || (stage === 'learn' && m.id === teach?.club) ? 'is-out' : ''} cx={m.cx} cy={m.cy} rx={m.a} ry={m.b}
                 transform={`rotate(${m.angle * 180 / Math.PI} ${m.cx} ${m.cy})`} strokeDasharray={m.hidden ? '6 5' : undefined} />
             ))}
           </svg>
@@ -498,7 +653,8 @@ export default function ClubRackPage() {
           {setup ? (
             <>
               <p>Point the phone the way it was for your setup photo, with every club in the rack.</p>
-              <button type="button" className="is-main" disabled={countdown !== null} onClick={() => startWatching(setup)}>Start watching</button>
+              {setup.taught && setup.detector === DETECTOR_VERSION ? null : <p className="club-rack__note">Looper will ask you to pull each club once first. It takes a minute or two.</p>}
+              <button type="button" className="is-main" disabled={countdown !== null} onClick={() => startWatching(setup)}>{setup.taught && setup.detector === DETECTOR_VERSION ? 'Start watching' : 'Start'}</button>
               <button type="button" disabled={countdown !== null} onClick={() => setSetup(null)}>Set up again</button>
             </>
           ) : (
@@ -512,38 +668,63 @@ export default function ClubRackPage() {
 
       {stage === 'mark' && setup ? (
         <section className="club-rack__body">
-          <p>Pick a club, then drag along its head from end to end. Pinch to zoom.</p>
+          <p className="club-rack__prompt" aria-live="polite" data-testid="rack-prompt">
+            {selected
+              ? <>{asHidden ? 'Tap about where your ' : chosen ? 'Tap again to move the dot on your ' : 'Tap the head of your '}<b>{clubName(selected)}</b>{asHidden ? ' sits' : ''}</>
+              : `Done: ${setup.marks.length} clubs have a dot.`}
+          </p>
+          <RackMarker photo={setup.photo} width={setup.width} height={setup.height} marks={setup.marks} selected={selected} onTap={tapClub} />
+          {selected ? (
+            <div className="club-rack__row">
+              {chosen
+                ? <button type="button" onClick={skipMark}>Remove its dot</button>
+                : <button type="button" onClick={skipMark}>Not in the rack</button>}
+              <button type="button" aria-pressed={asHidden} onClick={() => setAsHidden(!asHidden)}>Its head is hidden</button>
+            </div>
+          ) : null}
+          <p className="club-rack__small">A rough tap is fine. Pinch to zoom. Tap a club below to redo it.</p>
           <div className="club-rack__chips" role="listbox" aria-label="Clubs">
-            {(allClubs || !bag ? ALL_RACK_CLUBS : bag).map((id) => (
+            {clubList.map((id) => (
               <button key={id} type="button" role="option" aria-selected={selected === id}
-                className={setup.marks.some((m) => m.id === id) ? 'is-marked' : ''} onClick={() => setSelected(id)}>{id}</button>
+                className={setup.marks.some((m) => m.id === id) ? 'is-marked' : notHere.includes(id) ? 'is-skipped' : ''}
+                onClick={() => { setSelected(id); setAsHidden(false); setNotHere(notHere.filter((x) => x !== id)) }}>{id}</button>
             ))}
             {bag && !allClubs ? <button type="button" onClick={() => setAllClubs(true)}>More clubs</button> : null}
           </div>
-          <RackMarker photo={setup.photo} width={setup.width} height={setup.height} marks={setup.marks} selected={selected} onMark={setMark} />
-          {chosen ? (
-            <div className="club-rack__adjust">
-              <strong>{chosen.id}</strong>
-              <button type="button" onClick={() => changeMark(chosen.id, (m) => ({ ...m, b: Math.max(4, m.b / 1.2) }))}>Thinner</button>
-              <button type="button" onClick={() => changeMark(chosen.id, (m) => ({ ...m, b: m.b * 1.2 }))}>Wider</button>
-              <button type="button" onClick={() => setSetup({ ...setup, marks: setup.marks.filter((m) => m.id !== chosen.id) })}>Remove</button>
-              <label>
-                <input type="checkbox" checked={Boolean(chosen.hidden)} onChange={(e) => changeMark(chosen.id, (m) => ({ ...m, hidden: e.target.checked }))} />
-                Tucked behind another club
-              </label>
-            </div>
-          ) : null}
           {hidden.length ? (
             <p className="club-rack__note">
               {hidden.length === 1
                 ? `Looper will work out the ${clubName(hidden[0].id)}: if you reach in and every other club is still there, that’s the one.`
-                : 'Looper can only guess between tucked clubs. Moving one to another slot works better.'}
+                : 'Looper can only guess between hidden clubs. Moving one to another slot works better.'}
             </p>
           ) : null}
+          <p className="club-rack__note">Next, Looper asks you to pull each club once so it learns what each spot looks like empty. Put the phone back first; it starts 4 seconds after you tap.</p>
           <button type="button" className="is-main" disabled={setup.marks.length < 2 || countdown !== null} onClick={() => { setStage('aim'); startWatching(setup) }}>
-            {setup.marks.length < 2 ? 'Mark your clubs to start' : `Start watching ${setup.marks.length} clubs`}
+            {setup.marks.length < 2 ? 'Tap your clubs to start' : `Next: pull each of the ${setup.marks.filter((m) => !m.hidden).length} clubs once`}
           </button>
           <button type="button" onClick={() => { setSetup(null); setStage('aim') }}>Take a new photo</button>
+        </section>
+      ) : null}
+
+      {stage === 'learn' && teach ? (
+        <section className="club-rack__body">
+          <div className={`club-rack__call${teach.phase === 'steady' ? '' : ' is-out'}`} aria-live="polite" data-testid="rack-teach">
+            <strong>{teach.phase === 'putBack' ? 'Put it back' : teach.phase === 'pull' ? `Pull the ${teach.club}` : `Next: ${teach.club}`}</strong>
+            <span>
+              {teach.blocked ? 'Step aside so the phone can see the rack.'
+                : teach.phase === 'steady' ? 'Hands off the rack for a moment.'
+                  : teach.phase === 'pull' ? `Club ${teach.n} of ${teach.of}. Take it right out and step back.` : `Club ${teach.n} of ${teach.of}. Same slot it came from.`}
+            </span>
+          </div>
+          <div className="club-rack__row">
+            <button type="button" onClick={() => leaveClub('skip')}>Skip this club</button>
+            <button type="button" onClick={() => leaveClub('tucked')}>Its head is hidden</button>
+          </div>
+          <div className="club-rack__row">
+            <button type="button" onClick={() => leaveClub('skip-rest')}>Skip the rest</button>
+            <button type="button" aria-pressed={voice} onClick={() => setVoice(!voice)}>Voice {voice ? 'on' : 'off'}</button>
+          </div>
+          <p className="club-rack__small">You can do this from your sim’s computer too: open this site’s /rack/screen page there.</p>
         </section>
       ) : null}
 
@@ -558,6 +739,12 @@ export default function ClubRackPage() {
             </span>
           </div>
           {found?.missing.length ? <p className="club-rack__note">Not found when it started: {found.missing.join(', ')}. Mark {found.missing.length === 1 ? 'it' : 'them'} again if {found.missing.length === 1 ? 'it’s' : 'they’re'} in the rack.</p> : null}
+          {weak.length ? (
+            <div className="club-rack__ask" data-testid="rack-tape">
+              <p><b>Hard to see: {names(weak)}.</b> Stick a strip of bright tape (painter’s tape is fine) in the slot where {weak.length > 1 ? 'each club' : 'the club'} covers it, so the tape shows only when the club is out. Then teach {weak.length > 1 ? 'them' : 'it'} again.</p>
+              <button type="button" onClick={() => teachAgain('weak')}>Teach {weak.length > 1 ? 'those clubs' : `the ${weak[0]}`} again</button>
+            </div>
+          ) : null}
           <div className="club-rack__row">
             <button type="button" onClick={() => { addLog({ club: '?', what: 'missed' }) }}>It missed a club</button>
             <button type="button" aria-pressed={voice} onClick={() => setVoice(!voice)}>Voice {voice ? 'on' : 'off'}</button>
@@ -575,6 +762,7 @@ export default function ClubRackPage() {
             <button type="button" onClick={() => void shareLog()} disabled={!log.length}>Share the test log</button>
             <button type="button" onClick={() => { watcher.current = null; setStage(fromFile.current ? 'mark' : 'aim') }}>Stop</button>
           </div>
+          <button type="button" onClick={() => teachAgain('all')}>Teach every club again (all clubs in the rack first)</button>
           <ol className="club-rack__log" data-testid="rack-log">
             {log.map((e) => (
               <li key={e.n} className={e.wrong ? 'is-wrong' : ''}>
