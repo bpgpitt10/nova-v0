@@ -61,7 +61,7 @@ try {
   // The whole read, as Live Caddie gets it: your putt ran off 15's green with the mark on it, the guest is
   // in. You are still on 15 (it went to 16's tee and showed Driver). Solo is the same.
   const theirs = [rec(GUEST, 15, 1, 13, { from: 18, to: 12 }), rec(GUEST, 15, 2, 1.2, { from: 12 }), rec(GUEST, 15, 3, 1.2, { mark: true })]
-  const read = (shots) => core.__buildSnapshotForTests(JSON.stringify({ CurrentShot: null, Shots: shots }), '', 'c', false)
+  const read = (shots) => core.__buildSnapshotForTests(JSON.stringify({ CurrentShot: null, Shots: shots }), '', '__no-course-selected__', false)
   for (const [who, shots] of [['two players', [...theirs, ...fifteen]], ['solo', fifteen]]) {
     const still = await read(shots)
     assert.deepEqual([still.holeNumber, still.nextShotNumber], [15, 4], who)
