@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { openRackLink, type RackLink, type RackState } from '../clubRack/rackLink'
+import { aClub } from '../clubRack/rackClubs'
+import { holdsForShot, judgeAgainst, noteHold, type Hold, type ShotVerdict } from '../clubRack/shotCheck'
+import { watchGsproShots, type FeedStatus, type ShotFeed } from '../clubRack/shotFeed'
+import { inferClubForGsproShot } from '../lib/liveClubAttribution'
+import { loadQuickBagPrior } from '../lib/quickBagStore'
+import { loadSavedSessions } from '../lib/sessions'
 import './ClubRackPage.css'
 
 /**
@@ -14,15 +20,45 @@ export default function RackScreenPage() {
   const [problem, setProblem] = useState<string | null>(null)
   const link = useRef<RackLink | null>(null)
   const heardAt = useRef(0)
+  const latest = useRef<RackState | null>(null)
+  const holds = useRef<Hold[]>([])
+  const feed = useRef<ShotFeed | null>(null)
+  const [shots, setShots] = useState<FeedStatus>('off')
+  /** A shot nobody seems to have pulled a club for. */
+  const [stray, setStray] = useState<ShotVerdict | null>(null)
 
   useEffect(() => {
     let closed = false
-    openRackLink({ state: (s) => { heardAt.current = Date.now(); setFresh(true); setState(s) } }, setUp)
+    openRackLink({
+      state: (s) => {
+        heardAt.current = Date.now()
+        latest.current = s
+        if (s.status !== 'learning') holds.current = noteHold(holds.current, s.status === 'stopped' ? null : s.inHand, Date.now())
+        setFresh(true)
+        setState(s)
+      },
+    }, setUp)
       .then((l) => { if (closed) l.close(); else link.current = l })
       .catch((e: unknown) => setProblem(e instanceof Error ? e.message : String(e)))
     // The phone says hello every two seconds; six without one means it has gone quiet.
     const check = window.setInterval(() => setFresh(Date.now() - heardAt.current < 6000), 1000)
     return () => { closed = true; window.clearInterval(check); link.current?.close() }
+  }, [])
+
+  // The shot as a second opinion: GSPro's new shots, read in this browser, checked against the camera's club.
+  useEffect(() => {
+    feed.current = watchGsproShots((shot) => {
+      const s = latest.current
+      const now = Date.now()
+      if (!s || now - heardAt.current > 6000 || s.status === 'stopped' || s.status === 'learning') return
+      const putt = Boolean((shot.rawMetrics as { putt?: { isPutt?: unknown } }).putt?.isPutt)
+      const guess = inferClubForGsproShot(loadSavedSessions(), shot, new Date(now).toISOString(), loadQuickBagPrior())
+      const verdict = judgeAgainst(holdsForShot(holds.current, now), putt, guess)
+      if (verdict.verdict === 'no-club') { if (!putt) setStray(verdict); return }
+      setStray(null)
+      if (verdict.verdict !== 'unsure') link.current?.send('command', { do: 'shot', shot: verdict })
+    }, setShots)
+    return () => feed.current?.stop()
   }, [])
 
   const live = fresh && state && state.status !== 'stopped'
@@ -72,10 +108,25 @@ export default function RackScreenPage() {
           <button type="button" disabled={!live} onClick={() => link.current?.send('command', { do: 'missed' })}>It missed a club</button>
           <p className="club-rack__sharing" data-testid="screen-tally">{calls ? `${calls} calls, ${wrongs} wrong or missed` : 'Mark a call wrong right after it happens.'}</p>
         </div>
+        {stray && live && !teach ? (
+          <div className="club-rack__ask" data-testid="screen-stray">
+            <p><b>A shot was hit with every club in the rack.</b> It flew like {aClub(stray.likely ?? '')}. If you pulled a club for it, the camera missed it.</p>
+            <div className="club-rack__row">
+              <button type="button" onClick={() => { link.current?.send('command', { do: 'missed' }); setStray(null) }}>It missed a club</button>
+              <button type="button" onClick={() => setStray(null)}>No, ignore</button>
+            </div>
+          </div>
+        ) : null}
+        <p className="club-rack__sharing" data-testid="screen-shots" hidden={Boolean(teach)}>
+          {shots === 'on' ? 'Shot check is on: each GSPro shot is compared with the club the camera called.'
+            : shots === 'many-players' ? 'Shot check is paused: it only works with one player in the round for now.'
+              : shots === 'needs-ok' ? <>Shot check is off until this browser is allowed to read GSPro again. <button type="button" onClick={() => void feed.current?.allow()}>Allow</button></>
+                : 'Shot check is off: GSPro isn’t connected to Looper in this browser. Connect it once in Live Caddie and it turns on here.'}
+        </p>
         <ol className="club-rack__log club-rack__log--plain" data-testid="screen-log">
           {(state?.log ?? []).map((e) => (
             <li key={e.n} className={e.wrong ? 'is-wrong' : ''}>
-              <span><b>{e.what === 'missed' ? 'Missed a club' : `${e.club} ${e.what}`}</b><small>{e.at}{e.guess ? ' · best guess' : ''}{e.sent === 'yes' ? ' · sent' : ''}</small></span>
+              <span><b>{e.what === 'missed' ? 'Missed a club' : `${e.club} ${e.what}`}</b><small>{e.at}{e.guess ? ' · best guess' : ''}{e.sent === 'yes' ? ' · sent' : ''}{e.shot?.verdict === 'agrees' ? ' · shot agrees' : ''}</small>{e.shot?.verdict === 'differs' && !e.wrong ? <em>The shot flew like {aClub(e.shot.likely ?? '')}. Wrong club?</em> : null}</span>
               {e.what === 'missed' ? null : (
                 <button type="button" disabled={!live} onClick={() => link.current?.send('command', { do: 'wrong', n: e.n })}>{e.wrong ? 'Marked wrong' : 'Wrong?'}</button>
               )}

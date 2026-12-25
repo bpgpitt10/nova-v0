@@ -1,4 +1,5 @@
 import { getCurrentLooperUser, getSupabaseClient } from '../cloud/supabaseClient'
+import type { ShotVerdict } from './shotCheck'
 
 /**
  * The phone over the rack and the screen at the sim talk to each other here: the phone says what it
@@ -6,7 +7,7 @@ import { getCurrentLooperUser, getSupabaseClient } from '../cloud/supabaseClient
  * Looper account. Messages are passed along live and not stored; they carry club names, no pictures.
  */
 
-export type RackLogLine = { n: number; at: string; club: string; what: 'out' | 'back' | 'missed'; guess?: boolean; wrong?: boolean; sent?: string }
+export type RackLogLine = { n: number; at: string; club: string; what: 'out' | 'back' | 'missed'; guess?: boolean; wrong?: boolean; sent?: string; shot?: ShotVerdict }
 export type RackState = {
   status: 'watching' | 'busy' | 'lost' | 'stopped' | 'learning'
   inHand: string | null
@@ -20,6 +21,8 @@ export type RackState = {
   weak?: string[]
 }
 export type RackCommand = { do: 'wrong'; n: number } | { do: 'missed' } | { do: 'skip'; tucked: boolean } | { do: 'teach'; clubs: 'weak' | 'all' }
+  /** The sim's computer saw a shot and checked it against the club the camera called. */
+  | { do: 'shot'; shot: ShotVerdict }
 
 type Channel = {
   on(kind: 'broadcast', filter: { event: string }, heard: (message: { payload: unknown }) => void): Channel

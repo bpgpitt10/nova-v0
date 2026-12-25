@@ -40,3 +40,8 @@ export function markFromTap(id: string, x: number, y: number, pictureWidth: numb
   const r = Math.max(6, headSize(id) * pictureWidth)
   return { id, cx: x, cy: y, a: r, b: r, angle: 0 }
 }
+
+/** "8i" → "an 8 iron", for a sentence. */
+export function aClub(id: string): string {
+  return `${/^8/.test(id) ? 'an' : 'a'} ${clubName(id)}`
+}

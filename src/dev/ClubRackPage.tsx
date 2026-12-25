@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import RackMarker from '../clubRack/RackMarker'
 import { RackCapture, croppedPhoto, type Burst } from '../clubRack/rackCapture'
-import { ALL_RACK_CLUBS, clubName, markFromTap, rackClubsFor } from '../clubRack/rackClubs'
+import { ALL_RACK_CLUBS, aClub, clubName, markFromTap, rackClubsFor } from '../clubRack/rackClubs'
 import { DETECTOR_VERSION, RackWatcher, workingSize, type RackMark, type RackStep, type RgbaFrame, type SavedSpot, type TeachStep } from '../clubRack/rackDetector'
+import type { ShotVerdict } from '../clubRack/shotCheck'
 import { openRackLink, type RackCommand, type RackLink, type RackState } from '../clubRack/rackLink'
 import { RackUpload, SESSIONS_ASKED, readSharing, setSharing, type Sharing } from '../clubRack/rackShare'
 import { BAG_CONFIG_UPDATED_EVENT, getActiveBagClubIds, hasSavedBagConfig } from '../lib/bagConfig'
@@ -33,6 +34,8 @@ type LogEntry = {
   burst?: Burst | null
   sent?: 'sending' | 'yes' | 'failed'
   sentId?: number
+  /** What the shot hit with this club said about the call. */
+  shot?: ShotVerdict
 }
 
 const SETUP_KEY = 'looper.club-rack.setup'
@@ -284,6 +287,7 @@ export default function ClubRackPage() {
     pulls.current = []
     lastOut.current = []
     counter.current = 0
+    shots.current.clear()
     capture.current = new RackCapture(cut, use.width, use.height)
     const shared = { width: use.width, height: use.height, facing: use.facing, marks: cut, crop: capture.current.crop }
     makeUpload.current = (byHand) => new RackUpload(shared, () => croppedPhoto(use.photo, use.width, use.height, cut), byHand)
@@ -389,12 +393,26 @@ export default function ClubRackPage() {
       const id = await to.send({ n: entry.n, club: entry.club, kind: entry.what, guess: entry.guess, score: entry.score, outBefore: entry.outBefore }, burst)
       if (entry.wrong) await to.markWrong(id, true)
       change(entry.n, { sent: 'yes', sentId: id })
+      // A shot can be checked before the pictures have finished sending.
+      const shot = shots.current.get(entry.n)
+      if (shot) void to.markShot(id, shot).catch(() => undefined)
       // The third call is when a session counts toward the five.
       if (!byHand && entry.n >= 3) void readSharing().then((s) => { if (s) setSharingState(s) }).catch(() => undefined)
     } catch {
       change(entry.n, { sent: 'failed' })
     }
   }, [])
+
+  /** Shot checks by call number, so one that arrives mid-send still gets saved. */
+  const shots = useRef(new Map<number, ShotVerdict>())
+  const noteShot = (shot: ShotVerdict) => {
+    // The call it belongs to: the newest time that club came out.
+    const entry = log.find((e) => e.club === shot.club && e.what === 'out')
+    if (!entry) return
+    shots.current.set(entry.n, shot)
+    change(entry.n, { shot })
+    if (entry.sentId) void (entry.sent === 'yes' && upload.current ? upload.current : handUpload.current)?.markShot(entry.sentId, shot).catch(() => undefined)
+  }
 
   const addLog = useCallback((entry: Pick<LogEntry, 'club' | 'what' | 'guess' | 'score'>) => {
     const at = fromFile.current ? `${(video.current?.currentTime ?? 0).toFixed(1)}s` : new Date().toLocaleTimeString()
@@ -504,6 +522,7 @@ export default function ClubRackPage() {
       if (c.do === 'missed') addLog({ club: '?', what: 'missed' })
       else if (c.do === 'skip') { if (stage === 'learn') leaveClub(c.tucked ? 'tucked' : 'skip') }
       else if (c.do === 'teach') { if (stage === 'watch') teachAgain(c.clubs) }
+      else if (c.do === 'shot') { if (stage === 'watch') noteShot(c.shot) }
       else { const entry = log.find((e) => e.n === c.n); if (entry) markWrong(entry) }
     }
   })
@@ -546,7 +565,7 @@ export default function ClubRackPage() {
     if (stage !== 'watch' || !step) return
     told.current = {
       status: step.status, inHand, guessed: Boolean(guessed), alsoOut: step.out.filter((id) => id !== inHand), clubs: setup?.marks.length ?? 0,
-      log: log.slice(0, 40).map((e) => ({ n: e.n, at: e.at, club: e.club, what: e.what, guess: e.guess, wrong: e.wrong, sent: e.sent })),
+      log: log.slice(0, 40).map((e) => ({ n: e.n, at: e.at, club: e.club, what: e.what, guess: e.guess, wrong: e.wrong, sent: e.sent, shot: e.shot })),
       weak,
     }
     link.current?.send('state', told.current)
@@ -767,7 +786,7 @@ export default function ClubRackPage() {
             {log.map((e) => (
               <li key={e.n} className={e.wrong ? 'is-wrong' : ''}>
                 <img src={e.picture} alt="" />
-                <span><b>{e.what === 'missed' ? 'Missed a club' : `${e.club} ${e.what}`}</b><small>{e.at}{e.guess ? ' · best guess' : ''}{e.sent === 'yes' ? ' · sent' : e.sent === 'sending' ? ' · sending' : e.sent === 'failed' ? ' · not sent' : ''}</small></span>
+                <span><b>{e.what === 'missed' ? 'Missed a club' : `${e.club} ${e.what}`}</b><small>{e.at}{e.guess ? ' · best guess' : ''}{e.sent === 'yes' ? ' · sent' : e.sent === 'sending' ? ' · sending' : e.sent === 'failed' ? ' · not sent' : ''}{e.shot?.verdict === 'agrees' ? ' · shot agrees' : e.shot?.verdict === 'differs' ? ` · shot flew like ${aClub(e.shot.likely ?? '')}` : ''}</small></span>
                 {e.what === 'missed' ? null : <button type="button" onClick={() => markWrong(e)}>{e.wrong ? 'Marked wrong' : 'Wrong?'}</button>}
               </li>
             ))}

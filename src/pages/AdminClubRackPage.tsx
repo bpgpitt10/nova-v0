@@ -72,7 +72,7 @@ export default function AdminClubRackPage() {
                 {e.n}. {e.kind === 'missed' ? 'Player says a club was missed' : `${e.club} ${e.kind}`}
                 {e.guess ? ' (worked out, not seen)' : ''}{e.wrong ? ': marked wrong' : ''}
               </h3>
-              <small>{new Date(e.at).toLocaleTimeString()}{e.score != null ? ` · match ${e.score}` : ''}{e.out_before.length ? ` · already out: ${e.out_before.join(', ')}` : ''}</small>
+              <small>{new Date(e.at).toLocaleTimeString()}{e.score != null ? ` · match ${e.score}` : ''}{e.out_before.length ? ` · already out: ${e.out_before.join(', ')}` : ''}{e.shot?.verdict === 'agrees' ? ' · shot agrees' : e.shot?.verdict === 'differs' ? ` · shot flew like ${e.shot.likely}` : ''}</small>
               {e.url ? <img src={e.url} alt={`Snapshots around call ${e.n}`} loading="lazy" /> : <p>No picture.</p>}
             </article>
           ))}

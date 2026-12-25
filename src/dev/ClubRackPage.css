@@ -102,3 +102,5 @@
 .club-rack__prompt b { color: #ffd43b; }
 .club-rack__chips .is-skipped { opacity: 0.45; text-decoration: line-through; }
 .club-rack [hidden] { display: none !important; }
+
+.club-rack__log em { color: #ffd43b; font-style: normal; font-size: 0.85em; }

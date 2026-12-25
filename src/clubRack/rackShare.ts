@@ -1,4 +1,5 @@
 import { getCurrentLooperUser, getSupabaseClient } from '../cloud/supabaseClient'
+import type { ShotVerdict } from './shotCheck'
 import { DETECTOR_VERSION, type RackMark } from './rackDetector'
 import type { Burst, Crop } from './rackCapture'
 
@@ -23,6 +24,8 @@ export type SessionRow = {
 export type EventRow = {
   id: number; n: number; at: string; club: string; kind: string; guess: boolean; score: number | null; wrong: boolean
   out_before: string[]; frames: Burst['frames'] | null; image_path: string | null
+  /** What the shot said about this call, once the column exists. */
+  shot?: ShotVerdict | null
 }
 
 type Result<T> = { data: T | null; error: { message: string } | null }
@@ -129,6 +132,12 @@ export class RackUpload {
   async markWrong(id: number, wrong: boolean) {
     const { db } = await client()
     await ok(db.from('club_rack_events').update({ wrong }).eq('id', id))
+  }
+
+  /** What the shot said about this call. It's the label a call gets with nobody tapping. */
+  async markShot(id: number, shot: ShotVerdict) {
+    const { db } = await client()
+    await ok(db.from('club_rack_events').update({ shot }).eq('id', id))
   }
 }
 
