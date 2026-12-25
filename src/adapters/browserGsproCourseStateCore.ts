@@ -27,7 +27,8 @@ import { followedView, honorsOrder, hostRecords, multiplayerView, playerKeyOf, u
 import { cachedLinkedPlayers, playerLinksVersion } from '../cloud/playerLinks'
 import { coursePracticeOn, multiplayerOn } from '../lib/experiments'
 import { currentLineup } from '../liveCaddie/roundLineup'
-import { logTurnUp, noteTurnLogText, teeUp, turnLogShots, turnLogVersion, type LogShot } from './gsproTurnLog'
+import { holedMarkIsReal } from '../liveCaddie/holeFinished'
+import { logGimmeDistanceM, logTurnUp, noteTurnLogText, teeUp, turnLogShots, turnLogVersion, type LogShot } from './gsproTurnLog'
 import { cachedPlayerClaims, GSPRO_PLAYER_EVENT } from '../lib/gsproPlayers'
 import { surfaceFromGsproRaw } from './gsproSurfaceCodes'
 import { currentShotIsAfter, practiceSessionRecords, sameSpot, type PracticeState } from './gsproPracticeMode'
@@ -455,14 +456,37 @@ const recordIsTerminal = (record: RoundShotRecord) => {
   return asBoolean(sd.isHoled) || asBoolean(sd.isGimme)
 }
 
+/**
+ * The shots that finished a hole: marked by GSPro, and really in (liveCaddie/holeFinished). `records` in
+ * order; each player's strokes are looked at on their own.
+ */
+const finishingRecords = (records: readonly RoundShotRecord[]): Set<RoundShotRecord> => {
+  const done = new Set<RoundShotRecord>()
+  const balls = new Map<string, { stroke: number | null; leftM: number | null; previousLeftM: number | null }>()
+  for (const record of records) {
+    const key = `${playerKeyOf(record).key}:${asNumber(record.RoundID)}:${asNumber(record.Hole)}`
+    const stroke = asNumber(record.HoleShot)
+    const leftM = asNumber(record.DistanceToPin)
+    const before = balls.get(key)
+    // A re-hit is the same stroke: it was hit from where the ball before both lay.
+    const previousLeftM = before == null ? null : before.stroke === stroke ? before.previousLeftM : before.leftM
+    balls.set(key, { stroke, leftM, previousLeftM })
+    if (recordIsTerminal(record) && holedMarkIsReal({
+      leftM, previousLeftM, fromSurface: asNumber(record.StartingSurface), gimmeM: logGimmeDistanceM(),
+    })) done.add(record)
+  }
+  return done
+}
+
 const latestTerminalHoleForRound = (text: string, roundId: number | null, keep: (record: RoundShotRecord) => boolean = () => true) => {
   const candidates = parseRoundCandidates(text)
     .filter((record) => (roundId == null || asNumber(record.RoundID) === roundId) && keep(record))
     .sort((a, b) => recordSortValue(a) - recordSortValue(b))
+  const finishing = finishingRecords(candidates)
 
   for (let index = candidates.length - 1; index >= 0; index -= 1) {
     const record = candidates[index]
-    if (!recordIsTerminal(record)) continue
+    if (!finishing.has(record)) continue
     const rawHole = asNumber(record.Hole)
     if (rawHole == null) return null
     const holeNumber = Math.round(rawHole) + 1
@@ -894,7 +918,7 @@ export const multiplayerForRound = (roundText: string): MultiplayerView | null =
   const inRound = roundId == null ? records : records.filter((record) => asNumber(record.RoundID) === roundId)
   const host = activeLocalUserId()
   const claims = cachedPlayerClaims(host)
-  const view = multiplayerView(inRound, current, claims)
+  const view = multiplayerView(inRound, current, claims, logGimmeDistanceM())
   // The first tee goes by the lineup set on Start a Round; after it, by GSPro's log.
   const lineup = currentLineup()
   const lined = withLineup(view ? withLogTurn(view, inRound, turnLogShots()) : null, inRound, lineup, claims)
@@ -1187,7 +1211,7 @@ const buildBallSnapshot = async (
 
   // This account's ball is in the hole while others still play it: its next shot is the next tee.
   if (multiplayer && multiplayer.hostKeys.size > 0 && holeNumber != null && holeNumber < 18
-    && latestRecordHole === holeNumber && recordIsTerminal(latestRecord)) {
+    && latestRecordHole === holeNumber && finishingRecords(roundRecords).has(latestRecord)) {
     holeNumber += 1
     warnings.push(`You're done on hole ${holeNumber - 1}; your next shot is hole ${holeNumber}'s tee.`)
   }

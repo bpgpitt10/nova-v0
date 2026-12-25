@@ -147,6 +147,9 @@ jobs:
       - name: Two players, no switching back and forth
         run: node tools/test-turn-loop.mjs
 
+      - name: A hole ends when the ball is in, and a re-hit counts from the new ball
+        run: node tools/test-holed-mark-and-rehit.mjs
+
       - name: Multiplayer and on-course practice stay off on the live site
         run: node tools/test-experiments.mjs
 
