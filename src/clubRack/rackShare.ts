@@ -74,7 +74,6 @@ export async function setSharing(enabled: boolean): Promise<Sharing> {
   if (!saved || saved.enabled !== enabled) throw new Error('your answer did not reach Looper. Check your connection and tap again.')
   return saved
 }
-}
 
 /** One time on the rack. The session row and setup photo are only sent with the first call. */
 export class RackUpload {
