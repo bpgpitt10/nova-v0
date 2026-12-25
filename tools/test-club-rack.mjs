@@ -84,6 +84,9 @@ try {
       [`${id} out`, `${id} back`], `${id} out and back`)
   }
   assert.deepEqual(play(visible, [[6, {}], [10, { out: ['LW'] }], [12, { lean: { LW: [10, 14] } }]]).calls, ['LW out', 'LW back'], 'back, but leaning')
+  // Put back so differently that it no longer looks like itself: still back, a little later.
+  assert.deepEqual(play(visible, [[6, {}], [10, { out: ['Driver'] }], [16, { lean: { Driver: [44, -30] } }], [10, { lean: { Driver: [44, -30] } }]]).calls, ['Driver out', 'Driver back'], 'back, a long way from where it was')
+  assert.deepEqual(play(visible, [[6, {}], [10, { out: ['SW'] }], [14, { out: ['SW', 'PW'] }]]).calls, ['SW out', 'PW out'], 'the club beside an empty spot leaving is not the first one coming back')
   const bump = [9, -7, 0.03]
   assert.deepEqual(play(visible, [[6, {}], [6, { move: bump }], [10, { move: bump, out: ['7i'] }]]).calls, ['7i out'], 'a bumped tripod')
 

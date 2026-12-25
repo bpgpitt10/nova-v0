@@ -10,7 +10,7 @@
  */
 
 /** Saved with every shared session, so a replay knows which rules made the calls. Bump on any change to them. */
-export const DETECTOR_VERSION = '2026-12-24.1'
+export const DETECTOR_VERSION = '2026-12-24.2'
 
 export type RackMark = {
   id: string
@@ -186,6 +186,27 @@ function sameView(a: Features, ta: Similarity, b: Features, tb: Similarity, pts:
   return off[off.length >> 1] < 0.12
 }
 
+/**
+ * How much of a club's spot looks different from when it was found empty, 0 to 1, with the phone's
+ * own exposure and colour drift taken out. A club that comes back turned or leaning a long way
+ * doesn't look like it did (Brian's hybrid, 24 Dec), but something new is plainly sitting there.
+ */
+function filledShare(a: Features, ta: Similarity, b: Features, tb: Similarity, pts: Float32Array, cx: number, cy: number): number {
+  const n = pts.length / 2
+  const diff = [new Float32Array(n), new Float32Array(n), new Float32Array(n)]
+  for (let i = 0; i < n; i += 1) {
+    const x = cx + pts[2 * i], y = cy + pts[2 * i + 1]
+    const p = at(a, ...apply(ta, x, y)), q = at(b, ...apply(tb, x, y))
+    for (let k = 0; k < 3; k += 1) diff[k][i] = a.f[p + k] - b.f[q + k]
+  }
+  const drift = diff.map((d) => Float32Array.from(d).sort()[n >> 1])
+  let changed = 0
+  for (let i = 0; i < n; i += 1) {
+    if (Math.abs(diff[0][i] - drift[0]) * 0.5 + Math.abs(diff[1][i] - drift[1]) + Math.abs(diff[2][i] - drift[2]) > 0.3) changed += 1
+  }
+  return n ? changed / n : 0
+}
+
 // ---------------------------------------------------------------- lining the view up
 
 type Anchor = { x: number; y: number; patch: Patch }
@@ -342,6 +363,10 @@ type Club = {
   /** Points for telling whether something is moving over this club. */
   motion: Float32Array
   votes: number
+  /** Frames in a row that something new has sat in this club's spot while it's out. */
+  filled: number
+  /** Its spot, less the parts other clubs sit in. */
+  zone: Float32Array
   /** Frames since something last moved over this club. */
   still: number
   /** Frames something moved over it since the last decision about it. Only used for hidden clubs. */
@@ -375,12 +400,25 @@ export class RackWatcher {
   constructor(setup: RgbaFrame, marks: RackMark[]) {
     this.ref = features(setup)
     this.anchors = chooseAnchors(this.ref)
+    const inAnother = (mark: RackMark, x: number, y: number) => marks.some((o) => {
+      if (o === mark || o.hidden) return false
+      const cos = Math.cos(o.angle), sin = Math.sin(o.angle), dx = x - o.cx, dy = y - o.cy
+      return ((dx * cos + dy * sin) / (o.a + 4)) ** 2 + ((dy * cos - dx * sin) / (o.b + 4)) ** 2 < 1
+    })
+    const zoneOf = (mark: RackMark) => {
+      const all = ellipsePoints(mark.a + 12, mark.b + 12, mark.angle, 220)
+      const own: number[] = []
+      for (let i = 0; i < all.length; i += 2) if (!inAnother(mark, mark.cx + all[i], mark.cy + all[i + 1])) own.push(all[i], all[i + 1])
+      return Float32Array.from(own)
+    }
     this.clubs = marks.map((mark) => ({
       mark,
       state: 'in',
       looks: mark.hidden ? [] : [this.learn(this.ref, IDENTITY, mark, mark.cx, mark.cy, 0)],
       motion: ellipsePoints(mark.a + 14, mark.b + 14, mark.angle, 110),
       votes: 0,
+      filled: 0,
+      zone: zoneOf(mark),
       still: 0,
       touched: 0,
       usual: { n: 0, mean: 0, spread: 0 },
@@ -596,6 +634,21 @@ export class RackWatcher {
       const changed = c.state === 'in'
         ? isLow(c)
         : h.score >= HERE && !(c.empty && sameView(img, this.t, c.empty.img, c.empty.t, h.look.tight.pts, h.cx, h.cy, h.rot - h.look.rot))
+      // Out, and it doesn't look like itself anywhere near: is something new sitting still in its spot?
+      const somethingThere = c.state === 'out' && !changed && c.empty !== null && c.zone.length >= 40 && c.still >= 3
+        && filledShare(img, this.t, c.empty.img, c.empty.t, c.zone, c.mark.cx, c.mark.cy) >= 0.22
+      c.filled = somethingThere ? c.filled + 1 : 0
+      if (c.filled >= 8 && low.length === 0) {
+        c.filled = 0
+        c.votes = 0
+        c.state = 'in'
+        c.empty = null
+        events.push({ atMs, id: c.mark.id, kind: 'back', guess: false, score: scores[c.mark.id] })
+        // However it sits now is how it looks from here on.
+        c.looks = [c.looks[0], this.learn(img, this.t, c.mark, c.mark.cx, c.mark.cy, 0)]
+        c.usual = { n: 0, mean: 0, spread: 0 }
+        continue
+      }
       c.votes = changed ? c.votes + 1 : 0
       // The view over this club has to be clear first. Several gone at once is usually an arm: wait longer.
       // A club already in the player's hand is the likeliest thing to be covering this one (a shaft
