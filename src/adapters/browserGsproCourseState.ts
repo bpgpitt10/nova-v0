@@ -26,7 +26,9 @@ import {
   markActiveRoundLiveFromHoleChange,
 } from '../liveCaddie/roundRuntime'
 import { loadGsproDirectoryHandle } from './browserGsproAccess'
-import { noteLiveFollow, reportLiveFollowDiagnostic } from '../lib/gsproFollowDiagnostics'
+import { noteLiveFollow, reportLiveFollowDiagnostic, saveTurnTrail } from '../lib/gsproFollowDiagnostics'
+import { upPlayerSaid } from '../liveCaddie/roundPlayers'
+import { createTurnTrail } from '../liveCaddie/turnTrail'
 import {
   connectToBrowserGsproCourseState as connectCoreCourseState,
   firstTeeView,
@@ -636,6 +638,8 @@ export const connectToBrowserGsproCourseState = ({
   let enrichBusy = false
   let pendingCore: CoreBrowserGsproCourseSnapshot | null = null
   let overtaken = 0
+  // Whose ball was shown after each shot, and why (multiplayer only).
+  const turnTrail = createTurnTrail({ write: (row) => void saveTurnTrail(row) })
   let followFlips: { shot: string | null; followed: string | null; count: number } = { shot: null, followed: null, count: 0 }
   // The hole 1 tee shown while a Start Round waits for its first shot.
   let heldTee: BrowserGsproCourseSnapshot | null = null
@@ -823,6 +827,7 @@ export const connectToBrowserGsproCourseState = ({
         else if (followFlips.followed !== followed) followFlips = { shot, followed, count: followFlips.count + 1 }
         if (followFlips.count === 4) void reportLiveFollowDiagnostic('turn-flips', `flips:${shot ?? 'none'}`)
       }
+      if (snapshot.multiplayer) turnTrail.note(snapshot.multiplayer, snapshot.courseKey, upPlayerSaid(snapshot.multiplayer))
 
       if (manualRoundStart.active) {
         if (!manualRoundStart.baselineCaptured) {
@@ -897,6 +902,7 @@ export const connectToBrowserGsproCourseState = ({
     disconnect: () => {
       if (disconnected) return
       disconnected = true
+      turnTrail.flush()
       if (typeof window !== 'undefined') {
         window.removeEventListener(LIVE_CADDIE_START_ROUND_EVENT, onStartRound)
       }

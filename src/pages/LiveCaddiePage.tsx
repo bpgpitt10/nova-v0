@@ -1373,9 +1373,10 @@ export default function LiveCaddiePage() {
   // Tell the round reader who is up when a tap or the player box says so, so a linked player's ball
   // and bag are followed (and yours again on "It's me").
   const hintKey = roundPlayers && upPlayer && upPlayer.id !== roundPlayers.upKey ? upPlayer.id : null
+  const hintBy = upOverride?.turnKey === turnKey ? 'tap' : boxNamed != null ? 'box' : 'honors'
   useEffect(() => {
-    setUpPlayerHint(hintKey ? { key: hintKey, shots: roundShotCount } : null)
-  }, [hintKey, roundShotCount])
+    setUpPlayerHint(hintKey ? { key: hintKey, shots: roundShotCount, by: hintBy } : null)
+  }, [hintKey, roundShotCount, hintBy])
   // Right after any shot with others in the round, whose turn it is waits for the player box (Brian,
   // 9 Dec: "worked the shot out first, then found Miranda; that's backwards"). The box is read a few
   // seconds after the ball lands (below); until then the card says it's checking and Auto Aim waits.
