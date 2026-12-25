@@ -69,7 +69,11 @@ export async function setSharing(enabled: boolean): Promise<Sharing> {
     : { user_id: user.id, enabled: false, ended_by: 'player', updated_at: now }
   const { error } = await db.from('club_rack_sharing').upsert(values, { onConflict: 'user_id' })
   if (error) throw new Error(error.message)
-  return (await readSharing()) ?? { enabled, sessionsSent: 0, endedBy: enabled ? null : 'player' }
+  // Read it back: on Brian's first phone test (24 Dec) the box went away and nothing had been saved.
+  const saved = await readSharing()
+  if (!saved || saved.enabled !== enabled) throw new Error('your answer did not reach Looper. Check your connection and tap again.')
+  return saved
+}
 }
 
 /** One time on the rack. The session row and setup photo are only sent with the first call. */

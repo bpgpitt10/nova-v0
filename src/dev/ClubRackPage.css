@@ -97,3 +97,4 @@
 .club-rack--screen .club-rack__row { align-items: center; }
 .club-rack__log--plain li { grid-template-columns: 1fr auto; font-size: 20px; }
 .club-rack__log--plain button { min-width: 150px; min-height: 56px; }
+.club-rack__sharing.is-on { padding: 10px 12px; border-radius: 10px; background: #17301b; color: #cfeccf !important; font-size: 16px; }

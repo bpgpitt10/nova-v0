@@ -478,8 +478,8 @@ export default function ClubRackPage() {
               </div>
             </div>
           ) : sharing ? (
-            <p className="club-rack__sharing">
-              {sharing.enabled ? `Sending snapshots: session ${Math.min(SESSIONS_ASKED, sharing.sessionsSent + 1)} of ${SESSIONS_ASKED}.` : 'Snapshots are off. Pictures stay on this phone.'}{' '}
+            <p className={`club-rack__sharing${sharing.enabled ? ' is-on' : ''}`} role="status" data-testid="rack-sharing-start">
+              {sharing.enabled ? `Snapshots are on: session ${Math.min(SESSIONS_ASKED, sharing.sessionsSent + 1)} of ${SESSIONS_ASKED}. Thank you.` : 'Snapshots are off. Pictures stay on this phone.'}{' '}
               <a href="/settings#club-rack">Change in Settings</a>
             </p>
           ) : null}
