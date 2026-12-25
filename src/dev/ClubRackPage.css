@@ -1,0 +1,106 @@
+.club-rack {
+  max-width: 560px;
+  margin: 0 auto;
+  /* Room at the top for the account name, which sits fixed in the corner. */
+  padding: 64px 16px calc(32px + env(safe-area-inset-bottom));
+  display: grid;
+  gap: 14px;
+  color: #ece6d2;
+}
+.club-rack h1 { font: 600 24px/1.2 'Fraunces', Georgia, serif; }
+.club-rack header p, .club-rack__body > p { margin-top: 6px; color: #b9c2b3; }
+.club-rack--watch header { display: none; }
+.club-rack [hidden] { display: none !important; }
+.club-rack__body { display: grid; gap: 12px; min-width: 0; }
+.club-rack button {
+  min-height: 48px;
+  padding: 0 16px;
+  border: 1px solid rgba(232, 224, 200, 0.28);
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: 600 16px/1.2 inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.club-rack button.is-main { background: #eab308; border-color: #eab308; color: #16200f; }
+.club-rack button:disabled { opacity: 0.45; cursor: default; }
+.club-rack button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.club-rack ul { margin: 6px 0; padding-left: 20px; display: grid; gap: 6px; color: #b9c2b3; font-size: 15px; }
+.club-rack__file { display: grid; gap: 6px; font-size: 14px; color: #b9c2b3; }
+.club-rack__problem { padding: 12px 14px; border-radius: 10px; background: #4a1d17; color: #ffe1d8; }
+.club-rack__note { font-size: 14px; color: #e8c74a !important; }
+
+.club-rack__camera { position: relative; justify-self: center; max-width: 100%; overflow: hidden; border-radius: 12px; background: #000; }
+.club-rack__camera video { display: block; max-width: 100%; max-height: 62vh; }
+.club-rack--watch .club-rack__camera video { max-height: 46vh; }
+.club-rack--watch .club-rack__camera { max-height: 46vh; }
+.club-rack__camera svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.club-rack__camera ellipse { fill: none; stroke: #7be07b; stroke-width: 2.5; }
+.club-rack__camera ellipse.is-out { stroke: #ff6a52; stroke-width: 5; }
+.club-rack__count { position: absolute; inset: 0; display: grid; place-items: center; font-size: 120px; color: #fff; text-shadow: 0 2px 18px #000; }
+
+.club-rack__chips { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0 8px; scrollbar-width: thin; }
+.club-rack__chips button { flex: none; min-width: 52px; min-height: 44px; padding: 0 12px; }
+.club-rack__chips button.is-marked { border-color: #7be07b; color: #a5eda5; }
+.club-rack__chips button[aria-selected='true'] { background: #eab308; border-color: #eab308; color: #16200f; }
+.club-rack__adjust { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.club-rack__adjust strong { min-width: 40px; }
+.club-rack__adjust button { min-height: 44px; padding: 0 12px; font-size: 15px; }
+.club-rack__adjust label { display: flex; gap: 8px; align-items: center; min-height: 44px; flex-basis: 100%; }
+.club-rack__adjust input { width: 22px; height: 22px; accent-color: #eab308; }
+
+.rack-marker { position: relative; justify-self: center; width: min(100%, 44vh); }
+.rack-marker__view { position: relative; width: 100%; overflow: hidden; border-radius: 12px; background: #000; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.rack-marker__sheet { position: absolute; inset: 0; transform-origin: 0 0; }
+.rack-marker__sheet img, .rack-marker__sheet svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.rack-marker circle { fill: none; stroke: #7be07b; }
+.rack-marker .is-selected circle { stroke: #ffd43b; }
+.rack-marker circle.rack-marker__dot { fill: #7be07b; stroke: none; }
+.rack-marker .is-selected circle.rack-marker__dot { fill: #ffd43b; }
+.rack-marker text { fill: #fff; stroke: #10180f; paint-order: stroke; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+.rack-marker__zoom { position: absolute; right: 8px; bottom: 8px; display: grid; gap: 8px; }
+.rack-marker__zoom button { width: 44px; min-height: 44px; padding: 0; background: rgba(14, 23, 16, 0.82); font-size: 22px; }
+
+.club-rack__call { display: grid; gap: 2px; padding: 12px 16px; border-radius: 12px; background: #17301b; text-align: center; }
+.club-rack__call strong { font-size: clamp(48px, 20vw, 104px); line-height: 1; }
+.club-rack__call.is-out { background: #eab308; color: #16200f; }
+.club-rack__row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.club-rack__log { list-style: none; margin: 0; padding: 0; display: grid; }
+.club-rack__log li { display: grid; grid-template-columns: 54px 1fr auto; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid rgba(232, 224, 200, 0.14); }
+.club-rack__log img { width: 54px; height: 72px; object-fit: cover; border-radius: 6px; }
+.club-rack__log span { display: grid; }
+.club-rack__log small { color: #b9c2b3; }
+.club-rack__log .is-wrong b { text-decoration: line-through; }
+
+.club-rack__link { display: grid; place-items: center; min-height: 48px; border-radius: 10px; font-weight: 600; text-decoration: none; }
+.club-rack__link.is-main { background: #eab308; color: #16200f; }
+.club-rack__small, .club-rack__sharing { font-size: 14px; color: #b9c2b3 !important; }
+.club-rack__sharing a { color: #e8c74a; }
+.club-rack__ask { display: grid; gap: 10px; padding: 14px; border: 1px solid rgba(234, 179, 8, 0.5); border-radius: 12px; background: rgba(234, 179, 8, 0.07); }
+.club-rack__ask h2 { margin: 0; font-size: 18px; }
+.club-rack__ask ul { margin: 0; color: #dfe5d8; }
+.club-rack__guide summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; cursor: pointer; }
+.club-rack__sketches { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 4px 0 10px; }
+.club-rack__sketches figure { margin: 0; }
+.club-rack__sketches svg { width: 100%; border-radius: 8px; background: #1d3a22; }
+.club-rack__sketches ellipse { fill: #cfd6cf; stroke: #0e1710; stroke-width: 1.5; }
+.club-rack__sketches .is-bad ellipse { fill: #9aa39a; }
+.club-rack__sketches path { stroke: #0e1710; stroke-width: 5; }
+.club-rack__sketches figcaption { margin-top: 4px; font-size: 13px; color: #b9c2b3; }
+
+/* The sim's own screen: read from across the room. */
+.club-rack--screen { max-width: 760px; }
+.club-rack--screen .club-rack__call strong { font-size: clamp(72px, 16vw, 200px); }
+.club-rack--screen .club-rack__call span { font-size: 22px; }
+.club-rack--screen .club-rack__row { align-items: center; }
+.club-rack__log--plain li { grid-template-columns: 1fr auto; font-size: 20px; }
+.club-rack__log--plain button { min-width: 150px; min-height: 56px; }
+.club-rack__sharing.is-on { padding: 10px 12px; border-radius: 10px; background: #17301b; color: #cfeccf !important; font-size: 16px; }
+
+.club-rack__prompt { margin: 0; font-size: 20px; line-height: 1.3; }
+.club-rack__prompt b { color: #ffd43b; }
+.club-rack__chips .is-skipped { opacity: 0.45; text-decoration: line-through; }
+.club-rack [hidden] { display: none !important; }
+
+.club-rack__log em { color: #ffd43b; font-style: normal; font-size: 0.85em; }

@@ -7,6 +7,7 @@ import {
 } from '../lib/caddieSettings'
 // The one Looper address (the same one the FAQ and the Muni notice give).
 import { MUNI_TEST_EMAIL as SUPPORT_EMAIL } from '../muni/muniTestNotice'
+import RackSharingSettings from '../clubRack/RackSharingSettings'
 import './FaqPage.css'
 import './SettingsPage.css'
 
@@ -251,6 +252,8 @@ export default function SettingsPage() {
             ))}
           </div>
         </section>
+
+        <RackSharingSettings />
 
         </div>
 
