@@ -3,6 +3,7 @@ import RackMarker from '../clubRack/RackMarker'
 import { RackCapture, croppedPhoto, type Burst } from '../clubRack/rackCapture'
 import { ALL_RACK_CLUBS, clubName, rackClubsFor } from '../clubRack/rackClubs'
 import { RackWatcher, workingSize, type RackMark, type RackStep, type RgbaFrame } from '../clubRack/rackDetector'
+import { openRackLink, type RackCommand, type RackLink, type RackState } from '../clubRack/rackLink'
 import { RackUpload, SESSIONS_ASKED, readSharing, setSharing, type Sharing } from '../clubRack/rackShare'
 import { BAG_CONFIG_UPDATED_EVENT, getActiveBagClubIds, hasSavedBagConfig } from '../lib/bagConfig'
 import './ClubRackPage.css'
@@ -349,6 +350,30 @@ export default function ClubRackPage() {
   const toSend = log.filter((e) => !e.sent && (e.wrong || e.what === 'missed'))
   const sendThese = () => { for (const e of toSend) void send(e, e.burst ?? null, true) }
 
+  // The screen at the sim shows these calls and sends back "wrong" and "missed".
+  const link = useRef<RackLink | null>(null)
+  const told = useRef<RackState | null>(null)
+  const heard = useRef<(c: RackCommand) => void>(() => undefined)
+  useEffect(() => {
+    heard.current = (c) => {
+      if (c.do === 'missed') addLog({ club: '?', what: 'missed' })
+      else { const entry = log.find((e) => e.n === c.n); if (entry) markWrong(entry) }
+    }
+  })
+  useEffect(() => {
+    if (stage !== 'watch') return
+    let closed = false
+    void openRackLink({ command: (c) => heard.current(c) }).then((l) => { if (closed) l.close(); else link.current = l }).catch(() => undefined)
+    const hello = window.setInterval(() => { if (told.current) link.current?.send('state', told.current) }, 2000)
+    return () => {
+      closed = true
+      window.clearInterval(hello)
+      if (told.current) link.current?.send('state', { ...told.current, status: 'stopped' })
+      link.current?.close()
+      link.current = null
+    }
+  }, [stage])
+
   const shareLog = async () => {
     const body = JSON.stringify({ page: 'club-rack', made: new Date().toISOString(), device: navigator.userAgent, camera: size, setup, log: log.map(({ burst, ...rest }) => ({ ...rest, snapshots: burst?.frames.tiles ?? 0 })) }, null, 1)
     const file = new File([body], 'looper-club-rack-test.json', { type: 'application/json' })
@@ -367,6 +392,15 @@ export default function ClubRackPage() {
   const hidden = setup?.marks.filter((m) => m.hidden) ?? []
   const inHand = step ? pulls.current.filter((id) => step.out.includes(id)).at(-1) ?? null : null
   const guessed = inHand ? log.find((e) => e.club === inHand && e.what === 'out')?.guess : false
+
+  useEffect(() => {
+    if (stage !== 'watch' || !step) return
+    told.current = {
+      status: step.status, inHand, guessed: Boolean(guessed), alsoOut: step.out.filter((id) => id !== inHand), clubs: setup?.marks.length ?? 0,
+      log: log.slice(0, 40).map((e) => ({ n: e.n, at: e.at, club: e.club, what: e.what, guess: e.guess, wrong: e.wrong, sent: e.sent })),
+    }
+    link.current?.send('state', told.current)
+  }, [stage, step?.status, inHand, guessed, log, step, setup])
 
   return (
     <main className={`club-rack club-rack--${stage}`}>
@@ -420,6 +454,7 @@ export default function ClubRackPage() {
             <ul>
               <li>High and off to one side usually works best. Try a corner of the rack.</li>
               <li>Use the front camera so you can see the screen while you line it up.</li>
+              <li>On your sim’s computer, open this site’s <b>/rack/screen</b> page to see the calls and mark them right or wrong from there.</li>
               <li>Somewhere you won’t stand between the phone and the rack, or hit it with a swing.</li>
               <li>Play in your normal light. Keep the phone plugged in with this page open.</li>
               <li>A club that stays hidden is fine if it’s only one: you can mark it “tucked”.</li>

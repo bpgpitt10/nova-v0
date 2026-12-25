@@ -89,3 +89,11 @@
 .club-rack__sketches .is-bad ellipse { fill: #9aa39a; }
 .club-rack__sketches path { stroke: #0e1710; stroke-width: 5; }
 .club-rack__sketches figcaption { margin-top: 4px; font-size: 13px; color: #b9c2b3; }
+
+/* The sim's own screen: read from across the room. */
+.club-rack--screen { max-width: 760px; }
+.club-rack--screen .club-rack__call strong { font-size: clamp(72px, 16vw, 200px); }
+.club-rack--screen .club-rack__call span { font-size: 22px; }
+.club-rack--screen .club-rack__row { align-items: center; }
+.club-rack__log--plain li { grid-template-columns: 1fr auto; font-size: 20px; }
+.club-rack__log--plain button { min-width: 150px; min-height: 56px; }
