@@ -162,6 +162,9 @@ jobs:
       - name: A club Looper locks in itself is saved, marked and checked
         run: node tools/test-looper-lock.mjs
 
+      - name: FAQ, every voice command it lists works
+        run: node tools/test-faq.mjs
+
       - name: Details shows conditions with Simple's sign
         run: node tools/test-details-plays-sign.mjs
 

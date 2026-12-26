@@ -1,6 +1,6 @@
 """EXPERIMENTAL (21 Dec 2026): Looper talks you through the pick, on this PC, for free.
 
-Piper (MIT, offline, fast on a normal CPU) turns a short line into speech and Windows plays it.
+Piper (GPL-3.0-or-later since 1.3.0, offline, fast on a normal CPU) turns a short line into speech and Windows plays it.
 Voices download once, on first use, from Piper's own voice library into
 %LOCALAPPDATA%\\Looper\\Companion\\voices (about 60 MB each). Nothing is sent anywhere: the text
 stays on the PC. Only Looper's site can ask it to speak (same origin and intent rules as Aim).

@@ -29,3 +29,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Piper
+
+The Looper Companion for Windows (1.4.0 and newer) includes Piper, which turns Looper's lines into speech on the player's PC.
+
+- Project: https://github.com/OHF-Voice/piper1-gpl
+- Package: `piper-tts` 1.9.2
+- License: GPL-3.0-or-later (versions up to 1.2.0 were MIT)
+- Companion source and build steps: `helpers/` and `.github/workflows/build-looper-companion-windows.yml` in this repository.
+
+The voices are not included. Each one downloads from https://huggingface.co/rhasspy/piper-voices the first time a player uses it, and has its own model card and terms.
