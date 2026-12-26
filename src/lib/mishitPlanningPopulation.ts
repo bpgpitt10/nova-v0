@@ -15,7 +15,8 @@ import { resolveShotVariantId } from './shotVariants'
  * Raw shots are never mutated. Human validation labels are deliberately not
  * inputs here. The standalone classifier groups each player's shots by
  * measurement profile + club + variant and derives planning eligibility from
- * the golf data only.
+ * the golf data only. One thing outranks it: a shot the player called a mishit
+ * is one (feltMishit, 26 Dec), so it is left out of the club's numbers.
  */
 export type MishitPlanningPopulation = {
   populationKey: string
@@ -186,7 +187,16 @@ export const buildMishitPlanningState = (
     )
     populations.set(populationKey, { populationKey, analysis })
 
-    analysis.classifications.forEach((classification) => {
+    const calledMishit = new Set(shots.filter((shot) => shot.feltMishit).map((shot) => shot.id))
+    analysis.classifications.forEach((automatic) => {
+      const classification: MishitClassification = calledMishit.has(automatic.shotId)
+        ? {
+          ...automatic,
+          classification: automatic.classification === 'severe_mishit' ? 'severe_mishit' : 'mishit',
+          planningEligible: false,
+          confidence: 1,
+        }
+        : automatic
       classificationByShotId.set(classification.shotId, classification)
       if (classification.planningEligible) {
         planningEligibleShotIds.add(classification.shotId)

@@ -3311,6 +3311,8 @@ export default function LiveCaddiePage() {
       voiceMissed("Didn't catch that", heard)
       return
     }
+    // Marking a shot is for the Practice Range; here it must never fall through to "arm it".
+    if (command.action === 'shot') { voiceMissed('That one is for the Practice Range', heard); return }
     // "Refresh" alone: in on-course practice the card's Refresh (the yardage after a drop), in a round the wind.
     if (command.action === 'refresh' && practiceActive && sim === 'gspro') {
       refreshPractice()

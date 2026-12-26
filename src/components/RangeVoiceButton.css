@@ -1,0 +1,47 @@
+.range-voice {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgba(185, 217, 191, 0.34);
+  border-radius: 999px;
+  background: rgba(8, 18, 11, 0.55);
+  color: #d8e2d6;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.range-voice[aria-pressed='true'] {
+  border-color: rgba(134, 239, 172, 0.7);
+}
+
+.range-voice[data-miss='true'] {
+  background: rgba(239, 68, 68, 0.22);
+}
+
+/* Heard "Looper" and taking the command: the same light green as Live Caddie's. */
+.range-voice[data-awake='true'] {
+  border-color: #86efac;
+  background: #86efac;
+  color: #052e16;
+}
+
+.session-intelligence-actions.has-voice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.session-mishit-toggle.is-selected {
+  border-color: rgba(248, 150, 110, 0.6);
+  background: rgba(120, 52, 34, 0.55);
+  color: #ffe1d4;
+}
+
+.session-intelligence-reaction-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}

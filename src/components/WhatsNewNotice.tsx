@@ -21,7 +21,7 @@ export default function WhatsNewNotice({ onClose }: Readonly<{ onClose: () => vo
       </p>
       <p>
         <strong>New voice commands</strong><br />
-        &ldquo;Looper, disarm&rdquo; lets go of the club. &ldquo;Looper, reset aim&rdquo; goes back to GSPro&apos;s own line. In practice, &ldquo;Looper, refresh&rdquo; reads the yardage again.
+        &ldquo;Looper, disarm&rdquo; lets go of the club. &ldquo;Looper, reset aim&rdquo; goes back to GSPro&apos;s own line. In practice, &ldquo;Looper, refresh&rdquo; reads the yardage again. On the range, say a club to switch, or &ldquo;delete&rdquo;, &ldquo;perfect&rdquo; or &ldquo;mishit&rdquo;.
       </p>
       <p className="looper-notice__aside">
         All but multiplayer need Looper Companion 1.4.0.{' '}

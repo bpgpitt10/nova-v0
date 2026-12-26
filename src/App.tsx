@@ -85,7 +85,10 @@ import {
   shotsForClubVariant,
   STOCK_SHOT_VARIANT_ID,
 } from './lib/shotVariants'
-import { toggleFeltPerfectShot } from './lib/feltPerfect'
+import { toggleFeltMishitShot, toggleFeltPerfectShot } from './lib/feltPerfect'
+import RangeVoiceButton from './components/RangeVoiceButton'
+import { rangeVoiceStep } from './lib/rangeVoice'
+import type { VoiceCommand } from './liveCaddie/voiceCommands'
 import { summarizeReviewClub } from './lib/scoring'
 import { startSimReadHelper } from './lib/simreadHelper'
 import {
@@ -4645,6 +4648,53 @@ function App({
     )
   }
 
+  const toggleFeltMishit = (shotId: string) => {
+    setShots((currentShots) => currentShots.map((shot) => (shot.id === shotId ? toggleFeltMishitShot(shot) : shot)))
+  }
+
+  // Voice on the range acts on the last shot hit, whatever club is picked now ("Looper, lob wedge" right
+  // after a swing doesn't move "delete" to a lob wedge). A shot deleted by voice can be brought back.
+  const [voiceDeletedShot, setVoiceDeletedShot] = useState<Shot | null>(null)
+  useEffect(() => {
+    if (!voiceDeletedShot) return
+    const timer = window.setTimeout(() => setVoiceDeletedShot(null), 20_000)
+    return () => window.clearTimeout(timer)
+  }, [voiceDeletedShot])
+  const restoreVoiceDeletedShot = () => {
+    if (!voiceDeletedShot) return
+    const back = voiceDeletedShot
+    setShots((currentShots) => (currentShots.some((shot) => shot.id === back.id)
+      ? currentShots
+      : [...currentShots, back].sort((a, b) => Date.parse(b.capturedAt) - Date.parse(a.capturedAt))))
+    setVoiceDeletedShot(null)
+  }
+  const onRangeVoice = (command: VoiceCommand): { ok: boolean; say: string } => {
+    const step = rangeVoiceStep(command, activeBagClubIds, selectedClub)
+    if (step.do === 'nothing') return { ok: false, say: step.say }
+    if (step.do === 'club') {
+      setSelectedClub(step.club as Club)
+      return { ok: true, say: getClubDisplayName(step.club as Club) }
+    }
+    if (step.do === 'undo') {
+      if (!voiceDeletedShot) return { ok: false, say: 'Nothing to bring back' }
+      restoreVoiceDeletedShot()
+      return { ok: true, say: 'Shot is back' }
+    }
+    const last = shots[0]
+    if (!last) return { ok: false, say: 'No shot yet' }
+    const carry = carryValue(last)
+    const name = `${getClubLabel(last.club)}${typeof carry === 'number' ? ` ${Math.round(carry)} yd` : ''}`
+    if (step.do === 'delete') {
+      deleteShotFromCurrentSession(last.id)
+      setVoiceDeletedShot(last)
+      return { ok: true, say: `Deleted ${name}` }
+    }
+    // Said twice, it stays: only the buttons take a tag off.
+    if (step.do === 'perfect') { if (!last.feltPerfect) toggleFeltPerfect(last.id); return { ok: true, say: `Perfect: ${name}` } }
+    if (!last.feltMishit) toggleFeltMishit(last.id)
+    return { ok: true, say: `Mishit: ${name}` }
+  }
+
   const undoLastShot = () => {
     setShots((currentShots) => currentShots.slice(1))
   }
@@ -5149,7 +5199,8 @@ function App({
               ) : null}
             </div>
           ) : null}
-          <div className="session-intelligence-actions">
+          <div className="session-intelligence-actions has-voice">
+            <RangeVoiceButton clubs={activeBagClubIds} onCommand={onRangeVoice} />
             <button className="session-intelligence-end" onClick={endSession} type="button">
               End Session
             </button>
@@ -5178,6 +5229,18 @@ function App({
               >
                 {latestShot?.feltPerfect ? '✓ Felt Perfect' : 'Felt Perfect'}
               </button>
+              <button
+                aria-pressed={latestShot?.feltMishit === true}
+                className={`session-felt-perfect-toggle session-mishit-toggle ${latestShot?.feltMishit ? 'is-selected' : ''}`}
+                disabled={!latestShot}
+                onClick={() => latestShot && toggleFeltMishit(latestShot.id)}
+                type="button"
+              >
+                {latestShot?.feltMishit ? '✓ Mishit' : 'Mishit'}
+              </button>
+              {voiceDeletedShot ? (
+                <button className="session-felt-perfect-toggle" onClick={restoreVoiceDeletedShot} type="button">Undo delete</button>
+              ) : null}
             </div>
           </div>
         </section>
@@ -5482,6 +5545,15 @@ function App({
                           type="button"
                         >
                           {shot.feltPerfect ? '✓ Felt Perfect' : 'Felt Perfect'}
+                        </button>
+                        {' '}
+                        <button
+                          aria-pressed={shot.feltMishit === true}
+                          className={`session-felt-perfect-toggle session-felt-perfect-toggle-table session-mishit-toggle ${shot.feltMishit ? 'is-selected' : ''}`}
+                          onClick={() => toggleFeltMishit(shot.id)}
+                          type="button"
+                        >
+                          {shot.feltMishit ? '✓ Mishit' : 'Mishit'}
                         </button>
                       </td>
                       <td>{shot.included ? 'Y' : 'N'}</td>

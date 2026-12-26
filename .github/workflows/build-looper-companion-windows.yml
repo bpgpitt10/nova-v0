@@ -149,6 +149,12 @@ jobs:
             "looper-flighted" = "Looper, flighted."
             "looper-standard" = "Looper, standard."
             "looper-high" = "Looper, show me the high shot."
+            "looper-delete" = "Looper, delete that shot."
+            "looper-perfect" = "Looper, felt perfect."
+            "looper-mishit" = "Looper, mishit."
+            "looper-lobwedge" = "Looper, lob wedge."
+            "looper-refresh" = "Looper, refresh."
+            "chatter3"    = "That one felt perfect. No, do not delete it, that was a bad shot."
             "chatter2"    = "Can you give me the wind on that one? I think I need more club, it went left."
             "chatter"     = "Nice shot. I think that one found the fairway bunker on the left."
           }
@@ -191,6 +197,20 @@ jobs:
           $second = (python helpers/looper_voice.py --voice-selftest (Resolve-Path voice-wav/looper-armsecond.wav).Path) | ConvertFrom-Json
           if ($second.commands.Count -lt 1 -or $second.commands[0].action -ne "aim-line" -or $second.commands[0].line -ne "second" -or -not $second.commands[0].arm) {
             throw "Voice selftest: 'Looper, arm second best' was not recognised: $($second | ConvertTo-Json -Compress -Depth 5)"
+          }
+          # The Practice Range and on-course practice (26 Dec). "Mishit" is printed above, not required: a
+          # made-up voice says it oddly.
+          foreach ($want in @(@("looper-delete", "shot", "delete"), @("looper-perfect", "shot", "perfect"), @("looper-lobwedge", "arm", "LW"), @("looper-refresh", "refresh", ""))) {
+            $got = (python helpers/looper_voice.py --voice-selftest (Resolve-Path "voice-wav/$($want[0]).wav").Path) | ConvertFrom-Json
+            $first = if ($got.commands.Count -ge 1) { $got.commands[0] } else { $null }
+            $detail = if ($want[1] -eq "shot") { $first.mark } elseif ($want[1] -eq "arm") { $first.club } else { "" }
+            if ($null -eq $first -or $first.action -ne $want[1] -or $detail -ne $want[2]) {
+              throw "Voice selftest: $($want[0]) was not recognised: $($got | ConvertTo-Json -Compress -Depth 5)"
+            }
+          }
+          $chatter3 = (python helpers/looper_voice.py --voice-selftest (Resolve-Path voice-wav/chatter3.wav).Path) | ConvertFrom-Json
+          if ($chatter3.commands.Count -ne 0) {
+            throw "Voice selftest: talk about a shot marked it: $($chatter3 | ConvertTo-Json -Compress -Depth 5)"
           }
           $chatter2 = (python helpers/looper_voice.py --voice-selftest (Resolve-Path voice-wav/chatter2.wav).Path) | ConvertFrom-Json
           if ($chatter2.commands.Count -ne 0) {

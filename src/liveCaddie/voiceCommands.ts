@@ -10,7 +10,7 @@ const VOICE_ENABLED_KEY = 'looper.live-caddie.voice.v1'
 
 const VOICE_ACTIONS = [
   'arm', 'arm-shown', 'arm-recommended', 'clear', 'aim', 'aim-reset', 'aim-line', 'club-step', 'wind', 'details', 'gspro', 'confirm',
-  'chip', 'retry', 'view', 'diagnostics', 'map', 'refresh',
+  'chip', 'retry', 'view', 'diagnostics', 'map', 'refresh', 'shot',
 ] as const
 
 export type VoiceCommand = {
@@ -33,6 +33,8 @@ export type VoiceCommand = {
   arm?: boolean
   /** chip: 'bump' | 'chip' | 'pitch' | 'flop', or a wedge flight: 'runner' | 'flighted' | 'standard' | 'high'. Shows it; with `arm`, aims it too. */
   shot?: string
+  /** shot: 'delete' | 'perfect' | 'mishit' | 'undo', for the last shot on the Practice Range. */
+  mark?: string
   /** clear: 'reset' also puts the sim's own aim back ("reset", "disarm"). */
   aim?: string
   /** arm with no club: "lock seven". The page picks the club with that number from the bag. */

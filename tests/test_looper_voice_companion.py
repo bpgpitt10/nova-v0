@@ -58,6 +58,27 @@ class ParseCommandTest(unittest.TestCase):
         self.assertIsNone(voice.parse_command("looper refresh seven iron"))
         self.assertIn("refresh distance", voice.grammar())
 
+    def test_marks_the_last_shot_on_the_range(self):
+        # Brian, 26 Dec: "looper, delete", "looper felt perfect" or perfect, "looper, mishit".
+        for mark, wordings in {
+            "delete": ("delete", "delete it", "delete that", "delete that shot", "delete the last shot", "please delete that", "remove that one"),
+            "perfect": ("perfect", "felt perfect", "that felt perfect", "pure", "that was pure"),
+            "mishit": ("mishit", "miss hit", "a miss hit", "that was a miss hit", "bad shot", "bad contact"),
+            "undo": ("undo delete", "bring it back", "put it back"),
+        }.items():
+            for wording in wordings:
+                self.assertEqual(voice.parse_command("looper " + wording), {"action": "shot", "mark": mark}, wording)
+        for wording in ("delete", "perfect"):
+            self.assertIsNone(voice.parse_command(wording), "still needs the wake word")
+        for wording in ("delete seven iron", "delete aim", "perfect left five", "delete hole"):
+            self.assertIsNone(voice.parse_command("looper " + wording), wording)
+        # What these words sound near, or used to mean.
+        self.assertEqual(voice.parse_command("looper hit again"), {"action": "gspro", "key": "mulligan"})
+        self.assertEqual(voice.parse_command("looper undo that"), {"action": "clear", "aim": "reset"})
+        self.assertEqual(voice.parse_command("looper lob wedge"), {"action": "arm", "club": "LW"})
+        self.assertIn("miss hit", voice.grammar())
+        self.assertNotIn("mishit", voice.grammar())
+
     def test_aim(self):
         self.assertEqual(voice.parse_command("looper aim left five yards"),
                          {"action": "aim", "direction": "left", "yards": 5})

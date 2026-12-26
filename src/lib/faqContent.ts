@@ -384,6 +384,7 @@ export const FAQ_SECTIONS: readonly FaqSection[] = [
             ['Looper, center it', 'aim center · your line. Aims back on Looper\u2019s line.'],
             ['Looper, club up', 'more club · one more club · up a club. Arms the next longer club.'],
             ['Looper, club down', 'less club · down a club. Arms the next shorter club.'],
+            ['Looper, perfect', 'felt perfect · pure. Practice Range: tags your last shot. “Looper, mishit” (or bad shot) keeps it but leaves it out of the club’s numbers. “Looper, delete” removes it; “Looper, undo delete” brings it back. Say a club, like “Looper, lob wedge”, to switch. Needs Companion 1.4.0.'],
             ['Looper, refresh', 'refresh yards · refresh distance · update. On-course practice: reads the yardage again after you drop the ball somewhere new. In a round it refreshes the wind. Needs Companion 1.4.0.'],
             ['Looper, refresh wind', 'update wind · new wind · fix the wind · check the wind. GSPro only.'],
             ['Looper, show details', 'detailed view · full view. The full card.'],

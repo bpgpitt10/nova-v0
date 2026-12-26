@@ -153,6 +153,9 @@ jobs:
       - name: Multiplayer and on-course practice stay off on the live site
         run: node tools/test-experiments.mjs
 
+      - name: Voice and the Mishit tag on the Practice Range
+        run: node tools/test-range-voice.mjs
+
       - name: A 9-hole course has hole headings, so its wind is used
         run: node tools/test-nine-hole-headings.mjs
 
