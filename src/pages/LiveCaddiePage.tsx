@@ -3672,7 +3672,11 @@ export default function LiveCaddiePage() {
   } : null
   // Around the green: the chip or part wedge on the card. In mapped trees the card leaves the line to the player, so nothing is said.
   const shownChip = chipLab && !chipLab.inTrees ? chipLab.options.find((option) => option.type === chipLab.shown) ?? null : null
-  const speechShort: ShortGameSpeech | null = !voiceOn || shotConditionsKey == null ? null
+  // Not before the lie is read: a 10 degree uphill lie turned "carry 11, runs 8" into carry 15, runs 7 after it
+  // was said (Brian, 26 Dec). A part wedge waits for the wind too. Twelve seconds at most, like the pick.
+  const shortLieReady = !companionReadsConditions || hasLiveLie || (conditionsWait?.key === shotConditionsKey && conditionsWait.expired)
+  const shortReady = chipLab?.family === 'chip' ? shortLieReady : !waitingForConditions
+  const speechShort: ShortGameSpeech | null = !voiceOn || shotConditionsKey == null || !shortReady ? null
     : shownChip && chipDistanceYds != null ? {
       type: shownChip.type,
       toPinYds: chipDistanceYds,
@@ -3750,8 +3754,16 @@ export default function LiveCaddiePage() {
   const lastSpokenFactsRef = useRef<string | null>(null)
   const [spokenShot, setSpokenShot] = useState<string | null>(null)
   const speakTrigger = speechNow && shotConditionsKey && spokenShot !== shotConditionsKey ? shotConditionsKey : null
+  // What would be said now. While it's still changing the wait below starts again, for five seconds at most.
+  const speakFacts = !speakTrigger || !speechNow ? null
+    : speechNow.kind === 'full' && speechNow.pick ? buildPickSpeech(speechNow.pick, caddieSettings.voiceDetail, 'facts').line
+      : speechNow.kind === 'short' && speechNow.short ? buildShortGameSpeech(speechNow.short, caddieSettings.voiceDetail, 'facts').line
+        : speechNow.putt ? buildPuttSpeech(speechNow.putt, caddieSettings.voiceDetail, 'facts').line : null
+  const speakSinceRef = useRef<{ key: string | null; at: number }>({ key: null, at: 0 })
   useEffect(() => {
     if (!speakTrigger) return
+    if (speakSinceRef.current.key !== speakTrigger) speakSinceRef.current = { key: speakTrigger, at: Date.now() }
+    const settle = Math.max(0, Math.min(900, speakSinceRef.current.at + 5_000 - Date.now()))
     // A short wait so a pick that settles in the first second is said once, in its final form.
     const timer = window.setTimeout(() => {
       const now = speechNowRef.current
@@ -3813,9 +3825,9 @@ export default function LiveCaddiePage() {
       if (!built) return
       noteSaidBanter(built.banter)
       void sayLine(built.line, caddieSettings.voice, companionCanSpeak, caddieSettings.voiceSpeed)
-    }, 900)
+    }, settle)
     return () => window.clearTimeout(timer)
-  }, [speakTrigger, caddieSettings.voice, caddieSettings.voiceDetail, caddieSettings.voiceStyle, caddieSettings.voiceSpeed, companionCanSpeak])
+  }, [speakTrigger, speakFacts, caddieSettings.voice, caddieSettings.voiceDetail, caddieSettings.voiceStyle, caddieSettings.voiceSpeed, companionCanSpeak])
 
   useEffect(() => {
     setInspectedAimOffset(null)

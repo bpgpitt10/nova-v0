@@ -503,6 +503,13 @@ const inches = (value: number) => {
 }
 
 /**
+ * A beat, where two numbers would run together (Brian, 26 Dec: "it's so fast from 38 ft to hole putts like 45").
+ * The voices hardly stop for punctuation (the English one 0.1 s, for a comma or a full stop), so what follows
+ * is sent as a line of its own (sayLine).
+ */
+const BEAT = ' … '
+
+/**
  * Pace only, like the card: the length, what it plays like, and the slope. Never a line to start it on.
  * Every number says what it is, on a flat putt too (Brian, 26 Dec: a bare "14 feet" could be either one).
  */
@@ -517,11 +524,10 @@ const puttFacts = (putt: PuttSpeech, detail: CaddieVoiceDetail): string => {
       ? `${cap(length)}, steep downhill. This one won't stop on its own. Just get it rolling and die it at the hole.`
       : `${cap(length)}, steep downhill. Just get it rolling.`
   }
-  const line = plays != null ? `${cap(length)}, putts like ${plays}` : cap(length)
+  const line = plays != null ? `${cap(length)}${BEAT}putts like ${plays}` : cap(length)
   if (detail === 'full') return `${line}.`
   if (detail === 'more') return `${line}${slope ? `, ${slope}` : putt.riseIn != null ? ', flat' : ''}.`
-  const sentences = [`${cap(length)}.`]
-  if (plays != null) sentences.push(`Putts like ${feet(plays)} on a flat green.`)
+  const sentences = [plays != null ? `${cap(length)}${BEAT}putts like ${feet(plays)} on a flat green.` : `${cap(length)}.`]
   if (slope && putt.riseIn != null) sentences.push(slope === 'uphill' ? `It climbs ${inches(putt.riseIn)}.` : `It drops ${inches(putt.riseIn)}.`)
   else if (putt.riseIn != null) sentences.push('It is flat.')
   return sentences.join(' ')
@@ -687,14 +693,31 @@ export const askCompanionToSpeak = async (
   }
 }
 
+/** About how long a line takes to say, on the slow side. */
+const SPEAK_MS_PER_CHARACTER = 90
+let talkingUntil = 0
+
 /**
  * Say a line in the chosen voice on the sim PC (the companion, with Piper). When the companion
  * can't (too old, or the voice is still downloading the first time), the browser's own voice says it.
  */
 export const sayLine = async (
-  text: string, voice: CaddieVoice, companionCanSpeak: boolean, speed: CaddieVoiceSpeed = 'normal',
+  line: string, voice: CaddieVoice, companionCanSpeak: boolean, speed: CaddieVoiceSpeed = 'normal',
 ): Promise<SpeakResult> => {
-  if (voice === 'off' || !text) return { by: 'none', status: 'off' }
+  if (voice === 'off' || !line) return { by: 'none', status: 'off' }
+  const text = line.split(BEAT).join(', ')
+  // The companion keeps one line waiting behind the one it's saying, so a second part follows after a short
+  // gap. While it's still on an earlier line that place is taken: then it's all sent as one.
+  const now = Date.now()
+  const busy = now < talkingUntil
+  talkingUntil = Math.max(now, talkingUntil) + text.length * SPEAK_MS_PER_CHARACTER
+  const [first, ...rest] = line.split(BEAT)
+  if (companionCanSpeak && !busy && rest.length === 1
+    && await askCompanionToSpeak(`${first},`, voice, speed) === 'speaking') {
+    await new Promise((resolve) => { globalThis.setTimeout(resolve, 350) })
+    await askCompanionToSpeak(cap(rest[0]), voice, speed)
+    return { by: 'companion', status: 'speaking' }
+  }
   if (companionCanSpeak && await askCompanionToSpeak(text, voice, speed) === 'speaking') return { by: 'companion', status: 'speaking' }
   return browserSay(text, speed)
 }
