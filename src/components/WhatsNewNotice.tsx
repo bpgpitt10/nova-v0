@@ -9,7 +9,7 @@ export default function WhatsNewNotice({ onClose }: Readonly<{ onClose: () => vo
       {/* Not in a browser that turned multiplayer off (lib/experiments). */}
       {multiplayerOn() ? <p>
         <strong>Play with others on one sim</strong> <span className="looper-tag-experimental">Experimental</span><br />
-        Add everyone on Start a Round. Looper follows whose turn it is, and a linked player gets picks from their own bag.
+        Add everyone on Start a Round. Looper follows whose turn it is, and a linked player gets picks from their own bag. Online play is not supported.
       </p> : null}
       <p>
         <strong>GSPro&apos;s own yards</strong><br />

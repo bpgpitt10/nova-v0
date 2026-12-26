@@ -201,7 +201,7 @@ export const FAQ_SECTIONS: readonly FaqSection[] = [
       {
         q: 'Can we play together on one sim?',
         a: [
-          'Yes. It’s experimental, so tell us if it shows the wrong player.',
+          'Yes, up to eight players at the same sim. Online play is not supported. It’s experimental, so tell us if it shows the wrong player.',
           'On Start a Round, add everyone under Who’s playing, in the same order as in GSPro. Looper follows whose turn it is.',
           'Someone with their own Looper account scans a code with their phone once. After that they get picks from their own bag, and their shots save to their account. Anyone else is a guest: Looper waits while they play.',
         ],
