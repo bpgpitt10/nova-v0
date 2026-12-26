@@ -123,6 +123,34 @@
   position: relative;
 }
 
+/* The putt read is centred, so the names are too: one row right above it, not off in the corner
+   (Brian, 26 Dec: "hard to find here"). */
+.live-putt-wrap > .live-players-stack {
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 10px;
+  margin: clamp(20px, 5vh, 52px) 16px 0;
+}
+
+.live-putt-wrap > .live-players-stack > .live-players-ask {
+  flex-basis: 100%;
+  text-align: center;
+}
+
+.live-putt-wrap > .live-players-stack ~ .putt-read {
+  margin-top: 18px;
+}
+
+.live-putt-wrap > .live-linked-bag {
+  margin-top: 10px;
+  text-align: center;
+}
+
+.live-putt-wrap > .live-lineup-warn {
+  margin-inline: auto;
+}
+
 .live-caddie-shell.guest-up .live-putt-wrap > :not(.live-players-stack):not(.live-turn-screen) {
   visibility: hidden;
 }
