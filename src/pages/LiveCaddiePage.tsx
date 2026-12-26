@@ -3557,15 +3557,14 @@ export default function LiveCaddiePage() {
         : 'Voice starting'
 
   const aimShort = aimResult?.outcome === 'aimed' ? 'AIMED'
-    : aimResult?.outcome === 'clicked-unverified' ? 'CHECK THE AIM'
+    // Clicked, marker not seen: armed, with no claim about the aim and nothing to do.
+    : aimResult?.outcome === 'clicked-unverified' ? null
       : aimResult?.outcome === 'clicked-mismatch' ? 'AIM IS OFF · CHECK IT'
         : 'AIM BY HAND'
   // The armed button's colour says how the aim went (Brian, 21 Nov): solid gold = GSPro's aim marker
-  // seen where Looper clicked; gold outline = clicked, not seen; red = the player has to do something.
+  // seen where Looper clicked, or just not seen (26 Dec); red = the player has to do something.
   const aimStateClass = !aimResult ? ''
-    : aimResult.outcome === 'aimed' ? ''
-      : aimResult.outcome === 'clicked-unverified' ? ' aim-unconfirmed'
-        : ' aim-failed'
+    : aimResult.outcome === 'aimed' || aimResult.outcome === 'clicked-unverified' ? '' : ' aim-failed'
   const aimDescriptor = !isShotStrategy && hole && viewedEvaluation && inspectedCandidate
     ? buildAimDescriptor({
         hole,
@@ -4821,7 +4820,7 @@ export default function LiveCaddiePage() {
                               : armedHere && inTrees
                                 ? `${displayedClub} RECORDED · AIM IT YOURSELF`
                               : armedHere
-                                ? `${displayedClub} ARMED · ${aimShort}`
+                                ? `${displayedClub} ARMED${aimShort ? ` · ${aimShort}` : ''}`
                                 : displayedClub && inTrees
                                   ? `HITTING ${displayedClub} · AUTO AIM OFF · TAP TO RECORD`
                                 : displayedClub && pickPending
@@ -4834,13 +4833,13 @@ export default function LiveCaddiePage() {
                     </span>
                   </button>
                   )}
-                  {everyShotNote && everyShotNote.reason !== 'pending' ? (
+                  {everyShotNote && everyShotNote.reason !== 'pending' && (everyShotNote.outcome === 'aimed' || everyShotNote.message) ? (
                     <p className={`live-arm-note${everyShotNote.outcome === 'not-sent' || everyShotNote.outcome === 'clicked-mismatch' ? ' is-failed' : ''}`}
                       data-every-shot-aim={everyShotNote.outcome}>
                       {everyShotNote.outcome === 'aimed' ? `Aimed ${sim === 'muni' ? 'Muni' : 'GSPro'} for Looper’s pick.` : everyShotNote.message}
                     </p>
                   ) : null}
-                  {!chipLab && armedHere && aimResult && aimResult.outcome !== 'aimed' ? (
+                  {!chipLab && armedHere && aimResult && aimResult.outcome !== 'aimed' && aimResult.message ? (
                     <p className={`live-arm-note${aimResult.outcome === 'not-sent' || aimResult.outcome === 'clicked-mismatch' ? ' is-failed' : ''}`}>{aimResult.message}</p>
                   ) : null}
                   {/* One note at a time: both sit in the card's note slot (Brian, 8 and 9 Dec: they overlapped). */}
