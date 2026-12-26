@@ -1,3 +1,5 @@
+import { launchNoticeDue, markLaunchNoticeSeen } from './launchNotice'
+
 /**
  * A short "what's new" note, shown once to returning players when something they'd otherwise miss
  * ships (Brian, 7 Dec: the Simple | Details toggle and voice). To show a new one, change `id` and
@@ -15,12 +17,8 @@
  * Shown to everyone, new players included.
  */
 export const ARM_NOTE_ID = '2026-12-14-arm-your-club'
-/** 23 Dec 2026: the first version of the multiplayer note, for its testers only. */
-const TESTERS_NOTE_ID = '2026-12-23-every-shot'
-/** 26 Dec 2026: multiplayer opened to everyone; GSPro's own yards; Every shot; putts. */
-const MULTIPLAYER_NOTE_ID = '2026-12-26-multiplayer'
-/** With companion 1.4.0: on-course practice, Looper's voice, disarm / reset aim / refresh. */
-export const WHATS_NEW_ID = '2026-12-companion-140'
+/** Notes since, all replaced by the launch pop-up (lib/launchNotice): whoever closed one has seen arming too. */
+const AFTER_ARMING = ['2026-12-23-every-shot', '2026-12-26-multiplayer']
 const SEEN_KEY = 'looper.whats-new.seen.v1'
 
 export type WhatsNewNote = 'arm' | 'new'
@@ -34,23 +32,24 @@ const storage = (): Storage | null => {
 }
 
 /**
- * The note to show, if any. Arming comes first: a browser that has never shown it (a new player) gets
- * that one, and what's new the next time Live Caddie opens. Never two in a row.
+ * The note to show in Live Caddie, if any. Arming comes first: a browser that has never shown it (a new
+ * player) gets that one. Then the launch pop-up, for whoever hasn't met it on the front page. Never two in a row.
  */
 export const whatsNewNote = (store: Pick<Storage, 'getItem'> | null = storage()): WhatsNewNote | null => {
   if (!store) return null
   try {
     const seen = store.getItem(SEEN_KEY)
-    if (seen === WHATS_NEW_ID) return null
-    return seen === ARM_NOTE_ID || seen === TESTERS_NOTE_ID || seen === MULTIPLAYER_NOTE_ID ? 'new' : 'arm'
+    if (seen !== ARM_NOTE_ID && !AFTER_ARMING.includes(seen ?? '')) return 'arm'
+    return launchNoticeDue(store) ? 'new' : null
   } catch {
     return null
   }
 }
 
 export const markWhatsNewSeen = (note: WhatsNewNote, store: Pick<Storage, 'setItem'> | null = storage()) => {
+  if (note === 'new') { markLaunchNoticeSeen(store); return }
   try {
-    store?.setItem(SEEN_KEY, note === 'arm' ? ARM_NOTE_ID : WHATS_NEW_ID)
+    store?.setItem(SEEN_KEY, ARM_NOTE_ID)
   } catch {
     // shown again next time; nothing else to do
   }

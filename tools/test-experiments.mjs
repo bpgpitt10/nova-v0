@@ -47,7 +47,7 @@ try {
   assert.equal(experiments.newPicksOn(), false)
   assert.equal(experiments.coursePracticeOn(), false)
   const { whatsNewNote, ARM_NOTE_ID } = await server.ssrLoadModule('/src/lib/whatsNew.ts')
-  assert.equal(whatsNewNote({ getItem: () => ARM_NOTE_ID }), 'new', "what's new is for everyone; its multiplayer line is hidden in the note itself")
+  assert.equal(whatsNewNote({ getItem: () => ARM_NOTE_ID }), 'new', "the launch pop-up is for everyone")
   assert.equal(whatsNewNote({ getItem: () => null }), 'arm', 'a new player still gets the arming note')
   assert.equal(core.multiplayerForRound(two), null, 'others in the file: read as before')
   saveLineup([{ kind: 'you', name: 'You' }, { kind: 'guest', name: 'Mike' }])

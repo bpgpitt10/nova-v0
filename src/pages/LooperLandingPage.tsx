@@ -1,4 +1,6 @@
+import LaunchNotice from '../components/LaunchNotice'
 import { coursePracticeOn } from '../lib/experiments'
+import { launchNoticeAsked, launchNoticeDue, markLaunchNoticeSeen } from '../lib/launchNotice'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   isGsproAccessAvailable,
@@ -142,6 +144,9 @@ export default function LooperLandingPage({
     () => new URLSearchParams(window.location.search).get('openRange') === '1',
   )
   const [showWelcome, setShowWelcome] = useState(false)
+  // The four big things, once per browser (Brian, 26 Dec). Waits for the companion welcome, never over it.
+  const [launchOpen, setLaunchOpen] = useState(() => launchNoticeAsked() || launchNoticeDue())
+  const closeLaunch = useCallback(() => { markLaunchNoticeSeen(); setLaunchOpen(false) }, [])
   const [welcomeLinkCopied, setWelcomeLinkCopied] = useState(false)
   // Companion distribution: the newest published build and how the running one compares.
   const [companionLatest, setCompanionLatest] = useState<CompanionLatest | null>(null)
@@ -670,6 +675,7 @@ export default function LooperLandingPage({
         </section>
       </div>
 
+      {launchOpen && !showWelcome ? <LaunchNotice onClose={closeLaunch} /> : null}
       {showWelcome ? (
         <div className="looper-welcome-backdrop" role="presentation">
           <section

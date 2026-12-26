@@ -147,7 +147,7 @@ import { GSPRO_PLAYER_EVENT, loadPlayerClaims, savePlayerVerdicts } from '../lib
 import { colorPlayers, demoPlayerCount, demoTurnPlayers, playersStackHeight } from '../liveCaddie/turnPlayers'
 import { honorsUp, turnFromPlayerBox, turnKeyOf, setUpPlayerHint } from '../liveCaddie/roundPlayers'
 import PuttReadCard from '../components/PuttReadCard'
-import WhatsNewNotice from '../components/WhatsNewNotice'
+import LaunchNotice from '../components/LaunchNotice'
 import { gsproPuttRiseIn, readPutt, slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
 import ChipOptionsCard, { type ChipAimState } from '../components/ChipOptionsCard'
 import { CHIP_LABEL, CHIP_ZONE_YDS, GREEN_EDGE_DOUBT_YDS, chipBreakAimFt, defaultChip, chipLieRead, chipOptions, type ChipType, type LandingSurface, type ShotFamily } from '../liveCaddie/chipOptions'
@@ -3999,7 +3999,7 @@ export default function LiveCaddiePage() {
         </LooperNoticeModal>
       ) : null}
       {/* One pop-up at a time: a course heads-up goes first. */}
-      {whatsNewOpen === 'new' && !fidelityOpen ? <WhatsNewNotice onClose={closeWhatsNew} /> : null}
+      {whatsNewOpen === 'new' && !fidelityOpen ? <LaunchNotice onClose={closeWhatsNew} /> : null}
       {whatsNewOpen === 'arm' && !fidelityOpen ? (
         <LooperNoticeModal title="Arm your club before every swing" onClose={closeWhatsNew}>
           <p className="looper-notice__why">
