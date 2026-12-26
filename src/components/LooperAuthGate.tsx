@@ -22,6 +22,14 @@ import {
   type AllowedUserRecord,
   type LooperAuthUser,
 } from '../cloud/supabaseClient'
+import {
+  CHECK_SLOW_MS,
+  CheckSuperseded,
+  DATA_SLOW_MS,
+  isServiceTrouble,
+  keepTrying,
+  withTimeout,
+} from '../lib/accountCheck'
 import { deactivateLocalUserScope } from '../lib/localUserScope'
 import { loadSavedSessions } from '../lib/sessions'
 import { flushPendingShotVariantSync } from '../lib/shotVariants'
@@ -94,6 +102,11 @@ export default function LooperAuthGate({ children }: Props) {
   const bootstrapRef = useRef<{ userId: string; promise: Promise<void> } | null>(null)
   const passwordResetFlowRef = useRef(isPasswordResetReturn())
   const authorizedUserIdRef = useRef<string | null>(null)
+  // A check failed and Looper is trying again by itself, or it is just slow (accountCheck.ts).
+  const [trouble, setTrouble] = useState(false)
+  const [slow, setSlow] = useState(false)
+  // The newest account check; an older one still trying again stops when another takes over.
+  const accessRunRef = useRef(0)
 
   const bootstrapUserData = async (
     nextUser: LooperAuthUser,
@@ -136,6 +149,8 @@ export default function LooperAuthGate({ children }: Props) {
               )
               return
             }
+            // Not kept: the next try has to load again, not get this same failure back.
+            bootstrapRef.current = null
             throw bootstrapError
           }),
       }
@@ -145,6 +160,13 @@ export default function LooperAuthGate({ children }: Props) {
   }
 
   const resolveAccess = async (nextUser: LooperAuthUser | null) => {
+    accessRunRef.current += 1
+    const run = accessRunRef.current
+    const attempts = {
+      isCurrent: () => accessRunRef.current === run,
+      onTrouble: () => setTrouble(true),
+    }
+    setTrouble(false)
     setUser(nextUser)
     setAllowedUser(null)
     setError(null)
@@ -174,7 +196,7 @@ export default function LooperAuthGate({ children }: Props) {
 
     setState('checking-access')
     try {
-      const allowlistRecord = await getAllowedUserRecord(nextUser)
+      const allowlistRecord = await keepTrying(() => withTimeout(getAllowedUserRecord(nextUser)), attempts)
       if (!allowlistRecord) {
         authorizedUserIdRef.current = null
         // A disabled or otherwise unprovisioned signed-in identity must not inherit
@@ -184,11 +206,13 @@ export default function LooperAuthGate({ children }: Props) {
         return
       }
       setAllowedUser(allowlistRecord)
+      setTrouble(false)
       setState('syncing-data')
-      await bootstrapUserData(nextUser, allowlistRecord)
+      await keepTrying(() => bootstrapUserData(nextUser, allowlistRecord), attempts)
       authorizedUserIdRef.current = nextUser.id
       setState('allowed')
     } catch (accessError) {
+      if (accessError instanceof CheckSuperseded) return
       authorizedUserIdRef.current = null
       setError(accessError instanceof Error ? accessError.message : String(accessError))
       setState('error')
@@ -242,12 +266,16 @@ export default function LooperAuthGate({ children }: Props) {
         }
         unsubscribe = stop
 
-        const initialUser = await getCurrentLooperUser()
-        if (!cancelled) {
+        const initialUser = await keepTrying(() => withTimeout(getCurrentLooperUser()), {
+          isCurrent: () => !cancelled,
+          onTrouble: () => setTrouble(true),
+        })
+        // A sign-in that landed while this was still trying has already let this player in.
+        if (!cancelled && !(initialUser && authorizedUserIdRef.current === initialUser.id)) {
           await resolveAccess(initialUser)
         }
       } catch (authError) {
-        if (!cancelled) {
+        if (!cancelled && !(authError instanceof CheckSuperseded)) {
           authorizedUserIdRef.current = null
           setError(authError instanceof Error ? authError.message : String(authError))
           setState('error')
@@ -259,9 +287,18 @@ export default function LooperAuthGate({ children }: Props) {
 
     return () => {
       cancelled = true
+      accessRunRef.current += 1
       unsubscribe?.()
     }
   }, [])
+
+  const waitingOnAccount = state === 'checking' || state === 'checking-access' || state === 'syncing-data'
+  useEffect(() => {
+    setSlow(false)
+    if (!waitingOnAccount) return
+    const timer = window.setTimeout(() => setSlow(true), state === 'syncing-data' ? DATA_SLOW_MS : CHECK_SLOW_MS)
+    return () => window.clearTimeout(timer)
+  }, [state, waitingOnAccount])
 
   const clearFormFeedback = () => {
     setError(null)
@@ -271,6 +308,7 @@ export default function LooperAuthGate({ children }: Props) {
   // Supabase's own wording, in plain words.
   const friendlyAuthError = (raw: unknown) => {
     const text = raw instanceof Error ? raw.message : String(raw)
+    if (isServiceTrouble(raw)) return 'Looper is having trouble right now. Please try again in a minute.'
     const wait = /after (\d+) seconds?/i.exec(text)
     if (wait) return `Please wait ${wait[1]} seconds, then try again.`
     if (/invalid login credentials/i.test(text)) return "That email and password don't match."
@@ -399,7 +437,7 @@ export default function LooperAuthGate({ children }: Props) {
       await sendLooperPasswordReset(normalized)
       setSuccessMessage('Check your email for a secure password-reset link.')
     } catch (resetError) {
-      setError(resetError instanceof Error ? resetError.message : String(resetError))
+      setError(friendlyAuthError(resetError))
     } finally {
       setBusy(false)
     }
@@ -513,7 +551,24 @@ export default function LooperAuthGate({ children }: Props) {
     )
   }
 
-  if (state === 'checking' || state === 'checking-access' || state === 'syncing-data') {
+  if (waitingOnAccount && (trouble || (slow && state !== 'syncing-data'))) {
+    return (
+      <main className="looper-auth" style={AUTH_BACKGROUND_STYLE}>
+        <section className="looper-auth__card looper-auth__card--compact" role="status">
+          <AuthBrand />
+          <h1>Looper is having trouble connecting</h1>
+          <p className="looper-auth__lead">
+            It’s not your login. Looper keeps trying on its own, so you can leave this page open.
+          </p>
+          <button type="button" className="looper-auth__secondary" onClick={() => window.location.reload()}>
+            Try now
+          </button>
+        </section>
+      </main>
+    )
+  }
+
+  if (waitingOnAccount) {
     const heading =
       state === 'checking-access'
         ? 'Checking your account…'
@@ -527,7 +582,9 @@ export default function LooperAuthGate({ children }: Props) {
           <h1>{heading}</h1>
           {state === 'syncing-data' ? (
             <p className="looper-auth__lead">
-              Your existing local data stays intact while Looper connects it to your account.
+              {slow
+                ? 'This is taking longer than usual. Looper is still working on it.'
+                : 'Your existing local data stays intact while Looper connects it to your account.'}
             </p>
           ) : null}
         </section>

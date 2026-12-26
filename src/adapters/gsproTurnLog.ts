@@ -93,10 +93,15 @@ export const parseTurnLog = (text: string): LogShot[] => {
 let logShots: LogShot[] = []
 let version = 0
 const KEEP = 400
+let gimmeM: number | null = null
+/** This round's gimme distance in metres, as GSPro's log last said it; null before it has. */
+export const logGimmeDistanceM = () => gimmeM
 
 /** A newly read piece of Player.log. `restarted`: GSPro was reopened, the log began again. */
 export const noteTurnLogText = (text: string, restarted = false) => {
   if (restarted) logShots = []
+  const said = [...text.matchAll(/ActiveGameGimmieDistance:\s*([\d.]+)/g)].at(-1)
+  if (said && Number.isFinite(Number(said[1]))) gimmeM = Number(said[1])
   const fresh = parseTurnLog(text)
   if (fresh.length === 0) {
     // "Next Player" can come in a later read than its shot: attach it.
@@ -105,8 +110,11 @@ export const noteTurnLogText = (text: string, restarted = false) => {
     if (last && tail?.next && last.next !== tail.next) { last.next = tail.next; version += 1 }
     return
   }
-  // The reader re-reads a little each time: drop shots already kept (same player, hole, score).
-  const same = (a: LogShot, b: LogShot) => a.player === b.player && a.hole === b.hole && a.previousScore === b.previousScore && a.holed === b.holed
+  // The reader re-reads a little each time: drop shots already kept (same player, hole, score). A ball
+  // that stopped somewhere else is a re-hit (mulligan), not the same shot read twice: until 24 Dec it was
+  // dropped, and turns went by where the first ball had stopped.
+  const sameSpot = (a: LogShot, b: LogShot) => a.distanceM == null || b.distanceM == null || Math.abs(a.distanceM - b.distanceM) < 0.0005
+  const same = (a: LogShot, b: LogShot) => a.player === b.player && a.hole === b.hole && a.previousScore === b.previousScore && a.holed === b.holed && sameSpot(a, b)
   for (const shot of fresh) {
     // A gimme's added stroke read apart from its shot: the shot already says the player is in.
     const prior = [...logShots].reverse().find((kept) => kept.player === shot.player && kept.hole === shot.hole)
@@ -135,7 +143,7 @@ export const turnLogShots = (): readonly LogShot[] => logShots
 export const turnLogVersion = () => version
 
 /** Tests only. */
-export const __resetTurnLogForTests = () => { logShots = []; version = 0 }
+export const __resetTurnLogForTests = () => { logShots = []; version = 0; gimmeM = null }
 
 /**
  * Tee order for `hole` from the log: lowest score on the hole before goes first; a tie keeps the order
@@ -171,7 +179,7 @@ export const teeUp = (shots: readonly LogShot[]): { player: number | null; teed:
 }
 
 /** A player's latest state on the hole being played. */
-type PlayerOnHole = { player: number; distanceM: number | null; holed: boolean; teed: boolean }
+type PlayerOnHole = { player: number; distanceM: number | null; holed: boolean; teed: boolean; holedAt?: number }
 
 /**
  * The GSPro player number who is up, by the log and golf's order, or null when it can't say.
@@ -192,8 +200,10 @@ export const logTurnUp = (
     const entry = state.get(shot.player)
     if (!entry) continue
     entry.teed = true
-    if (entry.holed) continue
+    // Nothing after the ball is in counts, except the same stroke hit again (a mulligan).
+    if (entry.holed && shot.previousScore > (entry.holedAt ?? -1)) continue
     entry.holed = shot.holed
+    entry.holedAt = shot.holed ? shot.previousScore : undefined
     entry.distanceM = shot.distanceM
   }
   const entries = [...state.values()]

@@ -2,6 +2,7 @@
 // watcher so the Details panel can show it and a stuck round can report itself
 // (a new player won't send us files: 11/14, the caddie stayed on the tee).
 import { loadGsproDirectoryHandle } from '../adapters/browserGsproAccess'
+import type { TurnTrailEntry } from '../liveCaddie/turnTrail'
 import {
   roundFileSummaryLine,
   shortId,
@@ -98,6 +99,23 @@ export const reportLiveFollowDiagnostic = async (reason: string, onceKey: string
       courseKey: state.gspro?.courseKey ?? file?.currentShot?.courseKey ?? undefined,
       holeNumber: state.gspro?.hole ?? undefined,
       metadata: { follow: { ...state }, file, log },
+    })
+  } catch {
+    // diagnostics must never disturb the round
+  }
+}
+
+/** One hole's turns with others in the round (liveCaddie/turnTrail). Never throws. */
+export const saveTurnTrail = async (row: Readonly<{ hole: number | null; courseKey: string | null; entries: readonly TurnTrailEntry[] }>) => {
+  try {
+    const { writeDiagnosticEventToCloud } = await import('../cloud/cloudPersistence')
+    await writeDiagnosticEventToCloud({
+      component: 'multiplayer-turns',
+      modelVersion: 'turn-trail-v1',
+      result: 'hole',
+      courseKey: row.courseKey ?? undefined,
+      holeNumber: row.hole ?? undefined,
+      metadata: { turns: row.entries },
     })
   } catch {
     // diagnostics must never disturb the round

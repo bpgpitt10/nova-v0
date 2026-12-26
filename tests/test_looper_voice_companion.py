@@ -48,6 +48,16 @@ class ParseCommandTest(unittest.TestCase):
         for word in ("reset", "disarm", "unlock the club"):
             self.assertIn(word.replace(" the", ""), voice.grammar())
 
+    def test_refresh_alone_reads_the_screen_again(self):
+        # Brian, 26 Dec: on-course practice, after a ball is dropped somewhere new.
+        for wording in ("refresh", "refresh it", "refresh the yards", "refresh my distance", "please refresh", "update", "update yards"):
+            self.assertEqual(voice.parse_command("looper " + wording), {"action": "refresh"}, wording)
+        for wording in ("refresh wind", "refresh the wind", "update wind"):
+            self.assertEqual(voice.parse_command("looper " + wording), {"action": "wind"}, wording)
+        self.assertIsNone(voice.parse_command("refresh"))
+        self.assertIsNone(voice.parse_command("looper refresh seven iron"))
+        self.assertIn("refresh distance", voice.grammar())
+
     def test_aim(self):
         self.assertEqual(voice.parse_command("looper aim left five yards"),
                          {"action": "aim", "direction": "left", "yards": 5})

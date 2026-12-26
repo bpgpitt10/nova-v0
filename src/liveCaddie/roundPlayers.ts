@@ -15,6 +15,7 @@
  * Solo (one player in the round) changes nothing: `multiplayerView` returns null.
  */
 import { decideRound, type PlayerClaims } from '../lib/gsproPlayers'
+import { holedMarkIsReal } from './holeFinished'
 
 export type RecordLike = {
   PlayerName?: unknown
@@ -25,6 +26,7 @@ export type RecordLike = {
   StartingPOS?: unknown
   EndingPOS?: unknown
   DistanceToPin?: unknown
+  StartingSurface?: unknown
   activeShot?: { sd?: { isHoled?: unknown; isGimme?: unknown } | null } | null
 }
 
@@ -94,8 +96,6 @@ export type MultiplayerView = Readonly<{
 }>
 
 const SAME_SPOT_M = 0.75
-/** GSPro's longest gimme, about 10 ft. */
-const GIMME_MAX_M = 3.1
 const YARDS_PER_METRE = 1.0936133
 
 /** Whose shot GSPro's CurrentShot is: by name, else by a starting spot only one player's ball is on. */
@@ -128,25 +128,31 @@ export const multiplayerView = (
   records: readonly RecordLike[],
   current: RecordLike | null,
   claims: PlayerClaims,
+  /** This round's gimme distance, when GSPro's log has said it. */
+  gimmeM: number | null = null,
 ): MultiplayerView | null => {
   const counts = new Map<string, { key: RoundPlayerKey; shots: number }>()
   // Each player's latest shot (GSPro counts each player's own shots): its hole and where it finished.
   const latest = new Map<string, { order: number; hole: number | null; yds: number | null }>()
-  const byHole = new Map<string, Map<number, { strokes: number; holed: boolean; tee: number | null }>>()
+  const byHole = new Map<string, Map<number, { strokes: number; holed: boolean; tee: number | null; leftM: number | null; previousLeftM: number | null }>>()
   records.forEach((record, index) => {
     const key = playerKeyOf(record).key
     const hole0 = num(record.Hole)
     const holeShot = num(record.HoleShot)
     if (key === 'unknown' || hole0 == null || holeShot == null) return
     const holes = byHole.get(key) ?? new Map()
-    const entry = holes.get(hole0 + 1) ?? { strokes: 0, holed: false, tee: null }
+    const entry = holes.get(hole0 + 1) ?? { strokes: 0, holed: false, tee: null, leftM: null, previousLeftM: null }
     if (holeShot >= entry.strokes) {
+      // A re-hit is the same stroke: the ball before it is still the one it was hit from.
+      if (holeShot > entry.strokes) entry.previousLeftM = entry.leftM
       entry.strokes = holeShot
       const metres = num(record.DistanceToPin)
       const sd = record.activeShot?.sd
       const inTheHole = sd?.isHoled === true || sd?.isGimme === true
-      // GSPro's own mark counts near the hole only: it also marks a putt that ran 5 yd past (23 Dec).
-      entry.holed = metres != null && (metres < 0.3 || (inTheHole && metres <= GIMME_MAX_M))
+      entry.leftM = metres
+      entry.holed = metres != null && (metres < 0.3 || (inTheHole && holedMarkIsReal({
+        leftM: metres, previousLeftM: entry.previousLeftM, fromSurface: num(record.StartingSurface), gimmeM,
+      })))
     }
     if (holeShot === 1 && entry.tee == null) entry.tee = index
     holes.set(hole0 + 1, entry)
@@ -324,9 +330,9 @@ export const withLinkedPlayers = (
 
 // Who the Live Caddie page says is up (a tapped pill or the player box), good until the next shot by
 // anyone: `shots` is the round's shot count when it was said.
-let upHint: { key: string; shots: number } | null = null
+let upHint: { key: string; shots: number; by?: string } | null = null
 let upHintVersion = 0
-export const setUpPlayerHint = (hint: { key: string; shots: number } | null) => {
+export const setUpPlayerHint = (hint: { key: string; shots: number; by?: string } | null) => {
   if (hint?.key === upHint?.key && hint?.shots === upHint?.shots) return
   upHint = hint
   upHintVersion += 1
@@ -335,6 +341,11 @@ export const upPlayerHintVersion = () => upHintVersion
 export const upPlayerHintFor = (view: MultiplayerView): string | null => {
   const shots = view.players.reduce((sum, player) => sum + player.shots, 0)
   return upHint && upHint.shots === shots ? upHint.key : null
+}
+/** The same, with what the page went by (a tap, the player box): for the turn trail. */
+export const upPlayerSaid = (view: MultiplayerView): { key: string; by: string } | null => {
+  const key = upPlayerHintFor(view)
+  return key == null ? null : { key, by: upHint?.by ?? 'page' }
 }
 
 /** The view the ball is built from: the followed linked player's, as if they were the host. */

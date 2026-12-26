@@ -77,6 +77,10 @@
   line-height: 1.55;
 }
 
+.looper-auth__lead + button {
+  margin-top: 18px;
+}
+
 .looper-auth button,
 .looper-auth input {
   min-height: 48px;

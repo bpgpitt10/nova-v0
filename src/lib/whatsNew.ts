@@ -15,10 +15,12 @@
  * Shown to everyone, new players included.
  */
 export const ARM_NOTE_ID = '2026-12-14-arm-your-club'
-/** 23 Dec 2026: Every shot, putts in feet and inches, reset and disarm by voice. Multiplayer testers only. */
+/** 23 Dec 2026: the first version of the multiplayer note, for its testers only. */
 const TESTERS_NOTE_ID = '2026-12-23-every-shot'
-/** 24 Dec 2026, with companion 1.4.0: the same, plus Looper's voice, for everyone. */
-export const WHATS_NEW_ID = '2026-12-24-looper-talks'
+/** 26 Dec 2026: multiplayer opened to everyone; GSPro's own yards; Every shot; putts. */
+const MULTIPLAYER_NOTE_ID = '2026-12-26-multiplayer'
+/** With companion 1.4.0: on-course practice, Looper's voice, disarm / reset aim / refresh. */
+export const WHATS_NEW_ID = '2026-12-companion-140'
 const SEEN_KEY = 'looper.whats-new.seen.v1'
 
 export type WhatsNewNote = 'arm' | 'new'
@@ -39,7 +41,8 @@ export const whatsNewNote = (store: Pick<Storage, 'getItem'> | null = storage())
   if (!store) return null
   try {
     const seen = store.getItem(SEEN_KEY)
-    return seen === WHATS_NEW_ID ? null : seen === ARM_NOTE_ID || seen === TESTERS_NOTE_ID ? 'new' : 'arm'
+    if (seen === WHATS_NEW_ID) return null
+    return seen === ARM_NOTE_ID || seen === TESTERS_NOTE_ID || seen === MULTIPLAYER_NOTE_ID ? 'new' : 'arm'
   } catch {
     return null
   }

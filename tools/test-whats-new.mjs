@@ -20,6 +20,8 @@ try {
   const tester = store()
   tester.setItem('looper.whats-new.seen.v1', '2026-12-23-every-shot')
   assert.equal(whatsNewNote(tester), 'new')
+  tester.setItem('looper.whats-new.seen.v1', '2026-12-26-multiplayer')
+  assert.equal(whatsNewNote(tester), 'new', 'and whoever closed the multiplayer note')
   // An older note seen: arming still shows.
   const older = store()
   older.setItem('looper.whats-new.seen.v1', '2026-01-01-something-else')

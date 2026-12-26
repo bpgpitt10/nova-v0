@@ -37,8 +37,19 @@ export type WhatsNewItem = Readonly<{
  * dropping the oldest as new ones go in, and move the date.
  */
 export const WHATS_NEW: Readonly<{ updated: string; items: readonly WhatsNewItem[] }> = {
-  updated: 'December 24, 2026',
+  updated: 'December 26, 2026',
   items: [
+    {
+      title: 'Practice on the course',
+      body: 'Beside GSPro, pick On course under Practice on the front page. Hit from anywhere, drop the ball somewhere new, and Looper reads the yardage off GSPro’s screen. Nothing goes to Rounds. Experimental.',
+      needs: 'Companion 1.4.0',
+      link: { href: '/round-setup?practice=1', label: 'On-course practice' },
+    },
+    {
+      title: 'Play with others on one sim',
+      body: 'Add everyone on Start a Round. Looper follows whose turn it is, and a linked player gets picks from their own bag. Online play is not supported. Experimental.',
+      link: { href: '/round-setup', label: 'Start a Round' },
+    },
     {
       title: 'Looper works beside Muni Golf',
       body: 'Live Caddie, Auto Aim, the Practice Range and your rounds, the same way they work beside GSPro. It is experimental: Muni’s ball flight and rollout are still being tuned.',
@@ -52,11 +63,6 @@ export const WHATS_NEW: Readonly<{ updated: string; items: readonly WhatsNewItem
       link: { href: '#voice', label: 'Everything you can say' },
     },
     {
-      title: 'Settings',
-      body: 'Open Settings from your account name at the top. Choose the simple or detailed card, and whether Looper aims when you lock in a club, on every shot, or never.',
-      link: { href: '/settings?from=%2Ffaq', label: 'Settings' },
-    },
-    {
       title: 'Looper talks back',
       body: 'Your caddie says its pick out loud when it is your shot: four voices, just the facts or cheeky. Experimental, and off until you pick a voice in Settings.',
       needs: 'Companion 1.4.0',
@@ -66,10 +72,6 @@ export const WHATS_NEW: Readonly<{ updated: string; items: readonly WhatsNewItem
       title: 'Ask Claude or Gemini about your game',
       body: 'Connect your Looper data once, then ask about any round, club or putt in plain words.',
       link: { href: '/data', label: 'Your data' },
-    },
-    {
-      title: 'Wedge Lab and Chipping Lab',
-      body: 'Closer than your shortest club, the card shows four ways to play the shot, each with how far to fly it and how far it runs out. Looper picks one and says why.',
     },
   ],
 }
@@ -215,6 +217,24 @@ export const FAQ_SECTIONS: readonly FaqSection[] = [
         link: { href: '/round-setup', label: 'Start a Round' },
       },
       {
+        q: 'Can we play together on one sim?',
+        a: [
+          'Yes, up to eight players at the same sim. Online play is not supported. It’s experimental, so tell us if it shows the wrong player.',
+          'On Start a Round, add everyone under Who’s playing, in the same order as in GSPro. Looper follows whose turn it is.',
+          'Someone with their own Looper account scans a code with their phone once. After that they get picks from their own bag, and their shots save to their account. Anyone else is a guest: Looper waits while they play.',
+        ],
+        link: { href: '/round-setup', label: 'Start a Round' },
+      },
+      {
+        q: 'Can I practice on the course?',
+        a: [
+          'Yes, beside GSPro. It’s experimental. On the front page, under Practice, choose On course, then pick the course you have open in GSPro’s On Course Practice.',
+          'The ball goes back to the same spot after each shot, as GSPro does. When you drop it somewhere new, Looper reads the new yardage off GSPro’s screen. If it doesn’t, press Refresh or say “Looper, refresh”.',
+          'Practice shots never go to Rounds. The clubs you lock in still count toward your bag.',
+        ],
+        link: { href: '/round-setup?practice=1', label: 'On-course practice' },
+      },
+      {
         q: 'What does arming a club do?',
         a: [
           'Arming tells Looper which club you are about to hit. With the Companion running, Looper then moves the aim in GSPro or Muni Golf to the line shown on the map.',
@@ -296,7 +316,7 @@ export const FAQ_SECTIONS: readonly FaqSection[] = [
             ['Voice commands', 'Yes, with Muni’s own keys.'],
             ['Practice Range', 'Yes. Pick your club in Looper before you hit.'],
             ['Rounds, Your game, Putting', 'Yes. Filter by GSPro or Muni Golf once you have both.'],
-            ['On Course Practice', 'Not yet.'],
+            ['On Course Practice', 'Not yet. It works beside GSPro.'],
           ],
         },
       },
@@ -364,6 +384,7 @@ export const FAQ_SECTIONS: readonly FaqSection[] = [
             ['Looper, center it', 'aim center · your line. Aims back on Looper\u2019s line.'],
             ['Looper, club up', 'more club · one more club · up a club. Arms the next longer club.'],
             ['Looper, club down', 'less club · down a club. Arms the next shorter club.'],
+            ['Looper, refresh', 'refresh yards · refresh distance · update. On-course practice: reads the yardage again after you drop the ball somewhere new. In a round it refreshes the wind. Needs Companion 1.4.0.'],
             ['Looper, refresh wind', 'update wind · new wind · fix the wind · check the wind. GSPro only.'],
             ['Looper, show details', 'detailed view · full view. The full card.'],
             ['Looper, simple', 'simple view · hide details. Just the club, the number and the odds.'],

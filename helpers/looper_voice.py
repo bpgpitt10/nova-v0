@@ -160,6 +160,10 @@ AIM_RESET_PHRASES = frozenset((
 ))
 # Any of these with "wind" (or "wind" alone) re-reads the wind.
 WIND_VERBS = frozenset(("refresh", "update", "new", "fix", "check", "reset", "read", "reread"))
+# "refresh" with no "wind": read GSPro's screen again. In on-course practice that is the yardage after a
+# ball is dropped somewhere new, as the card's Refresh button does (Brian, 26 Dec).
+REFRESH_PHRASES = frozenset(f"{verb}{what}" for verb in ("refresh", "update")
+                            for what in ("", " it", " shot", " yards", " distance", " screen"))
 AIM_VERBS = frozenset(("aim", "move", "it"))
 AIM_QUALIFIERS = frozenset(("yards", "yard", "more", "little", "bit", "over"))
 CLUB_STEP_UP = frozenset(("up", "more", "longer"))
@@ -294,7 +298,7 @@ def grammar(clubs: frozenset[str] | None = None) -> list[str]:
     phrases += [phrase for phrase, club in CLUB_PHRASES.items() if clubs is None or club in clubs]
     phrases += list(GSPRO_VIEWS)
     for table in (CLEAR_PHRASES, RESET_PHRASES, CONFIRM_PHRASES, ARM_SHOWN_PHRASES, ARM_RECOMMENDED_PHRASES, RETRY_PHRASES,
-                  DIAGNOSTICS_PHRASES, AIM_RESET_PHRASES):
+                  DIAGNOSTICS_PHRASES, AIM_RESET_PHRASES, REFRESH_PHRASES):
         phrases += sorted(table)
     phrases += list(VIEW_PHRASES)
     phrases += list(MAP_LAYER_PHRASES)
@@ -397,6 +401,8 @@ def _parse_words(rest: list[str]) -> dict | None:
         return {"action": "map", "layer": MAP_LAYER_PHRASES[spoken]}
     if spoken in AIM_RESET_PHRASES:
         return {"action": "aim-reset"}
+    if spoken in REFRESH_PHRASES:
+        return {"action": "refresh"}
     if words.count("wind") == 1 and all(word == "wind" or word in WIND_VERBS for word in words):
         return {"action": "wind"}
     if "club" in words:
