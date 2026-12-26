@@ -95,8 +95,13 @@ try {
   assert.ok(state.includes('lastManuallyArmedLooperRoundId = armedRound.id'))
   // 22 Dec: Live Caddie has two doors on the front page, a round and On Course Practice. Both go
   // through Start a Round (never straight to /live-caddie).
-  assert.ok(landing.includes('<a className="looper-landing-mode-action" href="/round-setup">'))
-  assert.ok(landing.includes('<a className="looper-landing-mode-action" href="/round-setup?practice=1">'))
+  // Live Caddie's card is one button to Start a Round, for a round only; practice on the course is under
+  // Practice, beside the range (Brian, 26 Dec).
+  const caddieCard=landing.slice(landing.indexOf('looper-landing-mode-card--caddie'),landing.indexOf('looper-landing-mode-card--review'))
+  assert.ok(caddieCard.includes("navigateWithinApp('/round-setup')"))
+  assert.ok(!caddieCard.includes('practice=1'))
+  assert.ok(landing.slice(landing.indexOf('looper-landing-mode-card--range'),landing.indexOf('looper-landing-mode-card--caddie'))
+    .includes('<a className="looper-landing-mode-action" href="/round-setup?practice=1">'))
   assert.ok(!/looper-landing-mode-card--caddie[\s\S]{0,900}href="\/live-caddie"/.test(landing))
   assert.ok(!landing.includes('looper-landing-mode-card--caddie is-disabled'))
   console.log('PASS: homepage entry, unique Looper-round capture, duplicate bootstrap suppression, manual fallback gate, GSPro snapshot dedupe reset.')
