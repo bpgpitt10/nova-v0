@@ -35,6 +35,7 @@ import { loadSavedSessions } from '../lib/sessions'
 import { flushPendingShotVariantSync } from '../lib/shotVariants'
 import IntroTour, { introTourSeen } from './IntroTour'
 import './LooperAuthGate.css'
+import { shareChipWidth } from '../lib/chipWidth'
 
 type AuthState =
   | 'checking'
@@ -508,7 +509,7 @@ export default function LooperAuthGate({ children }: Props) {
         {user ? <CompanionUpdateNotice /> : null}
         {user ? <CourseLoadsNotice /> : null}
         {user ? (
-          <div className="looper-account-control">
+          <div className="looper-account-control" ref={shareChipWidth}>
             <CompanionChip />
             <details className="looper-account-control__details">
               <summary className="looper-account-control__summary">

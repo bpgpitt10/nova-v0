@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import {
+  hasSavedBagConfig,
   bagSetupSections,
   getClubLabel,
   loadBagConfig,
@@ -9,6 +10,7 @@ import {
 } from '../lib/bagConfig'
 import golfSceneDetailBackground from '../assets/Backgrounds/golfscenedetail.png'
 import looperLogoWhite from '../assets/LooperLogo.webp'
+import { markLaunchNoticeSeen } from '../lib/launchNotice'
 import './BagSetupPage.css'
 
 const DEFAULT_RETURN_PATH = '/looper'
@@ -52,6 +54,8 @@ export default function BagSetupPage() {
     if (selectedCount === 0) {
       return
     }
+    // A brand-new player: none of this is "new" to them (lib/launchNotice).
+    if (!hasSavedBagConfig()) markLaunchNoticeSeen()
     saveBagConfig(sortClubIds(Array.from(selected)))
     navigateWithinApp(returnPath)
   }

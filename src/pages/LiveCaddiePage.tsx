@@ -141,13 +141,15 @@ import {
 import type { SavedSession } from '../types'
 import ConditionsMathPanel from './ConditionsMathPanel'
 import ScreenOnlyCaddie from '../components/ScreenOnlyCaddie'
+import MulliganButton from '../components/MulliganButton'
+import { takeMulligan, undoMulligan, type TakeBackShot } from '../adapters/gsproMulligan'
 import PlayersStack from '../components/PlayersStack'
 import { getCurrentLooperUser } from '../cloud/supabaseClient'
 import { GSPRO_PLAYER_EVENT, loadPlayerClaims, savePlayerVerdicts } from '../lib/gsproPlayers'
 import { colorPlayers, demoPlayerCount, demoTurnPlayers, playersStackHeight } from '../liveCaddie/turnPlayers'
 import { honorsUp, turnFromPlayerBox, turnKeyOf, setUpPlayerHint } from '../liveCaddie/roundPlayers'
 import PuttReadCard from '../components/PuttReadCard'
-import WhatsNewNotice from '../components/WhatsNewNotice'
+import LaunchNotice from '../components/LaunchNotice'
 import { gsproPuttRiseIn, readPutt, slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
 import ChipOptionsCard, { type ChipAimState } from '../components/ChipOptionsCard'
 import { CHIP_LABEL, CHIP_ZONE_YDS, GREEN_EDGE_DOUBT_YDS, chipBreakAimFt, defaultChip, chipLieRead, chipOptions, type ChipType, type LandingSurface, type ShotFamily } from '../liveCaddie/chipOptions'
@@ -1415,6 +1417,8 @@ export default function LiveCaddiePage() {
   }, [])
   const someoneElseUpRef = useRef(false)
   someoneElseUpRef.current = someoneElseUp
+  const newestShotRef = useRef<TakeBackShot | null>(null)
+  newestShotRef.current = liveSnapshot?.mulligan?.newest ?? null
   // With others in the round and GSPro not saying whose turn it is (a tee, if its next shot has no
   // name), a click could move someone else's aim: Auto Aim waits until you tap your name.
   const turnUncertainRef = useRef(false)
@@ -3311,7 +3315,15 @@ export default function LiveCaddiePage() {
       voiceMissed("Didn't catch that", heard)
       return
     }
-    if (command.action === 'wind') {
+    // Marking a shot is for the Practice Range; here it must never fall through to "arm it".
+    if (command.action === 'shot') { voiceMissed('That one is for the Practice Range', heard); return }
+    // "Refresh" alone: in on-course practice the card's Refresh (the yardage after a drop), in a round the wind.
+    if (command.action === 'refresh' && practiceActive && sim === 'gspro') {
+      refreshPractice()
+      voiceDid('Reading the yardage')
+      return
+    }
+    if (command.action === 'wind' || command.action === 'refresh') {
       if (companionStatus?.gspro.status !== 'connected') { voiceMissed('GSPro is not connected', heard); return }
       refreshWind()
       voiceDid('Refreshing wind')
@@ -3335,7 +3347,10 @@ export default function LiveCaddiePage() {
       const keySim = simRef.current === 'muni' ? 'muni' : 'gspro'
       if (keySim === 'muni' && !MUNI_KEYS.has(key)) { voiceMissed(`${label}: Muni Golf has no key for that`, heard); return }
       if (keySim === 'gspro' && MUNI_ONLY_KEYS.has(key)) { voiceMissed(`${label}: GSPro has no key for that`, heard); return }
+      // The shot GSPro is about to take back: the key's answer can come after the round has moved on.
+      const takeBack = key === 'mulligan' && keySim === 'gspro' ? newestShotRef.current : null
       void pressGsproKey(key, keySim).then((result) => {
+        if (result.status === 'sent' && takeBack) takeMulligan(takeBack)
         if (result.status === 'sent') voiceDid(label)
         else voiceMissed(`${label}: ${gsproKeyReasonText(result.reason, keySim)}`, heard)
       })
@@ -3542,15 +3557,14 @@ export default function LiveCaddiePage() {
         : 'Voice starting'
 
   const aimShort = aimResult?.outcome === 'aimed' ? 'AIMED'
-    : aimResult?.outcome === 'clicked-unverified' ? 'CHECK THE AIM'
+    // Clicked, marker not seen: armed, with no claim about the aim and nothing to do.
+    : aimResult?.outcome === 'clicked-unverified' ? null
       : aimResult?.outcome === 'clicked-mismatch' ? 'AIM IS OFF · CHECK IT'
         : 'AIM BY HAND'
   // The armed button's colour says how the aim went (Brian, 21 Nov): solid gold = GSPro's aim marker
-  // seen where Looper clicked; gold outline = clicked, not seen; red = the player has to do something.
+  // seen where Looper clicked, or just not seen (26 Dec); red = the player has to do something.
   const aimStateClass = !aimResult ? ''
-    : aimResult.outcome === 'aimed' ? ''
-      : aimResult.outcome === 'clicked-unverified' ? ' aim-unconfirmed'
-        : ' aim-failed'
+    : aimResult.outcome === 'aimed' || aimResult.outcome === 'clicked-unverified' ? '' : ' aim-failed'
   const aimDescriptor = !isShotStrategy && hole && viewedEvaluation && inspectedCandidate
     ? buildAimDescriptor({
         hole,
@@ -3918,6 +3932,12 @@ export default function LiveCaddiePage() {
     H: holeNumber,
   })
 
+  // GSPro says nothing about a mulligan until the replay is hit: a tap puts the ball back now (Brian, 26 Dec).
+  const mulliganState = sim === 'gspro' && liveMatchesHole ? liveSnapshot?.mulligan : null
+  const mulliganButton = mulliganState?.taken || mulliganState?.newest ? (
+    <MulliganButton state={mulliganState} showName={multiplayer} onTake={takeMulligan} onUndo={undoMulligan} />
+  ) : null
+
   // Players and whose turn: on the shot card and on the putt card alike (Brian, 9 Dec: the putt card
   // showed his putt while Miranda was up in the sand).
   const turnUi = (
@@ -3991,7 +4011,7 @@ export default function LiveCaddiePage() {
         </LooperNoticeModal>
       ) : null}
       {/* One pop-up at a time: a course heads-up goes first. */}
-      {whatsNewOpen === 'new' && !fidelityOpen ? <WhatsNewNotice onClose={closeWhatsNew} /> : null}
+      {whatsNewOpen === 'new' && !fidelityOpen ? <LaunchNotice onClose={closeWhatsNew} /> : null}
       {whatsNewOpen === 'arm' && !fidelityOpen ? (
         <LooperNoticeModal title="Arm your club before every swing" onClose={closeWhatsNew}>
           <p className="looper-notice__why">
@@ -4480,6 +4500,7 @@ export default function LiveCaddiePage() {
               stimp={greenConditions?.stimp ?? null}
               elevationSource={puttElevationSource}
             />
+            {mulliganButton ? <div className="live-mulligan-on-green">{mulliganButton}</div> : null}
           </div>
         ) : holdFirstTeeRecommendation ? (
           <section className="live-empty-state" data-recommendation-gate="first-tee-capture">
@@ -4799,7 +4820,7 @@ export default function LiveCaddiePage() {
                               : armedHere && inTrees
                                 ? `${displayedClub} RECORDED · AIM IT YOURSELF`
                               : armedHere
-                                ? `${displayedClub} ARMED · ${aimShort}`
+                                ? `${displayedClub} ARMED${aimShort ? ` · ${aimShort}` : ''}`
                                 : displayedClub && inTrees
                                   ? `HITTING ${displayedClub} · AUTO AIM OFF · TAP TO RECORD`
                                 : displayedClub && pickPending
@@ -4812,13 +4833,13 @@ export default function LiveCaddiePage() {
                     </span>
                   </button>
                   )}
-                  {everyShotNote && everyShotNote.reason !== 'pending' ? (
+                  {everyShotNote && everyShotNote.reason !== 'pending' && (everyShotNote.outcome === 'aimed' || everyShotNote.message) ? (
                     <p className={`live-arm-note${everyShotNote.outcome === 'not-sent' || everyShotNote.outcome === 'clicked-mismatch' ? ' is-failed' : ''}`}
                       data-every-shot-aim={everyShotNote.outcome}>
                       {everyShotNote.outcome === 'aimed' ? `Aimed ${sim === 'muni' ? 'Muni' : 'GSPro'} for Looper’s pick.` : everyShotNote.message}
                     </p>
                   ) : null}
-                  {!chipLab && armedHere && aimResult && aimResult.outcome !== 'aimed' ? (
+                  {!chipLab && armedHere && aimResult && aimResult.outcome !== 'aimed' && aimResult.message ? (
                     <p className={`live-arm-note${aimResult.outcome === 'not-sent' || aimResult.outcome === 'clicked-mismatch' ? ' is-failed' : ''}`}>{aimResult.message}</p>
                   ) : null}
                   {/* One note at a time: both sit in the card's note slot (Brian, 8 and 9 Dec: they overlapped). */}
@@ -4986,6 +5007,8 @@ export default function LiveCaddiePage() {
                 />
 
                 <div className="live-map-legend">
+                  {/* On the legend's top edge, so it's clear of it on one line or two (Brian, 26 Dec: it was under it). */}
+                  {mulliganButton ? <div className="live-mulligan-on-map">{mulliganButton}</div> : null}
                   <span><i className="ball" />Ball</span>
                   <span><i className="aim" />{isShotStrategy ? 'Strategy target' : sim === 'muni' ? 'Aim' : 'Aim (GSPro click)'}</span>
                   {!isShotStrategy ? <span><i className="carry" />Landing</span> : null}

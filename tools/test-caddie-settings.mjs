@@ -248,19 +248,35 @@ try {
 
   // The putt: pace only, like the card. Never a line to start it on.
   const putt = { distanceFt: 22.1, playsLikeFt: 15.2, riseIn: -5, runaway: false }
-  assert.equal(s.buildPuttSpeech(putt, 'club').line, '22 feet.')
-  assert.equal(s.buildPuttSpeech(putt, 'full').line, '22 feet, plays like 15.')
-  assert.equal(s.buildPuttSpeech(putt, 'more').line, '22 feet, plays like 15, downhill.')
-  assert.equal(s.buildPuttSpeech(putt, 'read').line, '22 feet. Plays like 15 feet on a flat green. It drops 5 inches.')
-  assert.equal(s.buildPuttSpeech({ distanceFt: 6.4, playsLikeFt: 6.2, riseIn: 0.2, runaway: false }, 'more').line, '6 feet, flat.')
-  assert.equal(s.buildPuttSpeech({ distanceFt: 30, playsLikeFt: null, riseIn: null, runaway: false }, 'full').line, '30 feet.')
-  assert.equal(s.buildPuttSpeech({ distanceFt: 7, playsLikeFt: null, riseIn: -4, runaway: true }, 'full').line, '7 feet, steep downhill. Just get it rolling.')
+  assert.equal(s.buildPuttSpeech(putt, 'club').line, 'Putts like 15 feet.')
+  assert.equal(s.buildPuttSpeech(putt, 'full').line, '22 feet to the hole, putts like 15.')
+  assert.equal(s.buildPuttSpeech(putt, 'more').line, '22 feet to the hole, putts like 15, downhill.')
+  assert.equal(s.buildPuttSpeech(putt, 'read').line, '22 feet to the hole. Putts like 15 feet on a flat green. It drops 5 inches.')
+  // Every number says what it is (Brian, 26 Dec), on a flat putt and before the slope is read.
+  const flatPutt = { distanceFt: 14, playsLikeFt: 14, riseIn: 0, runaway: false }
+  assert.equal(s.buildPuttSpeech(flatPutt, 'full').line, '14 feet to the hole, putts like 14.')
+  assert.equal(s.buildPuttSpeech(flatPutt, 'more').line, '14 feet to the hole, putts like 14, flat.')
+  for (const detail of ['club', 'full', 'more', 'read']) {
+    assert.match(s.buildPuttSpeech({ ...flatPutt, playsLikeFt: null, riseIn: null }, detail).line, /^14 feet to the hole\.$/)
+    assert.match(s.buildPuttSpeech({ ...putt, runaway: true }, detail).line, /^22 feet to the hole[.,]/)
+  }
+  // The word after the facts never names the club or shot again ("Driver. Leaves about 109. Driver. Don't be soft with it.").
+  const packs = await load('/src/lib/caddieBanterVoices.ts')
+  const closers = ['driver', 'teeLessThanDriver', 'par3Tee', 'longClub', 'midIron', 'shortIron', 'wedge', 'layup', 'chip', 'bump', 'pitch', 'flop', 'partWedge', 'bunker']
+  const again = /^(just )?(a |an |the )?(little |wee |gentle |mid |short |long |part |half )*(driver|iron|wood|hybrid|wedge|chip|pitch|pitch shot|bump and run|flop|flop shot)( in hand| out| game)?[.,]/i
+  for (const book of [b.BANTER, packs.BRITISH, packs.ENGLISH, packs.SCOTTISH, packs.NORTHERN]) for (const group of closers) for (const said of book[group] ?? []) {
+    assert.doesNotMatch(said, again, `says it twice: ${said}`)
+    if (group === 'driver') assert.doesNotMatch(said, /\bdriver\b/i, `says it twice: ${said}`)
+  }
+  assert.equal(s.buildPuttSpeech({ distanceFt: 6.4, playsLikeFt: 6.2, riseIn: 0.2, runaway: false }, 'more').line, '6 feet to the hole, putts like 6, flat.')
+  assert.equal(s.buildPuttSpeech({ distanceFt: 30, playsLikeFt: null, riseIn: null, runaway: false }, 'full').line, '30 feet to the hole.')
+  assert.equal(s.buildPuttSpeech({ distanceFt: 7, playsLikeFt: null, riseIn: -4, runaway: true }, 'full').line, '7 feet to the hole, steep downhill. Just get it rolling.')
   for (let i = 0; i < 80; i += 1) {
     const line = s.buildPuttSpeech({ ...putt, forScore: 'birdie', lastShot: i % 2 ? 'close' : null }, 'read', 'cheeky', `p${i}`).line
     assert.doesNotMatch(line, /\b(aim|left|right|break)\b.*\b(inch|cup|ball)s?\b/i, `no putting aim: ${line}`)
     assert.ok(line.length <= 300)
   }
-  assert.ok(b.BANTER.puttTapIn.some((line) => s.buildPuttSpeech({ distanceFt: 2, playsLikeFt: 2, riseIn: 0, runaway: false }, 'club', 'cheeky', 'p').line === `2 feet. ${line}`))
+  assert.ok(b.BANTER.puttTapIn.some((line) => s.buildPuttSpeech({ distanceFt: 2, playsLikeFt: 2, riseIn: 0, runaway: false }, 'club', 'cheeky', 'p').line === `Putts like 2 feet. ${line}`))
   assert.equal(s.puttForScore(3, 4), 'birdie')
   assert.equal(s.puttForScore(2, 4), 'eagle')
   assert.equal(s.puttForScore(4, 4), 'par')

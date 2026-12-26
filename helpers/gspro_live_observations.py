@@ -21,6 +21,7 @@ import gspro_window_capture as capture
 import gspro_native_wind_ocr as wind_ocr
 import gspro_native_lie_ocr as lie_ocr
 import gspro_native_hud_ocr as hud_ocr
+import gspro_native_practice_ocr as practice_ocr
 import gspro_companion_minimap_calibration as waypoint_diagnostics
 from waypoint_scale import Point, resolve_minimap_scale
 
@@ -317,6 +318,7 @@ def collect_observations(*, include_ocr=True, include_waypoints=True):
     wind_ms = 0.0
     lie_ms = 0.0
     hud_ms = 0.0
+    practice_ms = 0.0
     result = {
         "service": "looper-companion",
         "schemaVersion": "native-observations-v1",
@@ -358,6 +360,17 @@ def collect_observations(*, include_ocr=True, include_waypoints=True):
                                     "note": type(error).__name__}
         finally:
             hud_ms = round((time.perf_counter() - hud_started) * 1000, 2)
+        # No player box: GSPro's practice screen has none. There the yards are on the pin's flag
+        # tag and the hole is in the box at the top right (Brian's sim test, 22 Dec).
+        if result["ocr"]["hud"].get("status") != "READY":
+            practice_started = time.perf_counter()
+            try:
+                result["ocr"]["practice"] = practice_ocr.read_practice_from_capture(frame_report)
+            except Exception as error:
+                result["ocr"]["practice"] = {"status": "UNAVAILABLE", "observedAt": now(),
+                                             "note": type(error).__name__}
+            finally:
+                practice_ms = round((time.perf_counter() - practice_started) * 1000, 2)
         # Lie now reads the same GSPro HWND frame as wind and minimap.
         lie_started = time.perf_counter()
         try:
@@ -389,6 +402,7 @@ def collect_observations(*, include_ocr=True, include_waypoints=True):
         "windOcr": wind_ms,
         "lieOcr": lie_ms,
         "hudOcr": hud_ms,
+        "practiceOcr": practice_ms,
         "total": round((time.perf_counter() - started) * 1000, 2),
     }
     return result

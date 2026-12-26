@@ -32,6 +32,20 @@ export const getAllowedSignedInUser = async (): Promise<LooperAuthUser | null> =
 const firstNumber = (...values: Array<number | undefined>) =>
   values.find((value): value is number => typeof value === 'number' && Number.isFinite(value))
 
+/**
+ * The player's mishit tags (migration 20261226_shot_felt_mishit). Sent only when a shot in the session has
+ * ever been tagged, so a session without one saves the same as before, whatever the database has.
+ */
+const withMishitTags = <Row extends object>(shots: readonly Shot[], rows: Row[]) => (
+  shots.some((shot) => shot.feltMishit != null)
+    ? rows.map((row, index) => ({
+      ...row,
+      felt_mishit: shots[index].feltMishit ?? null,
+      felt_mishit_tagged_at: shots[index].feltMishitTaggedAt ?? null,
+    }))
+    : rows
+)
+
 const shotToCloudRow = (userId: string, sessionId: string, shot: Shot) => ({
   id: shot.id,
   user_id: userId,
@@ -159,7 +173,7 @@ export const syncSavedSessionToCloud = async (
 
     if (session.shots.length > 0) {
       const shotResult = await client.from<unknown>('shots').upsert(
-        session.shots.map((shot) => shotToCloudRow(user.id, session.id, shot)),
+        withMishitTags(session.shots, session.shots.map((shot) => shotToCloudRow(user.id, session.id, shot))),
         { onConflict: 'id' },
       )
       if (shotResult.error) {
@@ -236,6 +250,9 @@ type CloudShotRow = {
   felt_perfect: boolean | null
   felt_perfect_tagged_at: string | null
   felt_perfect_source: string | null
+  /** Missing until migration 20261226_shot_felt_mishit is applied. */
+  felt_mishit?: boolean | null
+  felt_mishit_tagged_at?: string | null
   carry_yards: number | null
   total_yards: number | null
   offline_yards: number | null
@@ -297,6 +314,8 @@ const cloudShotToShot = (row: CloudShotRow): Shot => ({
   feltPerfect: nullable(row.felt_perfect),
   feltPerfectTaggedAt: nullable(row.felt_perfect_tagged_at),
   feltPerfectSource: nullable(row.felt_perfect_source) as Shot['feltPerfectSource'],
+  feltMishit: row.felt_mishit ? true : undefined,
+  feltMishitTaggedAt: nullable(row.felt_mishit_tagged_at ?? null),
   carryYards: nullable(row.carry_yards),
   totalYards: nullable(row.total_yards),
   offlineYards: nullable(row.offline_yards),

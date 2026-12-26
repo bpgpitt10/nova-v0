@@ -160,6 +160,25 @@ AIM_RESET_PHRASES = frozenset((
 ))
 # Any of these with "wind" (or "wind" alone) re-reads the wind.
 WIND_VERBS = frozenset(("refresh", "update", "new", "fix", "check", "reset", "read", "reread"))
+# "refresh" with no "wind": read GSPro's screen again. In on-course practice that is the yardage after a
+# ball is dropped somewhere new, as the card's Refresh button does (Brian, 26 Dec).
+REFRESH_PHRASES = frozenset(f"{verb}{what}" for verb in ("refresh", "update")
+                            for what in ("", " it", " shot", " yards", " distance", " screen"))
+# The last shot, on the Practice Range (Brian, 26 Dec): "Looper, delete", "Looper, felt perfect", "Looper,
+# mishit". Whole phrases only, so a club or an aim never deletes a shot. "mishit" may not be in the small
+# model's words; it is listened for as the two words it sounds like.
+def _shot_marks() -> dict[str, str]:
+    marks = {f"{verb}{what}": "delete" for verb in ("delete", "remove")
+             for what in ("", " it", " that", " shot", " that shot", " last shot", " that one", " last one")}
+    marks |= {phrase: "perfect" for phrase in (
+        "perfect", "felt perfect", "that felt perfect", "perfect shot", "pure", "felt pure", "that was pure", "that was perfect")}
+    marks |= {phrase: "mishit" for phrase in (
+        "mishit", "miss hit", "a miss hit", "that was a miss hit", "bad shot", "bad strike", "bad contact", "bad swing")}
+    marks |= {phrase: "undo" for phrase in ("undo delete", "bring it back", "put it back", "keep it")}
+    return marks
+
+
+SHOT_MARKS = _shot_marks()
 AIM_VERBS = frozenset(("aim", "move", "it"))
 AIM_QUALIFIERS = frozenset(("yards", "yard", "more", "little", "bit", "over"))
 CLUB_STEP_UP = frozenset(("up", "more", "longer"))
@@ -282,7 +301,7 @@ GSPRO_VIEWS = {
     "game club down": "clubdown",
 }
 # Two spellings of one sound halve the recogniser's confidence: listen for one.
-_NOT_LISTENED = frozenset(("caddie", "fly over", "score card", "range finder"))
+_NOT_LISTENED = frozenset(("caddie", "fly over", "score card", "range finder", "mishit"))
 
 
 def grammar(clubs: frozenset[str] | None = None) -> list[str]:
@@ -294,12 +313,13 @@ def grammar(clubs: frozenset[str] | None = None) -> list[str]:
     phrases += [phrase for phrase, club in CLUB_PHRASES.items() if clubs is None or club in clubs]
     phrases += list(GSPRO_VIEWS)
     for table in (CLEAR_PHRASES, RESET_PHRASES, CONFIRM_PHRASES, ARM_SHOWN_PHRASES, ARM_RECOMMENDED_PHRASES, RETRY_PHRASES,
-                  DIAGNOSTICS_PHRASES, AIM_RESET_PHRASES):
+                  DIAGNOSTICS_PHRASES, AIM_RESET_PHRASES, REFRESH_PHRASES):
         phrases += sorted(table)
     phrases += list(VIEW_PHRASES)
     phrases += list(MAP_LAYER_PHRASES)
     phrases += list(AIM_LINE_PHRASES)
     phrases += list(CHIP_PHRASES)
+    phrases += list(SHOT_MARKS)
     words: set[str] = set(FILLER_WORDS) | WIND_VERBS | AIM_VERBS | AIM_QUALIFIERS | ARM_WORDS
     words |= CLUB_STEP_UP | CLUB_STEP_DOWN | {"wind", "club", "left", "right", "one", "in"}
     phrases += sorted(words)
@@ -362,6 +382,8 @@ def _parse_words(rest: list[str]) -> dict | None:
     # "clear" with the aim to go back to: a site that doesn't know "aim" yet still lets go of the club.
     if spoken_all in RESET_PHRASES:
         return {"action": "clear", "aim": "reset"}
+    if spoken_all in SHOT_MARKS:
+        return {"action": "shot", "mark": SHOT_MARKS[spoken_all]}
     view, after_view = _match_phrase(rest, GSPRO_VIEWS)
     if view and not after_view:
         return {"action": "gspro", "key": view}
@@ -369,6 +391,8 @@ def _parse_words(rest: list[str]) -> dict | None:
     if not words:
         return None
     spoken = " ".join(words)
+    if spoken in SHOT_MARKS:
+        return {"action": "shot", "mark": SHOT_MARKS[spoken]}
     if spoken in CLEAR_PHRASES:
         return {"action": "clear"}
     if spoken in RESET_PHRASES:
@@ -397,6 +421,8 @@ def _parse_words(rest: list[str]) -> dict | None:
         return {"action": "map", "layer": MAP_LAYER_PHRASES[spoken]}
     if spoken in AIM_RESET_PHRASES:
         return {"action": "aim-reset"}
+    if spoken in REFRESH_PHRASES:
+        return {"action": "refresh"}
     if words.count("wind") == 1 and all(word == "wind" or word in WIND_VERBS for word in words):
         return {"action": "wind"}
     if "club" in words:

@@ -69,6 +69,9 @@ export type Shot = {
   feltPerfect?: boolean
   feltPerfectTaggedAt?: string
   feltPerfectSource?: 'session_intelligence' | 'data_management'
+  /** The player called it a mishit (button or "Looper, mishit"): kept, and left out of the club's numbers. */
+  feltMishit?: boolean
+  feltMishitTaggedAt?: string
   /** 'course': a full swing from a round, built on the fly from the player's course shots (lib/courseSessions). */
   source: 'nova' | 'mock' | 'simread' | 'course'
 }

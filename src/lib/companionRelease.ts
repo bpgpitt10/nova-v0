@@ -175,6 +175,8 @@ export const companionUpdateNotice = (
 
 /** The first companion release that works beside Muni Golf. */
 export const MUNI_MIN_RELEASE = '1.3.0'
+/** The first companion release that can say Looper's pick out loud. */
+export const VOICE_MIN_RELEASE = '1.4.0'
 
 /** True in a browser on Windows: the companion can be installed on this machine. */
 export const isWindowsBrowser = (): boolean => {

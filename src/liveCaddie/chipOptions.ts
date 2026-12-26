@@ -334,6 +334,28 @@ export const levelCarryFor = (carryYds: number, descentDeg: number, riseFt: numb
   return Math.min(carryYds * 1.6, Math.max(carryYds * 0.6, (slope * d * d) / denom / 3))
 }
 
+/**
+ * A partial wedge's landing on ground `riseFt` above the ball. Landing higher, the ball
+ * hasn't finished dropping: it comes in flatter, so it runs more (Bandon Dunes 1, 26 Dec 2026: a green 13 ft
+ * up, card 4.8 yd of run, real 12 to 14).
+ *
+ * Measured on 3,658 of players' own shots of 40 to 85 mph (51 players, 24 Nov to 26 Dec): every foot up takes
+ * 17 mph^2 off the square of the downward speed (gravity alone would be 30; the spin holds the ball up), and
+ * the forward speed doesn't change (0.005 mph a foot). With it the descent angle is right to 0.1 deg on
+ * average for landings more than 6 ft up (458), from 3 deg off. The run on 92 wedges that landed on greens
+ * more than 4 ft up (27 players): 1.0 yd short on average before, 0.3 now.
+ * Uphill only: below the ball the same rule made the run a little worse on the 12 there are to check.
+ */
+const DROP_MPH2_PER_FT = 17
+export const landingAtRise = <L extends Readonly<{ speedMph: number; descentDeg: number }>>(landing: L, riseFt: number | null | undefined): L => {
+  if (riseFt == null || !Number.isFinite(riseFt) || riseFt < 0.1) return landing
+  const down = landing.speedMph * Math.sin((landing.descentDeg * Math.PI) / 180)
+  const forward = landing.speedMph * Math.cos((landing.descentDeg * Math.PI) / 180)
+  // Never less than half the drop: past that the flight barely clears the ground, and nothing was measured.
+  const downThere = Math.sqrt(Math.max((down * 0.5) ** 2, down ** 2 - DROP_MPH2_PER_FT * Math.min(60, riseFt)))
+  return { ...landing, speedMph: Math.hypot(forward, downThere), descentDeg: (Math.atan2(downThere, forward) * 180) / Math.PI }
+}
+
 /** The raw (before the sand) ball speed that leaves the sand at `afterMph`. */
 const rawSpeedFromSand = (afterMph: number, launchDeg?: number) => {
   let raw = afterMph / 0.8
@@ -419,12 +441,13 @@ const releaseFor = (type: ChipType, carry: number, probe: LandingProbe, setting:
     : setting.fromSand
       ? (() => { const launch = launchFor(type, setting); const raw = rawSpeedFromSand(flight.ballSpeedMph, launch); return sandSpinFactor(raw) / sandSpeedFactor(raw, launch) })()
       : 1
-  const landing = own || setting.fromSand
+  const at = probe(carry)
+  const levelLanding = own || setting.fromSand
     ? { ...flight.landing, spinRpm: flight.landing.spinRpm * sandSpin }
     : setting.fromRough
       ? { speedMph: flight.landing.speedMph * ROUGH.speed, descentDeg: flight.landing.descentDeg, spinRpm: flight.landing.spinRpm * ROUGH.spin }
       : flight.landing
-  const at = probe(carry)
+  const landing = familyOf(type) === 'wedge' ? landingAtRise(levelLanding, at.riseFt) : levelLanding
   // Rough, sand and water landings weren't measured; take them as stopping where they land, so sizing
   // carries the ball over them onto short grass where it can. Landing just past them counts as in them.
   if (BAD_LANDING[at.surface]) return { flight, run: 0, landsOn: at.surface, grade: at.gradeToHole }

@@ -153,6 +153,13 @@ jobs:
       - name: Multiplayer and on-course practice stay off on the live site
         run: node tools/test-experiments.mjs
 
+      - name: Voice and the Mishit tag on the Practice Range
+        run: node tools/test-range-voice.mjs
+      - name: Mulligans (the shot comes out until the replay)
+        run: node tools/test-mulligan.mjs
+      - name: A part wedge to a green above the ball runs more
+        run: node tools/test-wedge-uphill-landing.mjs
+
       - name: A 9-hole course has hole headings, so its wind is used
         run: node tools/test-nine-hole-headings.mjs
 
@@ -161,6 +168,9 @@ jobs:
 
       - name: A club Looper locks in itself is saved, marked and checked
         run: node tools/test-looper-lock.mjs
+
+      - name: FAQ, every voice command it lists works
+        run: node tools/test-faq.mjs
 
       - name: Details shows conditions with Simple's sign
         run: node tools/test-details-plays-sign.mjs

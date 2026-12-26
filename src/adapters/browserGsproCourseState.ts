@@ -600,6 +600,7 @@ const snapshotSignature = (
   snapshot.gsproLayoutTee?.distanceYds ?? null,
   snapshot.warnings,
   // Whose turn changes without this account's ball moving (multiplayer).
+  snapshot.mulligan ? [snapshot.mulligan.newest?.shotIds ?? null, snapshot.mulligan.taken?.shotIds ?? null] : null,
   snapshot.multiplayer ? [snapshot.multiplayer.turn, snapshot.multiplayer.upKey, snapshot.multiplayer.followKey ?? null, snapshot.multiplayer.players.map((p) => `${p.key}:${p.host ? 1 : 0}`)] : null,
 ])
 

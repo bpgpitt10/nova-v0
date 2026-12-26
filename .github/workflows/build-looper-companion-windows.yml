@@ -32,6 +32,8 @@ on:
       - "tests/fixtures/gspro_hud_shot1_4926.png"
       - "tests/fixtures/gspro_hud_shot3_2830.png"
       - "helpers/gspro_native_hud_ocr.py"
+      - "helpers/gspro_native_practice_ocr.py"
+      - "tests/test_gspro_companion_practice.py"
       - "tests/test_gspro_companion_hud.py"
       - "helpers/install_looper_companion.ps1"
       - "helpers/gspro_native_lie_ocr.py"
@@ -95,14 +97,15 @@ jobs:
           python -m pip install pyinstaller opengolfcoach numpy opencv-python-headless
           # EXPERIMENTAL voice commands: offline speech recognition + microphone.
           python -m pip install vosk sounddevice
-          # EXPERIMENTAL (21 Dec): Looper talks through the pick (Piper, offline, MIT).
-          python -m pip install "piper-tts>=1.2,<2"
+          # EXPERIMENTAL (21 Dec): Looper talks through the pick (Piper, offline). GPL-3.0-or-later since
+          # 1.3.0 (MIT up to 1.2.0): see THIRD_PARTY_NOTICES.md. Pinned, so a release ships the version tested.
+          python -m pip install "piper-tts==1.9.2"
 
       - name: Check a Piper voice really speaks (experimental)
         shell: pwsh
         run: |
           $env:LOOPER_COMPANION_VOICES_DIR = Join-Path $env:RUNNER_TEMP "looper-voices"
-          python -c "import sys; sys.path.insert(0, 'helpers'); import looper_speaker as s; err = s.engine_error(); assert err is None, err; sp = s.Speaker(play=lambda wav: None); [sp._fetch(v) for v in s.VOICES]; bad = {v: st for v, st in sp.voice_states().items() if st != 'ready'}; assert not bad, bad; line = 'Seven iron, one fifty two to the pin.'; model = sp.model_path('scottish'); slow = sp._synthesize(line, model, 1.0); usual = sp._synthesize(line, model, s.DEFAULT_SPEED); quick = sp._synthesize(line, model, 1.3); assert slow[:4] == b'RIFF' and len(slow) > 20000, len(slow); assert len(quick) < len(usual) < len(slow), (len(slow), len(usual), len(quick)); print('piper ok', len(slow), len(usual), len(quick), 'bytes at 1.0, 1.15, 1.3')"
+          python -c "import sys; sys.path.insert(0, 'helpers'); import looper_speaker as s; err = s.engine_error(); assert err is None, err; sp = s.Speaker(play=lambda wav: None); [sp._fetch(v) for v in s.VOICES]; bad = {v: st for v, st in sp.voice_states().items() if st != 'ready'}; assert not bad, bad; line = 'Seven iron, one fifty two to the pin.'; model = sp.model_path('scottish'); slow = sp._synthesize(line, model, 1.0); usual = sp._synthesize(line, model, s.DEFAULT_SPEED); quick = sp._synthesize(line, model, 1.3); assert slow[:4] == b'RIFF' and len(slow) > 20000, len(slow); assert len(quick) < min(len(usual), len(slow)), (len(slow), len(usual), len(quick)); print('piper ok', len(slow), len(usual), len(quick), 'bytes at 1.0, 1.15, 1.3')"
 
       - name: Fetch the offline speech model (experimental voice commands)
         shell: pwsh
@@ -146,6 +149,12 @@ jobs:
             "looper-flighted" = "Looper, flighted."
             "looper-standard" = "Looper, standard."
             "looper-high" = "Looper, show me the high shot."
+            "looper-delete" = "Looper, delete that shot."
+            "looper-perfect" = "Looper, felt perfect."
+            "looper-mishit" = "Looper, mishit."
+            "looper-lobwedge" = "Looper, lob wedge."
+            "looper-refresh" = "Looper, refresh."
+            "chatter3"    = "That one felt perfect. No, do not delete it, that was a bad shot."
             "chatter2"    = "Can you give me the wind on that one? I think I need more club, it went left."
             "chatter"     = "Nice shot. I think that one found the fairway bunker on the left."
           }
@@ -188,6 +197,20 @@ jobs:
           $second = (python helpers/looper_voice.py --voice-selftest (Resolve-Path voice-wav/looper-armsecond.wav).Path) | ConvertFrom-Json
           if ($second.commands.Count -lt 1 -or $second.commands[0].action -ne "aim-line" -or $second.commands[0].line -ne "second" -or -not $second.commands[0].arm) {
             throw "Voice selftest: 'Looper, arm second best' was not recognised: $($second | ConvertTo-Json -Compress -Depth 5)"
+          }
+          # The Practice Range and on-course practice (26 Dec). "Mishit" is printed above, not required: a
+          # made-up voice says it oddly.
+          foreach ($want in @(@("looper-delete", "shot", "delete"), @("looper-perfect", "shot", "perfect"), @("looper-lobwedge", "arm", "LW"), @("looper-refresh", "refresh", ""))) {
+            $got = (python helpers/looper_voice.py --voice-selftest (Resolve-Path "voice-wav/$($want[0]).wav").Path) | ConvertFrom-Json
+            $first = if ($got.commands.Count -ge 1) { $got.commands[0] } else { $null }
+            $detail = if ($want[1] -eq "shot") { $first.mark } elseif ($want[1] -eq "arm") { $first.club } else { "" }
+            if ($null -eq $first -or $first.action -ne $want[1] -or $detail -ne $want[2]) {
+              throw "Voice selftest: $($want[0]) was not recognised: $($got | ConvertTo-Json -Compress -Depth 5)"
+            }
+          }
+          $chatter3 = (python helpers/looper_voice.py --voice-selftest (Resolve-Path voice-wav/chatter3.wav).Path) | ConvertFrom-Json
+          if ($chatter3.commands.Count -ne 0) {
+            throw "Voice selftest: talk about a shot marked it: $($chatter3 | ConvertTo-Json -Compress -Depth 5)"
           }
           $chatter2 = (python helpers/looper_voice.py --voice-selftest (Resolve-Path voice-wav/chatter2.wav).Path) | ConvertFrom-Json
           if ($chatter2.commands.Count -ne 0) {
@@ -722,3 +745,23 @@ jobs:
           $readme = Get-Content helpers/companion-releases-README.md -Raw
           Put-File "README.md" $readme "README for Looper Companion $release"
           Write-Host "published $tag to $env:COMPANION_RELEASES_REPO"
+
+      # A test installer for one player to try a fix before it ships (14 Dec): run by hand on a
+      # branch named experimental-companion-<what>. Not the players' download; no one is told to update.
+      - name: Publish an experimental installer
+        if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/experimental-companion-')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "experimental-companion-$($env:GITHUB_SHA.Substring(0, 8))"
+          gh release view $tag --repo "$env:GITHUB_REPOSITORY" *> $null
+          if ($LASTEXITCODE -eq 0) { Write-Host "$tag already published"; exit 0 }
+          gh release create $tag LooperCompanionSetup.exe `
+            --repo "$env:GITHUB_REPOSITORY" `
+            --target "$env:GITHUB_SHA" `
+            --title "EXPERIMENTAL: Looper Companion test build ($tag)" `
+            --notes "A test build with Looper's voice. Not a player release." `
+            --prerelease
+          if ($LASTEXITCODE -ne 0) { throw "experimental release failed" }
+          Write-Host "download: https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/LooperCompanionSetup.exe"

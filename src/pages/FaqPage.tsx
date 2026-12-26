@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { FAQ_SECTIONS, GETTING_STARTED, WHATS_NEW } from '../lib/faqContent'
 import looperLogoWhite from '../assets/LooperLogo.webp'
 import './FaqPage.css'
@@ -6,6 +7,18 @@ import './FaqPage.css'
 export const SUPPORT_EMAIL = 'thelooper.golf.admin@gmail.com'
 
 export default function FaqPage() {
+  // A link straight to one question (/faq#voice-out) opens it: a closed answer would look like nothing happened.
+  useEffect(() => {
+    const show = () => {
+      const target = document.getElementById(decodeURIComponent(window.location.hash.slice(1)))
+      if (!target) return
+      if (target instanceof HTMLDetailsElement) target.open = true
+      target.scrollIntoView()
+    }
+    show()
+    window.addEventListener('hashchange', show)
+    return () => window.removeEventListener('hashchange', show)
+  }, [])
   return (
     <main className="faq-page">
       <div className="faq-shell">
@@ -13,7 +26,7 @@ export default function FaqPage() {
           <a aria-label="Go to Looper home" href="/looper"><img alt="The Looper" src={looperLogoWhite} /></a>
           <div>
             <h1>Questions and answers</h1>
-            <p>How The Looper works, and what to do when something does not.</p>
+            <p>How The Looper works beside GSPro and Muni Golf, and what to do when something does not.</p>
             <p className="faq-support">Still stuck? Email <SupportEmail />. Copy the support code from Live Caddie&rsquo;s Details if you have one.</p>
           </div>
         </header>
@@ -51,10 +64,10 @@ export default function FaqPage() {
         </nav>
         {FAQ_SECTIONS.map((section) => (
           <section key={section.id} id={section.id} className="faq-section">
-            <h2>{section.title}</h2>
+            <h2>{section.title}{section.tag ? <span className="faq-tag">{section.tag}</span> : null}</h2>
             {section.note ? <p className="faq-note">{section.note}</p> : null}
             {section.items.map((item) => (
-              <details key={item.q}>
+              <details id={item.id} key={item.q}>
                 <summary>{item.q}</summary>
                 <div className="faq-answer">
                   {item.a.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}

@@ -44,6 +44,15 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
+.faq-tag {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border: 1px solid rgba(234, 179, 8, 0.5);
+  border-radius: 999px;
+  color: #f4d15d;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
 .faq-note { margin: 0 0 10px; color: #9fb09f; font-size: 13px; }
 .faq-section details {
   border: 1px solid rgba(49, 66, 51, 0.78);
