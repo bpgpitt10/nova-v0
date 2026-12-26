@@ -249,13 +249,26 @@ try {
   // The putt: pace only, like the card. Never a line to start it on.
   const putt = { distanceFt: 22.1, playsLikeFt: 15.2, riseIn: -5, runaway: false }
   assert.equal(s.buildPuttSpeech(putt, 'club').line, 'Putts like 15 feet.')
-  assert.equal(s.buildPuttSpeech(putt, 'full').line, '22 feet to the hole, putts like 15.')
-  assert.equal(s.buildPuttSpeech(putt, 'more').line, '22 feet to the hole, putts like 15, downhill.')
-  assert.equal(s.buildPuttSpeech(putt, 'read').line, '22 feet to the hole. Putts like 15 feet on a flat green. It drops 5 inches.')
+  assert.equal(s.buildPuttSpeech(putt, 'full').line, '22 feet to the hole … putts like 15.')
+  assert.equal(s.buildPuttSpeech(putt, 'more').line, '22 feet to the hole … putts like 15, downhill.')
+  assert.equal(s.buildPuttSpeech(putt, 'read').line, '22 feet to the hole … putts like 15 feet on a flat green. It drops 5 inches.')
+  // The beat between the two numbers is a second line to the companion (Brian, 26 Dec: "it's so fast").
+  const sent = []
+  const wasFetch = globalThis.fetch
+  Object.assign(globalThis.window, { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout })
+  globalThis.fetch = async (request) => { sent.push(JSON.parse(await request.text()).text); return new Response(JSON.stringify({ status: 'speaking' })) }
+  try {
+    const said = s.buildPuttSpeech(putt, 'full').line
+    assert.equal((await s.sayLine(said, 'english', true)).by, 'companion')
+    assert.deepEqual(sent, ['22 feet to the hole,', 'Putts like 15.'])
+    // Still saying that one: the second part would push the first out, so it goes as one.
+    await s.sayLine(said, 'english', true)
+    assert.deepEqual(sent.slice(2), ['22 feet to the hole, putts like 15.'])
+  } finally { globalThis.fetch = wasFetch }
   // Every number says what it is (Brian, 26 Dec), on a flat putt and before the slope is read.
   const flatPutt = { distanceFt: 14, playsLikeFt: 14, riseIn: 0, runaway: false }
-  assert.equal(s.buildPuttSpeech(flatPutt, 'full').line, '14 feet to the hole, putts like 14.')
-  assert.equal(s.buildPuttSpeech(flatPutt, 'more').line, '14 feet to the hole, putts like 14, flat.')
+  assert.equal(s.buildPuttSpeech(flatPutt, 'full').line, '14 feet to the hole … putts like 14.')
+  assert.equal(s.buildPuttSpeech(flatPutt, 'more').line, '14 feet to the hole … putts like 14, flat.')
   for (const detail of ['club', 'full', 'more', 'read']) {
     assert.match(s.buildPuttSpeech({ ...flatPutt, playsLikeFt: null, riseIn: null }, detail).line, /^14 feet to the hole\.$/)
     assert.match(s.buildPuttSpeech({ ...putt, runaway: true }, detail).line, /^22 feet to the hole[.,]/)
@@ -268,7 +281,7 @@ try {
     assert.doesNotMatch(said, again, `says it twice: ${said}`)
     if (group === 'driver') assert.doesNotMatch(said, /\bdriver\b/i, `says it twice: ${said}`)
   }
-  assert.equal(s.buildPuttSpeech({ distanceFt: 6.4, playsLikeFt: 6.2, riseIn: 0.2, runaway: false }, 'more').line, '6 feet to the hole, putts like 6, flat.')
+  assert.equal(s.buildPuttSpeech({ distanceFt: 6.4, playsLikeFt: 6.2, riseIn: 0.2, runaway: false }, 'more').line, '6 feet to the hole … putts like 6, flat.')
   assert.equal(s.buildPuttSpeech({ distanceFt: 30, playsLikeFt: null, riseIn: null, runaway: false }, 'full').line, '30 feet to the hole.')
   assert.equal(s.buildPuttSpeech({ distanceFt: 7, playsLikeFt: null, riseIn: -4, runaway: true }, 'full').line, '7 feet to the hole, steep downhill. Just get it rolling.')
   for (let i = 0; i < 80; i += 1) {
