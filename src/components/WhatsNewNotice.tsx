@@ -6,22 +6,22 @@ import { LooperNoticeModal } from './LooperNoticeModal'
 export default function WhatsNewNotice({ onClose }: Readonly<{ onClose: () => void }>) {
   return (
     <LooperNoticeModal title="New in Looper" onClose={onClose}>
-      {/* Only where multiplayer is switched on (lib/experiments). */}
+      {/* Not in a browser that turned multiplayer off (lib/experiments). */}
       {multiplayerOn() ? <p>
         <strong>Play with others on one sim</strong> <span className="looper-tag-experimental">Experimental</span><br />
         Add everyone on Start a Round. Looper follows whose turn it is, and a linked player gets picks from their own bag.
       </p> : null}
       <p>
+        <strong>GSPro&apos;s own yards</strong><br />
+        On a few courses Looper read a few yards long. It now matches GSPro on every course.
+      </p>
+      <p>
         <strong>Aim for me: Every shot</strong><br />
-        Looper locks in its pick and aims it in GSPro, with no tap. Turn it on in <a href="/settings">Settings</a>.
+        Looper can lock in its pick and aim it in GSPro, with no tap. It stays off unless you turn it on in <a href="/settings?from=live-caddie" rel="noopener" target="_blank">Settings</a>.
       </p>
       <p>
         <strong>Better putt reads</strong><br />
         Lengths are in feet and inches, and the rise or fall now matches GSPro&apos;s green.
-      </p>
-      <p>
-        <strong>New voice commands</strong><br />
-        Say &ldquo;Looper, disarm&rdquo; to let go of the club, or &ldquo;Looper, reset aim&rdquo; to go back to GSPro&apos;s own line. They need the newest Looper Companion.
       </p>
       <p className="looper-notice__aside">
         {multiplayerOn() ? 'Multiplayer is still being tested. ' : ''}If something looks wrong, email <a href={`mailto:${MUNI_TEST_EMAIL}`}>{MUNI_TEST_EMAIL}</a>. A screenshot helps.
