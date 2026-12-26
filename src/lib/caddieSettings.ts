@@ -502,24 +502,26 @@ const inches = (value: number) => {
   return whole === 1 ? '1 inch' : `${whole} inches`
 }
 
-/** Pace only, like the card: the length, what it plays like, and the slope. Never a line to start it on. */
+/**
+ * Pace only, like the card: the length, what it plays like, and the slope. Never a line to start it on.
+ * Every number says what it is, on a flat putt too (Brian, 26 Dec: a bare "14 feet" could be either one).
+ */
 const puttFacts = (putt: PuttSpeech, detail: CaddieVoiceDetail): string => {
-  const length = feet(putt.distanceFt)
-  if (detail === 'club') return `${cap(length)}.`
+  const length = `${feet(putt.distanceFt)} to the hole`
+  const plays = putt.playsLikeFt != null ? Math.max(1, Math.round(putt.playsLikeFt)) : null
+  // The one number to hit, when that's all that's wanted.
+  if (detail === 'club') return plays != null && !putt.runaway ? `Putts like ${feet(plays)}.` : `${cap(length)}.`
   const slope = putt.riseIn == null || Math.abs(putt.riseIn) < 0.5 ? null : putt.riseIn > 0 ? 'uphill' : 'downhill'
   if (putt.runaway) {
     return detail === 'read'
       ? `${cap(length)}, steep downhill. This one won't stop on its own. Just get it rolling and die it at the hole.`
       : `${cap(length)}, steep downhill. Just get it rolling.`
   }
-  const plays = putt.playsLikeFt != null && Math.round(putt.playsLikeFt) !== Math.round(putt.distanceFt) ? feet(putt.playsLikeFt) : null
-  if (detail === 'full') return plays ? `${cap(length)}, plays like ${plays.replace(/ fe?et$| foot$/, '')}.` : `${cap(length)}.`
-  if (detail === 'more') {
-    return plays ? `${cap(length)}, plays like ${plays.replace(/ fe?et$| foot$/, '')}${slope ? `, ${slope}` : ''}.`
-      : `${cap(length)}${slope ? `, ${slope}` : ', flat'}.`
-  }
+  const line = plays != null ? `${cap(length)}, putts like ${plays}` : cap(length)
+  if (detail === 'full') return `${line}.`
+  if (detail === 'more') return `${line}${slope ? `, ${slope}` : putt.riseIn != null ? ', flat' : ''}.`
   const sentences = [`${cap(length)}.`]
-  if (plays) sentences.push(`Plays like ${plays} on a flat green.`)
+  if (plays != null) sentences.push(`Putts like ${feet(plays)} on a flat green.`)
   if (slope && putt.riseIn != null) sentences.push(slope === 'uphill' ? `It climbs ${inches(putt.riseIn)}.` : `It drops ${inches(putt.riseIn)}.`)
   else if (putt.riseIn != null) sentences.push('It is flat.')
   return sentences.join(' ')
