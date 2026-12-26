@@ -61,6 +61,7 @@ import { aimInGspro, aimInMuni, type AimInGsproResult } from '../liveCaddie/gspr
 import { gsproYardFactor, registrationForHole } from '../courseGeometry/nativeRegistration'
 import { greenDetailInGsproYards, holeInGsproYards } from '../courseGeometry/gsproYards'
 import { pinFromHudDistance } from '../liveCaddie/hudPin'
+import { sameLookTwice, teeFromHudDistance, type HudTee, type HudTeeLook } from '../liveCaddie/hudTee'
 import { priceAimError } from '../liveCaddie/aimErrorCost'
 import { estimatedPinAim, type EstimatedPinAim } from '../liveCaddie/pinUncertainty'
 import { rerankClubs } from '../liveCaddie/clubRerank'
@@ -195,7 +196,7 @@ import {
   loadSaidBanter, noteSaidBanter, puttForScore, saveCardView, sayLine, useCaddieSettings,
   type PickSpeech, type PuttSpeech, type ShortGameSpeech, type SpokenShotKind,
 } from '../lib/caddieSettings'
-import { reconcilePinWithHud } from '../liveCaddie/pinReconcile'
+import { dayPinRuledOut, reconcilePinWithHud } from '../liveCaddie/pinReconcile'
 import { mapDistanceDisagrees } from '../liveCaddie/mapDistanceCheck'
 
 const round1 = (value: number) => Math.round(value * 10) / 10
@@ -401,7 +402,19 @@ export default function LiveCaddiePage() {
   const [applyFairwayRoll] = useState(() => fairwayRollModelOn())
   const [livePrepared, setLivePrepared] = useState(false)
   const [liveStatus, setLiveStatus] = useState<BrowserGsproCourseStatus>('idle')
-  const [liveSnapshot, setLiveSnapshot] = useState<BrowserGsproCourseSnapshot | null>(null)
+  const [gsproSnapshot, setLiveSnapshot] = useState<BrowserGsproCourseSnapshot | null>(null)
+  // On another tee than the one picked at Start a Round, by GSPro's own yardage (liveCaddie/hudTee). From here
+  // down the ball, the yardage and the aim all start from that tee; from shot 2 the ball's real spot rules.
+  const [hudTee, setHudTee] = useState<(HudTee & { key: string; distanceYds: number }) | null>(null)
+  const teeHereKey = gsproSnapshot?.nextShotNumber === 1 && !gsproSnapshot.practice
+    && gsproSnapshot.ballSource === 'native-gkd' && gsproSnapshot.ballLocalYds
+    // GSPro has named the ball itself: nothing to work out.
+    && !(gsproSnapshot.preShotStart?.world && gsproSnapshot.preShotStart.holeNumber === gsproSnapshot.holeNumber)
+    ? `${courseId}|${gsproSnapshot.holeNumber}|${gsproSnapshot.roundId ?? 'round'}|${gsproSnapshot.ballLocalYds.map((v) => v.toFixed(1)).join(',')}` : null
+  const teeFound = hudTee && hudTee.key === teeHereKey ? hudTee : null
+  const liveSnapshot = useMemo<BrowserGsproCourseSnapshot | null>(() => (gsproSnapshot && teeFound
+    ? { ...gsproSnapshot, ballLocalYds: teeFound.teeLocal, distanceToPinYds: teeFound.distanceYds } : gsproSnapshot),
+  [gsproSnapshot, teeFound])
   // A linked Looper player is up (multiplayer phase 2): their pick, from their own bag and shots.
   const followedPlayer = liveSnapshot?.multiplayer?.players.find((player) => player.key === liveSnapshot.multiplayer?.followKey) ?? null
   const followedLinkedId = followedPlayer?.linkedUserId ?? null
@@ -1571,9 +1584,44 @@ export default function LiveCaddiePage() {
     ? hudReading!.elevationFt! : null
   if (hudTeeKey && freshHudElevationFt != null) lastHudElevationFt.set(hudTeeKey, freshHudElevationFt)
   const hudElevationFt = freshHudElevationFt ?? (hudTeeKey ? lastHudElevationFt.get(hudTeeKey) ?? null : null)
+  // GSPro's yardage doesn't fit the tee Looper has: is the player on another one? Two readings have to say so,
+  // and none taken as the hole changes, when GSPro's screen can still show the last one.
+  const hudTeeLookRef = useRef<HudTeeLook | null>(null)
+  const teeHereSinceRef = useRef<{ key: string | null; at: number }>({ key: null, at: 0 })
+  const [teeDoubt, setTeeDoubt] = useState<string | null>(null)
+  const teeLookAt = freshHudShotOneYds != null ? nativeObservations?.observedAt ?? null : null
+  useEffect(() => {
+    if (teeHereSinceRef.current.key !== teeHereKey) teeHereSinceRef.current = { key: teeHereKey, at: Date.now() }
+    if (sim !== 'gspro' || !teeHereKey || teeFound || freshHudShotOneYds == null || !teeLookAt || !gsproSnapshot?.ballLocalYds || !liveMatchesHole) return
+    if (Date.parse(teeLookAt) - teeHereSinceRef.current.at < 4_000) return
+    const now: HudTeeLook = { key: teeHereKey, yds: freshHudShotOneYds, at: teeLookAt }
+    const before = hudTeeLookRef.current
+    if (before?.key === now.key && before.at === now.at) return
+    hudTeeLookRef.current = now
+    let alive = true
+    void teeFromHudDistance({
+      courseId, courseKey: gsproSnapshot.courseKey ?? null, holeNumber, teeLocal: gsproSnapshot.ballLocalYds,
+      pinLocal: gsproSnapshot.pinSource === 'unavailable' ? null : gsproSnapshot.pinLocalYds ?? null, distanceYds: now.yds,
+    }).then((found) => {
+      if (!alive) return
+      if (!found) { setTeeDoubt(null); return }
+      if (sameLookTwice(before, now)) { setHudTee({ ...found, key: now.key, distanceYds: now.yds }); setTeeDoubt(null); return }
+      setTeeDoubt(now.key)
+      nativeVisualRef.current?.refreshNow()
+    })
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teeHereKey, teeLookAt, freshHudShotOneYds, liveMatchesHole])
+  // Nothing is said or locked in while the second look is on its way, for ten seconds at most.
+  const checkingTee = teeDoubt != null && teeDoubt === teeHereKey && !teeFound
+  useEffect(() => {
+    if (!teeDoubt) return undefined
+    const giveUp = window.setTimeout(() => setTeeDoubt(null), 10_000)
+    return () => window.clearTimeout(giveUp)
+  }, [teeDoubt])
   const hudPinKey = liveMatchesHole && liveSnapshot?.ballSource === 'native-gkd'
     && liveSnapshot.ballLocalYds && hudShotOneYds != null
-    ? `${courseId}|${holeNumber}|${liveSnapshot.roundId ?? 'round'}|${hudShotOneYds}|${hudElevationFt ?? '-'}` : null
+    ? `${courseId}|${holeNumber}|${liveSnapshot.roundId ?? 'round'}|${hudShotOneYds}|${hudElevationFt ?? '-'}|${liveSnapshot.ballLocalYds[0].toFixed(0)},${liveSnapshot.ballLocalYds[1].toFixed(0)}` : null
   const [hudPin, setHudPin] = useState<{
     key: string; pinLocal: CoursePointYds | null; note: string; aimPointsLocal: readonly CoursePointYds[]
     candidatesLocal: readonly CoursePointYds[]
@@ -1608,7 +1656,14 @@ export default function LiveCaddiePage() {
   // The lookup still runs for the hole's aim route, which the distance check
   // needs on doglegs.
   const pinDayPicked = Boolean(loadActiveLiveCaddieRound()?.pinDay)
-  const hudGuess = hudPin && hudPin.key === hudPinKey && !pinDayPicked ? hudPin : null
+  // One exception: on a straight hole the day's pin can't be right when GSPro's yardage says otherwise and
+  // another of the hole's pins fits it (Brian, 26 Dec: "wrong pin I put in"). Round a bend, the box's yardage
+  // isn't the straight line, so there the day picked stands.
+  const dayPinIsWrong = pinDayPicked && hudPin?.pinLocal != null && snapshotExactPin != null && hudShotOneYds != null
+    && liveSnapshot?.ballLocalYds != null
+    && dayPinRuledOut({ ball: liveSnapshot.ballLocalYds, dayPin: snapshotExactPin, hudPin: hudPin.pinLocal,
+      hudYds: hudShotOneYds, aimPoints: hudPin.aimPointsLocal })
+  const hudGuess = hudPin && hudPin.key === hudPinKey && (!pinDayPicked || dayPinIsWrong) ? hudPin : null
   const pinCheck = reconcilePinWithHud({
     snapshotPin: snapshotExactPin,
     // Only against an exact ball: a provisional tee can be yards off itself.
@@ -3105,7 +3160,7 @@ export default function LiveCaddiePage() {
   // when it can be (an exact pin, out of the trees, a companion that aims); the club is locked in
   // either way, with the same words Arm gives when it can't aim.
   // With others in the round: only once Looper knows it's the turn of someone it is caddying.
-  const everyShotTrigger = autoAimSetting === 'every-shot' && !someoneElseUp && !turnUncertain && !isShotStrategy && !chipLab && !pickPending
+  const everyShotTrigger = autoAimSetting === 'every-shot' && !someoneElseUp && !turnUncertain && !checkingTee && !isShotStrategy && !chipLab && !pickPending
     && !evaluationPending && recommendation != null && !chosenClub && armPhase === 'idle'
     && shotConditionsKey != null && currentAimKey != null
     ? `${shotConditionsKey}#${currentAimKey}` : null
@@ -3711,7 +3766,7 @@ export default function LiveCaddiePage() {
   const spokeThisVisitRef = useRef(false)
   const speechKind: SpokenShotKind | null = speechPick ? 'full' : speechShort ? 'short' : speechPutt ? 'putt' : null
   // Nothing is said on someone else's turn, or before Looper knows whose turn it is.
-  const speechNow = speechKind && shotNumberNow != null && !someoneElseUp && !turnUncertain ? {
+  const speechNow = speechKind && shotNumberNow != null && !someoneElseUp && !turnUncertain && !checkingTee ? {
     kind: speechKind, pick: speechPick, short: speechShort, putt: speechPutt,
     hole: holeNumber, shot: shotNumberNow, par: hole?.par ?? null,
     practice: practiceOn,
@@ -3749,6 +3804,13 @@ export default function LiveCaddiePage() {
   const spokenShotRef = useRef<string | null>(null)
   const lastSpokenFactsRef = useRef<string | null>(null)
   const [spokenShot, setSpokenShot] = useState<string | null>(null)
+  // The tee was wrong, so whatever was said or locked in for this shot was too: do both again.
+  useEffect(() => {
+    if (!teeFound) return
+    spokenShotRef.current = null
+    setSpokenShot(null)
+    everyShotAimRef.current = null
+  }, [teeFound])
   const speakTrigger = speechNow && shotConditionsKey && spokenShot !== shotConditionsKey ? shotConditionsKey : null
   useEffect(() => {
     if (!speakTrigger) return
@@ -4389,6 +4451,17 @@ export default function LiveCaddiePage() {
               : ' Using approximate OSM route start until a reliable GSPro ball/pin ruler is available.'}
             {' '}Club choice is preliminary; exact forced carries, hazard margins, elevation at tee
             and native aim are not verified. Do not save this as a confirmed tee.
+          </div>
+        ) : null}
+        {teeFound ? (
+          <div className="live-caddie-alert" data-tee-from-gspro={teeFound.teeName}>
+            GSPro shows {Math.round(teeFound.distanceYds)} yd, so you&rsquo;re on the {teeFound.teeName} tees
+            {teeFound.wasName ? `, not ${teeFound.wasName}` : ''}. Looper is using {teeFound.teeName} here.
+          </div>
+        ) : null}
+        {hudGuess && dayPinIsWrong && liveSnapshot?.nextShotNumber === 1 ? (
+          <div className="live-caddie-alert" data-pin-from-gspro="day-pin-wrong">
+            GSPro&rsquo;s yardage doesn&rsquo;t fit the pin day you picked. Looper is using the pin that fits.
           </div>
         ) : null}
         {loadError ? (

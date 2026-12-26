@@ -42,7 +42,7 @@ import {
 } from './gsproStartingPosition'
 import { confirmedPinNote, findConfirmedPosition, loadConfirmedPositions, recordConfirmedPosition } from '../lib/confirmedPositions'
 import { applyConfirmedPosition, applyNativeCourseSnapshot } from './nativeCourseSnapshot'
-import { nativeHole } from '../courseGeometry/nativeGkd'
+import { gkdTeeForTeeSet, nativeHole, nativePinForDay } from '../courseGeometry/nativeGkd'
 import {
   createOutputLogLayoutReader,
   layoutTeeForHole,
@@ -363,8 +363,15 @@ const applyNativeIfReady = async (
         pinSlot, pinFromGsproRecord: false, pinDay: round.pinDay ?? null,
       })
     }
-    // Both confirmed by GSPro's own record: share them for players without the file.
-    if (confirmed && round?.courseId === selectedCourseId && context.registration.layoutFingerprint) {
+    // Both confirmed by GSPro's own record: share them for players without the file. Not when they aren't the
+    // tees or pin day picked in Looper (3s Greenville, 26 Dec): saved under those names, they'd be wrong for others.
+    const pickedHole = nativeHole(context.layout, snapshot.holeNumber)
+    const pickedTee = pickedHole ? gkdTeeForTeeSet(pickedHole, round?.normalizedTeeSet) : null
+    const pickedPin = pickedHole ? nativePinForDay(pickedHole, round?.pinDay ?? null) : null
+    const asPicked = (picked: { x: number; z: number } | null, played: { x: number; z: number }) =>
+      !picked || Math.hypot(picked.x - played.x, picked.z - played.z) <= 8
+    if (confirmed && round?.courseId === selectedCourseId && context.registration.layoutFingerprint
+      && asPicked(pickedTee, confirmed.teeWorld) && asPicked(pickedPin, confirmed.pinWorld)) {
       void recordConfirmedPosition({
         courseId: selectedCourseId, courseKey: context.courseKey, holeNumber: snapshot.holeNumber,
         teeSet: round.normalizedTeeSet ?? '', pinDay: round.pinDay ?? '',
