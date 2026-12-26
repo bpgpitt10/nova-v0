@@ -153,6 +153,9 @@ jobs:
       - name: Multiplayer and on-course practice stay off on the live site
         run: node tools/test-experiments.mjs
 
+      - name: Mulligans (the shot comes out until the replay)
+        run: node tools/test-mulligan.mjs
+
       - name: A 9-hole course has hole headings, so its wind is used
         run: node tools/test-nine-hole-headings.mjs
 
