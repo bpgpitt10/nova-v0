@@ -69,6 +69,8 @@ export default function RoundLineupPicker({ value, onChange }: Readonly<{
   return (
     <section className="round-lineup" aria-label="Who's playing">
       <span className="round-setup-label">Who&apos;s playing? <span className="looper-tag-experimental">Multiplayer: Experimental</span></span>
+      {/* Everyone has to be at this sim: an online room has each player on their own PC (Brian, 26 Dec). */}
+      <p className="round-lineup__limit">Everyone plays on this sim. <strong>Online play not supported.</strong></p>
       <ol className="round-lineup__boxes">
         {Array.from({ length: boxes }, (_, index) => {
           const player = players[index]
@@ -98,7 +100,7 @@ export default function RoundLineupPicker({ value, onChange }: Readonly<{
           )
         })}
       </ol>
-      {others || canReuse ? (
+      {others || canReuse || boxes < MAX_LINEUP ? (
         <div className="round-lineup__foot">
           {others ? <p className="round-lineup__hint">Same boxes as in GSPro. That&apos;s the order on the first tee.</p> : null}
           {canReuse ? (
@@ -107,7 +109,7 @@ export default function RoundLineupPicker({ value, onChange }: Readonly<{
               Same group as last time
             </button>
           ) : null}
-          {others && boxes < MAX_LINEUP ? <button type="button" onClick={() => setMore(true)}>Add more</button> : null}
+          {boxes < MAX_LINEUP ? <button type="button" onClick={() => setMore(true)}>Add more</button> : null}
         </div>
       ) : null}
       {choosing && !full ? (

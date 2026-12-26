@@ -1,6 +1,6 @@
-// Hidden switches (lib/experiments): on thelooper.golf multiplayer and on-course practice are off, and a
-// round with others or practice shots in the file is read exactly as a solo round. A tester's link turns
-// multiplayer on in his browser only.
+// Switches (lib/experiments): on thelooper.golf multiplayer is on for everyone (26 Dec) and on-course
+// practice is still off. `?multiplayer=0` turns multiplayer off in one browser, and there a round with
+// others in the file is read exactly as a solo round.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'vite'
@@ -31,10 +31,18 @@ try {
   const two = text([rec('b', 0, 1, 1, at(0, 0), at(0, 200)), rec('m', 0, 1, 1, at(0, 0), at(5, 210))])
   const practice = text([rec('b', 0, 1, 1, at(0, 0), at(0, 200)), rec('b', 0, 2, 0, at(0, 200), at(0, 300)), rec('b', 0, 3, 0, at(0, 200), at(0, 310))])
 
-  // The live site: both off.
+  // The live site, no link needed: multiplayer on, practice off.
   browser('thelooper.golf')
-  assert.equal(experiments.multiplayerOn(), false)
+  assert.equal(experiments.multiplayerOn(), true)
+  assert.equal(experiments.newPicksOn(), true)
   assert.equal(experiments.coursePracticeOn(), false)
+  const notes = await server.ssrLoadModule('/src/lib/whatsNew.ts')
+  assert.equal(notes.whatsNewNote({ getItem: () => notes.ARM_NOTE_ID }), 'new', 'everyone hears about it once')
+  assert.equal(core.multiplayerForRound(two)?.players.length, 2, 'followed with no link')
+
+  // Turned off in one browser: everything reads as it did before multiplayer.
+  browser('thelooper.golf', '?multiplayer=0')
+  assert.equal(experiments.multiplayerOn(), false)
   assert.equal(experiments.newPicksOn(), false)
   const { whatsNewNote, ARM_NOTE_ID } = await server.ssrLoadModule('/src/lib/whatsNew.ts')
   assert.equal(whatsNewNote({ getItem: () => ARM_NOTE_ID }), null, 'no note about things that are hidden')
@@ -46,7 +54,7 @@ try {
   assert.equal(plain.practice ?? null, null)
   assert.equal(plain.multiplayer ?? null, null)
 
-  // The tester's link: multiplayer only, kept after the address changes, and off again with =0.
+  // The testers' link still works: kept after the address changes, and off again with =0.
   const his = browser('thelooper.golf', '?multiplayer=1')
   assert.equal(experiments.multiplayerOn(), true)
   assert.equal(experiments.coursePracticeOn(), false)

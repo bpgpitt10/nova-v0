@@ -17,8 +17,10 @@ import { newPicksOn } from './experiments'
  * Shown to everyone, new players included.
  */
 export const ARM_NOTE_ID = '2026-12-14-arm-your-club'
-/** 23 Dec 2026: Every shot, putts in feet and inches, reset and disarm by voice. */
-export const WHATS_NEW_ID = '2026-12-23-every-shot'
+/** 23 Dec 2026: the first version of this note, for the multiplayer testers only. */
+const TESTERS_NOTE_ID = '2026-12-23-every-shot'
+/** 26 Dec 2026: multiplayer opens to everyone; Every shot; yards and putts like GSPro's. */
+export const WHATS_NEW_ID = '2026-12-26-multiplayer'
 const SEEN_KEY = 'looper.whats-new.seen.v1'
 
 export type WhatsNewNote = 'arm' | 'new'
@@ -39,7 +41,7 @@ export const whatsNewNote = (store: Pick<Storage, 'getItem'> | null = storage())
   if (!store) return null
   try {
     const seen = store.getItem(SEEN_KEY)
-    return seen === WHATS_NEW_ID ? null : seen === ARM_NOTE_ID ? (newPicksOn() ? 'new' : null) : 'arm'
+    return seen === WHATS_NEW_ID ? null : seen === ARM_NOTE_ID || seen === TESTERS_NOTE_ID ? (newPicksOn() ? 'new' : null) : 'arm'
   } catch {
     return null
   }

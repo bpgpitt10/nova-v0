@@ -1,11 +1,15 @@
 /**
  * Things being tested by a few players before everyone gets them (Brian, 23 Dec: "send the link to one
  * tester without going fully live"). Off on thelooper.golf, except for a browser that opened a page with
- * `?multiplayer=1` once (`?multiplayer=0` turns it back off). On everywhere else (previews, local, tests).
+ * its link once (`?coursepractice=1`; `=0` turns it back off). On everywhere else (previews, local, tests).
  *
- * To open one to everyone: make it return true here, then drop the switch.
+ * Multiplayer is open to everyone, tagged Experimental (Brian, 26 Dec). `?multiplayer=0` still turns it off
+ * in one browser, and `?multiplayer=1` back on. To close it for everyone: empty OPEN.
  */
 type Experiment = 'multiplayer' | 'practice'
+
+/** On for everyone, thelooper.golf included. */
+const OPEN: ReadonlySet<Experiment> = new Set<Experiment>(['multiplayer'])
 
 const PARAM: Record<Experiment, string> = { multiplayer: 'multiplayer', practice: 'coursepractice' }
 const keyOf = (name: Experiment) => `looper.experiment.${name}.v1`
@@ -19,7 +23,7 @@ const isOn = (name: Experiment): boolean => {
   const search = window.location?.search ?? ''
   const before = known.get(name)
   if (before && before.search === search) return before.on
-  let on = !isLiveSite()
+  let on = OPEN.has(name) || !isLiveSite()
   try {
     const asked = new URLSearchParams(search).get(PARAM[name])
     if (asked === '1' || asked === '0') window.localStorage.setItem(keyOf(name), asked)
@@ -37,7 +41,7 @@ const isOn = (name: Experiment): boolean => {
 export const multiplayerOn = () => isOn('multiplayer')
 /**
  * GSPro's yards on every course, a clear shot beside a tree (#451), and the note about what's new: they
- * change picks for everyone, so they go to the same testers first (Brian, 23 Dec: "no one can see it").
+ * change picks for everyone, so they went to the same testers first and open with multiplayer.
  */
 export const newPicksOn = () => isOn('multiplayer')
 /** Live Caddie in GSPro's On Course Practice (#434): not finished, no tester yet. */
