@@ -4973,7 +4973,7 @@ export default function LiveCaddiePage() {
                   provisionalTeeRadiusYds={provisionalPositionRadiusYds ?? provisionalTeeRadiusYds}
                   greenRead={shownGreenRead}
                   simGreenYards={simGreenYards}
-                  overlay={<>{mulliganButton ? <div className="live-mulligan-on-map">{mulliganButton}</div> : null}{aimLineOptions.length > 1 ? (
+                  overlay={aimLineOptions.length > 1 ? (
                     <div className="live-aim-lines" role="group" aria-label="Aim lines for this club">
                       <span className="live-aim-lines-title">AIM LINE</span>
                       {aimLineOptions.map((option) => {
@@ -4996,10 +4996,12 @@ export default function LiveCaddiePage() {
                         )
                       })}
                     </div>
-                  ) : null}</>}
+                  ) : null}
                 />
 
                 <div className="live-map-legend">
+                  {/* On the legend's top edge, so it's clear of it on one line or two (Brian, 26 Dec: it was under it). */}
+                  {mulliganButton ? <div className="live-mulligan-on-map">{mulliganButton}</div> : null}
                   <span><i className="ball" />Ball</span>
                   <span><i className="aim" />{isShotStrategy ? 'Strategy target' : sim === 'muni' ? 'Aim' : 'Aim (GSPro click)'}</span>
                   {!isShotStrategy ? <span><i className="carry" />Landing</span> : null}
