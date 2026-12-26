@@ -181,41 +181,38 @@ export default function SettingsPage() {
           </div>
           {tried ? <p className="settings-hint" role="status">{tried}</p> : null}
           </div>
-          {settings.voice !== 'off' ? (
-            <>
-              <div>
-              <h3>Style</h3>
-              <div className="settings-choices" role="radiogroup" aria-label="Voice style">
-                {STYLE_CHOICES.map((choice) => (
-                  <button type="button" role="radio" key={choice.id} aria-checked={settings.voiceStyle === choice.id}
-                    className="settings-choice" onClick={() => update({ voiceStyle: choice.id })}>
-                    <strong>{choice.label}</strong><small>{choice.note}</small>
-                  </button>
-                ))}
-              </div>
-              <h3>Speed</h3>
-              <div className="settings-choices settings-choices-row" role="radiogroup" aria-label="How fast it talks">
-                {VOICE_SPEEDS.map((choice) => (
-                  <button type="button" role="radio" key={choice.id} aria-checked={settings.voiceSpeed === choice.id}
-                    className="settings-choice" onClick={() => update({ voiceSpeed: choice.id })}>
-                    <strong>{choice.label}</strong>
-                  </button>
-                ))}
-              </div>
-              </div>
-              <div>
-              <h3 id="settings-detail">How much it explains</h3>
-              <div className="settings-slider">
-                <input type="range" min={0} max={VOICE_DETAIL_STEPS.length - 1} step={1} value={detailIndex}
-                  aria-labelledby="settings-detail" aria-valuetext={VOICE_DETAIL_STEPS[detailIndex].label}
-                  onChange={(event) => update({ voiceDetail: VOICE_DETAIL_STEPS[Number(event.target.value)].id })} />
-                <div className="settings-slider-ends" aria-hidden="true"><span>Less</span><span>More</span></div>
-                <strong>{VOICE_DETAIL_STEPS[detailIndex].label}</strong>
-                <p className="settings-example">&ldquo;{exampleLine}&rdquo;</p>
-              </div>
-              </div>
-            </>
-          ) : null}
+          {/* Shown with the voice off too: Hear it uses them, and hidden they looked missing (Brian, 26 Dec). */}
+          <div>
+          <h3>Style</h3>
+          <div className="settings-choices" role="radiogroup" aria-label="Voice style">
+            {STYLE_CHOICES.map((choice) => (
+              <button type="button" role="radio" key={choice.id} aria-checked={settings.voiceStyle === choice.id}
+                className="settings-choice" onClick={() => update({ voiceStyle: choice.id })}>
+                <strong>{choice.label}</strong><small>{choice.note}</small>
+              </button>
+            ))}
+          </div>
+          <h3>Speed</h3>
+          <div className="settings-choices settings-choices-row" role="radiogroup" aria-label="How fast it talks">
+            {VOICE_SPEEDS.map((choice) => (
+              <button type="button" role="radio" key={choice.id} aria-checked={settings.voiceSpeed === choice.id}
+                className="settings-choice" onClick={() => update({ voiceSpeed: choice.id })}>
+                <strong>{choice.label}</strong>
+              </button>
+            ))}
+          </div>
+          </div>
+          <div>
+          <h3 id="settings-detail">How much it explains</h3>
+          <div className="settings-slider">
+            <input type="range" min={0} max={VOICE_DETAIL_STEPS.length - 1} step={1} value={detailIndex}
+              aria-labelledby="settings-detail" aria-valuetext={VOICE_DETAIL_STEPS[detailIndex].label}
+              onChange={(event) => update({ voiceDetail: VOICE_DETAIL_STEPS[Number(event.target.value)].id })} />
+            <div className="settings-slider-ends" aria-hidden="true"><span>Less</span><span>More</span></div>
+            <strong>{VOICE_DETAIL_STEPS[detailIndex].label}</strong>
+            <p className="settings-example">&ldquo;{exampleLine}&rdquo;</p>
+          </div>
+          </div>
           </div>
           <p className="settings-hint">
             {companionSpeaks == null
