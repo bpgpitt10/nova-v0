@@ -155,6 +155,8 @@ jobs:
 
       - name: Voice and the Mishit tag on the Practice Range
         run: node tools/test-range-voice.mjs
+      - name: Mulligans (the shot comes out until the replay)
+        run: node tools/test-mulligan.mjs
 
       - name: A 9-hole course has hole headings, so its wind is used
         run: node tools/test-nine-hole-headings.mjs

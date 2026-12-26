@@ -26,6 +26,7 @@ import { loadActiveLiveCaddieRound } from '../liveCaddie/roundRuntime'
 import { followedView, honorsOrder, hostRecords, multiplayerView, playerKeyOf, upPlayerHintFor, upPlayerHintVersion, withGolfOrder, withLineup, withLinkedPlayers, type MultiplayerView } from '../liveCaddie/roundPlayers'
 import { cachedLinkedPlayers, playerLinksVersion } from '../cloud/playerLinks'
 import { coursePracticeOn, multiplayerOn } from '../lib/experiments'
+import { mulliganVersion, newestShot, roundTextWithMulligan, waitingMulligan, type MulliganState } from './gsproMulligan'
 import { currentLineup } from '../liveCaddie/roundLineup'
 import { holedMarkIsReal } from '../liveCaddie/holeFinished'
 import { logGimmeDistanceM, logTurnUp, noteTurnLogText, teeUp, turnLogShots, turnLogVersion, type LogShot } from './gsproTurnLog'
@@ -107,6 +108,8 @@ export type BrowserGsproCourseSnapshot = {
   multiplayer?: MultiplayerView
   /** With others in the round: every ball that has stopped on this hole, to name the pin. */
   sameHoleSpots?: readonly SameHoleSpot[]
+  /** The last shot hit, and one taken back with a mulligan and not hit again yet (gsproMulligan). */
+  mulligan?: MulliganState
 }
 
 export type SameHoleSpot = Readonly<{ world: Readonly<{ x: number; y: number; z: number }>; distanceToPinYds: number }>
@@ -903,7 +906,7 @@ const activeLocalUserId = (): string | null => {
 }
 
 /** Who is in the current round and whose turn it is (multiplayer phase 1); null in a solo round. */
-export const multiplayerForRound = (roundText: string): MultiplayerView | null => {
+export const multiplayerForRound = (roundText: string, /** Whose mulligan is waiting to be hit: they are up. */ mulliganBy: string | null = null): MultiplayerView | null => {
   if (!multiplayerOn()) return null
   let records: RoundShotRecord[]
   let current: RoundShotRecord | null
@@ -923,7 +926,14 @@ export const multiplayerForRound = (roundText: string): MultiplayerView | null =
   const lineup = currentLineup()
   const lined = withLineup(view ? withLogTurn(view, inRound, turnLogShots()) : null, inRound, lineup, claims)
   if (!lined) return lined
-  const turned = withGolfOrder(lined, lineup.length >= lined.players.length)
+  const ordered = withGolfOrder(lined, lineup.length >= lined.players.length)
+  const turned = mulliganBy && ordered.players.some((player) => player.key === mulliganBy) ? {
+    ...ordered,
+    upKey: mulliganBy,
+    turn: ordered.hostKeys.size === 0 ? 'unknown' as const : ordered.hostKeys.has(mulliganBy) ? 'host' as const : 'other' as const,
+    turnSource: 'log' as const,
+    players: ordered.players.map((player) => ({ ...player, up: player.key === mulliganBy })),
+  } : ordered
   return withLinkedPlayers(turned, cachedLinkedPlayers(host), upPlayerHintFor(turned))
 }
 
@@ -1018,17 +1028,33 @@ export const sameHoleSpots = (roundText: string, holeNumber: number | null): Sam
     .reverse()
 }
 
+/** The round as Live Caddie follows it: a shot taken back with a mulligan is out until its replay. */
+const roundWithMulligan = (fileText: string): { roundText: string; mulligan: MulliganState } => {
+  const records = parseRoundRecords(fileText)
+  const roundId = asNumber(parseCurrentShotRecord(fileText)?.RoundID)
+    ?? asNumber([...records].sort((a, b) => recordSortValue(a) - recordSortValue(b)).at(-1)?.RoundID)
+  const inRound = records.filter((record) => asNumber(record.RoundID) === roundId)
+  const waiting = waitingMulligan(inRound, roundId, playerKeyOf)
+  return {
+    roundText: roundTextWithMulligan(fileText, records, waiting, playerKeyOf),
+    mulligan: { newest: waiting ? null : newestShot(inRound, playerKeyOf, turnLogShots().at(-1) ?? null), taken: waiting },
+  }
+}
+
 const buildSnapshot = async (
-  roundText: string,
+  fileText: string,
   logTail: string,
   selectedCourseId: CourseId,
   /** false: the log's hole marker predates the latest shot, so ignore it. */
   logHoleIsFresh = true,
 ): Promise<BrowserGsproCourseSnapshot> => {
-  const multiplayer = multiplayerForRound(roundText)
+  const { roundText, mulligan } = roundWithMulligan(fileText)
+  const multiplayer = multiplayerForRound(roundText, mulligan.taken?.playerKey ?? null)
   // A linked player who is up: their ball, as if they were the host (phase 2).
-  const snapshot = await buildBallSnapshot(roundText, logTail, selectedCourseId, logHoleIsFresh,
+  const ball = await buildBallSnapshot(roundText, logTail, selectedCourseId, logHoleIsFresh,
     multiplayer ? followedView(multiplayer) : null)
+  // On Course Practice keeps every ball: nothing to take back.
+  const snapshot = ball.practice ? ball : { ...ball, mulligan }
   // On Course Practice has no turns: Looper follows the last ball hit, as in a solo session.
   return multiplayer && !snapshot.practice
     ? { ...snapshot, sameHoleSpots: sameHoleSpots(roundText, snapshot.holeNumber), multiplayer: { ...multiplayer, newestShotId: latestRecordIdentity(roundText)?.split(':').pop() ?? null } }
@@ -1339,7 +1365,7 @@ export const connectToBrowserGsproCourseState = ({
     const roundSignature = `${roundFile.size}:${roundFile.lastModified}`
     const logSignature = logFile ? `${logFile.size}:${logFile.lastModified}` : 'missing'
     // The turn log, a new link or a tapped player pill all change whose ball is followed.
-    const turnVersion = `${turnLogVersion()}:${playerLinksVersion()}:${upPlayerHintVersion()}`
+    const turnVersion = `${turnLogVersion()}:${playerLinksVersion()}:${upPlayerHintVersion()}:${mulliganVersion()}`
     if (roundSignature === lastRoundSignature && logSignature === lastLogSignature && turnVersion === lastTurnVersion) return
 
     const roundTextPromise = roundFile.text()
