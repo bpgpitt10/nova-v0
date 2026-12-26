@@ -69,6 +69,7 @@ export default function SettingsPage() {
     return () => { stopped = true }
   }, [])
 
+  const voiceOff = settings.voice === 'off'
   const detailIndex = Math.max(0, VOICE_DETAIL_STEPS.findIndex((step) => step.id === settings.voiceDetail))
   // The same made-up shot at every step, so the only thing that changes is how much is said.
   const exampleLine = pickSpeechLine(SAMPLE_PICK, settings.voiceDetail, settings.voiceStyle, 'example', [], settings.voice)
@@ -181,8 +182,8 @@ export default function SettingsPage() {
           </div>
           {tried ? <p className="settings-hint" role="status">{tried}</p> : null}
           </div>
-          {/* Shown with the voice off too: Hear it uses them, and hidden they looked missing (Brian, 26 Dec). */}
-          <div>
+          {/* With the voice off these show grayed out: hidden, they looked missing (Brian, 26 Dec). */}
+          <fieldset className="settings-voice-more" disabled={voiceOff}>
           <h3>Style</h3>
           <div className="settings-choices" role="radiogroup" aria-label="Voice style">
             {STYLE_CHOICES.map((choice) => (
@@ -201,8 +202,9 @@ export default function SettingsPage() {
               </button>
             ))}
           </div>
-          </div>
-          <div>
+          {voiceOff ? <p className="settings-hint">Pick a voice to change these.</p> : null}
+          </fieldset>
+          <fieldset className="settings-voice-more" disabled={voiceOff}>
           <h3 id="settings-detail">How much it explains</h3>
           <div className="settings-slider">
             <input type="range" min={0} max={VOICE_DETAIL_STEPS.length - 1} step={1} value={detailIndex}
@@ -212,7 +214,7 @@ export default function SettingsPage() {
             <strong>{VOICE_DETAIL_STEPS[detailIndex].label}</strong>
             <p className="settings-example">&ldquo;{exampleLine}&rdquo;</p>
           </div>
-          </div>
+          </fieldset>
           </div>
           <p className="settings-hint">
             {companionSpeaks == null
