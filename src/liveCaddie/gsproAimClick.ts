@@ -67,9 +67,10 @@ export const aimInGspro = async ({
         reason: result.markerOffsetPx != null ? `marker ${Math.round(result.markerOffsetPx)} px off` : 'marker-off',
       }
     }
-    // Why it couldn't confirm, for diagnosis (21 Nov: "check the aim" on most shots).
+    // The click went in and only the marker wasn't found, about 1 aim in 80: nothing for the player to do, so
+    // nothing is said (Brian, 26 Dec: "if we think we've got it, the message should go away"). Still saved with the shot.
     console.info('[Looper] Auto Aim clicked, not confirmed:', result.verified ?? 'no check', result)
-    return { outcome: 'clicked-unverified', message: "Clicked GSPro's minimap. Glance at the aim to confirm.", reason: `not-confirmed: ${result.verified ?? 'no check'}` }
+    return { outcome: 'clicked-unverified', message: '', reason: `not-confirmed: ${result.verified ?? 'no check'}` }
   } catch (error) {
     return { outcome: 'not-sent', message: `Aim by hand: ${error instanceof Error ? error.message : String(error)}`, reason: 'companion-error' }
   }
@@ -123,7 +124,7 @@ export const aimInMuni = async ({
       }
     }
     console.info('[Looper] Muni Auto Aim clicked, not confirmed:', result.verified ?? 'no check', result)
-    return { outcome: 'clicked-unverified', message: "Clicked Muni's minimap. Glance at the aim to confirm.", reason: `not-confirmed: ${result.verified ?? 'no check'}` }
+    return { outcome: 'clicked-unverified', message: '', reason: `not-confirmed: ${result.verified ?? 'no check'}` }
   } catch (error) {
     return { outcome: 'not-sent', message: `Aim by hand: ${error instanceof Error ? error.message : String(error)}`, reason: 'companion-error' }
   }

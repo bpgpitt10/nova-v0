@@ -4,7 +4,7 @@ import './ChipOptionsCard.css'
 
 /**
  * How aiming this chip went. aimed: GSPro's aim marker seen where Looper clicked (button fills);
- * unconfirmed: clicked, marker not seen (outline); mismatch: the marker is somewhere else, and
+ * unconfirmed: clicked, marker not seen (fills too, nothing for the player to do); mismatch: the marker is somewhere else, and
  * not-aimed: couldn't click (both red: the player has to do something).
  */
 export type ChipAimState = 'aiming' | 'aimed' | 'unconfirmed' | 'mismatch' | 'not-aimed'
@@ -223,8 +223,7 @@ export default function ChipOptionsCard({
         <div className={`chip-options__arm-wrap${wedge ? ' is-wedge' : ''}`}>
           <button
             type="button"
-            className={`chip-options__arm${!aimedThis || !aim ? '' : aim.state === 'aimed' ? ' is-aimed'
-              : aim.state === 'unconfirmed' ? ' is-unconfirmed'
+            className={`chip-options__arm${!aimedThis || !aim ? '' : aim.state === 'aimed' || aim.state === 'unconfirmed' ? ' is-aimed'
                 : aim.state === 'mismatch' || aim.state === 'not-aimed' ? ' is-failed' : ''}`}
             // Avoid is advice, not a lock: Looper's green can be off (Brian, 21 Nov), so any chip can be aimed.
             disabled={aimedThis && aim?.state === 'aiming'}
@@ -232,7 +231,7 @@ export default function ChipOptionsCard({
           >
             {aimedThis && aim?.state === 'aiming' ? 'AIMING ON THE MINIMAP…'
               : aimedThis && aim?.state === 'aimed' ? `${CHIP_LABEL[current.type].toUpperCase()} · AIMED · TAP TO RE-AIM`
-                : aimedThis && aim?.state === 'unconfirmed' ? `${CHIP_LABEL[current.type].toUpperCase()} · CHECK THE AIM · TAP TO RE-AIM`
+                : aimedThis && aim?.state === 'unconfirmed' ? `${CHIP_LABEL[current.type].toUpperCase()} · AIM SENT · TAP TO RE-AIM`
                   : aimedThis && aim?.state === 'mismatch' ? `${CHIP_LABEL[current.type].toUpperCase()} · AIM IS OFF · TAP TO RE-AIM`
                     : aimedThis && aim?.state === 'not-aimed' ? `${CHIP_LABEL[current.type].toUpperCase()} · AIM BY HAND · TAP TO RETRY`
                 : `HITTING THE ${CHIP_LABEL[current.type].toUpperCase()} · TAP TO AIM`}
