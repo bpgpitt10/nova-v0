@@ -27,10 +27,36 @@
   color: #052e16;
 }
 
+/* Voice and End Session stop short of the companion and account chips, however long the name is
+   (Brian, 26 Dec: they sat on End Session). The page is 1280px, centered, never closer than 20px. */
 .session-intelligence-actions.has-voice {
   display: flex;
   align-items: center;
   gap: 10px;
+  margin-right: max(0px, calc(var(--looper-chip-width, 0px) + 36px - max(20px, (100vw - 1280px) / 2)));
+  transform: none;
+}
+
+/* No room beside them: the page starts below. */
+@media (max-width: 1000px) {
+  .session-intelligence-shell {
+    padding-top: var(--looper-chip-band, 54px);
+  }
+
+  .session-intelligence-actions.has-voice {
+    margin-right: 0;
+  }
+}
+
+/* A phone: the buttons go under the club. */
+@media (max-width: 560px) {
+  .session-intelligence-topbar {
+    flex-wrap: wrap;
+  }
+
+  .session-intelligence-actions.has-voice {
+    margin-left: 0;
+  }
 }
 
 .session-mishit-toggle.is-selected {
