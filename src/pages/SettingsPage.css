@@ -12,6 +12,9 @@
 .settings-section-wide { grid-column: 1 / -1; order: 1; }
 .settings-voice-grid { display: grid; grid-template-columns: 1.15fr 1fr 1.15fr; gap: 6px 24px; align-items: start; }
 .settings-voice-grid h3:first-child { margin-top: 6px; }
+.settings-voice-more { min-width: 0; margin: 0; padding: 0; border: 0; }
+.settings-voice-more:disabled :is(h3, .settings-choices, .settings-slider) { opacity: 0.4; }
+.settings-voice-more:disabled :is(button, input) { cursor: not-allowed; }
 .settings-choices-across .settings-choice { align-content: start; }
 /* A choice's name stays on one line (Brian, 22 Dec: "When I lock in a club" wrapped). */
 .settings-choices-across .settings-choice strong { white-space: nowrap; }
