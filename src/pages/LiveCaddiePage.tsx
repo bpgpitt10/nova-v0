@@ -141,6 +141,8 @@ import {
 import type { SavedSession } from '../types'
 import ConditionsMathPanel from './ConditionsMathPanel'
 import ScreenOnlyCaddie from '../components/ScreenOnlyCaddie'
+import MulliganButton from '../components/MulliganButton'
+import { takeMulligan, undoMulligan, type TakeBackShot } from '../adapters/gsproMulligan'
 import PlayersStack from '../components/PlayersStack'
 import { getCurrentLooperUser } from '../cloud/supabaseClient'
 import { GSPRO_PLAYER_EVENT, loadPlayerClaims, savePlayerVerdicts } from '../lib/gsproPlayers'
@@ -1415,6 +1417,8 @@ export default function LiveCaddiePage() {
   }, [])
   const someoneElseUpRef = useRef(false)
   someoneElseUpRef.current = someoneElseUp
+  const newestShotRef = useRef<TakeBackShot | null>(null)
+  newestShotRef.current = liveSnapshot?.mulligan?.newest ?? null
   // With others in the round and GSPro not saying whose turn it is (a tee, if its next shot has no
   // name), a click could move someone else's aim: Auto Aim waits until you tap your name.
   const turnUncertainRef = useRef(false)
@@ -3335,7 +3339,10 @@ export default function LiveCaddiePage() {
       const keySim = simRef.current === 'muni' ? 'muni' : 'gspro'
       if (keySim === 'muni' && !MUNI_KEYS.has(key)) { voiceMissed(`${label}: Muni Golf has no key for that`, heard); return }
       if (keySim === 'gspro' && MUNI_ONLY_KEYS.has(key)) { voiceMissed(`${label}: GSPro has no key for that`, heard); return }
+      // The shot GSPro is about to take back: the key's answer can come after the round has moved on.
+      const takeBack = key === 'mulligan' && keySim === 'gspro' ? newestShotRef.current : null
       void pressGsproKey(key, keySim).then((result) => {
+        if (result.status === 'sent' && takeBack) takeMulligan(takeBack)
         if (result.status === 'sent') voiceDid(label)
         else voiceMissed(`${label}: ${gsproKeyReasonText(result.reason, keySim)}`, heard)
       })
@@ -3918,6 +3925,12 @@ export default function LiveCaddiePage() {
     H: holeNumber,
   })
 
+  // GSPro says nothing about a mulligan until the replay is hit: a tap puts the ball back now (Brian, 26 Dec).
+  const mulliganState = sim === 'gspro' && liveMatchesHole ? liveSnapshot?.mulligan : null
+  const mulliganButton = mulliganState?.taken || mulliganState?.newest ? (
+    <MulliganButton state={mulliganState} showName={multiplayer} onTake={takeMulligan} onUndo={undoMulligan} />
+  ) : null
+
   // Players and whose turn: on the shot card and on the putt card alike (Brian, 9 Dec: the putt card
   // showed his putt while Miranda was up in the sand).
   const turnUi = (
@@ -4480,6 +4493,7 @@ export default function LiveCaddiePage() {
               stimp={greenConditions?.stimp ?? null}
               elevationSource={puttElevationSource}
             />
+            {mulliganButton ? <div className="live-mulligan-on-green">{mulliganButton}</div> : null}
           </div>
         ) : holdFirstTeeRecommendation ? (
           <section className="live-empty-state" data-recommendation-gate="first-tee-capture">
@@ -4986,6 +5000,8 @@ export default function LiveCaddiePage() {
                 />
 
                 <div className="live-map-legend">
+                  {/* On the legend's top edge, so it's clear of it on one line or two (Brian, 26 Dec: it was under it). */}
+                  {mulliganButton ? <div className="live-mulligan-on-map">{mulliganButton}</div> : null}
                   <span><i className="ball" />Ball</span>
                   <span><i className="aim" />{isShotStrategy ? 'Strategy target' : sim === 'muni' ? 'Aim' : 'Aim (GSPro click)'}</span>
                   {!isShotStrategy ? <span><i className="carry" />Landing</span> : null}
