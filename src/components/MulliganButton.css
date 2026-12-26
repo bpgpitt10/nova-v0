@@ -1,4 +1,4 @@
-/* Small until it's needed: bottom left of the map, and under the putt read. */
+/* Small until it's needed: on the map just above its legend, and under the putt read. */
 .live-mulligan {
   padding: 8px 14px;
   border: 1px solid rgba(232, 224, 200, 0.25);
@@ -6,6 +6,7 @@
   background: rgba(10, 18, 12, 0.78);
   color: #d8d2bd;
   font: 600 13px/1 Inter, system-ui, sans-serif;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -26,9 +27,8 @@
 
 .live-mulligan-on-map {
   position: absolute;
-  left: 10px;
-  bottom: 10px;
-  z-index: 3;
+  left: 0;
+  bottom: calc(100% + 10px);
 }
 
 .live-mulligan-on-green {
