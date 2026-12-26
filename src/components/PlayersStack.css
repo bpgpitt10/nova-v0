@@ -142,9 +142,9 @@
   margin-top: 18px;
 }
 
+/* A putt doesn't use the bag, and the name is already right above the read. */
 .live-putt-wrap > .live-linked-bag {
-  margin-top: 10px;
-  text-align: center;
+  display: none;
 }
 
 .live-putt-wrap > .live-lineup-warn {
