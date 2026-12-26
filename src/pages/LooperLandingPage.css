@@ -244,6 +244,7 @@ button.looper-landing-mode-card:focus-visible,
 .looper-landing-mode-links {
   display: flex;
   flex-wrap: wrap;
+  align-items: baseline;
   justify-content: center;
   gap: 4px 22px;
 }
@@ -253,6 +254,8 @@ a.looper-landing-mode-action {
 }
 
 button.looper-landing-mode-action {
+  /* App.css gives every button 32px, which sat Range lower than the On course link beside it. */
+  min-height: 0;
   padding: 0;
   border: 0;
   background: none;
@@ -262,6 +265,7 @@ button.looper-landing-mode-action {
 
 a.looper-landing-mode-action:hover,
 button.looper-landing-mode-action:hover {
+  background: none;
   color: #eab308;
 }
 
