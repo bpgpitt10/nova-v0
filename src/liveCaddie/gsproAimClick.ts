@@ -1,4 +1,4 @@
-import { sendLooperCompanionAimClick } from '../adapters/looperCompanion'
+import { sendLooperCompanionAimClick, type LooperCompanionAimClick } from '../adapters/looperCompanion'
 import type { CourseId } from '../courseGeometry/courseCatalog'
 import { nativeCourseContextForLive } from '../courseGeometry/nativeCourseRuntime'
 import { nativeHoleLocalYdsToWorld } from '../courseGeometry/nativeRegistration'
@@ -28,6 +28,18 @@ const REASONS: Record<string, string> = {
   unavailable: 'companion error',
 }
 
+/** Where Looper clicked and where GSPro's marker was seen, in minimap pixels, so a wrong one can be told from a misread. */
+const clickNumbers = ({ minimap, markerPixel, pairing }: LooperCompanionAimClick): string => {
+  const at = (point: readonly number[] | undefined) => (point ? point.map((v) => Math.round(v)).join(',') : '-')
+  return `map ${minimap ? `${minimap.width}x${minimap.height} ${minimap.side ?? ''}` : '-'} ball ${at(minimap?.ball)} pin ${at(minimap?.pin)} aim ${at(minimap?.target)} seen ${at(markerPixel)} ${pairing ?? ''}`.trim()
+}
+
+/**
+ * The companion never got a picture of GSPro's window at all, which is not the same as a minimap it couldn't
+ * read: that player has no wind or lie either (27 Dec: one player, 42 aims out of 43).
+ */
+const windowNotSeen = (detail: string | undefined) => /capture unavailable/i.test(detail ?? '')
+
 /** Looper's aim into GSPro: hole-local yards -> GSPro world -> one minimap click. */
 export const aimInGspro = async ({
   courseId, courseKey, holeNumber, ball, pin, target, shotKey,
@@ -52,7 +64,8 @@ export const aimInGspro = async ({
     const result = await sendLooperCompanionAimClick(
       { ball: points.ball, pin: points.pin, target: points.target }, shotKey)
     if (result.status !== 'clicked') {
-      const why = REASONS[result.reason ?? ''] ?? result.reason ?? 'unknown reason'
+      const why = result.reason === 'minimap-not-read' && windowNotSeen(result.detail) ? "Looper can't see GSPro's window"
+        : REASONS[result.reason ?? ''] ?? result.reason ?? 'unknown reason'
       // One short line for the player; the companion's detail is long and technical (Brian, 21 Nov).
       if (result.detail) console.info('[Looper] Auto Aim not sent:', result.reason, result.detail)
       return { outcome: 'not-sent', message: `Aim by hand: ${why}.`, reason: result.reason ?? 'unknown', ...(result.detail ? { detail: result.detail } : {}) }
@@ -65,12 +78,13 @@ export const aimInGspro = async ({
           + (result.markerOffsetPx != null ? ` (${Math.round(result.markerOffsetPx)} px off on the minimap)` : '')
           + '. Check the aim.',
         reason: result.markerOffsetPx != null ? `marker ${Math.round(result.markerOffsetPx)} px off` : 'marker-off',
+        detail: clickNumbers(result),
       }
     }
     // The click went in and only the marker wasn't found, about 1 aim in 80: nothing for the player to do, so
     // nothing is said (Brian, 26 Dec: "if we think we've got it, the message should go away"). Still saved with the shot.
     console.info('[Looper] Auto Aim clicked, not confirmed:', result.verified ?? 'no check', result)
-    return { outcome: 'clicked-unverified', message: '', reason: `not-confirmed: ${result.verified ?? 'no check'}` }
+    return { outcome: 'clicked-unverified', message: '', reason: `not-confirmed: ${result.verified ?? 'no check'}`, detail: clickNumbers(result) }
   } catch (error) {
     return { outcome: 'not-sent', message: `Aim by hand: ${error instanceof Error ? error.message : String(error)}`, reason: 'companion-error' }
   }

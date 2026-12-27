@@ -230,6 +230,12 @@ export type LooperCompanionAimClick = {
   detail?: string
   verified?: 'match' | 'mismatch' | 'marker-not-seen' | 'not-checked'
   markerOffsetPx?: number
+  /** Minimap pixels: the ball and pin found, and where the aim was clicked. */
+  minimap?: { ball: number[]; pin: number[]; target: number[]; width: number; height: number; side?: string }
+  /** Where GSPro's aim marker was seen afterwards. */
+  markerPixel?: number[]
+  /** How the ball and pin were paired: "vertical" (the usual layout) or "free". */
+  pairing?: string
 }
 
 /**
