@@ -41,6 +41,18 @@ const offFromHud = (ball: CoursePointYds, pin: CoursePointYds, hudYds: number, a
   return Math.abs(route) < Math.abs(straight) ? route : straight
 }
 
+/**
+ * The pin of the day picked at Start a Round is ruled out: on a straight hole it doesn't fit GSPro's yardage,
+ * by no more than a green's depth, and another of the hole's pins does.
+ */
+export const dayPinRuledOut = ({ ball, dayPin, hudPin, hudYds, aimPoints }: Readonly<{
+  ball: CoursePointYds; dayPin: CoursePointYds; hudPin: CoursePointYds; hudYds: number; aimPoints: readonly CoursePointYds[]
+}>): boolean => {
+  const straight = [dayPin, hudPin].every((pin) => routeYds(ball, aimPoints, pin) - dist(ball, pin) <= 2)
+  const off = Math.abs(dist(ball, dayPin) - hudYds)
+  return straight && off > PIN_HUD_TOLERANCE_YDS && off <= HUD_MISREAD_YDS && Math.abs(dist(ball, hudPin) - hudYds) <= PIN_HUD_TOLERANCE_YDS
+}
+
 export const reconcilePinWithHud = ({
   snapshotPin, ball, hudYds, hudPin, aimPoints = [], hudLookupDone = true, toleranceYds = PIN_HUD_TOLERANCE_YDS,
 }: Readonly<{

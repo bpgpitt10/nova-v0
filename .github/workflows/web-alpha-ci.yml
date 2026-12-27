@@ -332,6 +332,8 @@ jobs:
 
       - name: GSPro distance beats a stale pin
         run: node tools/test-pin-reconcile.mjs
+      - name: The tee GSPro's yardage says the player is on
+        run: node tools/test-hud-tee.mjs
 
       - name: GSPro 4 pin height picks the pin slot
         run: node tools/test-hud-pin-height.mjs

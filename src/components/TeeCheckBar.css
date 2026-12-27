@@ -1,0 +1,52 @@
+.tee-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  margin: 4px 4px 10px;
+  padding: 12px 16px;
+  border: 1px solid #eab308;
+  border-radius: 10px;
+  background: #1d1c0f;
+  color: #e6e0c4;
+  font-size: 14.5px;
+}
+
+.tee-check p {
+  margin: 0;
+}
+
+.tee-check strong {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.tee-check > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tee-check button {
+  min-height: 38px;
+  padding: 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 999px;
+  background: transparent;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tee-check button.tee-check__yes {
+  border-color: #eab308;
+  background: #eab308;
+  color: #12180f;
+}
+
+.tee-check button:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
