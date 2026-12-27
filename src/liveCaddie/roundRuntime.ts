@@ -158,6 +158,14 @@ export const applyGsproConditionsToActiveRound = (seen: Readonly<{
   return next
 }
 
+/** The player says they're on other tees than the ones picked: from here on the round is on these. */
+export const setActiveRoundTeeSet = (roundId: string, teeSet: string): boolean => {
+  const round = loadActiveLiveCaddieRound()
+  if (!round || round.id !== roundId || !teeSet.trim()) return false
+  writeActiveRound({ ...round, teeSet: teeSet.trim(), normalizedTeeSet: normalizeTeeSet(teeSet) })
+  return true
+}
+
 const newRoundId = () => {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID()

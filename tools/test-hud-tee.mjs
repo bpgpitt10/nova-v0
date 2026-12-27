@@ -37,8 +37,10 @@ try {
   const twice = { ...greenville, tees: { ...greenville.tees, Yellow: tee('Yellow', 638.5, 448.2) } }
   assert.equal(teeForHudDistance(twice, green, thursday, 142)?.z, 448.09)
   // A dogleg: GSPro measures round the bend, so its longer yardage says nothing about the tee (Woodbridge 13: 525 for 495).
-  const bent = { ...greenville, aimPoints: [{ x: 700, y: 28, z: 520 }] }
+  const bent = { ...greenville, par: 4, aimPoints: [{ x: 700, y: 28, z: 520 }] }
   assert.equal(teeForHudDistance(bent, green, thursday, 142), null)
+
+  assert.equal(teeForHudDistance({ ...bent, par: 3 }, green, thursday, 142)?.name, 'White', 'a par 3 is straight whatever its file says')
 
   const look = (yds, at, key = 'k') => ({ key, yds, at })
   assert.equal(sameLookTwice(null, look(142, 'a')), false)
@@ -54,6 +56,26 @@ try {
   assert.equal(dayPinRuledOut({ ...day, hudPin: [2, 140] }), false, 'no pin fits')
   assert.equal(dayPinRuledOut({ ...day, aimPoints: [[30, 60]] }), false, 'a bend')
   assert.equal(dayPinRuledOut({ ...day, dayPin: [0, 60] }), false, "too far off: another hole's yardage")
+
+  // "Yes, I'm on Green": the rest of the round is on Green. "No": not asked again this round.
+  const store = () => { const map = new Map(); return { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)), removeItem: (k) => map.delete(k) } }
+  globalThis.CustomEvent ??= class { constructor(type, init) { this.type = type; this.detail = init?.detail } }
+  globalThis.window = { localStorage: store(), sessionStorage: store(), dispatchEvent: () => true }
+  const { loadActiveLiveCaddieRound, setActiveRoundTeeSet } = await load('/src/liveCaddie/roundRuntime.ts')
+  const { hudTeeRefused, refuseHudTee } = await load('/src/liveCaddie/hudTee.ts')
+  window.localStorage.setItem('looper.live-caddie.active-round.v1', JSON.stringify({
+    schemaVersion: 'looper-live-caddie-round-v1', id: 'r1', courseId: 'c', teeSet: 'White', normalizedTeeSet: 'white', pinDay: 'Thursday',
+    startedAt: '2026-12-27T02:10:33Z', phase: 'live', startHoleNumber: 1, startShotNumber: 1, assumedTeeLocalYds: null, teeEvidence: 'assumed',
+  }))
+  assert.equal(setActiveRoundTeeSet('last round', 'Green'), false, "an answer about another round changes nothing")
+  assert.equal(loadActiveLiveCaddieRound().normalizedTeeSet, 'white')
+  assert.equal(setActiveRoundTeeSet('r1', 'Green'), true)
+  assert.deepEqual([loadActiveLiveCaddieRound().teeSet, loadActiveLiveCaddieRound().normalizedTeeSet, loadActiveLiveCaddieRound().pinDay], ['Green', 'green', 'Thursday'])
+  assert.equal(hudTeeRefused('r1'), false)
+  refuseHudTee('r1')
+  assert.equal(hudTeeRefused('r1'), true)
+  assert.equal(hudTeeRefused('r2'), false, 'asked again next round')
+  assert.equal(hudTeeRefused(null), false)
 
   const { readFileSync } = await import('node:fs')
   const page = readFileSync(new URL('../src/pages/LiveCaddiePage.tsx', import.meta.url), 'utf8')

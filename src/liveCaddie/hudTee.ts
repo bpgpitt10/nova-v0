@@ -33,7 +33,8 @@ export const teeForHudDistance = (
 ): NativeTee | null => {
   if (!Number.isFinite(distanceYds) || distanceYds <= 0 || hole.pins.length === 0) return null
   const wantedM = distanceYds / NATIVE_METERS_TO_YARDS
-  const bends = (from: Spot, pin: NativePin) => hole.aimPoints.length > 0
+  // A par 3 is one straight shot, whatever aim points its file holds.
+  const bends = (from: Spot, pin: NativePin) => hole.par !== 3 && hole.aimPoints.length > 0
     && nativeRouteDistanceM({ ...from, y: 0 }, hole.aimPoints, pin) - apart(from, pin) > STRAIGHT_M
   if (hole.pins.some((pin) => bends(teeNow, pin))) return null
   const offNow = Math.min(...hole.pins.map((pin) => Math.abs(apart(teeNow, pin) - wantedM)))
@@ -76,8 +77,20 @@ export const teeFromHudDistance = async ({ courseId, courseKey, holeNumber, teeL
   return { teeLocal: local, teeName: tee.name, wasName: was.status === 'no-match' ? null : was.tee.name }
 }
 
+const REFUSED_KEY = 'looper.tee-from-gspro.refused.v1'
+/** "No, I'm on White": not raised again this round, a reload included. */
+export const refuseHudTee = (roundId: string) => {
+  try { window.sessionStorage.setItem(REFUSED_KEY, roundId) } catch { /* asked again after a reload; nothing worse */ }
+}
+export const hudTeeRefused = (roundId: string | null): boolean => {
+  if (!roundId) return false
+  try { return window.sessionStorage.getItem(REFUSED_KEY) === roundId } catch { return false }
+}
+
 /** One look at the player box: what it showed for which tee, and which reading it was. */
 export type HudTeeLook = Readonly<{ key: string; yds: number; at: string }>
+/** How long into a hole GSPro's screen can still show the last one. */
+export const TEE_LOOK_SETTLED_MS = 4_000
 /** Two different readings of the same tee, showing the same yardage. */
 export const sameLookTwice = (before: HudTeeLook | null, now: HudTeeLook): boolean =>
   before != null && before.key === now.key && before.at !== now.at && Math.abs(before.yds - now.yds) <= 1
