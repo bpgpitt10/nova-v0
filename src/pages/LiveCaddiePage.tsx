@@ -2400,7 +2400,10 @@ export default function LiveCaddiePage() {
             reason: String(read.note ?? '').slice(0, 300),
             metadata: {
               rawText: read.rawText ?? null, hudLayout: extra.hudLayout ?? null, speedMph: read.speedMph ?? null,
-              arrowScreenDegrees: extra.arrowScreenDegrees ?? null, capture: extra.capture ?? null, shot: shotConditionsKey,
+              arrowScreenDegrees: extra.arrowScreenDegrees ?? null, shot: shotConditionsKey,
+              // The window itself: a player whose window is never seen (27 Dec) had no wind, lie or aim, and nothing said why.
+              capture: nativeObservations.minimap ? `${nativeObservations.minimap.status}${nativeObservations.minimap.reason ? `: ${nativeObservations.minimap.reason}` : ''}` : null,
+              window: nativeObservations.gspro?.window?.bounds ? `${nativeObservations.gspro.window.bounds.width}x${nativeObservations.gspro.window.bounds.height}` : null,
             },
           }))
           .catch(() => undefined)
@@ -3073,7 +3076,7 @@ export default function LiveCaddiePage() {
       const finish = (result: AimInGsproResult) => {
         if (run !== armRunRef.current) return
         // Saved with the shot: did Looper aim GSPro for it, and did the aim land?
-        noteLiveAutoAim({ outcome: result.outcome, kind: 'full-shot', reason: result.outcome === 'aimed' ? null : result.reason ?? null })
+        noteLiveAutoAim({ outcome: result.outcome, kind: 'full-shot', reason: result.outcome === 'aimed' ? null : result.reason ?? null, detail: result.detail })
         setAimResult(result)
         setArmedAimKey(snap.aimKey)
         setArmedAimOffsetYds(armedOffset)
@@ -3202,7 +3205,7 @@ export default function LiveCaddiePage() {
       everyShotAimRef.current = { shotKey, aimKey, result: { outcome: 'not-sent', message: 'Aiming…', reason: 'pending' } }
       const done = (result: AimInGsproResult) => {
         everyShotAimRef.current = { shotKey, aimKey, result }
-        noteLiveAutoAim({ outcome: result.outcome, kind: 'every-shot', reason: result.outcome === 'aimed' ? null : result.reason ?? null })
+        noteLiveAutoAim({ outcome: result.outcome, kind: 'every-shot', reason: result.outcome === 'aimed' ? null : result.reason ?? null, detail: result.detail })
         setEveryShotAim({ shotKey, result })
         // Lock it in, exactly as Arm does, unless the player armed or picked a club meanwhile or
         // the shot has moved on.
@@ -3292,7 +3295,7 @@ export default function LiveCaddiePage() {
       ? aimInMuni({ ball, pin: trustedLivePin, target, shotKey })
       : aimInGspro({ courseId, courseKey: liveSnapshot?.courseKey ?? null, holeNumber, ball, pin: trustedLivePin, target, shotKey })
     ).then((result) => {
-      noteLiveAutoAim({ outcome: result.outcome, kind: 'chip', reason: result.outcome === 'aimed' ? null : result.reason ?? null })
+      noteLiveAutoAim({ outcome: result.outcome, kind: 'chip', reason: result.outcome === 'aimed' ? null : result.reason ?? null, detail: result.detail })
       setChipAim({
       shot: chipShotKey, type,
       state: result.outcome === 'aimed' ? 'aimed' : result.outcome === 'clicked-unverified' ? 'unconfirmed'
