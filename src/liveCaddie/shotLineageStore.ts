@@ -199,13 +199,15 @@ export type LiveShotAutoAim = {
   kind: 'full-shot' | 'chip' | 'every-shot'
   /** The companion's or Looper's short reason when it wasn't a clean aim. */
   reason: string | null
+  /** The companion's own words for a miss: which dot it couldn't find, or pixel numbers. Never a picture. */
+  detail?: string
   /** How many times Looper went to aim for this shot. */
   attempts: number
 }
 const autoAims: (Omit<LiveShotAutoAim, 'attempts'> & { notedAt: string })[] = []
 
 export const noteLiveAutoAim = (aim: Omit<LiveShotAutoAim, 'attempts'>, notedAt = new Date().toISOString()) => {
-  autoAims.push({ outcome: aim.outcome, kind: aim.kind, reason: aim.reason ? aim.reason.slice(0, 80) : null, notedAt })
+  autoAims.push({ outcome: aim.outcome, kind: aim.kind, reason: aim.reason ? aim.reason.slice(0, 80) : null, ...(aim.detail ? { detail: aim.detail.slice(0, 220) } : {}), notedAt })
   if (autoAims.length > 48) autoAims.splice(0, autoAims.length - 48)
 }
 
@@ -218,7 +220,7 @@ export const autoAimBetween = (fromIso: string, toIso: string): LiveShotAutoAim 
     return at >= from - 1000 && at <= to + 1000
   })
   const last = during[during.length - 1]
-  return last ? { outcome: last.outcome, kind: last.kind, reason: last.reason, attempts: during.length } : null
+  return last ? { outcome: last.outcome, kind: last.kind, reason: last.reason, ...(last.detail ? { detail: last.detail } : {}), attempts: during.length } : null
 }
 
 export type LiveCaddieLineageRecordType =
