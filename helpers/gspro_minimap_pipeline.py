@@ -30,7 +30,7 @@ from waypoint_scale import WaypointObservation, resolve_minimap_scale
 # independent simulator validation; do not silently try random sidebars.
 RIGHT_MINIMAP_ROI = (0.848, 0.520, 0.995, 0.960)
 LEFT_MINIMAP_ROI = (0.005, 0.520, 0.152, 0.960)
-MAX_FRAME_PIXELS = 3840 * 2160
+MAX_FRAME_PIXELS = 5120 * 2880  # as gspro_window_capture.MAX_CAPTURE_PIXELS (a maximized 4K window is just over 4K)
 MAX_PIN_ERROR_PX = 3.0
 MAX_ACCEPTED_ERROR_YDS = 3.0
 

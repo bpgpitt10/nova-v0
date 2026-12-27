@@ -27,10 +27,12 @@ try {
     { state: 'no-registration', courseName: 'X' },
     { state: 'no-folder' },
     { state: 'gkd-not-found', courseKey: 'k' },
+    // 14 Dec: no GSPro course found at all on the PC (kept on another drive) is its own message.
+    { state: 'gkd-not-found', courseKey: 'k', libraryEmpty: true },
     { state: 'needs-permission' },
     { state: 'off' },
   ]
-  const expected = ['C1B', 'C3L', 'C1A', 'C7', 'C2m', 'C2f', 'C2e', 'C5', 'C5', 'C6', 'C6', 'C8', 'C9', 'C0']
+  const expected = ['C1B', 'C3L', 'C1A', 'C7', 'C2m', 'C2f', 'C2e', 'C5', 'C5', 'C6', 'C6', 'C8', 'C8n', 'C9', 'C0']
   states.forEach((status, i) => {
     const view = courseStatusView(status)
     assert.equal(view.code, expected[i], status.state)

@@ -47,6 +47,7 @@ const gsproOnlyUnavailable = (name: string, status: NativeCourseStatus): string 
     case 'needs-permission':
       return `Allow read access to your GSPro course folder again to play ${name}.`
     case 'gkd-not-found':
+      if (status.libraryEmpty) return `Looper found no GSPro courses on this PC. If your courses are on another drive, the FAQ has the fix.`
       return `${name}: GSPro's course file (${status.courseKey}) was not found on this PC.`
     case 'error':
       return `${name}: GSPro's course file could not be read (${status.message}).`

@@ -153,6 +153,43 @@ class AimMathTests(unittest.TestCase):
         except aim.AimReadError:
             pass
 
+    def _practice_chip(self, header=True):
+        """On-course practice near the green (26 Dec 2026): no name banner, ball mid-map, pin above it."""
+        img = synthetic_frame((140, 300), (142, 200), red_line=False)
+        x0, y0 = int(W * aim.RIGHT_MINIMAP_ROI[0]), int(H * aim.RIGHT_MINIMAP_ROI[1])
+        if header:
+            cv2.rectangle(img, (x0, y0), (int(W * aim.RIGHT_MINIMAP_ROI[2]), y0 + int(0.11 * H * 0.44)), (35, 20, 14), -1)
+        return img, x0, y0
+
+    def test_a_practice_chip_with_no_name_banner(self):
+        img, x0, y0 = self._practice_chip()
+        self.assertIsNone(aim.read_player_colour(img))
+        chip = dict(ball_world=(0.0, 0.0), pin_world=(0.0, 15.5), target_world=(1.0, 15.5))
+        result = aim.aim_preview(img, **chip)
+        self.assertEqual(result["checks"]["pairing"], "free")
+        self.assertTrue(result["checks"]["pairTrusted"])
+        self.assertAlmostEqual(result["minimap"]["ball"][1], 300, delta=1.5)
+        self.assertAlmostEqual(result["minimap"]["pin"][1], 200, delta=1.5)
+        # In line, but at a zoom GSPro never uses: not the ball and pin.
+        far = aim.aim_preview(img, ball_world=(0.0, 0.0), pin_world=(0.0, 300.0), target_world=(0.0, 300.0))
+        self.assertFalse(far["checks"]["pairTrusted"])
+        # A second ball-coloured dot, of any colour: refused.
+        two = img.copy()
+        cv2.circle(two, (x0 + 60, y0 + 350), 5, (0, 220, 255), -1)
+        with self.assertRaises(aim.AimReadError):
+            aim.aim_preview(two, **chip)
+        # GSPro's aim disc on the map may be sitting on the real pin: refused.
+        disc = img.copy()
+        cv2.circle(disc, (x0 + 150, y0 + 90), 12, (255, 255, 255), -1)
+        cv2.circle(disc, (x0 + 150, y0 + 90), 9, (255, 120, 0), -1)
+        with self.assertRaises(aim.AimReadError):
+            aim.aim_preview(disc, **chip)
+
+    def test_no_banner_and_no_minimap_header_is_refused(self):
+        img, _, _ = self._practice_chip(header=False)
+        with self.assertRaises(aim.AimReadError):
+            aim.aim_preview(img, ball_world=(0.0, 0.0), pin_world=(0.0, 15.5), target_world=(1.0, 15.5))
+
     def test_a_pair_at_an_impossible_zoom_is_not_trusted(self):
         img = self._with_banner(synthetic_frame((90, 420), (190, 80)))
         result = aim.aim_preview(img, ball_world=(0.0, 0.0), pin_world=(600.0, 1500.0), target_world=(600.0, 1500.0))
