@@ -268,12 +268,23 @@ def find_gspro_window(process_prefix: str = "gspro", prefer_largest: bool = Fals
         # screen: the caller finds the game by what is on it).
         found = sorted(windows, key=lambda c: (not c["minimized"], c["bounds"]["width"] * c["bounds"]["height"]), reverse=True)
         return {"status": "connected" if found else "waiting", "windows": [{**c, "status": "connected"} for c in found]}
+    return pick_game_window(list(candidates.values()), process_prefix, prefer_largest=prefer_largest)
+
+
+def pick_game_window(candidates: list[dict], process_prefix: str = "gspro", *, prefer_largest: bool = False) -> dict:
+    """The game's window among one candidate per matching program, or why there isn't one."""
     if not candidates:
         return {"status": "waiting", "reason": "gspro_window_not_found"}
     if len(candidates) != 1 and not prefer_largest:
-        return {"status": "ambiguous", "reason": "multiple_gspro_processes", "processCount": len(candidates)}
-    winner = max(candidates.values(), key=lambda c: (not c["minimized"], c["bounds"]["width"] * c["bounds"]["height"]))
-    del winner["priority"]
+        # A launch monitor's connector can be a second program named for GSPro, with a window of its
+        # own (14 Dec 2026: a player had no wind, lie or Auto Aim at all). The game is the one whose
+        # executable is exactly gspro.exe; only when that doesn't settle it is it ambiguous.
+        exact = [c for c in candidates if c.get("processName") == f"{process_prefix}.exe"]
+        if len(exact) != 1:
+            return {"status": "ambiguous", "reason": "multiple_gspro_processes", "processCount": len(candidates)}
+        candidates = exact
+    winner = dict(max(candidates, key=lambda c: (not c["minimized"], c["bounds"]["width"] * c["bounds"]["height"])))
+    winner.pop("priority", None)
     winner["status"] = "connected"
     return winner
 

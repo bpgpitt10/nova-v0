@@ -75,7 +75,8 @@ export type NativeCourseStatus =
   | Readonly<{ state: 'other-course'; courseKey: string; expectedKey: string; grade?: string; courseName?: string }>
   | Readonly<{ state: 'no-folder' }>
   | Readonly<{ state: 'needs-permission' }>
-  | Readonly<{ state: 'gkd-not-found'; courseKey: string }>
+  /** `libraryEmpty`: the companion found no GSPro course at all on this PC (the library is somewhere it doesn't look). */
+  | Readonly<{ state: 'gkd-not-found'; courseKey: string; libraryEmpty?: boolean }>
   | Readonly<{ state: 'layout-mismatch'; courseKey: string }>
   /** No published registration and the in-browser fit did not pass. */
   | Readonly<{ state: 'registration-failed'; courseKey: string; reason: string }>
@@ -569,12 +570,13 @@ export const knownGsproKeys = (names: readonly string[], limit = 4): string[] =>
 }
 
 /** This course's installs in the player's GSPro, and whether the companion answered at all. */
-const installedCourseKeysFor = async (courseId: CourseId): Promise<{ keys: string[]; libraryRead: boolean }> => {
+const installedCourseKeysFor = async (courseId: CourseId): Promise<{ keys: string[]; libraryRead: boolean; libraryEmpty: boolean }> => {
   const entry = getCourseCatalogEntry(courseId)
   const library = await readLooperCompanionCourseLibrary().catch(() => null)
   return {
     keys: installedCourseCandidates([entry.name, ...courseGsproAliases(entry)], library?.courses ?? []),
     libraryRead: Array.isArray(library?.courses),
+    libraryEmpty: Array.isArray(library?.courses) && library.courses.length === 0,
   }
 }
 
@@ -690,7 +692,7 @@ const loadContext = async (courseId: CourseId, courseKey: string | null): Promis
   let gsproElsewhere: string | null = null
   let candidates: string[] = []
   if (!registration) {
-    const { keys: installed, libraryRead } = await installedCourseKeysFor(courseId)
+    const { keys: installed, libraryRead, libraryEmpty } = await installedCourseKeysFor(courseId)
     const gsproKeyIsThisCourse = courseKey != null && (installed.length === 0
       || installed.some((k) => sameName(k, courseKey!))
       || installedCourseCandidates([entry.name, ...courseGsproAliases(entry)], [{ courseKey, courseName: keyAsName(courseKey) }]).length > 0)
@@ -709,7 +711,9 @@ const loadContext = async (courseId: CourseId, courseKey: string | null): Promis
     // The companion listed the library and this course isn't in it: not installed, not "start the
     // companion" (Brian, 21 Nov: Quail Hollow with the companion connected).
     if (candidates.length === 0 && libraryRead) {
-      return { context: null, status: { state: 'gkd-not-found', courseKey: entry.name } }
+      // No course at all in the library the companion found: the courses are kept somewhere it
+      // doesn't look (14 Dec: another drive), which is not the same as this course not being installed.
+      return { context: null, status: { state: 'gkd-not-found', courseKey: entry.name, ...(libraryEmpty ? { libraryEmpty: true } : {}) } }
     }
     if (candidates.length === 0) return { context: null, status: { state: 'no-registration', courseName: entry.name } }
   }

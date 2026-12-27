@@ -385,6 +385,24 @@ def _solid_round_dots(mask: np.ndarray, expected: float, shine: np.ndarray | Non
     return found
 
 
+def _has_gspro_header(hsv: np.ndarray) -> bool:
+    """GSPro's dark navy bar across the top of the minimap ("Fairway", "Green"...).
+
+    On 62 real minimaps it fills 78% or more of this strip; on everything else in those corners, 0%.
+    """
+    h = hsv.shape[0]
+    strip = hsv[int(0.02 * h):int(0.10 * h)]
+    navy = cv2.inRange(strip, np.array([96, 71, 0]), np.array([129, 255, 74]))
+    return bool(navy.size) and float((navy > 0).mean()) >= 0.6
+
+
+def _aim_disc_showing(hsv: np.ndarray, expected: float) -> bool:
+    """GSPro's blue aim disc is on the map. It is far bigger than a ball dot, and can sit on the pin."""
+    blue = cv2.inRange(hsv, np.array([100, 180, 180]), np.array([118, 255, 255]))
+    count, _, stats, _ = cv2.connectedComponentsWithStats(blue)
+    return any(stats[i, cv2.CC_STAT_AREA] > 1.8 * math.pi * (expected / 2) ** 2 for i in range(1, count))
+
+
 def find_free_pair(roi: np.ndarray, hue: int | None) -> tuple[Pixel, Pixel]:
     """Ball and pin wherever GSPro drew them: no "pin straight above the ball" assumed.
 
@@ -393,23 +411,37 @@ def find_free_pair(roi: np.ndarray, hue: int | None) -> tuple[Pixel, Pixel]:
     the whole hole is drawn at an angle (FarmLinks 3, 4 and 5, 21 Nov 2026).
     There the pair is found by what the dots are: one round dot in the player's
     ball colour and one round white dot of the same size. Bunkers are far too
-    big, hazard lines too long, letters are rings or not round. It needs the
+    big, hazard lines too long, letters are rings or not round. It uses the
     player's colour from the banner, and exactly one of each dot: anything
     less sure is refused.
+
+    On-course practice shows no name banner (26 Dec 2026), so chips there were
+    never read. Without one, any ball colour will do, but only under GSPro's own
+    minimap header and with no aim disc that could be hiding the pin.
     """
-    if hue is None:
-        raise RuntimeError("Could not read the player's ball colour, so the ball can't be told from the map")
     hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
     h, w = hsv.shape[:2]
     expected = max(6.0, BALL_DOT_FRACTION * w)
+    if hue is None:
+        if not _has_gspro_header(hsv):
+            raise RuntimeError("Could not read the player's ball colour, so the ball can't be told from the map")
+        if _aim_disc_showing(hsv, expected):
+            raise RuntimeError("GSPro's aim disc may be hiding the pin")
     top = int(MINIMAP_HEADER * h)
     shine = cv2.inRange(hsv[:, :, 2], 170, 255)
     # Inside the map itself: under the header, and off the crop's side edges, where dots from
     # GSPro's putting grid on the main screen can show (FarmLinks 3 green, 21 Nov).
     edge = 0.05 * w
     below_header = lambda dots: [d for d in dots if d[1].y > top and edge < d[1].x < w - edge]  # noqa: E731
-    balls = below_header(_solid_round_dots(_hue_mask(hsv, hue), expected, shine))
-    if not balls:
+    if hue is None:
+        balls = []
+        for mask in _ball_colour_masks(hsv):
+            for dot in below_header(_solid_round_dots(mask, expected, shine)):
+                if all(math.hypot(dot[1].x - b[1].x, dot[1].y - b[1].y) > expected for b in balls):
+                    balls.append(dot)
+    else:
+        balls = below_header(_solid_round_dots(_hue_mask(hsv, hue), expected, shine))
+    if not balls and hue is not None:
         balls = below_header(_solid_round_dots(_hue_mask(hsv, hue, spread=16, sat=150, val=55), expected, shine))
     if len(balls) != 1:
         raise RuntimeError("Could not find one ball dot in the player's colour on the minimap"
@@ -570,6 +602,9 @@ def aim_preview(frame_bgr: np.ndarray, *, ball_world, pin_world, target_world, r
         raise RuntimeError("Ball and pin dots are too close on the minimap to aim precisely")
     alignment = abs(pin_px.x - ball_px.x) / separation
     frame = solve_minimap_frame(ball_world, pin_world, ball_px, pin_px)
+    usual_zoom = FREE_PAIR_YARDS_PER_PIXEL[0] <= frame.yards_per_pixel <= FREE_PAIR_YARDS_PER_PIXEL[1]
+    # Found with no banner to give the ball's colour: being in line isn't enough on its own.
+    no_banner = pairing == "free" and read_player_colour(frame_bgr) is None
     target_px = frame.to_pixel(*target_world)
     h, w = crop.shape[:2]
     inside = 0 <= target_px.x < w and 0 <= target_px.y < h
@@ -601,9 +636,8 @@ def aim_preview(frame_bgr: np.ndarray, *, ball_world, pin_world, target_world, r
             # "free": the dots were found by colour and shape anywhere on the map (zoomed
             # green, angled par 3). Trusted only at a zoom GSPro actually uses.
             "pairing": pairing,
-            "pairTrusted": alignment <= MAX_ALIGNMENT_RATIO or (
-                pairing == "free"
-                and FREE_PAIR_YARDS_PER_PIXEL[0] <= frame.yards_per_pixel <= FREE_PAIR_YARDS_PER_PIXEL[1]),
+            "pairTrusted": usual_zoom if no_banner else (
+                alignment <= MAX_ALIGNMENT_RATIO or (pairing == "free" and usual_zoom)),
             "yardsPerPixel": round(frame.yards_per_pixel, 3),
         },
         "previewPng": _png_base64(annotated),
