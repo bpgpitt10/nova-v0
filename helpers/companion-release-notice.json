@@ -1,7 +1,7 @@
 {
   "_how": "Published with each companion release, for the red update box on thelooper.golf. importantRelease: the newest release with a bug fix that affects play (or a new feature everyone should hear about); everyone on an older companion gets the box. Leave it alone for a small release. bugFix and feature: one short line each (160 characters at most); the rest goes in the GitHub release notes. experimental: set when that release adds something still being tested; the box says so and offers Skip, and a skipped release is not raised again (the next important release is). null importantRelease: no box.",
   "importantRelease": "1.4.0",
-  "bugFix": "Calm wind (0 mph) is now read from GSPro's screen.",
+  "bugFix": "GSPro windows a little bigger than 4K now work: wind, lie and Auto Aim. Calm wind (0 mph) is read too.",
   "feature": "Looper can say its pick out loud (experimental, off until you pick a voice in Settings). On-course practice reads GSPro's yardage (experimental).",
   "experimental": null
 }
