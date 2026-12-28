@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v4
         if: steps.queue.outputs.count != '0'
         with:
-          ref: web-alpha-mishits
+          ref: course-load-as-area
           fetch-depth: 20
 
       - uses: actions/setup-python@v5

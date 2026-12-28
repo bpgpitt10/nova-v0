@@ -503,11 +503,15 @@ def work(request: dict, key: str) -> None:
     # e.g. the 16 whose heights were capped at 1,075 ft (Dec 2026). Loaded courses only: a course
     # built into the site is rebuilt through a pull request, never pushed straight to production.
     reload = bool((request.get('report') or {}).get('reload'))
+    # {"mode": "area"} (queued by hand) loads a course as a map area on top of its full map: for one whose
+    # full map doesn't line up with GSPro's file (The Sanctuary HD, 28 Dec). The site uses the area when a
+    # course has both, and it takes its holes, tees and pins from the player's own GSPro file.
+    as_area = (request.get('report') or {}).get('mode') == 'area' and not reload
     built_in = (ROOT / 'public' / 'course-geometry' / slug / 'course-v1-lidar.json').exists() and published(slug)
     if reload and not built_in and rest('GET', f'loaded_courses?slug=eq.{urllib.parse.quote(slug)}&select=slug', key=key):
         reload_lidar_only(request, slug, key)
         return
-    if built_in or (loaded_row_exists(slug, key) and not reload):
+    if built_in or (loaded_row_exists(slug, key) and not reload and not as_area):
         patch(status='ready', slug=slug, finished_at=now(), stage=None,
               report={'note': 'already loaded'})
         return
@@ -524,6 +528,12 @@ def work(request: dict, key: str) -> None:
         'osmType': request.get('osm_type'),
         'gsproAliases': [request['gspro_course_key']] if request.get('gspro_course_key') else [],
     }
+    if as_area:
+        job['mode'] = 'area'
+        full = rest('GET', f'loaded_courses?slug=eq.{urllib.parse.quote(slug)}&select=course_id,gspro_aliases', key=key)
+        if full:
+            job['courseId'] = full[0].get('course_id') or None
+            job['gsproAliases'] = list(dict.fromkeys([*job['gsproAliases'], *(full[0].get('gspro_aliases') or [])]))
     if reload:
         # Rebuilding a course area already loaded and checked: keep it an area, and skip the up-front
         # outline checks (Sand Hollow, Paiute and We-Ko-Pa's outlines hold more than one course).
