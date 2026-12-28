@@ -1,5 +1,5 @@
 import { MUNI_TEST_EMAIL, markMuniTestNoticeSeen, muniTestNoticeSeen } from '../muni/muniTestNotice'
-import { planningInputsForSim, recordsForSim, sessionsAsSim, type BagSim } from '../lib/bagSim'
+import { noClubNumbers, planningInputsForSim, recordsForSim, sessionsAsSim, type BagSim } from '../lib/bagSim'
 import { noteLiveAutoAim, noteLivePickInputs, noteLivePickTiming, noteLivePuttRise, noteLiveShotWind, setLineagePlayer, setLineageSim } from '../liveCaddie/shotLineageStore'
 import { nextWindMemory, type WindMemory } from '../liveCaddie/windAnchor'
 import { GIVE_UP_AFTER_MS, afterWindRead, directionOfFailedRead, roundWindMiddleMph, windReadFailed, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait, type WindDirectionRead } from '../liveCaddie/windWait'
@@ -154,6 +154,7 @@ import { honorsUp, turnFromPlayerBox, turnKeyOf, setUpPlayerHint } from '../live
 import PuttReadCard from '../components/PuttReadCard'
 import LaunchNotice from '../components/LaunchNotice'
 import { gsproPuttRiseIn, readPutt, slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
+import NoBagYet from '../components/NoBagYet'
 import ChipOptionsCard, { type ChipAimState } from '../components/ChipOptionsCard'
 import { CHIP_LABEL, CHIP_ZONE_YDS, GREEN_EDGE_DOUBT_YDS, chipBreakAimFt, defaultChip, chipLieRead, chipOptions, type ChipType, type LandingSurface, type ShotFamily } from '../liveCaddie/chipOptions'
 import { isChipLabEnabled } from '../liveCaddie/chipLabSwitch'
@@ -691,11 +692,12 @@ export default function LiveCaddiePage() {
   // The note, once per browser (lib/whatsNew.ts). 14 Dec: arming, for new players too.
   // The player's saved course shots, for the count beside a locked-in club.
   const [hostCourseRecords, setCourseRecords] = useState<readonly RoundShotRecord[]>([])
+  const [courseRecordsReady, setCourseRecordsReady] = useState(false)
   useEffect(() => {
     let active = true
     void import('../lib/roundHistoryData')
       .then((data) => data.loadCountedCourseRecords())
-      .then((records) => { if (active) setCourseRecords(records) })
+      .then((records) => { if (active) { setCourseRecords(records); setCourseRecordsReady(true) } })
       .catch(() => undefined)
     return () => { active = false }
   }, [])
@@ -2908,7 +2910,10 @@ export default function LiveCaddiePage() {
     ? eligibleArmedClub
     : chosenClub ?? viewedEvaluation?.club ?? recommendation?.club ?? null
   // Looper hasn't produced a pick for this shot yet (reading wind and lie, or calculating).
-  const pickPending = evaluationPending && !isShotStrategy && !recommendation
+  // No club has enough swings to plan with and there's no starting bag: say so and how to fix it. The card
+  // used to read "RECOMMENDED · #1 CLUB" over a dash (27 Dec: a new player's first 8 holes had no pick).
+  const noBagYet = !isShotStrategy && !recommendation && !waitingForKit && courseRecordsReady && noClubNumbers(planningSessions, quickBagPrior)
+  const pickPending = evaluationPending && !isShotStrategy && !recommendation && !noBagYet
   // How long the last pick took, rounded up, so the wait has an end in sight.
   const usualPickSeconds = recTiming && recTiming.totalMs >= 1500 ? Math.min(30, Math.ceil(recTiming.totalMs / 1000)) : null
   const isAlternateClub = Boolean(
@@ -4670,7 +4675,7 @@ export default function LiveCaddiePage() {
                   className={`live-decision-card${isShotStrategy && !chipLab ? ' strategy-mode' : ''}${simpleShot || (simpleView && !isShotStrategy && !chipLab && pickPending) ? ' is-simple' : ''}${upPlayer ? ' has-players' : ''}`}
                   style={upPlayer ? { '--players-stack-space': `${playersStackHeight(turnPlayers.length)}px` } as CSSProperties : undefined}
                 >
-                  <div className={`live-decision-label-row${!inTrees && !chipLab && !evaluationPending && !isShotStrategy && !spatialPositionProvisional && !isAlternateClub ? ' is-plain' : ''}`}>
+                  <div className={`live-decision-label-row${!inTrees && !chipLab && !evaluationPending && !noBagYet && !isShotStrategy && !spatialPositionProvisional && !isAlternateClub ? ' is-plain' : ''}`}>
                     {/* The view switch sits on the card, above the club, where the eye already is, and is a
                         two-part toggle so it reads as something to press (Brian, 7 Dec). */}
                     {!isShotStrategy ? (
@@ -4686,6 +4691,8 @@ export default function LiveCaddiePage() {
                         ? 'IN THE TREES'
                         : chipLab
                         ? isWedgeLab ? 'WEDGE LAB · 40 YD TO YOUR SHORTEST CLUB' : 'CHIPPING LAB · INSIDE 40 YD'
+                        : noBagYet
+                        ? 'NO PICK YET'
                         : evaluationPending
                         ? waitingForConditions ? 'READING WIND & LIE' : 'CALCULATING'
                         : isShotStrategy
@@ -4763,6 +4770,8 @@ export default function LiveCaddiePage() {
                       playRatio={wedgePlayRatio}
                       windAimLeftFt={wedgeWindAimLeftFt}
                     />
+                  ) : noBagYet ? (
+                    <NoBagYet chosenClub={chosenClub} playerName={followedLinkedId ? upPlayer?.name ?? 'This player' : null} />
                   ) : (<>
                   {/* Still working (1 Dec): nothing here may look like a pick. A club the player tapped while
                       waiting used to fill this spot in the same big type as a recommendation. */}
@@ -4941,6 +4950,8 @@ export default function LiveCaddiePage() {
                                   ? `YOUR PICK ${displayedClub} · LOOPER STILL WORKING · TAP TO ARM`
                                 : displayedClub
                                   ? `HITTING ${displayedClub} · TAP TO ARM`
+                                  : noBagYet
+                                    ? 'TAP THE CLUB YOU\u2019RE HITTING BELOW'
                                   : evaluationPending
                                     ? 'CALCULATING RECOMMENDATION…'
                                     : 'WAITING FOR RECOMMENDATION'}
@@ -5065,6 +5076,8 @@ export default function LiveCaddiePage() {
                       ? `Shot strategy · ${playerFacingAim}`
                       : displayedClub
                         ? `${displayedClub} · ${viewedEvaluation ? playerFacingAim : 'no modeled line'}`
+                      : noBagYet
+                        ? 'No pick yet'
                       : evaluationPending
                         ? 'Calculating recommendation…'
                         : 'Waiting for recommendation'}</h2>

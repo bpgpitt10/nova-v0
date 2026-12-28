@@ -65,6 +65,18 @@ try {
     assert.equal(B.planningInputsForSim([gspro, muniRange], [], 'gspro').sessions.map((s) => s.id).join(), 'g', 'GSPro has enough of both')
   }
   {
+    // 27 Dec: a new player's 9 range swings over 3 clubs gave no pick for 8 holes. Nothing to plan with
+    // and no starting bag: Live Caddie says so. A starting bag, or one club with enough swings, ends it.
+    const shotsOf = (club, n) => Array.from({ length: n }, (_, i) => ({ id: `${club}${i}`, club }))
+    const thin = { id: 'm', shots: [...shotsOf('7i', 3), ...shotsOf('PW', 2), ...shotsOf('SW', 4)], metadata: { source: 'muni' } }
+    const planOf = (list, sim) => B.planningInputsForSim(list, [], sim).sessions
+    assert.equal(B.noClubNumbers(planOf([thin], 'muni'), null), true)
+    assert.equal(B.noClubNumbers([], null), true, 'no swings at all')
+    assert.equal(B.noClubNumbers(planOf([thin], 'muni'), { clubs: [] }), false, 'a starting bag')
+    assert.equal(B.noClubNumbers(planOf([thin, { ...thin, id: 'm2', shots: shotsOf('7i', 2) }], 'muni'), null), false, 'five 7 irons')
+    assert.equal(B.noClubNumbers(planOf([thin], 'gspro'), null), false, "the other sim's swings are used")
+  }
+  {
     // The toggle (19 Dec): an empty bag is never a dead end.
     assert.equal(B.bagSimToggleShows({ gspro: 40, muni: 8 }, 'gspro'), true, 'swings in both')
     assert.equal(B.bagSimToggleShows({ gspro: 40, muni: 0 }, 'gspro'), false, 'GSPro only, GSPro shown: no toggle')
