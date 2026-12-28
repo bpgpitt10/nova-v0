@@ -401,6 +401,9 @@ jobs:
         run: node tools/test-lie-flight.mjs
       - name: Chip lab (land on the green first, sand, slopes, break, default shot)
         run: node tools/test-chip-options.mjs
+
+      - name: Verify part wedge swings and the shot's one plays-like
+        run: node tools/test-part-wedge-swing.mjs
       - name: Tee shot held when Looper's map and GSPro disagree on the distance
         run: node tools/test-map-distance-check.mjs
       - name: Partial-wedge flights (40 yd to the shortest club)

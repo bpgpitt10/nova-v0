@@ -5,6 +5,8 @@ import type { ClubAimEvaluation } from './aimOptimization'
 import { buildAimShotFrame } from './aimDescriptorFrame'
 import { buildCourseGreenApproachTarget } from './greenTargeting'
 import { buildShotStrategyTacticalRead, type TerrainKind } from './shotStrategyTerrain'
+import { sidehillLieShare } from './lieResponse'
+import { PARTIAL_LAUNCH_DEG, partialSwing, type PartialSwing, type PartialSwingInput } from './partialSwing'
 
 export type ShotStrategyRead = {
   active: true
@@ -15,6 +17,8 @@ export type ShotStrategyRead = {
   effectiveDistanceYds: number
   effectiveLateralChangeYds: number
   adjustmentScale: number
+  /** The swing worked out by flying this part wedge (GSPro, 40 yd and up); null when it is still a share of the full club. */
+  partial: PartialSwing | null
   aimOffsetYds: number
   aimInstruction: string
   terrain: string
@@ -99,11 +103,13 @@ const formatAimInstruction = (
   ball: CoursePointYds,
   pin: CoursePointYds,
   target: CoursePointYds,
+  /** What moves the ball sideways, yards (+ right): the aim takes it off. */
+  driftYds = 0,
 ) => {
   const frame = buildAimShotFrame(ball, pin)
   const pinFrame = frame(pin)
   const targetFrame = frame(target)
-  const offset = targetFrame.lateral - pinFrame.lateral
+  const offset = targetFrame.lateral - pinFrame.lateral - driftYds
   if (Math.abs(offset) < 0.5) return { offset, text: 'target line' }
   return {
     offset,
@@ -119,6 +125,7 @@ export const buildUnderRangeShotStrategy = ({
   pin,
   greenDetail,
   trustedPin = false,
+  conditions = null,
 }: {
   evaluations: ClubAimEvaluation[]
   hole: CourseHoleGeometry
@@ -128,6 +135,8 @@ export const buildUnderRangeShotStrategy = ({
   greenDetail: CourseGreenDetail | null
   /** LiDAR pin-based tactical shifting requires an exact, source-validated pin. */
   trustedPin?: boolean
+  /** What the shot is played in, to fly the part wedge itself. Null: a share of the full club, as before (Muni Golf). */
+  conditions?: (Omit<PartialSwingInput, 'carryYds'> & { lieLeftRightDeg?: number | null }) | null
 }): ShotStrategyRead | null => {
   const supported = evaluations.filter((evaluation) =>
     finite(evaluation.stockCarryYds)
@@ -169,10 +178,14 @@ export const buildUnderRangeShotStrategy = ({
   const carryDeltaYds = (
     referenceEvaluation.modeledCarryYds - referenceEvaluation.stockCarryYds
   ) * adjustmentScale
-  const effectiveDistanceYds = Math.max(0, targetDistanceYds - carryDeltaYds)
-  const effectiveLateralChangeYds = (
-    referenceEvaluation.modeledLateralBiasYds - referenceEvaluation.lateralBiasYds
-  ) * adjustmentScale
+  const partial = conditions ? partialSwing({ ...conditions, carryYds: targetDistanceYds }) : null
+  const effectiveDistanceYds = partial?.swingYds ?? Math.max(0, targetDistanceYds - carryDeltaYds)
+  // How far wind and a side slope under the feet move the ball (+ right).
+  const side = conditions?.lieLeftRightDeg
+  const effectiveLateralChangeYds = partial
+    ? partial.windDriftYds + (typeof side === 'number' && Number.isFinite(side)
+      ? -targetDistanceYds * Math.sin((side * sidehillLieShare(PARTIAL_LAUNCH_DEG) * Math.PI) / 180) : 0)
+    : (referenceEvaluation.modeledLateralBiasYds - referenceEvaluation.lateralBiasYds) * adjustmentScale
 
   const tactical = buildShotStrategyTacticalRead(
     hole,
@@ -180,7 +193,8 @@ export const buildUnderRangeShotStrategy = ({
     pinPoint,
     trustedPin ? greenDetail : null,
   )
-  const aim = formatAimInstruction(ball, pinPoint, strategyTarget)
+  // Aim the other way from what moves the ball (28 Dec, Sanctuary 16: "target line" beside "3.6 yd R").
+  const aim = formatAimInstruction(ball, pinPoint, strategyTarget, partial ? effectiveLateralChangeYds : 0)
 
   return {
     active: true,
@@ -190,8 +204,9 @@ export const buildUnderRangeShotStrategy = ({
     effectiveDistanceYds,
     effectiveLateralChangeYds,
     adjustmentScale,
+    partial,
     aimOffsetYds: aim.offset,
-    aimInstruction: aim.text,
+    aimInstruction: partial && aim.text !== 'target line' ? `${aim.text} of the pin` : aim.text,
     terrain: tactical.terrain,
     terrainKind: tactical.terrainKind,
     terrainHighSide: tactical.terrainHighSide,

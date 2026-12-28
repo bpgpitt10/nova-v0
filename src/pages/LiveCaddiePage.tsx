@@ -51,6 +51,7 @@ import {
 import { greenDetailFromTerrain, greenRingsOf } from '../courseGeometry/greenDetailFromTerrain'
 import { buildCourseGreenApproachTarget } from '../liveCaddie/greenTargeting'
 import { analyzeGreen, greenReadLine } from '../liveCaddie/greenRead'
+import { shotPlaysLongerYds } from '../liveCaddie/playsLike'
 import { buildUnderRangeShotStrategy } from '../liveCaddie/shotStrategy'
 import { chipPinNotes } from '../liveCaddie/shotStrategyTerrain'
 import { pureFinishRead } from '../liveCaddie/pureFinishRead'
@@ -156,7 +157,7 @@ import LaunchNotice from '../components/LaunchNotice'
 import { gsproPuttRiseIn, readPutt, slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
 import NoBagYet from '../components/NoBagYet'
 import ChipOptionsCard, { type ChipAimState } from '../components/ChipOptionsCard'
-import { CHIP_LABEL, CHIP_ZONE_YDS, GREEN_EDGE_DOUBT_YDS, chipBreakAimFt, defaultChip, chipLieRead, chipOptions, type ChipType, type LandingSurface, type ShotFamily } from '../liveCaddie/chipOptions'
+import { wedgeSwingYds, CHIP_LABEL, CHIP_ZONE_YDS, GREEN_EDGE_DOUBT_YDS, chipBreakAimFt, defaultChip, chipLieRead, chipOptions, type ChipType, type LandingSurface, type ShotFamily } from '../liveCaddie/chipOptions'
 import { isChipLabEnabled } from '../liveCaddie/chipLabSwitch'
 import { flightTreesFor } from '../liveCaddie/labTrees'
 import { serializeDecisionOptions } from '../liveCaddie/decisionOptions'
@@ -2142,7 +2143,9 @@ export default function LiveCaddiePage() {
           if (!greenDetail || pinElevation == null) return null
           const at = sampleCourseGreenElevation(greenDetail, along(carry))
           const runFt = (chipDistanceYds - carry) * 3
-          return at != null && runFt > 1 ? (pinElevation - at) / runFt : null
+          // Held to GSPro's height like the landing: Looper's map had 13% down on a green GSPro had falling
+          // 6 ft, not 10, and the chips "ran" 35 to 90 yd (Sanctuary 13, 28 Dec).
+          return at != null && runFt > 1 ? ((pinElevation - at) * heightScale) / runFt : null
         }
         let greenStarts: number | null = null
         for (let carry = 0; carry <= chipDistanceYds; carry += 0.5) {
@@ -2737,6 +2740,13 @@ export default function LiveCaddiePage() {
     trustedLivePin, greenDetail, layupPin, quickBagPrior, fairwayConditions, greenConditions, applyFairwayRoll,
   ])
 
+  // GSPro's own ball-to-pin height for this shot when it was read, for a shot going at the pin; else Looper's map.
+  const strategyTargetNearPin = pinEstimate != null && pointDistance(target, pinEstimate) <= WEDGE_TARGET_NEAR_PIN_YDS
+  const strategyRiseFt = strategyTargetNearPin && hudReading && liveMatchesHole
+    && hudReading.shotNumber === liveSnapshot?.nextShotNumber && pinEstimate
+    && hudReading.distanceToPinYds != null && Math.abs(hudReading.distanceToPinYds - pointDistance(ball, pinEstimate)) <= 2.5
+    && typeof hudReading.elevationFt === 'number' && Number.isFinite(hudReading.elevationFt)
+    ? hudReading.elevationFt : elevationDeltaFt
   const shotStrategy = hole && !isGreenSurface && !holdFirstTeeRecommendation
     && !spatialPositionUnavailable && !evaluationPending
     ? buildUnderRangeShotStrategy({
@@ -2748,12 +2758,18 @@ export default function LiveCaddiePage() {
         greenDetail: trustedLivePin && liveSnapshot?.ballSource !== 'world-provisional'
           ? greenDetail : null,
         trustedPin: Boolean(trustedLivePin && liveSnapshot?.ballSource !== 'world-provisional'),
+        // Checked against real GSPro wedges only, so Muni keeps the share of the full club.
+        conditions: sim === 'muni' ? null : {
+          riseFt: strategyRiseFt, altitudeFt: airAltitudeFt, windMph, windRelativeDeg,
+          surface: normalizedCurrentSurface, lieLeftRightDeg: lieObservation?.status === 'READY' ? lieLeftRightDeg : null,
+        },
       })
     : null
   const isShotStrategy = Boolean(shotStrategy)
   // Partial wedges: where Shot Strategy shows (under the shortest full club), past the chip zone,
-  // going at the pin from grass. Sand and deep rough keep the Shot Strategy card: not measured.
-  const wedgeLab = chipLabOn && !chipZoneLab && shotStrategy && hole && pinEstimate && chipLie && !chipFromSand
+  // going at the pin. Deep rough keeps the Shot Strategy card: not measured. Sand joined on 28 Dec, once the
+  // swing it takes was checked on real shots (partialSwing.ts).
+  const wedgeLab = chipLabOn && !chipZoneLab && shotStrategy && hole && pinEstimate && chipLie && (!chipFromSand || shotStrategy.partial != null)
     && chipDistanceYds != null && chipDistanceYds > CHIP_ZONE_YDS
     && pointDistance(shotStrategy.target, pinEstimate) <= WEDGE_TARGET_NEAR_PIN_YDS
     ? buildShortGame('wedge', hole, pinEstimate, chipDistanceYds)
@@ -2770,7 +2786,9 @@ export default function LiveCaddiePage() {
   // Wind, height and air, from the same ledger Shot Strategy shows: the carry to swing for, and the aim.
   const wedgePlayRatio = isWedgeLab && shotStrategy && shotStrategy.targetDistanceYds > 1
     ? shotStrategy.effectiveDistanceYds / shotStrategy.targetDistanceYds : 1
-  const wedgeWindAimLeftFt = isWedgeLab && shotStrategy ? shotStrategy.effectiveLateralChangeYds * 3 : 0
+  // The wind only: the card adds the side slope itself, and counted it twice until 28 Dec.
+  const wedgeWindAimLeftFt = isWedgeLab && shotStrategy ? (shotStrategy.partial?.windDriftYds ?? shotStrategy.effectiveLateralChangeYds) * 3 : 0
+  const wedgeLieYds = isWedgeLab ? shotStrategy?.partial?.surfaceYds ?? null : null
   // What the chip or wedge card shows, sampled with the recommendation so each real chip keeps the
   // carry and run the card expected next to what GSPro did (28 Nov).
   const shownShortGameCard: Omit<ShownShortGameCard, 'seenAt'> | null = chipLab && chipDistanceYds != null ? {
@@ -2933,9 +2951,10 @@ export default function LiveCaddiePage() {
     const toPinYds = hudShotOneYds ?? (pinEstimate ? pointDistance(ball, pinEstimate) : null)
     if (toPinYds == null) return null
     const ev = viewedEvaluation
-    // What today takes off or adds to this club's carry. A shot that plays longer loses carry.
-    const carryChange = ev.modeledCarryYds - ev.stockCarryYds
-    const playsLonger = Math.round(-carryChange)
+    // One number for the shot, whichever club is tapped (playsLike.ts). A tee shot or lay-up nothing reaches
+    // with keeps what the day does to the club shown.
+    const shotLonger = shotPlaysLongerYds(evaluations, toPinYds)
+    const playsLonger = shotLonger ?? Math.round(ev.stockCarryYds - ev.modeledCarryYds)
     const totalYds = ev.expectedTotalYds ?? ev.modeledTotalYds
     // A club that isn't meant to reach (tee shots, layups): what it leaves, not what the pin plays like.
     const leavesYds = inspectedCandidate && aimPin
@@ -2951,7 +2970,7 @@ export default function LiveCaddiePage() {
       side: sideYds === 0 ? null : `${Math.abs(sideYds)} ${sideYds > 0 ? 'R' : 'L'}`,
       toPin: `${Math.round(toPinYds)}`,
       adjust: signed(playsLonger),
-      playsLike: reaching ? `${Math.round(toPinYds) + playsLonger}` : null,
+      playsLike: shotLonger != null && (reaching || ev.decisionRank !== 1) ? `${Math.round(toPinYds) + shotLonger}` : null,
       // What this club is expected to do today, so "plays like 155" is never read as "this club goes 155".
       carry: Math.round(ev.modeledCarryYds),
       roll: Math.round(totalYds) - Math.round(ev.modeledCarryYds),
@@ -3764,6 +3783,7 @@ export default function LiveCaddiePage() {
       type: shownChip.type,
       toPinYds: chipDistanceYds,
       carryYds: shownChip.flight.carryYds,
+      swingYds: isWedgeLab ? wedgeSwingYds(shownChip, wedgePlayRatio, wedgeLieYds != null) : null,
       runYds: shownChip.runYds,
       fromSand: chipFromSand,
     }
@@ -3777,9 +3797,12 @@ export default function LiveCaddiePage() {
         playsLikeYds: shotStrategy.effectiveDistanceYds,
         lie: lieNow,
       } : null
+  // 18 is done. With others in the round, not while one of them still has a shot.
+  const roundFinished = isGreenSurface && liveMatchesHole && !followedLinkedId && liveSnapshot?.multiplayer?.turn !== 'other'
+    ? liveSnapshot?.roundFinished ?? null : null
   // On the green: the putt card's numbers. Pace only, as on the card.
   const speechPutt: PuttSpeech | null = (() => {
-    if (!voiceOn || shotConditionsKey == null || !isGreenSurface || puttDistanceFt == null || !(puttDistanceFt > 0)) return null
+    if (!voiceOn || roundFinished || shotConditionsKey == null || !isGreenSurface || puttDistanceFt == null || !(puttDistanceFt > 0)) return null
     const read = readPutt(puttDistanceFt, puttRiseIn ?? 0, greenConditions?.stimp ?? null)
     return { distanceFt: puttDistanceFt, playsLikeFt: puttRiseIn != null ? read.playsLikeFt : null, riseIn: puttRiseIn, runaway: read.runaway }
   })()
@@ -4162,7 +4185,7 @@ export default function LiveCaddiePage() {
       {fidelityOpen && fidelity === 'area' ? (
         <LooperNoticeModal tone="basic" title="Lighter course map" onClose={closeFidelity}>
           <p>
-            Club picks and distances work like any course. A hazard can occasionally be missing, and putts are rough here due to limited data.
+            Club picks and distances work like any course. A hazard can occasionally be missing.
             Your shots and stats save as normal.
           </p>
         </LooperNoticeModal>
@@ -4610,6 +4633,17 @@ export default function LiveCaddiePage() {
             <h1>{selectedCourse?.name} · Hole {holeNumber}</h1>
             {loadError ? <ScreenOnlyCaddie companionConnected={companionStatus?.gspro.status === 'connected'} /> : null}
           </section>
+        ) : roundFinished ? (
+          <section className="live-empty-state" data-round-finished>
+            <span className="live-kicker">ROUND FINISHED</span>
+            <h1>{roundFinished.holes === 18 ? `You shot ${roundFinished.strokes}` : 'Nice playing'}</h1>
+            <p>Your shots are saved.</p>
+            <button type="button" className="live-no-bag-button live-round-done" onClick={() => {
+              finishedRoundIdRef.current = typeof liveSnapshot?.roundId === 'number' ? liveSnapshot.roundId : null
+              endLineup()
+              openFinishedRound()
+            }}>See your round</button>
+          </section>
         ) : isGreenSurface ? (
           <div className="live-putt-wrap">
             {turnUi}
@@ -4769,6 +4803,7 @@ export default function LiveCaddiePage() {
                       inTrees={chipLab.inTrees}
                       playRatio={wedgePlayRatio}
                       windAimLeftFt={wedgeWindAimLeftFt}
+                      lieYds={wedgeLieYds}
                     />
                   ) : noBagYet ? (
                     <NoBagYet chosenClub={chosenClub} playerName={followedLinkedId ? upPlayer?.name ?? 'This player' : null} />
@@ -4912,6 +4947,8 @@ export default function LiveCaddiePage() {
                     strategyEffectiveDistanceYds={shotStrategy?.effectiveDistanceYds ?? null}
                     strategyEffectiveLateralYds={shotStrategy?.effectiveLateralChangeYds ?? null}
                     strategyAdjustmentScale={shotStrategy?.adjustmentScale ?? 1}
+                    strategyParts={shotStrategy?.partial ?? null}
+                    strategyRiseFt={shotStrategy?.partial ? strategyRiseFt : null}
                     unmappedInPlay={gsproOnlyCourse}
                     leavesYds={inspectedCandidate && aimPin
                       ? Math.hypot(inspectedCandidate.meanLanding[0] - aimPin[0], inspectedCandidate.meanLanding[1] - aimPin[1])

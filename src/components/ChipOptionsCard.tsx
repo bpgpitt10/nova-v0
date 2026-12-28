@@ -1,4 +1,4 @@
-import { CHIP_LABEL, CHIP_NOTE, WEDGE_NOTE, chipClubHint, chipLieRead, defaultChip, familyOf, type ChipOption, type ChipType, type LandingSurface, type WedgeType } from '../liveCaddie/chipOptions'
+import { swingBall, wedgeSwingYds, CHIP_LABEL, CHIP_NOTE, WEDGE_NOTE, chipClubHint, chipLieRead, defaultChip, familyOf, type ChipOption, type ChipType, type LandingSurface, type WedgeType } from '../liveCaddie/chipOptions'
 import { useState } from 'react'
 import './ChipOptionsCard.css'
 
@@ -47,6 +47,8 @@ type Props = {
    */
   playRatio?: number
   windAimLeftFt?: number | null
+  /** Yards of the swing that the lie (rough, sand) takes; it is already in `playRatio`. Null: the card prices the rough itself. */
+  lieYds?: number | null
   /** The ball is in mapped trees: the numbers hold, the line out is the player's to find. */
   inTrees?: boolean
 }
@@ -79,7 +81,7 @@ export default function ChipOptionsCard({
   distanceYds, options, shown, onShow, hasGreenMap, fromSand = false, lieFactors = null,
   lieLeftRightDeg = null, lieUpDownDeg = null, surface = '', onAim, aim = null,
   pinNotes = [], greenEdgeUncertain = false, riseFt = null, riseSource = null, breakLeftFt = null,
-  playRatio = 1, windAimLeftFt = null, inTrees = false,
+  playRatio = 1, windAimLeftFt = null, lieYds = null, inTrees = false,
 }: Props) {
   // Four flights from 40 yd to the shortest full club, in place of the four chips (23 Nov).
   const wedge = options.length > 0 && familyOf(options[0].type) === 'wedge'
@@ -119,17 +121,21 @@ export default function ChipOptionsCard({
   // The same number on the row as in the heading: the carry to swing for.
   // From the rough a wedge needs a slightly bigger swing for the same carry (19 Dec, Brian).
   const playsFor = (option: ChipOption) => (wedge
-    ? option.levelCarryYds * playRatio * (option.roughSwingRatio ?? 1)
+    ? wedgeSwingYds(option, playRatio, lieYds != null)
     : option.swingLikeYds ?? option.levelCarryYds)
-  const roughAdds = (option: ChipOption) => (wedge && option.roughSwingRatio
+  const roughAdds = (option: ChipOption) => (wedge && lieYds != null ? lieYds : wedge && option.roughSwingRatio
     ? option.levelCarryYds * playRatio * (option.roughSwingRatio - 1) : 0)
   const swingYds = current == null ? null
     : playsFor(current)
   // From sand, or landing well above or below the ball, the swing differs from the flight: the line
   // under the number says why. Same name and colour either way (Brian, 23 Nov).
   const swingDiffers = !wedge && current != null && (current.swingLikeYds != null || heightCounts)
-  const playsDelta = current && wedge ? playsFor(current) - roughAdds(current) - current.flight.carryYds : 0
+  // In whole yards, as shown, so the parts add up to the big number.
+  const playsDelta = current && wedge
+    ? Math.round(playsFor(current)) - Math.round(roughAdds(current)) - Math.round(current.flight.carryYds) : 0
   const roughYds = current ? roughAdds(current) : 0
+  // The ball this swing sends: a part wedge is swung for the big number, not for where it lands (28 Dec).
+  const ball = !current ? null : wedge && swingYds != null ? swingBall(current, swingYds) : current.swingFlight
   // Which flights are the player's own (from their rounds) and which are still GSPro's test shots.
   const own = options.filter((o) => o.ownFlight)
   const listNames = (names: string[]) => (names.length <= 1 ? names.join('')
@@ -164,7 +170,7 @@ export default function ChipOptionsCard({
                 {wedge && Math.abs(playsDelta) >= 1
                   ? ` · lands ${Math.round(current.flight.carryYds)} out: wind, height and air ${playsDelta > 0 ? 'take off' : 'add'} ${Math.round(Math.abs(playsDelta))}`
                   : ''}
-                {roughYds >= 1 ? ` · the rough takes off ${Math.round(roughYds)}` : ''}
+                {roughYds >= 1 ? ` · the ${fromSand ? 'sand' : 'rough'} takes off ${Math.round(roughYds)}` : ''}
                 {!swingDiffers ? '' : <>
                 {heightCounts && current.landingRiseFt != null
                   ? ` · lands ${heightText(current.landingRiseFt)} ${current.landingRiseFt > 0 ? 'above' : 'below'} you`
@@ -269,7 +275,7 @@ export default function ChipOptionsCard({
           <em>
             {lieFactors
               ? `keeps ${Math.round(lieFactors.speed * 100)}% of the speed and ${Math.round(lieFactors.spin * 100)}% of the spin${fromSand ? ': pitch or flop only' : ''}`
-              : fromSand ? 'about a quarter of the speed gone: bigger swing, pitch or flop only'
+              : fromSand && wedge ? 'sand takes some speed: included in Fly' : fromSand ? 'about a quarter of the speed gone: bigger swing, pitch or flop only'
                 : /rough/.test(surface)
                   ? wedge ? 'a little speed and a third of the spin gone: swing a bit bigger, runs a little more'
                     : 'about a third less spin: runs a little more'
@@ -330,7 +336,7 @@ export default function ChipOptionsCard({
               onClick={() => setBallInfoOpen((open) => !open)}
             >i</button>
           </span>
-          <b>{current ? `${Math.round(current.swingFlight.ballSpeedMph)} mph · ${Math.round(current.swingFlight.spinRpm / 50) * 50} rpm · ${Math.round(current.launchDeg + (lie?.launchDeltaDeg ?? 0))}°` : '—'}</b>
+          <b>{current && ball ? `${Math.round(ball.ballSpeedMph)} mph · ${Math.round(ball.spinRpm / 50) * 50} rpm · ${Math.round(current.launchDeg + (lie?.launchDeltaDeg ?? 0))}°` : '—'}</b>
           {/* Only when mapped trees are within a few yards of this flight: one quiet line, always shown. */}
           {current?.treesClose && current.verdict !== 'avoid' ? (
             <em>Trees close on {current.treesClose === 'both' ? 'both sides' : `the ${current.treesClose}`} of this line.</em>

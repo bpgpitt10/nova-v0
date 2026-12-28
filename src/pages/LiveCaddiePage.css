@@ -1636,6 +1636,7 @@
   font-weight: 700;
   text-decoration: none;
 }
+.live-round-done { justify-self: center; margin-top: 12px; border: 0; cursor: pointer; }
 .live-no-bag-button:hover { background: #6ee79a; }
 .live-no-bag-button:focus-visible { outline: 3px solid #e8c547; outline-offset: 3px; }
 

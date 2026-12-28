@@ -99,6 +99,11 @@ export type BrowserGsproCourseSnapshot = {
   latestShotKey: string | null
   warnings: string[]
   observedAt: string
+  /**
+   * The last hole is finished: GSPro leaves the ball in the cup and moves nobody on. What this account took
+   * over the holes it played (each hole's highest stroke number, as GSPro's own card counts them).
+   */
+  roundFinished?: Readonly<{ strokes: number; holes: number }>
   /** On-course practice is on, and where the next shot is from (any sim; gsproPracticeMode.ts). */
   practice?: PracticeState | null
   /**
@@ -1301,6 +1306,14 @@ const buildBallSnapshot = async (
   const currentSurfaceRaw = asNumber(currentRecord.EndingSurface)
   const currentSurface = surfaceFromRaw(currentSurfaceRaw)
   const completedHoleShot = currentShot?.holeShot
+  // 18 done (28 Dec: the ball in the bottom of the cup was read as a 2 ft putt, 7 in uphill).
+  const strokesByHole = new Map<number, number>()
+  if (holeNumber === 18 && !currentShot?.practice && finishingRecords(roundRecords).has(currentRecord)) {
+    for (const record of roundRecords) {
+      const [hole, stroke] = [asNumber(record.Hole), asNumber(record.HoleShot)]
+      if (hole != null && stroke != null) strokesByHole.set(hole, Math.max(strokesByHole.get(hole) ?? 0, Math.round(stroke)))
+    }
+  }
   const fallbackNextShotNumber = completedHoleShot != null
     ? Math.max(1, Math.round(completedHoleShot) + 1)
     : currentHoleRecords.length + 1
@@ -1321,6 +1334,8 @@ const buildBallSnapshot = async (
     latestShotKey: latestShot?.key ?? null,
     warnings,
     observedAt: new Date().toISOString(),
+    ...(strokesByHole.size ? { roundFinished: {
+      strokes: [...strokesByHole.values()].reduce((sum, value) => sum + value, 0), holes: strokesByHole.size } } : {}),
   }
 }
 

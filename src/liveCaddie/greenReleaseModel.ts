@@ -134,6 +134,22 @@ const CHIP_LEAST_RELEASE_YDS = 0.5
  */
 export const CHIP_ROLL_ONLY_BELOW_MPH = 12
 
+/**
+ * What players' real chips changed (28 Dec 2026; Brian at Sanctuary: "rollout numbers on chips are way too
+ * long"). The lab chips above were all hit up a slope, and the slope rule was too strong, so the level-green
+ * run came out long, most of all for a chip that comes down steep. Fitted on 459 real GSPro chips
+ * (33 players, every course and setting) with the 82 lab chips, and checked on players left out:
+ * the typical miss went from 1.5 to 0.9 yd, and from 2.6 to 0.9 on landings of 38 degrees and up.
+ *
+ * - `most`, less `perDeg` for each degree of descent past `fromDeg`: the share of the lab run.
+ * - `uphill`, `downhill`: the share of the slope rule's change that a chip really shows.
+ *
+ * GSPro only: Muni Golf keeps the lab numbers, since none of these chips were hit there.
+ */
+const REAL_CHIPS = { most: 0.9, fromDeg: 32, perDeg: 0.03, least: 0.3, uphill: 0.8, downhill: 0.45 } as const
+const realChipShare = (descentDeg: number) =>
+  clamp(REAL_CHIPS.most - REAL_CHIPS.perDeg * Math.max(0, descentDeg - REAL_CHIPS.fromDeg), [REAL_CHIPS.least, REAL_CHIPS.most])
+
 type Landing = { speedMph: number; descentDeg: number; spinRpm: number }
 
 /** A chip's release on a level stimp-11 green, and how much of it is roll. */
@@ -202,7 +218,7 @@ const approachReleaseLevel11 = (landing: Landing, conditions: GreenConditions): 
 }
 
 /** Release on a level stimp-11 green and how much of it is roll, chips and approaches together. */
-export type GreenReleaseShape = Readonly<{ rollShare: number; chipWeight: number }>
+export type GreenReleaseShape = Readonly<{ rollShare: number; chipWeight: number; slopeShare?: Readonly<{ uphill: number; downhill: number }> }>
 /** A full approach: three quarters roll, the approach slope rule. */
 export const APPROACH_SHAPE: GreenReleaseShape = { rollShare: APPROACH_ROLL_SHARE, chipWeight: 0 }
 
@@ -213,13 +229,18 @@ export const greenReleaseParts = (landing: Landing, conditions: GreenConditions)
   const chipWeight = 1 - pastChip
   const wedgeWeight = pastChip * (1 - approachWeight)
   const approach = approachWeight > 0 ? approachReleaseLevel11(landing, conditions) : 0
-  const chip = chipWeight > 0 ? chipReleaseLevel11(landing, conditions) : { releaseYds: 0, rollShare: 0 }
+  const fittedChip = chipWeight > 0 ? chipReleaseLevel11(landing, conditions) : { releaseYds: 0, rollShare: 0 }
+  const chip = conditions.sim === 'muni' ? fittedChip
+    : { ...fittedChip, releaseYds: fittedChip.releaseYds * realChipShare(landing.descentDeg) }
   const wedge = wedgeWeight > 0 ? wedgeReleaseLevel11(landing, conditions) : { releaseYds: 0, rollShare: 0 }
   return {
     releaseYds: approachWeight * approach + chipWeight * chip.releaseYds + wedgeWeight * wedge.releaseYds,
     rollShare: approachWeight * APPROACH_ROLL_SHARE + chipWeight * chip.rollShare + wedgeWeight * wedge.rollShare,
     // Chips and partial wedges take the slope on their roll share; a full approach keeps the approach rule.
     chipWeight: 1 - approachWeight,
+    // Only as far as the ball is a chip: partial wedges were fitted on their own.
+    ...(conditions.sim === 'muni' || chipWeight <= 0 ? {} : { slopeShare: {
+      uphill: 1 - chipWeight * (1 - REAL_CHIPS.uphill), downhill: 1 - chipWeight * (1 - REAL_CHIPS.downhill) } }),
   }
 }
 
@@ -236,8 +257,8 @@ export const greenReleaseFromLanding = (landing: Landing, conditions: GreenCondi
 
 /** How a ball landing like this releases: its roll share and how chip-like it is (for greenReleaseOnSlope). */
 export const greenReleaseShape = (landing: Landing, conditions: GreenConditions): GreenReleaseShape => {
-  const { rollShare, chipWeight } = greenReleaseParts(landing, conditions)
-  return { rollShare, chipWeight }
+  const { rollShare, chipWeight, slopeShare } = greenReleaseParts(landing, conditions)
+  return { rollShare, chipWeight, ...(slopeShare ? { slopeShare } : {}) }
 }
 
 /**
@@ -288,7 +309,8 @@ export const greenReleaseOnSlope = (
   const friction = GREEN_ROLL_FRICTION * puttRollFriction(stimp) / puttRollFriction(REFERENCE_STIMP)
   const approach = releaseYds / clamp(1 + alongMotion / friction, [0.25, 4])
   if (shape.chipWeight <= 0) return approach
-  const chip = releaseYds * releaseConditionFactor(shape.rollShare, stimp, alongMotion) / releaseConditionFactor(shape.rollShare, stimp, 0)
+  const bySlope = releaseConditionFactor(shape.rollShare, stimp, alongMotion) / releaseConditionFactor(shape.rollShare, stimp, 0)
+  const chip = releaseYds * (1 + (bySlope - 1) * ((bySlope > 1 ? shape.slopeShare?.downhill : shape.slopeShare?.uphill) ?? 1))
   return shape.chipWeight * chip + (1 - shape.chipWeight) * approach
 }
 

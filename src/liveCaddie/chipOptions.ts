@@ -319,6 +319,22 @@ export type ChipOption = Readonly<{
   roughSwingRatio?: number | null
 }>
 
+/** The swing a part wedge needs: its carry times what the conditions do. `lieIncluded`: the rough is already in the ratio. */
+export const wedgeSwingYds = (option: Pick<ChipOption, 'levelCarryYds' | 'roughSwingRatio'>, playRatio: number, lieIncluded: boolean) =>
+  option.levelCarryYds * playRatio * (lieIncluded ? 1 : option.roughSwingRatio ?? 1)
+
+/** Ball speed and spin off the club for a swing that carries `swingYds` on the level, with this option's own spin per mph. */
+export const swingBall = (option: Pick<ChipOption, 'type' | 'swingFlight'>, swingYds: number) => {
+  const rows = FLIGHT[option.type]
+  const last = rows[rows.length - 1]
+  const before = rows[rows.length - 2]
+  const ballSpeedMph = swingYds > last[2]
+    ? last[0] + ((last[0] - before[0]) * (swingYds - last[2])) / (last[2] - before[2])
+    : chipFlight(option.type, swingYds).ballSpeedMph
+  const perMph = option.swingFlight.ballSpeedMph > 0 ? option.swingFlight.spinRpm / option.swingFlight.ballSpeedMph : 0
+  return { ballSpeedMph, spinRpm: perMph * ballSpeedMph }
+}
+
 /**
  * The level-ground carry of a flight that lands `carryYds` out on ground `riseFt` above the ball.
  * The flight is taken as a parabola through the ball whose slope at its level landing is the shot's

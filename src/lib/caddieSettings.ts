@@ -433,6 +433,8 @@ export type ShortGameSpeech = {
   type: string
   toPinYds: number
   carryYds: number
+  /** A part wedge: the level carry to swing for, when wind, height, air or the lie make it differ from the flight. */
+  swingYds?: number | null
   runYds: number
   fromSand: boolean
   /** 'feel' only: what the distance plays like, and the lie when it isn't clean. */
@@ -461,7 +463,11 @@ const shortFacts = (shot: ShortGameSpeech, detail: CaddieVoiceDetail): string =>
   if (detail === 'club') return name
   const carry = Math.max(1, Math.round(shot.carryYds))
   const run = Math.round(shot.runYds)
-  const flight = run >= 1 ? `Carry ${carry}, runs ${run}.` : `Carry ${carry}, and it stops.`
+  // The swing first: it is the card's big number. The voice used to give the flight (99) beside a card that said 84.
+  const swing = shot.swingYds != null && Math.abs(Math.round(shot.swingYds) - carry) >= 2 ? Math.round(shot.swingYds) : null
+  const flight = swing != null
+    ? run >= 1 ? `Swing it like ${swing}. It flies ${carry} and runs ${run}.` : `Swing it like ${swing}. It flies ${carry} and stops.`
+    : run >= 1 ? `Carry ${carry}, runs ${run}.` : `Carry ${carry}, and it stops.`
   if (detail === 'full' || detail === 'more') return `${name} ${flight}`
   return `${name} ${Math.max(1, Math.round(shot.toPinYds))} yards to the pin. ${flight}`
 }
