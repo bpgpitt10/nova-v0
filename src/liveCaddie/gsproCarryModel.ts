@@ -88,6 +88,15 @@ export const predictGsproCarry = (launch: Partial<CarryLaunch> | null | undefine
   return carryFromFit(cached, launch as CarryLaunch)
 }
 
+const hold = (value: number, [low, high]: readonly [number, number]) => Math.max(low, Math.min(high, value))
+
+/** The nearest launch that was measured, for one just outside (a drive under 1,500 rpm, a topped iron). */
+export const nearestMeasuredLaunch = (launch: CarryLaunch): CarryLaunch => ({
+  ballSpeedMph: hold(launch.ballSpeedMph, RANGE.ballSpeedMph),
+  vlaDeg: hold(launch.vlaDeg, RANGE.vlaDeg),
+  totalSpinRpm: hold(launch.totalSpinRpm, RANGE.totalSpinRpm),
+})
+
 /**
  * How a changed launch changes carry, as a share of the original (0.9 = 10%
  * shorter). Null when either launch is outside what was measured.
