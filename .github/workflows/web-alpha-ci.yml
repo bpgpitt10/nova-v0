@@ -404,6 +404,8 @@ jobs:
 
       - name: Verify part wedge swings and the shot's one plays-like
         run: node tools/test-part-wedge-swing.mjs
+      - name: Caddie vs you lists the shots the player changed
+        run: node tools/test-caddie-vs-you.mjs
       - name: Tee shot held when Looper's map and GSPro disagree on the distance
         run: node tools/test-map-distance-check.mjs
       - name: Partial-wedge flights (40 yd to the shortest club)

@@ -1,3 +1,4 @@
+import { changedClub, ownCalls } from '../lib/caddieVsYou'
 import BagQuestionCard from '../components/BagQuestionCard'
 import { GSPRO_PLAYER_EVENT } from '../lib/gsproPlayers'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -126,7 +127,6 @@ const caddieOutcome = (shot: RoundShot) =>
   shot.pickExpectedStrokes != null && shot.strokesAfter != null ? shot.pickExpectedStrokes - shot.strokesAfter : null
 /** A shot this many strokes ahead of the pick's expectation worked; this many behind didn't. */
 const CADDIE_WORKED = 0.25
-const changedClub = (shot: RoundShot) => Boolean(shot.clubSource === 'armed' && shot.club && shot.recommendedClub && shot.club !== shot.recommendedClub)
 /**
  * What the player hit next to Looper's pick. Without an armed club Looper only guesses the club, and a
  * guess isn't the club hit (Brian, 14 Dec), so it says so instead (picks with no club armed, 15 Dec).
@@ -871,6 +871,7 @@ function RoundDetail({
   }
 
   const liveCaddieShots = shots.filter((shot) => shot.recommendedClub)
+  const myCalls = ownCalls(shots)
   const keyHoles = new Map<number, 'gain' | 'loss'>()
   best.forEach((shot) => keyHoles.set(shot.holeNumber, 'gain'))
   worst.forEach((shot) => { if (!keyHoles.has(shot.holeNumber)) keyHoles.set(shot.holeNumber, 'loss') })
@@ -1180,12 +1181,13 @@ function RoundDetail({
       <section className="rounds-section rounds-caddie" aria-label="Caddie vs you">
         <div className="rounds-section-head">
           <h2>Caddie vs you</h2>
-          <span className="rounds-muted">The whole round. Tap a shot to open its hole.</span>
+          <span className="rounds-muted">Where you didn’t take the pick. Tap a shot to open its hole.</span>
         </div>
         {liveCaddieShots.length > 0 ? (
           <>
+            <p className="rounds-caddie-count">{myCalls.summary}</p>
             <ul className="rounds-caddie-list">
-              {liveCaddieShots.slice(0, 6).map((shot) => (
+              {myCalls.changed.map((shot) => (
                 <li key={`${shot.holeNumber}-${shot.number}`}>
                   <button
                     className="rounds-caddie-jump"
@@ -1200,17 +1202,17 @@ function RoundDetail({
                 </li>
               ))}
             </ul>
-            {liveCaddieShots.some((shot) => shot.paperCostStrokes != null) ? (() => {
+            {myCalls.changed.length === 0 ? null : liveCaddieShots.some((shot) => shot.paperCostStrokes != null) ? (() => {
               // One short line (Brian, 7 Dec): what the choices looked like on paper, how they turned
               // out against what the picks were expected to do, and a verdict.
               const priced = liveCaddieShots.filter(pricedOnMeasuredModel)
-              const total = priced.reduce((sum, shot) => sum + (shot.paperCostStrokes ?? 0), 0)
               // The result counts the shots where the player went against the pick, and only when every
               // one of them has both halves, so the two numbers cover the same shots.
               const changed = priced.filter(changedClub)
+              const total = changed.reduce((sum, shot) => sum + (shot.paperCostStrokes ?? 0), 0)
               const played = changed.filter((shot) => caddieOutcome(shot) != null)
               const actual = played.reduce((sum, shot) => sum + (caddieOutcome(shot) ?? 0), 0)
-              const unpriced = liveCaddieShots.filter((shot) => shot.paperCostStrokes != null && !pricedOnMeasuredModel(shot)).length
+              const unpriced = myCalls.changed.filter((shot) => shot.paperCostStrokes != null && !pricedOnMeasuredModel(shot)).length
               const paper = Math.abs(total) < 0.005 ? 'even' : `${Math.abs(total).toFixed(2)} ${total > 0 ? 'worse' : 'better'}`
               const verdict = actual >= CADDIE_VERDICT_SG ? 'Your choices worked.' : actual <= -CADDIE_VERDICT_SG ? 'They cost you.' : 'A mixed bag.'
               return (
