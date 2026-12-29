@@ -21,6 +21,17 @@ try {
   const stock = () => 240
 
   // 1. Left and right against the aim line: start direction (negative is left) plus the curve.
+  // How far a course swing carried is GSPro's own number, the same as a range swing's (29 Dec 2026). Launches from
+  // a real round on 28 Dec: Looper's own flight model said 169 to 179 for the three irons.
+  const { flatCarryFromLaunch } = await server.ssrLoadModule('/src/lib/looperLock.ts')
+  for (const [mph, launch, spin, yds] of [[116, 18.4, 7415, 159], [114, 19.5, 7627, 155], [112, 18.9, 8094, 151], [153, 12.9, 2335, 260]]) {
+    assert.ok(Math.abs(flatCarryFromLaunch(mph, launch, spin) - yds) < 2.5, `${mph} mph: ${flatCarryFromLaunch(mph, launch, spin)}`)
+    const flight = flatCourseFlight(shot({ ballSpeedMph: mph, rawBallSpeedMph: mph, launchDeg: launch, spinRpm: spin, spinAxisDegrees: 0, startDirectionDeg: 0 }))
+    assert.ok(Math.abs(flight.carryYds - flatCarryFromLaunch(mph, launch, spin)) < 0.01, 'the bag and the club check use one number')
+  }
+  // Just outside what GSPro was measured at, no jump: 1,500 rpm is the edge.
+  assert.ok(Math.abs(flatCarryFromLaunch(150, 12, 1499) - flatCarryFromLaunch(150, 12, 1501)) < 0.5)
+  assert.ok(flatCarryFromLaunch(150, 12, 1200) > 200)
   const straight = flatCourseFlight(shot({}))
   assert.ok(Math.abs(straight.offlineYds) < 0.5, `straight: ${straight.offlineYds}`)
   const pushed = flatCourseFlight(shot({ startDirectionDeg: 3 }))

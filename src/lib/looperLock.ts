@@ -6,24 +6,42 @@
 //
 // The check: the ball's flat, calm carry (from its speed, launch and spin) against the club's own
 // number. Set on the 391 full swings from a clean lie where players had tapped the club themselves
-// (24 players, to 22 Dec): 81% fall between 85% and 112% of the club's number. The same balls held
-// against the player's other clubs: a lock 60 yd or more off gets through 2% of the time, 30 to 60 yd
-// off 22%, 15 to 30 yd off 57%, a neighbouring club 68%. Launch and spin added little. So it catches
-// the wrong part of the bag, not one club more or less.
+// (24 players, to 22 Dec), and re-set on 388 of them on 29 Dec when the carry moved to GSPro's own
+// numbers: 84% fall between 85% and 110% of the club's number. The same balls held against the
+// player's other clubs: a lock 60 yd or more off gets through 1% of the time, 30 to 60 yd off 12%,
+// 15 to 30 yd off 47%, a neighbouring club 67%. Launch and spin added little. So it catches the wrong
+// part of the bag, not one club more or less.
 import { simulateFlight } from '../liveCaddie/flightPhysics'
+import { nearestMeasuredLaunch, predictGsproCarry } from '../liveCaddie/gsproCarryModel'
 
-export const LOOPER_LOCK_FIT = { low: 0.85, high: 1.12 } as const
+export const LOOPER_LOCK_FIT = { low: 0.85, high: 1.1 } as const
 
-/** Flat, calm carry from launch-monitor numbers; null when they can't say. */
+const flightCarry = (ballSpeedMph: number, vlaDeg: number, totalSpinRpm: number): number | null => {
+  const { carryYds } = simulateFlight({ ballSpeedMph, vlaDeg, hlaDeg: 0, totalSpinRpm, spinAxisDeg: 0 })
+  return carryYds != null && Number.isFinite(carryYds) && carryYds > 0 ? carryYds : null
+}
+
+/**
+ * Flat, calm carry from launch-monitor numbers, as GSPro flies it; null when they can't say.
+ *
+ * Read from GSPro's measured carries, the same thing a range swing saves. Until 29 Dec 2026 it was
+ * Looper's own flight model, which runs long: on 216 range swings 12% with a 9i, 8% with a 7i, level
+ * with a Driver. Course irons went into the bag too long, and good ones were turned away as "too long
+ * to be that club". Outside what was measured, the flight model carries on from the nearest launch.
+ */
 export const flatCarryFromLaunch = (
   speedMph: number | null | undefined, launchDeg: number | null | undefined, spinRpm: number | null | undefined,
 ): number | null => {
   if (speedMph == null || launchDeg == null || spinRpm == null) return null
   if (!(speedMph > 30) || !(launchDeg > 0) || !(spinRpm > 0)) return null
-  const flight = simulateFlight({
-    ballSpeedMph: speedMph, vlaDeg: launchDeg, hlaDeg: 0, totalSpinRpm: spinRpm, spinAxisDeg: 0,
-  })
-  return flight.carryYds != null && Number.isFinite(flight.carryYds) && flight.carryYds > 0 ? flight.carryYds : null
+  const launch = { ballSpeedMph: speedMph, vlaDeg: launchDeg, totalSpinRpm: spinRpm }
+  const measured = predictGsproCarry(launch)
+  if (measured != null) return measured
+  const near = nearestMeasuredLaunch(launch)
+  const flown = flightCarry(speedMph, launchDeg, spinRpm)
+  const nearFlown = flightCarry(near.ballSpeedMph, near.vlaDeg, near.totalSpinRpm)
+  const nearMeasured = predictGsproCarry(near)
+  return flown != null && nearFlown != null && nearMeasured != null ? flown * (nearMeasured / nearFlown) : flown
 }
 
 /**

@@ -5,9 +5,13 @@
 // A shot counts only when:
 //   - the player locked in the club beside Live Caddie (never a guessed club), or Looper did by itself
 //     ("Every shot") and the ball looks like that club (lib/looperLock);
-//   - it was a full swing: a Driver or 3W off the tee, or Looper's own pick from a spot at least the
-//     club's stock carry from the pin (nearer than that and a player naturally takes a little off);
-//   - it was hit from the tee or the fairway with no lie penalty;
+//   - it was a full swing: a Driver or 3W off the tee, or any club from a spot at least its stock carry
+//     from the pin (nearer than that and a player naturally takes a little off). It needn't be Looper's
+//     pick (Brian, 29 Dec): on 146 such swings the club a player changed to carried 98% of its number,
+//     and Looper's pick 97%;
+//   - it wasn't from sand. Rough counts (Brian, 29 Dec): the swing is off the same mat, and GSPro takes
+//     speed and spin off afterwards. The numbers used are from before that. Rough and deep rough came out
+//     at 96% and 97% of the club, the fairway at 96%;
 //   - it wasn't a mishit: ball speed within 8% of the club's usual on the course.
 // The carry is worked out flat and calm from ball speed, launch and spin, so a downhill or downwind
 // hole doesn't inflate it.
@@ -20,7 +24,8 @@ export const COURSE_SHOTS_TO_ASK = 5
 export const MISHIT_SPEED_SHARE = 0.92
 /** ...and this much slower, a severe one (about a quarter of the carry gone, as on the range). */
 export const SEVERE_SPEED_SHARE = 0.85
-const FAIRWAY_CODE = 2
+/** Fairway, rough, deep rough, cart path, semi-rough. A tee shot counts from whatever it's on. */
+const FULL_SWING_LIES = new Set([2, 1, 3, 4, 12])
 const TEE_WOODS = new Set(['Driver', '3W'])
 const METRES_TO_YARDS = 1.0936133
 
@@ -46,16 +51,25 @@ export type CourseClubNumber = CourseCarry & Readonly<{ club: string; tee?: Cour
 /** Fairway woods and hybrids: kept as two numbers, off the tee and off the ground. */
 export const splitsByTee = (club: string) => /^\d+(W|H)$/.test(club)
 
+/** Total spin off the club: the record keeps backspin, and the axis says how much is on top of it. */
+export const totalSpinRpm = (record: Pick<RoundShotRecord, 'spinRpm' | 'spinAxisDegrees'>): number | null => {
+  if (record.spinRpm == null) return null
+  const axis = record.spinAxisDegrees
+  return axis == null || !(Math.abs(axis) < 60) ? record.spinRpm : record.spinRpm / Math.cos(axis * Math.PI / 180)
+}
+
 const flatCarryYds = (record: RoundShotRecord): number | null => {
   // Muni: its own calm, flat carry (13 Dec), so a Muni bag is Muni's flight, not Looper's GSPro model.
   if (record.sim === 'muni') return record.simFlatCarryYds != null && record.simFlatCarryYds > 0 ? record.simFlatCarryYds : null
-  return flatCarryFromLaunch(record.rawBallSpeedMph ?? record.ballSpeedMph, record.launchDeg, record.spinRpm)
+  return flatCarryFromLaunch(record.rawBallSpeedMph ?? record.ballSpeedMph, record.launchDeg, totalSpinRpm(record))
 }
 
-const cleanLie = (record: RoundShotRecord) => {
-  if (record.holeShot !== 1 && record.startSurface !== FAIRWAY_CODE) return false
-  // GSPro takes speed off for a lie; a clean lie leaves the launch monitor's speed alone.
-  return record.rawBallSpeedMph == null || record.ballSpeedMph == null || Math.abs(record.rawBallSpeedMph - record.ballSpeedMph) < 0.5
+const lieLeavesTheSwing = (record: RoundShotRecord) => {
+  if (record.holeShot !== 1 && !(record.startSurface != null && FULL_SWING_LIES.has(record.startSurface))) return false
+  // Muni gives its own calm, flat carry, but from the lie: only a clean lie leaves the club's number in it.
+  if (record.sim === 'muni') return record.holeShot === 1 || record.startSurface === 2
+  // Without the launch monitor's own speed there is no telling what the lie took off.
+  return record.rawBallSpeedMph != null || record.holeShot === 1 || record.startSurface === 2
 }
 
 /** Yards to the pin before the shot: the shot before it on the hole, else where this one started and finished. */
@@ -76,7 +90,7 @@ const yardsBefore = (record: RoundShotRecord, previous: RoundShotRecord | undefi
  */
 export const wrongClubCarryYds = (stockCarryYds: number) => stockCarryYds + Math.max(40, stockCarryYds * 0.35)
 
-/** Was this a full swing with a locked-in club from a clean lie? `stockCarryYds`: the bag's number for the club. */
+/** Was this a full swing with a locked-in club? `stockCarryYds`: the bag's number for the club. */
 export const isFullCourseSwing = (
   record: RoundShotRecord, previous: RoundShotRecord | undefined, stockCarryYds: number | null,
 ): boolean => {
@@ -86,7 +100,7 @@ export const isFullCourseSwing = (
   if (record.sim === 'pureplay') return false
   // Range swings never count; a round GSPro sent with no round id does, once Looper has numbered it.
   if (record.gsproClubIndex === GSPRO_PUTTER_CLUB_INDEX || isRangeRound(record.courseKey, record.roundId)) return false
-  if (!cleanLie(record)) return false
+  if (!lieLeavesTheSwing(record)) return false
   if (record.lockedByLooper && stockCarryYds == null) return false
   if (stockCarryYds != null) {
     const carry = flatCarryYds(record)
@@ -96,7 +110,8 @@ export const isFullCourseSwing = (
     if (record.lockedByLooper && looperLockFits(carry, stockCarryYds) !== true) return false
   }
   if (record.holeShot === 1 && TEE_WOODS.has(record.club)) return true
-  if (record.recommendedClub !== record.club || stockCarryYds == null) return false
+  // No pick at all is a chip, a wedge card or a shot Looper sat out.
+  if (!record.recommendedClub || stockCarryYds == null) return false
   const before = yardsBefore(record, previous)
   return before != null && before >= stockCarryYds
 }

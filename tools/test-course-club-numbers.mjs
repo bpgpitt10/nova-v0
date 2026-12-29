@@ -18,7 +18,7 @@ try {
   real.forEach(([speed, launch, spin, gspro], hole) => {
     const one = courseClubNumbers([shot({ holeNumber: hole + 1, ballSpeedMph: speed, rawBallSpeedMph: speed, launchDeg: launch, spinRpm: spin })], () => 240)
     const carry = one.get('Driver').carryYds
-    assert.ok(Math.abs(carry - gspro) < 9, `${speed} mph: flat carry ${carry} vs GSPro ${gspro}`)
+    assert.ok(Math.abs(carry - gspro) < 7, `${speed} mph: flat carry ${carry} vs GSPro ${gspro}`)
   })
 
   // 2. Who counts. A Driver off the tee always; a guessed club never; the range never.
@@ -33,14 +33,24 @@ try {
   assert.equal(courseClubNumbers([shot({ sim: 'muni', simFlatCarryYds: 251.3 })], () => 240).get('Driver').carryYds, 251, "Muni's flat carry, not Looper's flight model")
   assert.equal(courseClubNumbers([shot({ sim: 'muni', simFlatCarryYds: null })], () => 240).get('Driver'), undefined, 'no Muni flat carry: not counted')
   assert.equal(isFullCourseSwing(shot({ club: 'Putter', recommendedClub: 'Putter' }), undefined, 10), false)
-  // From rough, or with speed taken off by the lie: no.
-  assert.equal(isFullCourseSwing(shot({ holeShot: 2, startSurface: 1 }), shot({ distanceToPinYds: 260 }), 240), false, 'rough')
-  assert.equal(isFullCourseSwing(shot({ holeShot: 2, ballSpeedMph: 135 }), shot({ distanceToPinYds: 260 }), 240), false, 'a lie penalty')
-  // An iron counts when it was Looper's pick and the pin was at least its stock carry away (Brian, 5 Dec).
+  // From the rough: yes, at the speed and spin off the club, before GSPro takes any away (Brian, 29 Dec).
   const seven = { club: '7i', recommendedClub: '7i', holeShot: 2, ballSpeedMph: 110, rawBallSpeedMph: 110, launchDeg: 18, spinRpm: 6500 }
+  const before = shot({ distanceToPinYds: 160 })
+  for (const lie of [1, 3, 4, 12]) assert.equal(isFullCourseSwing(shot({ ...seven, startSurface: lie, ballSpeedMph: 92 }), before, 155), true, `lie ${lie}`)
+  const [fairway, deepRough] = [2, 3].map((startSurface) => courseClubNumbers([
+    before, shot({ ...seven, startSurface, ballSpeedMph: startSurface === 3 ? 85 : 110 })].map((s, i) => ({ ...s, holeShot: i + 1 })), () => 155).get('7i').carryYds)
+  assert.equal(deepRough, fairway, 'the same swing gives the same number')
+  // Not from sand (seven real ones came out at 88% of the club), a lie nobody knows, or with no launch monitor speed.
+  assert.equal(isFullCourseSwing(shot({ ...seven, startSurface: 11 }), before, 155), false, 'sand')
+  assert.equal(isFullCourseSwing(shot({ ...seven, startSurface: null }), before, 155), false)
+  assert.equal(isFullCourseSwing(shot({ ...seven, startSurface: 1, rawBallSpeedMph: null }), before, 155), false)
+  assert.equal(isFullCourseSwing(shot({ ...seven, startSurface: 1, sim: 'muni' }), before, 155), false, "Muni's own flat carry has the lie in it")
+  // An iron counts when the pin was at least its stock carry away (Brian, 5 Dec).
   assert.equal(isFullCourseSwing(shot(seven), shot({ distanceToPinYds: 158 }), 155), true, 'needed the whole club')
   assert.equal(isFullCourseSwing(shot(seven), shot({ distanceToPinYds: 148 }), 155), false, 'pin inside the stock carry: a little taken off')
-  assert.equal(isFullCourseSwing(shot({ ...seven, recommendedClub: '8i' }), shot({ distanceToPinYds: 158 }), 155), false, "not Looper's pick")
+  assert.equal(isFullCourseSwing(shot({ ...seven, recommendedClub: '8i' }), shot({ distanceToPinYds: 158 }), 155), true, "a club changed from Looper's pick (Brian, 29 Dec)")
+  assert.equal(isFullCourseSwing(shot({ ...seven, recommendedClub: '8i' }), shot({ distanceToPinYds: 148 }), 155), false, '...only when it needed all of that club')
+  assert.equal(isFullCourseSwing(shot({ ...seven, recommendedClub: null }), shot({ distanceToPinYds: 158 }), 155), false, 'no pick: a wedge card or a chip')
   assert.equal(isFullCourseSwing(shot(seven), shot({ distanceToPinYds: 158 }), null), false, 'no bag number to compare with')
   // No shot before it on record: where it started and finished stands in.
   const far = { start: { x: 0, y: 0, z: 0 }, end: { x: 0, y: 0, z: 137 }, distanceToPinYds: 10 }
