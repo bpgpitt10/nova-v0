@@ -3,6 +3,7 @@ import { buildFlightPhysicsPrior, type FlightLaunchInput, type FlightPhysicsPrio
 import {
   buildSidehillLieResponse,
   buildUpDownLieResponse,
+  upDownLieVlaDeltaDeg,
   type SidehillLieResponse,
   type UpDownLieResponse,
 } from './lieResponse'
@@ -29,6 +30,8 @@ export type ModeledShotContext = {
    * elevation; null from a clean lie. What happens after it lands follows this ball, not the clean one.
    */
   lieFlight: Readonly<{ ballSpeedMph: number; totalSpinRpm: number; landedDeg: number | null }> | null
+  /** Off an upslope: the landing angle of the ball that stance sends (higher, so steeper); null otherwise. */
+  upslopeLandedDeg: number | null
   sidehillLieResponse: SidehillLieResponse
   upDownLieResponse: UpDownLieResponse
   effectiveTargetDistanceYds: number | null
@@ -122,9 +125,21 @@ export const modelShotContext = (
       : null
   // Wind and elevation act on the ball the lie sends: a 3 wood out of deep rough comes out low and
   // slow and loses far more climbing to a raised green than the clean one (Brian, 21 Nov: Shinnecock 9).
-  const airborne = surfacePhysics?.status === 'ready' && finite(surfacePhysics.deltas.combinedCarryYds)
+  const levelStance = surfacePhysics?.status === 'ready' && finite(surfacePhysics.deltas.combinedCarryYds)
     && surfacePhysics.baseline && physicsPrior.baseline
     ? surfacePhysics : physicsPrior
+  // An upslope sends the ball up higher, and it is that ball that has to climb to a raised green (Brian, 28 Dec,
+  // Sanctuary 18: 5i from a 4.8 degree upslope, landing 33 ft up, carried 119; flown at its level-stance launch it
+  // said 91, this way 121). Checked on 355 real shots with GSPro's own slope read: launches under 16 degrees off
+  // an upslope to ground 10+ ft up went from a typical miss of 12.9 yd to 3.9 (13 shots), and their landing
+  // angle from 8.8 degrees off to 2.8; the rest hardly moved. Off a
+  // downslope the same change was no better (2.0 to 2.7 yd), so those keep the level-stance flight.
+  const deliveredLaunch = surfaceLaunch ?? launch
+  const uphillDeg = context.sim !== 'muni' && finite(context.lieUpDownDeg) && context.lieUpDownDeg > 0 ? context.lieUpDownDeg : 0
+  const stancePhysics = deliveredLaunch && uphillDeg > 0 && (flightEnvironment.windMph !== 0 || flightEnvironment.landingElevationDeltaFt !== 0)
+    ? buildFlightPhysicsPrior({ ...deliveredLaunch, vlaDeg: deliveredLaunch.vlaDeg + upDownLieVlaDeltaDeg(deliveredLaunch.vlaDeg, uphillDeg) }, flightEnvironment)
+    : null
+  const airborne = stancePhysics?.status === 'ready' && finite(stancePhysics.deltas.combinedCarryYds) ? stancePhysics : levelStance
 
   const combinedAirborneCarryYds = finite(airborne.deltas.combinedCarryYds)
     ? airborne.deltas.combinedCarryYds * carryScale
@@ -138,7 +153,7 @@ export const modelShotContext = (
   const surfaceRatio = surfaceLaunch && surfaceResponse.kind !== 'baseline' ? gsproCarryRatio(launch, surfaceLaunch) : null
   // The lie's own change, in calm air on level ground (wind and elevation are in `airborne` above)
   // when the lie's flight carries them; otherwise the lie's change in these conditions, as before.
-  const lieFrame = airborne === surfacePhysics ? 'baseline' : 'combined'
+  const lieFrame = airborne !== physicsPrior ? 'baseline' : 'combined'
   const surfaceFlight = surfacePhysics?.[lieFrame]
   const cleanFlight = physicsPrior[lieFrame]
   const surfaceCarryYds =
@@ -163,7 +178,8 @@ export const modelShotContext = (
     : stockCarry + combinedAirborneCarryYds + surfaceCarryYds
   const upDownLieResponse = buildUpDownLieResponse({
     launch: surfaceLaunch ?? launch,
-    environment: flightEnvironment,
+    // Level and calm when the climb and the wind are already flown from this stance.
+    environment: airborne === stancePhysics ? {} : flightEnvironment,
     lieUpDownDeg: context.lieUpDownDeg,
     stockCarryYds: stockCarry,
   })
@@ -218,6 +234,8 @@ export const modelShotContext = (
           landedDeg: finite(surfacePhysics?.combined?.landingAngleDeg) ? surfacePhysics!.combined!.landingAngleDeg : null,
         }
       : null,
+    upslopeLandedDeg: airborne === stancePhysics && finite(stancePhysics?.combined?.landingAngleDeg)
+      ? stancePhysics!.combined!.landingAngleDeg : null,
     sidehillLieResponse,
     upDownLieResponse,
     // Elevation is already represented by the airborne trajectory delta. Keeping

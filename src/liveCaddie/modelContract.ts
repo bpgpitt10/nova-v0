@@ -78,6 +78,8 @@ export type ShotContextInput = {
   lieConfidence?: CaddieModelConfidence
   mishitEvidenceLabel?: string | null
   physicsPrior?: FlightPhysicsPrior | null
+  /** Set beside Muni Golf, which keeps the climb as it was: the upslope change was only checked in GSPro. */
+  sim?: 'muni'
 }
 
 const finite = (value: number | null | undefined): value is number =>

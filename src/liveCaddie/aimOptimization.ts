@@ -510,6 +510,7 @@ const modelClubCarryAt = (
       elevationSource: environment.elevationSource ?? 'Aim Lab target terrain',
       elevationConfidence: environment.elevationDeltaFt == null ? 'unknown' : 'medium',
       lieUpDownDeg: environment.lieUpDownDeg ?? null,
+      sim: environment.greenConditions?.sim ?? environment.fairwayConditions?.sim,
       lieLeftRightDeg: environment.lieLeftRightDeg ?? null,
       lieSource: environment.lieSource ?? 'GSPro lie OCR',
       lieConfidence: hasLieMeasurement ? 'high' : 'unknown',
@@ -646,7 +647,7 @@ export const evaluateAimLab = (
     // landing angle. A 3 wood out of deep rough comes in low with little spin and runs (Brian, 21 Nov:
     // Shinnecock 9 showed 0.2 yd of roll because this used the clean 3 wood).
     const lieFlight = modeled.lieFlight
-    const landedDeg = lieFlight?.landedDeg ?? modeled.physicsPrior.combined?.landingAngleDeg
+    const landedDeg = modeled.upslopeLandedDeg ?? lieFlight?.landedDeg ?? modeled.physicsPrior.combined?.landingAngleDeg
     const calmLandedDeg = modeled.physicsPrior.baseline?.landingAngleDeg
     const descentDeltaDeg = finiteNumber(landedDeg) && finiteNumber(calmLandedDeg) ? landedDeg - calmLandedDeg : null
     const arrival = {

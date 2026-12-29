@@ -24,6 +24,9 @@ export const UPDOWN_LIE_MAX_VLA_DELTA_DEG = 16
 const share = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
 export const upDownLieShare = (launchVlaDeg: number) => share(0.83419 - 0.01414 * launchVlaDeg, 0.2, 0.9)
 export const sidehillLieShare = (launchVlaDeg: number) => share(1.15031 - 0.02374 * launchVlaDeg, 0.2, 1)
+/** How far an up (+) or down (-) slope turns this launch, in degrees. */
+export const upDownLieVlaDeltaDeg = (launchVlaDeg: number, lieUpDownDeg: number) =>
+  share(share(lieUpDownDeg, -25, 25) * upDownLieShare(launchVlaDeg), -UPDOWN_LIE_MAX_VLA_DELTA_DEG, UPDOWN_LIE_MAX_VLA_DELTA_DEG)
 /** Launch angle from loft when the club's launch is not known: about half the loft, never under a driver's. */
 const launchFromLoft = (loftDeg: number) => Math.max(9, loftDeg * 0.5)
 
@@ -209,11 +212,7 @@ export const buildUpDownLieResponse = ({
     }
   }
 
-  const boundedLieDeg = Math.max(-25, Math.min(25, lieUpDownDeg))
-  const appliedVlaDeltaDeg = Math.max(
-    -UPDOWN_LIE_MAX_VLA_DELTA_DEG,
-    Math.min(UPDOWN_LIE_MAX_VLA_DELTA_DEG, boundedLieDeg * gain),
-  )
+  const appliedVlaDeltaDeg = upDownLieVlaDeltaDeg(launch.vlaDeg, lieUpDownDeg)
 
   const baseline = simulateFlight(launch, environment)
   const adjusted = simulateFlight({
