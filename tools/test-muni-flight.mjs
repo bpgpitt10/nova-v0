@@ -55,6 +55,11 @@ try {
   assert.ok(Math.abs(G.greenReleaseFromLanding(chip, muni) - 10.18) < 0.05, 'a chip gets no Muni extra')
   assert.ok(G.greenReleaseFromLanding(chip, gspro) < G.greenReleaseFromLanding(chip, muni))
 
+  // The extra grows with landing speed (23 Dec): a soft wedge or a ball out of the rough gets little of it.
+  assert.equal(M.muniExtraGreenRelease(41), 0)
+  assert.ok(Math.abs(M.muniExtraGreenRelease(45.5) - 2) < 1e-9)
+  assert.equal(M.muniExtraGreenRelease(55), 4)
+
   // Fairway roll: low-spin drives run farther in Muni; from 3,000 rpm up it is GSPro's.
   const F = await server.ssrLoadModule('/src/liveCaddie/fairwayRollModel.ts')
   const fairway = { courseType: 'medium', fairwayFirmness: 'medium' }

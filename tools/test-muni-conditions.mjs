@@ -39,6 +39,16 @@ try {
   assert.equal(c.greenFirmness, 'medium', "Muni's Normal is Looper's medium")
   assert.equal(c.fairwayFirmness, 'medium')
   assert.equal(c.altitudeFt, 357)
+  // The course's own elevation saved as 0 ft (6 Dec) is "not known"; a 0 the player set is 0.
+  const at = (settings) => muniConditions({ ...live, settings, conditions: { ...live.conditions, round: { ...live.conditions.round, altitude_feet: 0 } } }).altitudeFt
+  assert.equal(at({ bUseCourseElevation: true }), null)
+  assert.equal(at({ bUseCourseElevation: false }), 0)
+  assert.equal(at({}), 0)
+  // Muni's flight mode, by whatever name Muni gives it.
+  const mode = (physics_model) => muniConditions({ ...live, conditions: { ...live.conditions, round: { ...live.conditions.round, physics_model } } }).physicsModel
+  assert.equal(mode('beta'), 'beta')
+  assert.equal(mode(1), '1')
+  assert.equal(c.physicsModel, null)
   // Breezy: the middle of 8 to 12 mph. Muni's direction is where the wind blows TO (its HUD arrow on
   // Jefferson 2, playing 51 deg, pointed up and left for "N"): north is a wind FROM the south.
   assert.deepEqual(c.wind, { speedMph: 10, fromDeg: 180, speedRangeMph: [8, 12], directionRangeDeg: 22.5 })
