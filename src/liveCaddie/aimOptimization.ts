@@ -22,6 +22,7 @@ import {
 import type { QuickBagPrior } from '../lib/quickBag'
 import { applyQuickBagToPlayers, applyQuickBagToProfileSet, type StartingBagMark } from './quickBagProfiles'
 import {
+  DEFAULT_PEAK_YDS,
   flightBlockedAt,
   MODELED_AIM_SAMPLE_COUNT,
   resolveLanding,
@@ -765,6 +766,11 @@ export const evaluateAimLab = (
     const lieForTrees = !environment.surfaceOverride?.trim() && mapLie === 'unknown' ? 'rough' : mapLie
     const ballOnPlayableLie = PLAYABLE_LIES.has(lieForTrees)
     const ballOnFairway = lieForTrees === 'fairway'
+    // The height this lie sends the ball to and the angle it comes down at, not the club's usual ones.
+    const usualPeakYds = profile.launch_profile?.peak_height_yds
+    const flightPeakYds = (typeof usualPeakYds === 'number' && usualPeakYds > 5 ? usualPeakYds : DEFAULT_PEAK_YDS) * modeled.lieShape.peakShare
+    const flightDescentDeg = typeof descentDeg === 'number' && Number.isFinite(descentDeg)
+      ? Math.max(3, descentDeg + modeled.lieShape.descentChangeDeg) : null
     const evaluateLine = (aimOffsetYds: number, keepOneIn?: number): AimCandidateEvaluation => {
       const aimPoint = aimPointAtOffset(ball, planningTarget, aimOffsetYds)
       const empiricalAllShots = evaluateEmpiricalAimDistribution(
@@ -787,7 +793,7 @@ export const evaluateAimLab = (
         lateralSigmaYds: profile.lateral_sigma_yds,
         pinLocalYds: exactPinLocalYds,
         landingTransform: greenLandingTransform,
-        flightCheck: { descentDeg: typeof descentDeg === 'number' && Number.isFinite(descentDeg) ? descentDeg : null, peakHeightYds: profile.launch_profile?.peak_height_yds ?? null, ballOnPlayableLie, ballOnFairway },
+        flightCheck: { descentDeg: flightDescentDeg, peakHeightYds: flightPeakYds, ballOnPlayableLie, ballOnFairway },
         shotDraws: shotCore?.draws ?? null,
         keepOneIn,
       })
@@ -832,7 +838,7 @@ export const evaluateAimLab = (
         lateralAdjustmentYds: empiricalLateralAdjustmentYds,
         pinLocalYds: exactPinLocalYds,
         landingTransform: greenLandingTransform,
-        flightCheck: { descentDeg: typeof descentDeg === 'number' && Number.isFinite(descentDeg) ? descentDeg : null, peakHeightYds: profile.launch_profile?.peak_height_yds ?? null, ballOnPlayableLie, ballOnFairway },
+        flightCheck: { descentDeg: flightDescentDeg, peakHeightYds: flightPeakYds, ballOnPlayableLie, ballOnFairway },
       })
       const scored = scoreCandidate(sampled.distribution, carryGapYds)
       return {
