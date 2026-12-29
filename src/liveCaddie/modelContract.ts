@@ -78,6 +78,8 @@ export type ShotContextInput = {
   lieConfidence?: CaddieModelConfidence
   mishitEvidenceLabel?: string | null
   physicsPrior?: FlightPhysicsPrior | null
+  /** Course altitude, for the air the drop and the wind are flown in. What altitude adds to a level carry is not in here. */
+  airAltitudeFt?: number | null
   /** Set beside Muni Golf, which keeps the climb as it was: the upslope change was only checked in GSPro. */
   sim?: 'muni'
 }

@@ -515,6 +515,8 @@ const resultDelta = (
 export const buildFlightPhysicsPrior = (
   launch: FlightLaunchInput | null,
   environment: FlightEnvironmentInput,
+  /** The air the level, calm flight is in. Give it the course's when the environment has it, so only the wind and the height differ. */
+  baselineAir: Pick<FlightEnvironmentInput, 'airAltitudeFt'> = {},
 ): FlightPhysicsPrior => {
   if (!launch) {
     return {
@@ -537,7 +539,7 @@ export const buildFlightPhysicsPrior = (
     }
   }
 
-  const baseline = simulateFlight(launch, {})
+  const baseline = simulateFlight(launch, baselineAir)
   const windOnly = simulateFlight(launch, {
     windMph: environment.windMph ?? 0,
     windRelativeDeg: environment.windRelativeDeg ?? 0,
