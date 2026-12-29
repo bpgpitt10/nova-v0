@@ -113,9 +113,19 @@ try {
   // A chip that lands in the fairway releases about what it would on a green of the fairway's grass and firmness.
   for (const chip of chips.fairway) chipMiss.fairway.push(Math.abs(chipRelease(chip) - chip[7]))
   assert.equal(chips.green.length, 82)
-  assert.ok(mean(chipMiss.clean) < 0.5, `chips: mean ${mean(chipMiss.clean)}`)
-  assert.ok(mean(chipMiss.rough) < 0.7, `chips from the rough (not in the fit): mean ${mean(chipMiss.rough)}`)
-  assert.ok(mean(chipMiss.fairway) < 1.3, `chips landing in the fairway (not in the fit): mean ${mean(chipMiss.fairway)}`)
+  // Under 0.5 on their own; the fit gave some of that up on 28 Dec to be right on players' real chips (below).
+  assert.ok(mean(chipMiss.clean) < 1, `chips: mean ${mean(chipMiss.clean)}`)
+  const played = JSON.parse(readFileSync(new URL('./fixtures/real-chips-2026-12-28.json', import.meta.url), 'utf8')).chips
+  const median = (values) => [...values].sort((x, y) => x - y)[values.length >> 1]
+  const off = (rows) => rows.map((chip) => chipRelease(chip) - chip[7])
+  assert.ok(played.length > 400)
+  for (const [name, rows, typical] of [['all', played, 1.05], ['steep', played.filter((c) => c[4] >= 38), 1.1], ['low', played.filter((c) => c[4] < 30), 1.15], ['downhill', played.filter((c) => c[6] <= -0.012), 1.6]]) {
+    assert.ok(rows.length > 40, name)
+    assert.ok(Math.abs(median(off(rows))) < 0.6, `real chips, ${name}: leans ${median(off(rows))}`)
+    assert.ok(median(off(rows).map(Math.abs)) < typical, `real chips, ${name}: typical miss ${median(off(rows).map(Math.abs))}`)
+  }
+  assert.ok(mean(chipMiss.rough) < 1.1, `chips from the rough (not in the fit): mean ${mean(chipMiss.rough)}`)
+  assert.ok(mean(chipMiss.fairway) < 1.6, `chips landing in the fairway (not in the fit): mean ${mean(chipMiss.fairway)}`)
   // Partial wedges (23 Nov): four flights carrying about 65 yd onto six green settings.
   const wedgeMiss = { green: [], fairway: [] }
   for (const shot of wedges.green) wedgeMiss.green.push(Math.abs(chipRelease(shot) - shot[7]))
@@ -140,11 +150,9 @@ try {
   assert.ok(chipReleaseLevel11({ speedMph: 35, descentDeg: 30, spinRpm: 5500 }, bermuda).releaseYds
     < chipReleaseLevel11({ speedMph: 35, descentDeg: 30, spinRpm: 3000 }, bermuda).releaseYds)
 
-  // Brian's 47 real chips (29 Nov, FarmLinks, practice mode): uphill and downhill, soft and medium greens,
-  // bump to flop, each with GSPro's own landing numbers. Looper had the green at stimp 11 and ran every
-  // low chip 25 to 50% long. Nothing in the roll model was wrong: at stimp 9 it fits all of them to
-  // well under a yard, uphill and down, and better than at 8.5, 9.5, 10 or 11. The greens were slower
-  // than Looper was told.
+  // Brian's 47 real chips (29 Nov, FarmLinks, practice mode), left out of the 28 Dec fit: uphill and downhill,
+  // soft and medium greens, bump to flop, each with GSPro's own landing numbers, on greens at stimp 11. The lab fit
+  // ran them 3.6 yd off and only fitted if the greens were called stimp 9; now they fit at the stimp GSPro said.
   const real = JSON.parse(readFileSync(new URL('./fixtures/chips-2026-11-29.json', import.meta.url), 'utf8'))
   const onGreen = real.shots.filter((shot) => shot.landsOn === 'green')
   assert.equal(real.shots.length, 47)
@@ -153,15 +161,13 @@ try {
     const level = greenReleaseFromLanding(shot.landing, conditions)
     return Math.abs(greenReleaseOnSlope(level, shot.grade, stimp, greenReleaseShape(shot.landing, conditions)) - shot.runYds)
   }))
-  assert.ok(realMiss(9) < 0.8, `real chips at stimp 9: ${realMiss(9)}`)
-  assert.ok(realMiss(11) > 3.5, `real chips at stimp 11: ${realMiss(11)}`)
-  for (const other of [8.5, 9.5, 10, 11]) assert.ok(realMiss(9) < realMiss(other), `stimp 9 fits better than ${other}`)
+  assert.ok(realMiss(11) < 1.5, `real chips at stimp 11: ${realMiss(11)}`)
   // A chip checks, it doesn't spin back: his 5,500 to 6,150 rpm flops stopped about a yard forward.
   for (const shot of onGreen) {
-    const conditions = { courseType: real.courseType, greenFirmness: shot.greenFirmness, stimp: 9 }
+    const conditions = { courseType: real.courseType, greenFirmness: shot.greenFirmness, stimp: 11 }
     assert.ok(greenReleaseFromLanding(shot.landing, conditions) > 0, `no spin-back: ${JSON.stringify(shot.landing)}`)
   }
-  console.log(`real chips ok (${onGreen.length} on the green: ${realMiss(9).toFixed(2)} yd at stimp 9, ${realMiss(11).toFixed(2)} at 11)`)
+  console.log(`real chips ok (${onGreen.length} on the green: ${realMiss(11).toFixed(2)} yd at stimp 11)`)
 
   console.log(`wedges ok (${wedges.green.length} on the green: ${mean(wedgeMiss.green).toFixed(2)} yd, worst ${Math.max(...wedgeMiss.green).toFixed(2)}; ${wedges.fairway.length} landing in the fairway ${mean(wedgeMiss.fairway).toFixed(2)})`)
   console.log(`chips ok (${chips.green.length} on the green: ${mean(chipMiss.clean).toFixed(2)} yd; rough ${mean(chipMiss.rough).toFixed(2)}; `

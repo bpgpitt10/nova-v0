@@ -51,7 +51,9 @@ try {
   assert.ok(Math.abs(G.predictGreenRelease(approach, muni) - base - 4) < 1e-9)
   assert.ok(Math.abs(G.predictGreenRelease(approach, muni) - 5.2) < 2.5)
   const chip = { speedMph: 25, descentDeg: 35, spinRpm: 3000 }
-  assert.equal(G.greenReleaseFromLanding(chip, muni), G.greenReleaseFromLanding(chip, gspro), 'a chip is not changed')
+  // A chip beside Muni keeps the lab run; GSPro's is shorter since the real chips of 28 Dec.
+  assert.ok(Math.abs(G.greenReleaseFromLanding(chip, muni) - 10.18) < 0.05, 'a chip gets no Muni extra')
+  assert.ok(G.greenReleaseFromLanding(chip, gspro) < G.greenReleaseFromLanding(chip, muni))
 
   // Fairway roll: low-spin drives run farther in Muni; from 3,000 rpm up it is GSPro's.
   const F = await server.ssrLoadModule('/src/liveCaddie/fairwayRollModel.ts')

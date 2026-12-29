@@ -44,10 +44,11 @@ try {
   assert.equal(open.pitch.verdict, 'fine')
   assert.equal(open.flop.verdict, 'not-needed')
   assert.ok(open.bump.flight.carryYds < open.chip.flight.carryYds && open.chip.flight.carryYds < open.pitch.flight.carryYds)
-  // Steep downhill to the hole: nothing stops landed on the green; the low shots run past even landed short.
+  // Downhill to the hole: only the flop stops landed on the green; the rest have to land short of it
+  // (28 Dec: a chip running down a slope gets less than half the extra run the slope rule gave it).
   const downhill = byType(chipOptions(18, line(4, 'fairway', -0.03), setting, 14))
-  assert.equal(downhill.bump.verdict, 'avoid')
-  assert.ok(!Object.values(downhill).some((o) => o.verdict === 'good'))
+  assert.equal(downhill.bump.verdict, 'short')
+  assert.deepEqual(Object.values(downhill).filter((o) => o.verdict === 'good').map((o) => o.type), ['flop'])
   // Rough up to the green: the bump and chip land on the green but run past; the pitch carries the rough and stops.
   const rough = byType(chipOptions(25, line(10, 'rough', 0.01), setting, 15))
   assert.equal(rough.bump.verdict, 'avoid')

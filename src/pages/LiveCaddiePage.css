@@ -1611,6 +1611,35 @@
   .live-pick-waiting-bar i { animation: none; width: 100%; opacity: 0.5; }
 }
 
+/* No starting bag and no club with enough swings (27 Dec): what's missing, and the way to fix it. */
+.live-no-bag {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  margin: 14px 0;
+  color: #ffffff;
+}
+.live-no-bag strong {
+  font-size: clamp(24px, 2.8vw, 34px);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.12;
+}
+.live-no-bag p { margin: 0; max-width: 46ch; font-size: 16px; line-height: 1.45; }
+.live-no-bag .live-no-bag-range { font-size: 14px; opacity: 0.85; }
+.live-no-bag-button {
+  padding: 13px 20px;
+  border-radius: 12px;
+  background: #4ade80;
+  color: #06140b;
+  font-size: 16px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.live-round-done { justify-self: center; margin-top: 12px; border: 0; cursor: pointer; }
+.live-no-bag-button:hover { background: #6ee79a; }
+.live-no-bag-button:focus-visible { outline: 3px solid #e8c547; outline-offset: 3px; }
+
 .live-club-hero[hidden] { display: none !important; }
 
 /* On-course practice (22 Dec): a quiet gold tag beside the sim's name. */

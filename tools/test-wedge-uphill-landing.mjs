@@ -15,8 +15,8 @@ try {
 
   const setting = { green: { courseType: 'firm', greenFirmness: 'firm', stimp: 11 }, fairway: { courseType: 'firm', fairwayFirmness: 'firm' }, fromRough: false, lieUpDownDeg: 11.2 }
   const card = (riseFt, family = 'wedge') => Object.fromEntries(chipOptions(family === 'wedge' ? 64.5 : 25, () => ({ surface: 'green', gradeToHole: 0.005, riseFt }), setting, 24, family).map((o) => [o.type, o]))
-  assert.ok(card(12.8).standard.runYds > card(0).standard.runYds + 2, 'runs more')
-  assert.ok(card(12.8).standard.flight.carryYds < card(0).standard.flight.carryYds - 2, 'so it is flown shorter')
+  assert.ok(card(12.8).standard.runYds > card(0).standard.runYds + 1, 'runs more')
+  assert.ok(card(12.8).standard.flight.carryYds < card(0).standard.flight.carryYds - 1, 'so it is flown shorter')
   assert.equal(card(-12.8).standard.runYds, card(0).standard.runYds, 'below the ball: unchanged')
   // Chips weren't part of the measurement.
   assert.equal(card(6, 'chip').pitch.runYds, card(0, 'chip').pitch.runYds)

@@ -21,6 +21,9 @@ type ConditionsMathPanelProps = {
   strategyMode?: boolean
   strategyEffectiveDistanceYds?: number | null
   strategyEffectiveLateralYds?: number | null
+  /** A part wedge flown on its own (partialSwing): its own rows, in place of a share of the full club's. */
+  strategyParts?: Readonly<{ swingYds: number; altitudeYds: number; windYds: number; heightYds: number; surfaceYds: number; windDriftYds: number }> | null
+  strategyRiseFt?: number | null
   strategyAdjustmentScale?: number
   /** GSPro-only course: unmapped ground shows as "In play", not trouble. */
   unmappedInPlay?: boolean
@@ -217,10 +220,13 @@ export default function ConditionsMathPanel({
   strategyMode = false,
   strategyEffectiveDistanceYds = null,
   strategyEffectiveLateralYds = null,
+  strategyParts = null,
+  strategyRiseFt = null,
   strategyAdjustmentScale = 1,
   decisionOptions = null,
   altitudeSource = null,
 }: ConditionsMathPanelProps) {
+  const parts = strategyMode ? strategyParts : null
   const rawCarryDelta = evaluation
     ? evaluation.modeledCarryYds - evaluation.stockCarryYds
     : null
@@ -260,7 +266,7 @@ export default function ConditionsMathPanel({
 
   const elevationAware = evaluation as LandingElevationAwareEvaluation | null
   const modeledLandingElevationDeltaFt = strategyMode
-    ? elevationDeltaFt
+    ? strategyRiseFt ?? elevationDeltaFt
     : finite(elevationAware?.landingElevationDeltaFt)
       ? elevationAware.landingElevationDeltaFt
       : elevationDeltaFt
@@ -377,20 +383,20 @@ export default function ConditionsMathPanel({
         <div className="live-condition-rows">
           <AdjustmentRow
             label="Altitude"
-            distance={evaluation ? playsYards(evaluation.altitudeCarryDeltaYds * adjustmentScale) : '—'}
-            lateral={evaluation ? lateralYards(evaluation.altitudeLateralDeltaYds * adjustmentScale) : '—'}
+            distance={parts ? playsYards(-parts.altitudeYds) : evaluation ? playsYards(evaluation.altitudeCarryDeltaYds * adjustmentScale) : '—'}
+            lateral={parts ? '—' : evaluation ? lateralYards(evaluation.altitudeLateralDeltaYds * adjustmentScale) : '—'}
             detail={altitudeDetail}
           />
           <AdjustmentRow
             label="Elevation"
-            distance={evaluation ? playsYards(elevationCarryLedgerDelta) : '—'}
-            lateral={evaluation ? lateralYards(elevationLateralLedgerDelta) : '—'}
+            distance={parts ? playsYards(-parts.heightYds) : evaluation ? playsYards(elevationCarryLedgerDelta) : '—'}
+            lateral={parts ? '—' : evaluation ? lateralYards(elevationLateralLedgerDelta) : '—'}
             detail={elevationDetail}
           />
           <AdjustmentRow
             label="Wind"
-            distance={evaluation && hasLiveWind ? playsYards(windCarryDelta) : '—'}
-            lateral={evaluation && hasLiveWind ? lateralYards(windLateralDelta) : '—'}
+            distance={parts && hasLiveWind ? playsYards(-parts.windYds) : evaluation && hasLiveWind ? playsYards(windCarryDelta) : '—'}
+            lateral={parts && hasLiveWind ? lateralYards(parts.windDriftYds) : evaluation && hasLiveWind ? lateralYards(windLateralDelta) : '—'}
             detail={windDetail}
             muted={!hasLiveWind}
             action={onRefreshWind ? (
@@ -403,8 +409,8 @@ export default function ConditionsMathPanel({
           />
           <AdjustmentRow
             label="Surface"
-            distance={evaluation ? playsYards(evaluation.surfaceCarryDeltaYds * adjustmentScale) : '—'}
-            lateral={evaluation ? lateralYards(evaluation.surfaceLateralDeltaYds * adjustmentScale) : '—'}
+            distance={parts ? playsYards(-parts.surfaceYds) : evaluation ? playsYards(evaluation.surfaceCarryDeltaYds * adjustmentScale) : '—'}
+            lateral={parts ? '—' : evaluation ? lateralYards(evaluation.surfaceLateralDeltaYds * adjustmentScale) : '—'}
             detail={evaluation?.surfaceLabel ?? 'Surface unavailable'}
           />
           <AdjustmentRow
@@ -418,8 +424,8 @@ export default function ConditionsMathPanel({
 
         <div className="live-condition-net">
           <span>{strategyMode ? 'NET ADJUSTMENT' : 'ADJUSTMENT'}</span>
-          <strong>{evaluation ? playsYards(carryDelta) : '—'}</strong>
-          <strong>{evaluation ? lateralYards(lateralDelta) : '—'}</strong>
+          <strong>{parts ? playsYards(-(parts.altitudeYds + parts.windYds + parts.heightYds + parts.surfaceYds)) : evaluation ? playsYards(carryDelta) : '—'}</strong>
+          <strong>{parts ? lateralYards(strategyEffectiveLateralYds) : evaluation ? lateralYards(lateralDelta) : '—'}</strong>
         </div>
 
         {landing ? (

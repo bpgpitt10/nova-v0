@@ -105,6 +105,14 @@ try {
   assert.equal(log.logTurnUp([s(0, 0, 20), s(1, 0, 5), s(0, 1, 1, true), s(0, 1, 9)], [0, 1], () => null), 0)
   assert.equal(log.logTurnUp([s(0, 0, 20), s(1, 0, 5), s(0, 1, 1, true), s(0, 2, 9)], [0, 1], () => null), 1, "GSPro's added stroke changes nothing")
 
+  // The last putt drops: the round is finished, with what GSPro's own card says, and not before (28 Dec).
+  const snap = (records) => core.__buildSnapshotForTests(JSON.stringify({ CurrentShot: null, Shots: records }))
+  const seventeen = Array.from({ length: 17 }, (_, i) => [rec(HOST, i + 1, 1, 120, { from: 18, to: 5 }), rec(HOST, i + 1, 2, 4), rec(HOST, i + 1, 3, 1, { mark: true })]).flat()
+  const last = [rec(HOST, 18, 1, 150, { from: 18, to: 2 }), rec(HOST, 18, 2, 9, { from: 2 })]
+  assert.equal((await snap([...seventeen, ...last])).roundFinished, undefined, 'a putt still to hit')
+  assert.deepEqual((await snap([...seventeen, ...last, rec(HOST, 18, 3, 0.7, { mark: true })])).roundFinished, { strokes: 54, holes: 18 })
+  assert.equal((await snap(seventeen)).roundFinished, undefined, '17 done is not the round')
+
   // The trail: one row a hole, numbers for players, and what the page went by.
   const rows = []
   const trail = createTurnTrail({ write: (row) => rows.push(row), later: () => null, cancel: () => undefined })

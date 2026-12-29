@@ -127,6 +127,14 @@ export const planningInputsForSim = <S extends SavedSession>(
 }
 
 /**
+ * Live Caddie has nothing to pick a club from: no starting bag, and no club with enough swings
+ * (`planning` is what planningInputsForSim kept). 27 Dec: a new player with 9 range swings over 3 clubs
+ * played 8 holes without a pick, and nothing told him why.
+ */
+export const noClubNumbers = (planning: readonly Pick<SavedSession, 'shots'>[], startingBag: unknown): boolean =>
+  startingBag == null && !planning.some((session) => session.shots.length > 0)
+
+/**
  * Swings borrowed from the other sim, carried the way `sim` flies them (muni/muniFlight, 14 Dec):
  * Muni carries soft shots and low-spin drives farther than GSPro and high-spin irons shorter. Sessions
  * from `sim` itself are returned untouched.

@@ -1,5 +1,5 @@
 import { MUNI_TEST_EMAIL, markMuniTestNoticeSeen, muniTestNoticeSeen } from '../muni/muniTestNotice'
-import { planningInputsForSim, recordsForSim, sessionsAsSim, type BagSim } from '../lib/bagSim'
+import { noClubNumbers, planningInputsForSim, recordsForSim, sessionsAsSim, type BagSim } from '../lib/bagSim'
 import { noteLiveAutoAim, noteLivePickInputs, noteLivePickTiming, noteLivePuttRise, noteLiveShotWind, setLineagePlayer, setLineageSim } from '../liveCaddie/shotLineageStore'
 import { nextWindMemory, type WindMemory } from '../liveCaddie/windAnchor'
 import { GIVE_UP_AFTER_MS, afterWindRead, directionOfFailedRead, roundWindMiddleMph, windReadFailed, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait, type WindDirectionRead } from '../liveCaddie/windWait'
@@ -51,6 +51,7 @@ import {
 import { greenDetailFromTerrain, greenRingsOf } from '../courseGeometry/greenDetailFromTerrain'
 import { buildCourseGreenApproachTarget } from '../liveCaddie/greenTargeting'
 import { analyzeGreen, greenReadLine } from '../liveCaddie/greenRead'
+import { shotPlaysLongerYds } from '../liveCaddie/playsLike'
 import { buildUnderRangeShotStrategy } from '../liveCaddie/shotStrategy'
 import { chipPinNotes } from '../liveCaddie/shotStrategyTerrain'
 import { pureFinishRead } from '../liveCaddie/pureFinishRead'
@@ -154,8 +155,9 @@ import { honorsUp, turnFromPlayerBox, turnKeyOf, setUpPlayerHint } from '../live
 import PuttReadCard from '../components/PuttReadCard'
 import LaunchNotice from '../components/LaunchNotice'
 import { gsproPuttRiseIn, readPutt, slopeFieldFromGreenRead } from '../liveCaddie/puttRead'
+import NoBagYet from '../components/NoBagYet'
 import ChipOptionsCard, { type ChipAimState } from '../components/ChipOptionsCard'
-import { CHIP_LABEL, CHIP_ZONE_YDS, GREEN_EDGE_DOUBT_YDS, chipBreakAimFt, defaultChip, chipLieRead, chipOptions, type ChipType, type LandingSurface, type ShotFamily } from '../liveCaddie/chipOptions'
+import { wedgeSwingYds, CHIP_LABEL, CHIP_ZONE_YDS, GREEN_EDGE_DOUBT_YDS, chipBreakAimFt, defaultChip, chipLieRead, chipOptions, type ChipType, type LandingSurface, type ShotFamily } from '../liveCaddie/chipOptions'
 import { isChipLabEnabled } from '../liveCaddie/chipLabSwitch'
 import { flightTreesFor } from '../liveCaddie/labTrees'
 import { serializeDecisionOptions } from '../liveCaddie/decisionOptions'
@@ -691,11 +693,12 @@ export default function LiveCaddiePage() {
   // The note, once per browser (lib/whatsNew.ts). 14 Dec: arming, for new players too.
   // The player's saved course shots, for the count beside a locked-in club.
   const [hostCourseRecords, setCourseRecords] = useState<readonly RoundShotRecord[]>([])
+  const [courseRecordsReady, setCourseRecordsReady] = useState(false)
   useEffect(() => {
     let active = true
     void import('../lib/roundHistoryData')
       .then((data) => data.loadCountedCourseRecords())
-      .then((records) => { if (active) setCourseRecords(records) })
+      .then((records) => { if (active) { setCourseRecords(records); setCourseRecordsReady(true) } })
       .catch(() => undefined)
     return () => { active = false }
   }, [])
@@ -2140,7 +2143,9 @@ export default function LiveCaddiePage() {
           if (!greenDetail || pinElevation == null) return null
           const at = sampleCourseGreenElevation(greenDetail, along(carry))
           const runFt = (chipDistanceYds - carry) * 3
-          return at != null && runFt > 1 ? (pinElevation - at) / runFt : null
+          // Held to GSPro's height like the landing: Looper's map had 13% down on a green GSPro had falling
+          // 6 ft, not 10, and the chips "ran" 35 to 90 yd (Sanctuary 13, 28 Dec).
+          return at != null && runFt > 1 ? ((pinElevation - at) * heightScale) / runFt : null
         }
         let greenStarts: number | null = null
         for (let carry = 0; carry <= chipDistanceYds; carry += 0.5) {
@@ -2735,6 +2740,13 @@ export default function LiveCaddiePage() {
     trustedLivePin, greenDetail, layupPin, quickBagPrior, fairwayConditions, greenConditions, applyFairwayRoll,
   ])
 
+  // GSPro's own ball-to-pin height for this shot when it was read, for a shot going at the pin; else Looper's map.
+  const strategyTargetNearPin = pinEstimate != null && pointDistance(target, pinEstimate) <= WEDGE_TARGET_NEAR_PIN_YDS
+  const strategyRiseFt = strategyTargetNearPin && hudReading && liveMatchesHole
+    && hudReading.shotNumber === liveSnapshot?.nextShotNumber && pinEstimate
+    && hudReading.distanceToPinYds != null && Math.abs(hudReading.distanceToPinYds - pointDistance(ball, pinEstimate)) <= 2.5
+    && typeof hudReading.elevationFt === 'number' && Number.isFinite(hudReading.elevationFt)
+    ? hudReading.elevationFt : elevationDeltaFt
   const shotStrategy = hole && !isGreenSurface && !holdFirstTeeRecommendation
     && !spatialPositionUnavailable && !evaluationPending
     ? buildUnderRangeShotStrategy({
@@ -2746,12 +2758,18 @@ export default function LiveCaddiePage() {
         greenDetail: trustedLivePin && liveSnapshot?.ballSource !== 'world-provisional'
           ? greenDetail : null,
         trustedPin: Boolean(trustedLivePin && liveSnapshot?.ballSource !== 'world-provisional'),
+        // Checked against real GSPro wedges only, so Muni keeps the share of the full club.
+        conditions: sim === 'muni' ? null : {
+          riseFt: strategyRiseFt, altitudeFt: airAltitudeFt, windMph, windRelativeDeg,
+          surface: normalizedCurrentSurface, lieLeftRightDeg: lieObservation?.status === 'READY' ? lieLeftRightDeg : null,
+        },
       })
     : null
   const isShotStrategy = Boolean(shotStrategy)
   // Partial wedges: where Shot Strategy shows (under the shortest full club), past the chip zone,
-  // going at the pin from grass. Sand and deep rough keep the Shot Strategy card: not measured.
-  const wedgeLab = chipLabOn && !chipZoneLab && shotStrategy && hole && pinEstimate && chipLie && !chipFromSand
+  // going at the pin. Deep rough keeps the Shot Strategy card: not measured. Sand joined on 28 Dec, once the
+  // swing it takes was checked on real shots (partialSwing.ts).
+  const wedgeLab = chipLabOn && !chipZoneLab && shotStrategy && hole && pinEstimate && chipLie && (!chipFromSand || shotStrategy.partial != null)
     && chipDistanceYds != null && chipDistanceYds > CHIP_ZONE_YDS
     && pointDistance(shotStrategy.target, pinEstimate) <= WEDGE_TARGET_NEAR_PIN_YDS
     ? buildShortGame('wedge', hole, pinEstimate, chipDistanceYds)
@@ -2768,7 +2786,9 @@ export default function LiveCaddiePage() {
   // Wind, height and air, from the same ledger Shot Strategy shows: the carry to swing for, and the aim.
   const wedgePlayRatio = isWedgeLab && shotStrategy && shotStrategy.targetDistanceYds > 1
     ? shotStrategy.effectiveDistanceYds / shotStrategy.targetDistanceYds : 1
-  const wedgeWindAimLeftFt = isWedgeLab && shotStrategy ? shotStrategy.effectiveLateralChangeYds * 3 : 0
+  // The wind only: the card adds the side slope itself, and counted it twice until 28 Dec.
+  const wedgeWindAimLeftFt = isWedgeLab && shotStrategy ? (shotStrategy.partial?.windDriftYds ?? shotStrategy.effectiveLateralChangeYds) * 3 : 0
+  const wedgeLieYds = isWedgeLab ? shotStrategy?.partial?.surfaceYds ?? null : null
   // What the chip or wedge card shows, sampled with the recommendation so each real chip keeps the
   // carry and run the card expected next to what GSPro did (28 Nov).
   const shownShortGameCard: Omit<ShownShortGameCard, 'seenAt'> | null = chipLab && chipDistanceYds != null ? {
@@ -2908,7 +2928,10 @@ export default function LiveCaddiePage() {
     ? eligibleArmedClub
     : chosenClub ?? viewedEvaluation?.club ?? recommendation?.club ?? null
   // Looper hasn't produced a pick for this shot yet (reading wind and lie, or calculating).
-  const pickPending = evaluationPending && !isShotStrategy && !recommendation
+  // No club has enough swings to plan with and there's no starting bag: say so and how to fix it. The card
+  // used to read "RECOMMENDED · #1 CLUB" over a dash (27 Dec: a new player's first 8 holes had no pick).
+  const noBagYet = !isShotStrategy && !recommendation && !waitingForKit && courseRecordsReady && noClubNumbers(planningSessions, quickBagPrior)
+  const pickPending = evaluationPending && !isShotStrategy && !recommendation && !noBagYet
   // How long the last pick took, rounded up, so the wait has an end in sight.
   const usualPickSeconds = recTiming && recTiming.totalMs >= 1500 ? Math.min(30, Math.ceil(recTiming.totalMs / 1000)) : null
   const isAlternateClub = Boolean(
@@ -2928,9 +2951,10 @@ export default function LiveCaddiePage() {
     const toPinYds = hudShotOneYds ?? (pinEstimate ? pointDistance(ball, pinEstimate) : null)
     if (toPinYds == null) return null
     const ev = viewedEvaluation
-    // What today takes off or adds to this club's carry. A shot that plays longer loses carry.
-    const carryChange = ev.modeledCarryYds - ev.stockCarryYds
-    const playsLonger = Math.round(-carryChange)
+    // One number for the shot, whichever club is tapped (playsLike.ts). A tee shot or lay-up nothing reaches
+    // with keeps what the day does to the club shown.
+    const shotLonger = shotPlaysLongerYds(evaluations, toPinYds)
+    const playsLonger = shotLonger ?? Math.round(ev.stockCarryYds - ev.modeledCarryYds)
     const totalYds = ev.expectedTotalYds ?? ev.modeledTotalYds
     // A club that isn't meant to reach (tee shots, layups): what it leaves, not what the pin plays like.
     const leavesYds = inspectedCandidate && aimPin
@@ -2946,7 +2970,7 @@ export default function LiveCaddiePage() {
       side: sideYds === 0 ? null : `${Math.abs(sideYds)} ${sideYds > 0 ? 'R' : 'L'}`,
       toPin: `${Math.round(toPinYds)}`,
       adjust: signed(playsLonger),
-      playsLike: reaching ? `${Math.round(toPinYds) + playsLonger}` : null,
+      playsLike: shotLonger != null && (reaching || ev.decisionRank !== 1) ? `${Math.round(toPinYds) + shotLonger}` : null,
       // What this club is expected to do today, so "plays like 155" is never read as "this club goes 155".
       carry: Math.round(ev.modeledCarryYds),
       roll: Math.round(totalYds) - Math.round(ev.modeledCarryYds),
@@ -3759,6 +3783,7 @@ export default function LiveCaddiePage() {
       type: shownChip.type,
       toPinYds: chipDistanceYds,
       carryYds: shownChip.flight.carryYds,
+      swingYds: isWedgeLab ? wedgeSwingYds(shownChip, wedgePlayRatio, wedgeLieYds != null) : null,
       runYds: shownChip.runYds,
       fromSand: chipFromSand,
     }
@@ -3772,9 +3797,12 @@ export default function LiveCaddiePage() {
         playsLikeYds: shotStrategy.effectiveDistanceYds,
         lie: lieNow,
       } : null
+  // 18 is done. With others in the round, not while one of them still has a shot.
+  const roundFinished = isGreenSurface && liveMatchesHole && !followedLinkedId && liveSnapshot?.multiplayer?.turn !== 'other'
+    ? liveSnapshot?.roundFinished ?? null : null
   // On the green: the putt card's numbers. Pace only, as on the card.
   const speechPutt: PuttSpeech | null = (() => {
-    if (!voiceOn || shotConditionsKey == null || !isGreenSurface || puttDistanceFt == null || !(puttDistanceFt > 0)) return null
+    if (!voiceOn || roundFinished || shotConditionsKey == null || !isGreenSurface || puttDistanceFt == null || !(puttDistanceFt > 0)) return null
     const read = readPutt(puttDistanceFt, puttRiseIn ?? 0, greenConditions?.stimp ?? null)
     return { distanceFt: puttDistanceFt, playsLikeFt: puttRiseIn != null ? read.playsLikeFt : null, riseIn: puttRiseIn, runaway: read.runaway }
   })()
@@ -4157,7 +4185,7 @@ export default function LiveCaddiePage() {
       {fidelityOpen && fidelity === 'area' ? (
         <LooperNoticeModal tone="basic" title="Lighter course map" onClose={closeFidelity}>
           <p>
-            Club picks and distances work like any course. A hazard can occasionally be missing, and putts are rough here due to limited data.
+            Club picks and distances work like any course. A hazard can occasionally be missing.
             Your shots and stats save as normal.
           </p>
         </LooperNoticeModal>
@@ -4605,6 +4633,17 @@ export default function LiveCaddiePage() {
             <h1>{selectedCourse?.name} · Hole {holeNumber}</h1>
             {loadError ? <ScreenOnlyCaddie companionConnected={companionStatus?.gspro.status === 'connected'} /> : null}
           </section>
+        ) : roundFinished ? (
+          <section className="live-empty-state" data-round-finished>
+            <span className="live-kicker">ROUND FINISHED</span>
+            <h1>{roundFinished.holes === 18 ? `You shot ${roundFinished.strokes}` : 'Nice playing'}</h1>
+            <p>Your shots are saved.</p>
+            <button type="button" className="live-no-bag-button live-round-done" onClick={() => {
+              finishedRoundIdRef.current = typeof liveSnapshot?.roundId === 'number' ? liveSnapshot.roundId : null
+              endLineup()
+              openFinishedRound()
+            }}>See your round</button>
+          </section>
         ) : isGreenSurface ? (
           <div className="live-putt-wrap">
             {turnUi}
@@ -4670,7 +4709,7 @@ export default function LiveCaddiePage() {
                   className={`live-decision-card${isShotStrategy && !chipLab ? ' strategy-mode' : ''}${simpleShot || (simpleView && !isShotStrategy && !chipLab && pickPending) ? ' is-simple' : ''}${upPlayer ? ' has-players' : ''}`}
                   style={upPlayer ? { '--players-stack-space': `${playersStackHeight(turnPlayers.length)}px` } as CSSProperties : undefined}
                 >
-                  <div className={`live-decision-label-row${!inTrees && !chipLab && !evaluationPending && !isShotStrategy && !spatialPositionProvisional && !isAlternateClub ? ' is-plain' : ''}`}>
+                  <div className={`live-decision-label-row${!inTrees && !chipLab && !evaluationPending && !noBagYet && !isShotStrategy && !spatialPositionProvisional && !isAlternateClub ? ' is-plain' : ''}`}>
                     {/* The view switch sits on the card, above the club, where the eye already is, and is a
                         two-part toggle so it reads as something to press (Brian, 7 Dec). */}
                     {!isShotStrategy ? (
@@ -4686,6 +4725,8 @@ export default function LiveCaddiePage() {
                         ? 'IN THE TREES'
                         : chipLab
                         ? isWedgeLab ? 'WEDGE LAB · 40 YD TO YOUR SHORTEST CLUB' : 'CHIPPING LAB · INSIDE 40 YD'
+                        : noBagYet
+                        ? 'NO PICK YET'
                         : evaluationPending
                         ? waitingForConditions ? 'READING WIND & LIE' : 'CALCULATING'
                         : isShotStrategy
@@ -4762,7 +4803,10 @@ export default function LiveCaddiePage() {
                       inTrees={chipLab.inTrees}
                       playRatio={wedgePlayRatio}
                       windAimLeftFt={wedgeWindAimLeftFt}
+                      lieYds={wedgeLieYds}
                     />
+                  ) : noBagYet ? (
+                    <NoBagYet chosenClub={chosenClub} playerName={followedLinkedId ? upPlayer?.name ?? 'This player' : null} />
                   ) : (<>
                   {/* Still working (1 Dec): nothing here may look like a pick. A club the player tapped while
                       waiting used to fill this spot in the same big type as a recommendation. */}
@@ -4903,6 +4947,8 @@ export default function LiveCaddiePage() {
                     strategyEffectiveDistanceYds={shotStrategy?.effectiveDistanceYds ?? null}
                     strategyEffectiveLateralYds={shotStrategy?.effectiveLateralChangeYds ?? null}
                     strategyAdjustmentScale={shotStrategy?.adjustmentScale ?? 1}
+                    strategyParts={shotStrategy?.partial ?? null}
+                    strategyRiseFt={shotStrategy?.partial ? strategyRiseFt : null}
                     unmappedInPlay={gsproOnlyCourse}
                     leavesYds={inspectedCandidate && aimPin
                       ? Math.hypot(inspectedCandidate.meanLanding[0] - aimPin[0], inspectedCandidate.meanLanding[1] - aimPin[1])
@@ -4941,6 +4987,8 @@ export default function LiveCaddiePage() {
                                   ? `YOUR PICK ${displayedClub} · LOOPER STILL WORKING · TAP TO ARM`
                                 : displayedClub
                                   ? `HITTING ${displayedClub} · TAP TO ARM`
+                                  : noBagYet
+                                    ? 'TAP THE CLUB YOU\u2019RE HITTING BELOW'
                                   : evaluationPending
                                     ? 'CALCULATING RECOMMENDATION…'
                                     : 'WAITING FOR RECOMMENDATION'}
@@ -5065,6 +5113,8 @@ export default function LiveCaddiePage() {
                       ? `Shot strategy · ${playerFacingAim}`
                       : displayedClub
                         ? `${displayedClub} · ${viewedEvaluation ? playerFacingAim : 'no modeled line'}`
+                      : noBagYet
+                        ? 'No pick yet'
                       : evaluationPending
                         ? 'Calculating recommendation…'
                         : 'Waiting for recommendation'}</h2>

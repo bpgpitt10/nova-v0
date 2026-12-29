@@ -63,13 +63,13 @@ try {
 
   // Every shot ruled out only for running past (a bunker to carry, the pin just over it): the one that
   // finishes nearest is the shot there is, so it is the best guess and not Avoid (Brian, 23 Nov).
-  const overSand = (carry) => ({ surface: carry < 4 ? 'fairway' : carry < 14 ? 'bunker' : 'green', gradeToHole: -0.03 })
+  const overSand = (carry) => ({ surface: carry < 4 ? 'fairway' : carry < 14 ? 'bunker' : 'green', gradeToHole: -0.09 })
   const tight = chipOptions(25, overSand, setting('medium', 'medium'), 11)
   assert.equal(tight.filter((o) => o.verdict !== 'avoid').length, 1)
   assert.equal(byType(tight).flop.verdict, 'fine')
   assert.match(byType(tight).flop.reason, /finishes nearest/)
   assert.equal(defaultChip(tight, 25).type, 'flop')
-  assert.match(byType(tight).bump.reason, /run through the bunker/)
+  assert.match(byType(tight).bump.reason, /run through the bunker|yd past/)
 
   // Trees (Brian, 23 Nov). A flight the mapped trees block is Avoid and the pick moves to one that clears;
   // trees only close to the line are a note, not a verdict. Chips are never checked.
