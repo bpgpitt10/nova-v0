@@ -459,6 +459,7 @@ jobs:
           node tools/test-lineage-one-round-per-start.mjs
           node tools/test-lineage-round-scope.mjs
           node tools/test-lineage-shown-stock.mjs
+          node tools/test-shown-pick-hole.mjs
           node tools/test-lineage-surface-codes.mjs
           node tools/test-lineage-tee-pick.mjs
           node tools/test-live-ball-for-snapshot.mjs

@@ -479,7 +479,7 @@ export const annotateNewShots = ({
     // Nor from a lock that didn't fit: the card on screen was for that other spot too.
     const shown = !shouldApplyArm && allowArm && !armed?.playerKey && archived.recommendedClub == null
       && archived.startingSurfaceRaw !== 5 && (fit == null || fit === 'apply')
-      ? shownRecommendationBefore(observedAt)
+      ? shownRecommendationBefore(observedAt, null, undefined, archived.holeNumber)
       : null
     // The chip or wedge card, whether or not a club was armed: what it expected this shot to do.
     // Not the card for where this shot finished, which may already be up when GSPro's record arrives.

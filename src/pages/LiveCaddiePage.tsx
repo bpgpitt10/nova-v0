@@ -4,7 +4,7 @@ import { noteLiveAutoAim, noteLivePickInputs, noteLivePickTiming, noteLivePuttRi
 import { nextWindMemory, type WindMemory } from '../liveCaddie/windAnchor'
 import { GIVE_UP_AFTER_MS, afterWindRead, directionOfFailedRead, roundWindMiddleMph, windReadFailed, noteRoundWindRead, startShotWindWait, windWaitOver, type ShotWindWait, type WindDirectionRead } from '../liveCaddie/windWait'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { armClubOnCard, armPickedClub, dropArmedClub, releaseLooperLock, setShortGameCardSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
+import { armClubOnCard, armPickedClub, dropArmedClub, releaseLooperLock, setShortGameCardSource, setShownHoleSource, type ShownShortGameCard } from '../lib/liveClubAttribution'
 import {
   connectBrowserGsproCourseStateFolder,
   connectToBrowserGsproCourseState,
@@ -2828,6 +2828,12 @@ export default function LiveCaddiePage() {
   useEffect(() => {
     setShortGameCardSource(() => shownShortGameCardRef.current)
     return () => setShortGameCardSource(null)
+  }, [])
+  // Which hole the pick on screen is for, so a shot whose record arrives after the next tee is up
+  // doesn't take that tee's pick as "Looper said X" (overnight fix, 30 Dec).
+  useEffect(() => {
+    setShownHoleSource(() => holeNumberRef.current)
+    return () => setShownHoleSource(null)
   }, [])
   const recommendation = isShotStrategy ? null : evaluations[0] ?? null
   // Caddie vs you: what the engine saw for its pick and the alternatives, kept

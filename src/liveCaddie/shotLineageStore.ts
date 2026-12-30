@@ -936,7 +936,10 @@ const shownDecisionForState = (
   ))
   if (existing) return existing
   // Only what was shown after the ball came to rest here, not the previous spot's pick.
-  const shown = shownRecommendationBefore(observedAt, preState.createdAt)
+  const preHole = preState.payload.holeNumber
+  const shown = shownRecommendationBefore(
+    observedAt, preState.createdAt, undefined, typeof preHole === 'number' ? preHole : null,
+  )
   if (!shown) return null
   const options = shown.intent?.options ?? null
   const recommendedOption = options?.find((option) => option.club === shown.recommendedClub) ?? null
