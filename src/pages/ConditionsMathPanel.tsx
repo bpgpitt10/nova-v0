@@ -10,8 +10,6 @@ const OUTCOME_PLACEHOLDER = ['Success', 'Manageable', 'Trouble', 'Catastrophe']
 
 type ConditionsMathPanelProps = {
   evaluation: ClubAimEvaluation | null
-  /** Yards the asked-for smooth swing lands under a full one here. */
-  smoothYds?: number
   windMph: number
   windRelativeDeg: number
   hasLiveWind: boolean
@@ -212,7 +210,6 @@ export default function ConditionsMathPanel({
   onRefreshWind,
   windRefreshing = false,
   evaluation,
-  smoothYds = 0,
   windMph,
   windRelativeDeg,
   hasLiveWind,
@@ -231,7 +228,7 @@ export default function ConditionsMathPanel({
 }: ConditionsMathPanelProps) {
   const parts = strategyMode ? strategyParts : null
   const rawCarryDelta = evaluation
-    ? evaluation.modeledCarryYds - evaluation.stockCarryYds
+    ? evaluation.modeledCarryYds - (evaluation.smooth?.swingCarryYds ?? evaluation.stockCarryYds)
     : null
   const rawLateralDelta = evaluation
     ? evaluation.modeledLateralBiasYds - evaluation.lateralBiasYds
@@ -305,7 +302,7 @@ export default function ConditionsMathPanel({
         data-shot-variant={strategyMode ? 'strategy' : evaluation?.variant ?? undefined}
         data-club={!strategyMode && evaluation ? evaluation.club : undefined}
         data-stock-carry-yds={!strategyMode && evaluation ? String(evaluation.stockCarryYds) : undefined}
-        data-planned-carry-yds={!strategyMode && evaluation ? String(evaluation.stockCarryYds) : undefined}
+        data-planned-carry-yds={!strategyMode && evaluation ? String(evaluation.smooth?.swingCarryYds ?? evaluation.stockCarryYds) : undefined}
         data-modeled-carry-yds={!strategyMode && evaluation ? String(evaluation.modeledCarryYds) : undefined}
         data-modeled-total-yds={!strategyMode && evaluation ? String(evaluation.modeledTotalYds) : undefined}
         data-decision-options={!strategyMode && decisionOptions ? decisionOptions : undefined}
@@ -334,11 +331,11 @@ export default function ConditionsMathPanel({
             <>
               <div>
                 <span>Carry</span>
-                <strong>{evaluation ? `${Math.round(evaluation.modeledCarryYds - smoothYds)} yd` : '—'}</strong>
+                <strong>{evaluation ? `${Math.round(evaluation.modeledCarryYds)} yd` : '—'}</strong>
               </div>
               <div>
                 <span>Total</span>
-                <strong>{evaluation ? `${Math.round((evaluation.expectedTotalYds ?? evaluation.modeledTotalYds) - smoothYds)} yd` : '—'}</strong>
+                <strong>{evaluation ? `${Math.round((evaluation.expectedTotalYds ?? evaluation.modeledTotalYds))} yd` : '—'}</strong>
               </div>
               <div>
                 <span>Leaves</span>

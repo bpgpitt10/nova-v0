@@ -1,6 +1,6 @@
 import type { ClubAimEvaluation } from './aimOptimization'
 
-type Evaluated = Pick<ClubAimEvaluation, 'stockCarryYds' | 'modeledCarryYds' | 'modeledTotalYds' | 'expectedTotalYds' | 'decisionRank'>
+type Evaluated = Pick<ClubAimEvaluation, 'smooth' | 'stockCarryYds' | 'modeledCarryYds' | 'modeledTotalYds' | 'expectedTotalYds' | 'decisionRank'>
 
 /** A club this short of the pin isn't playing for it: a tee shot or a lay-up. */
 const REACHES_WITHIN_YDS = 40
@@ -16,5 +16,5 @@ const REACHES_WITHIN_YDS = 40
 export const shotPlaysLongerYds = (evaluations: readonly Evaluated[], toPinYds: number): number | null => {
   const ranked = [...evaluations].sort((a, b) => (a.decisionRank ?? 99) - (b.decisionRank ?? 99))
   const fits = ranked.find((club) => (club.expectedTotalYds ?? club.modeledTotalYds) >= toPinYds - REACHES_WITHIN_YDS)
-  return fits ? Math.round(fits.stockCarryYds - fits.modeledCarryYds) : null
+  return fits ? Math.round((fits.smooth?.swingCarryYds ?? fits.stockCarryYds) - fits.modeledCarryYds) : null
 }

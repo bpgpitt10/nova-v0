@@ -1223,6 +1223,7 @@ const recordFromCloudRow = (row) => {
 			lockedByLooper: true,
 			lockFits: savedLockFits(raw.looperLock)
 		} : {},
+		...armed && num(raw.smoothSwingYds) != null ? { smoothSwing: true } : {},
 		clubConfidence: armed ? 1 : num(row.inference_confidence),
 		recommendedClub: row.recommended_club,
 		paperCostStrokes: num(row.paper_cost_strokes),
