@@ -2969,7 +2969,8 @@ export default function LiveCaddiePage() {
     // Taking some off: how far under the club's full number this shot needs, roll already out.
     const over = reaching && shotLonger != null ? totalYds - toPinYds : 0
     const smoothOff = Math.round((over * ev.stockCarryYds) / Math.max(1, ev.modeledCarryYds))
-    const smooth = smoothOff >= 4 ? { off: smoothOff, full: Math.round(ev.stockCarryYds) } : null
+    // Said against today's full carry, so the two numbers on the card always subtract.
+    const smooth = smoothOff >= 4 ? { less: Math.round(ev.modeledCarryYds) - Math.round(ev.modeledCarryYds - over) } : null
     const smoothOver = smooth ? over : 0
     return {
       smooth,
@@ -3759,6 +3760,7 @@ export default function LiveCaddiePage() {
     toPinYds: simpleRow ? Number(simpleRow.toPin) : null,
     playsLikeYds: simpleRow?.playsLike != null ? Number(simpleRow.playsLike) : null,
     leavesYds: simpleRow?.finishShort ?? null,
+    smooth: simpleRow?.smooth ? { carryYds: simpleRow.carry, lessYds: simpleRow.smooth.less } : null,
     aimSideYds: (inspectedCandidate ?? viewedBestCandidate)?.aimOffsetYds ?? null,
     aimText: aimDescriptor && aimDescriptor.confidence !== 'low' ? aimDescriptor.text : null,
     inTrees,
@@ -4856,13 +4858,15 @@ export default function LiveCaddiePage() {
                         </div>
                         {simpleRow.reason ? <span className="live-simple-flag">{simpleRow.reason}</span> : null}
                       </div>
-                      {simpleRow.smooth ? <p className="live-smooth"><b>Smooth:</b> {simpleRow.smooth.off} yd under your {simpleRow.smooth.full}</p> : null}
-                      <p className="live-simple-shot">
+                      {/* Not a full swing: one line that can't be missed, in place of the quiet one. */}
+                      {simpleRow.smooth ? (
+                        <p className="live-smooth"><b>Smooth: carry {simpleRow.carry}</b><i>{simpleRow.smooth.less} less than full</i></p>
+                      ) : <p className="live-simple-shot">
                         <span>Your {displayedClub} today</span>
                         <b>Carry {simpleRow.carry}</b>
                         <b>Roll {simpleRow.roll}</b>
                         <b>Total {simpleRow.total}</b>
-                      </p>
+                      </p>}
                     </div>
                   ) : null}
                   <div className="live-club-hero" hidden={pickPending}>{isShotStrategy && shotStrategy
@@ -4875,7 +4879,7 @@ export default function LiveCaddiePage() {
                         <span className="live-club-plays-like"><small>Plays like</small>{simpleRow.playsLike}</span>
                       </>
                     ) : null}
-                    {!simpleView && simpleRow?.smooth ? <span className="live-smooth"><b>Smooth:</b> {simpleRow.smooth.off} yd under your {simpleRow.smooth.full}</span> : null}
+                    {!simpleView && simpleRow?.smooth ? <span className="live-smooth"><b>Smooth: carry {simpleRow.carry}</b><i>{simpleRow.smooth.less} less than full</i></span> : null}
                     {closeCall && !isShotStrategy && (displayedClub === closeCall.club || displayedClub === closeCall.pick.club) ? (
                       <span className="live-close-call-tag" title={`${closeCall.pick.club} and ${closeCall.club} are within ${closeCall.gapStrokes < 0.005 ? 'a hundredth' : `${closeCall.gapStrokes.toFixed(2)}`} of a stroke. A couple of yards either way would flip it.`}>
                         Close call · {closeCall.pick.club} or {closeCall.club}
@@ -4996,7 +5000,7 @@ export default function LiveCaddiePage() {
                                 : displayedClub && pickPending
                                   ? `YOUR PICK ${displayedClub} · LOOPER STILL WORKING · TAP TO ARM`
                                 : displayedClub
-                                  ? `HITTING ${displayedClub} · TAP TO ARM`
+                                  ? `HITTING ${simpleRow?.smooth ? 'SMOOTH ' : ''}${displayedClub} · TAP TO ARM`
                                   : noBagYet
                                     ? 'TAP THE CLUB YOU\u2019RE HITTING BELOW'
                                   : evaluationPending

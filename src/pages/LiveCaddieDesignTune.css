@@ -754,6 +754,9 @@
 /* The sim is plain text unless both sims are open (13 Dec). */
 span.live-sim-tag { color: rgba(187, 247, 208, 0.72); font-size: 11px; font-weight: 300; letter-spacing: 0.04em; padding: 2px 0; }
 
-/* Taking some off the club's full number. */
-.live-smooth { display: block; margin: 14px 0 0; color: #f4f6f2; font-size: 24px; font-weight: 600; letter-spacing: 0; line-height: 1.2; }
-.live-smooth b { color: #efc43a; font-weight: 800; }
+/* Not a full swing (Brian, 29 Dec): one solid bar, so nobody has to read every pick to spot it. */
+.live-smooth { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; width: fit-content; max-width: 100%; margin: 16px 0 0; padding: 10px 16px; border-radius: 10px; background: #efc43a; color: #14200f; font-size: 26px; letter-spacing: 0; line-height: 1.15; }
+.live-smooth b { font-weight: 800; }
+.live-smooth i { font-size: 18px; font-style: normal; font-weight: 600; }
+.live-club-hero .live-smooth { gap: 2px 10px; padding: 9px 12px; font-size: 21px; white-space: nowrap; }
+.live-club-hero .live-smooth i { font-size: 15px; }
