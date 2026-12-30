@@ -10,6 +10,8 @@ const OUTCOME_PLACEHOLDER = ['Success', 'Manageable', 'Trouble', 'Catastrophe']
 
 type ConditionsMathPanelProps = {
   evaluation: ClubAimEvaluation | null
+  /** Yards the asked-for smooth swing lands under a full one here. */
+  smoothYds?: number
   windMph: number
   windRelativeDeg: number
   hasLiveWind: boolean
@@ -210,6 +212,7 @@ export default function ConditionsMathPanel({
   onRefreshWind,
   windRefreshing = false,
   evaluation,
+  smoothYds = 0,
   windMph,
   windRelativeDeg,
   hasLiveWind,
@@ -331,11 +334,11 @@ export default function ConditionsMathPanel({
             <>
               <div>
                 <span>Carry</span>
-                <strong>{evaluation ? `${Math.round(evaluation.modeledCarryYds)} yd` : '—'}</strong>
+                <strong>{evaluation ? `${Math.round(evaluation.modeledCarryYds - smoothYds)} yd` : '—'}</strong>
               </div>
               <div>
                 <span>Total</span>
-                <strong>{evaluation ? `${Math.round(evaluation.expectedTotalYds ?? evaluation.modeledTotalYds)} yd` : '—'}</strong>
+                <strong>{evaluation ? `${Math.round((evaluation.expectedTotalYds ?? evaluation.modeledTotalYds) - smoothYds)} yd` : '—'}</strong>
               </div>
               <div>
                 <span>Leaves</span>

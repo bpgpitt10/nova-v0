@@ -2966,15 +2966,22 @@ export default function LiveCaddiePage() {
     const signed = (yds: number) => (yds === 0 ? '0' : `${yds > 0 ? '+' : '−'}${Math.abs(yds)}`)
     // Left or right: what wind, slope and lie move the ball, already allowed for in the aim.
     const sideYds = Math.round(ev.modeledLateralBiasYds - ev.lateralBiasYds)
+    // Taking some off: how far under the club's full number this shot needs, roll already out.
+    const over = reaching && shotLonger != null ? totalYds - toPinYds : 0
+    const smoothOff = Math.round((over * ev.stockCarryYds) / Math.max(1, ev.modeledCarryYds))
+    const smooth = smoothOff >= 4 ? { off: smoothOff, full: Math.round(ev.stockCarryYds) } : null
+    const smoothOver = smooth ? over : 0
     return {
+      smooth,
+      smoothOver,
       side: sideYds === 0 ? null : `${Math.abs(sideYds)} ${sideYds > 0 ? 'R' : 'L'}`,
       toPin: `${Math.round(toPinYds)}`,
       adjust: signed(playsLonger),
       playsLike: shotLonger != null && (reaching || ev.decisionRank !== 1) ? `${Math.round(toPinYds) + shotLonger}` : null,
       // What this club is expected to do today, so "plays like 155" is never read as "this club goes 155".
-      carry: Math.round(ev.modeledCarryYds),
+      carry: Math.round(ev.modeledCarryYds - smoothOver),
       roll: Math.round(totalYds) - Math.round(ev.modeledCarryYds),
-      total: Math.round(totalYds),
+      total: Math.round(totalYds - smoothOver),
       // "Leaves" is only ever a small cell beside To pin, and "Plays like" only the big number, so each word means one thing
       // on every shot (Brian, 7 Dec).
       finishShort: (leavesYds ?? toPinYds - totalYds) >= 15 ? Math.round(leavesYds ?? toPinYds - totalYds) : null,
@@ -4849,6 +4856,7 @@ export default function LiveCaddiePage() {
                         </div>
                         {simpleRow.reason ? <span className="live-simple-flag">{simpleRow.reason}</span> : null}
                       </div>
+                      {simpleRow.smooth ? <p className="live-smooth"><b>Smooth:</b> {simpleRow.smooth.off} yd under your {simpleRow.smooth.full}</p> : null}
                       <p className="live-simple-shot">
                         <span>Your {displayedClub} today</span>
                         <b>Carry {simpleRow.carry}</b>
@@ -4867,6 +4875,7 @@ export default function LiveCaddiePage() {
                         <span className="live-club-plays-like"><small>Plays like</small>{simpleRow.playsLike}</span>
                       </>
                     ) : null}
+                    {!simpleView && simpleRow?.smooth ? <span className="live-smooth"><b>Smooth:</b> {simpleRow.smooth.off} yd under your {simpleRow.smooth.full}</span> : null}
                     {closeCall && !isShotStrategy && (displayedClub === closeCall.club || displayedClub === closeCall.pick.club) ? (
                       <span className="live-close-call-tag" title={`${closeCall.pick.club} and ${closeCall.club} are within ${closeCall.gapStrokes < 0.005 ? 'a hundredth' : `${closeCall.gapStrokes.toFixed(2)}`} of a stroke. A couple of yards either way would flip it.`}>
                         Close call · {closeCall.pick.club} or {closeCall.club}
@@ -4936,6 +4945,7 @@ export default function LiveCaddiePage() {
 
                   <ConditionsMathPanel
                     evaluation={viewedEvaluation}
+                    smoothYds={simpleRow?.smoothOver ?? 0}
                     windMph={windMph}
                     windRelativeDeg={windRelativeDeg}
                     hasLiveWind={hasLiveWind}
