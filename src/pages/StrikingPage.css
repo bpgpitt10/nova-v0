@@ -1,0 +1,97 @@
+/* Striking (/game/striking): the full-swing version of the putting page, in the same colors. */
+.striking { --strike-start: #4f93f7; --strike-curve: #f4d15d; --strike-distance: #2ec4e6; --strike-on: #c3cfc4; display: flex; flex-direction: column; gap: 26px; }
+.striking p, .striking h1, .striking h2, .striking h3 { margin: 0; }
+.striking button { border: 1px solid transparent; border-radius: 10px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.striking button:focus-visible { outline: 2px solid var(--rounds-accent); outline-offset: 2px; }
+.striking-header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 14px; }
+.striking-header p { margin-top: 6px; color: var(--rounds-secondary); font-size: 15px; }
+.striking-windows { display: flex; gap: 8px; }
+.striking .striking-windows button { min-height: 40px; padding: 0 16px; border-color: var(--rounds-line); border-radius: 20px; color: var(--rounds-secondary); font-size: 14px; }
+.striking .striking-windows button[aria-checked='true'] { border-color: var(--rounds-accent); color: var(--rounds-text); }
+.striking .striking-empty { max-width: 60ch; color: var(--rounds-secondary); font-size: 16px; line-height: 1.6; }
+.striking-empty a { color: var(--rounds-accent); }
+
+.striking-ribbon { display: grid; grid-auto-columns: minmax(64px, 1fr); grid-auto-flow: column; gap: 6px; overflow-x: auto; }
+.striking .striking-ribbon button { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 12px 4px 10px; }
+.striking .striking-ribbon button[aria-pressed='true'] { border-color: var(--rounds-accent); background: var(--rounds-card); }
+.striking .striking-ribbon button.is-thin { color: var(--rounds-muted); cursor: default; }
+.striking-ribbon strong { font-size: 14px; white-space: nowrap; }
+.striking-ribbon span { color: var(--rounds-secondary); font-size: 13px; white-space: nowrap; }
+.striking-ribbon b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.striking-ribbon .striking-bar { display: flex; flex-direction: column; justify-content: flex-end; width: 26px; height: 120px; }
+.striking-bar i { flex: none; }
+.striking-bar i:first-child { border-radius: 3px 3px 0 0; }
+.striking .striking-key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: -14px; color: var(--rounds-muted); font-size: 13px; }
+.striking-key span { display: inline-flex; align-items: center; gap: 6px; }
+.striking-key i { width: 10px; height: 10px; border-radius: 2px; }
+
+.striking-main { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 40px; padding-top: 26px; border-top: 1px solid var(--rounds-line); }
+.striking-total h2 { font-size: 26px; }
+.striking-total p { color: var(--rounds-muted); font-size: 14px; }
+.striking-total p.striking-big { margin: 4px 0; color: var(--rounds-text); font-size: 76px; font-weight: 650; letter-spacing: -0.02em; line-height: 1; font-variant-numeric: tabular-nums; }
+.striking-big small { color: var(--rounds-secondary); font-size: 24px; font-weight: 500; letter-spacing: 0; }
+.striking-total p.striking-on { margin-top: 14px; }
+.striking-on strong { color: var(--rounds-text); font-size: 34px; font-variant-numeric: tabular-nums; }
+.striking-total p.striking-mostly { width: fit-content; margin-top: 12px; padding: 6px 12px; border-radius: 8px; color: #10190f; font-size: 14px; font-weight: 700; }
+.striking-detail { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.striking-split { display: flex; gap: 2px; height: 26px; overflow: hidden; border-radius: 6px; }
+.striking-split i { flex: 0 1 0; min-width: 5px; }
+.striking-parts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.striking .striking-parts button { display: flex; flex-direction: column; gap: 7px; padding: 12px 14px; border-color: var(--rounds-line); }
+.striking .striking-parts button[aria-pressed='true'] { border-color: var(--part); background: var(--rounds-card); }
+.striking-part-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.striking-part-head b { color: var(--part); font-size: 16px; }
+.striking-part-head strong { font-size: 28px; font-variant-numeric: tabular-nums; }
+.striking-why { display: block; height: 7px; overflow: hidden; border-radius: 4px; background: color-mix(in srgb, var(--part) 35%, transparent); }
+.striking-why i { display: block; height: 100%; background: var(--part); }
+.striking-why-row { display: flex; justify-content: space-between; color: var(--rounds-secondary); font-size: 13px; }
+.striking-why-row.is-second { color: var(--rounds-muted); }
+
+.striking-tiers { display: flex; flex-direction: column; gap: 2px; }
+.striking .striking-tiers button { display: grid; grid-template-columns: 150px minmax(0, 1fr) 56px; align-items: center; gap: 14px; min-height: 50px; padding: 6px 12px; }
+.striking .striking-tiers button[aria-pressed='true'] { border-color: var(--rounds-accent); background: var(--rounds-card); }
+.striking-tier-name, .striking-tier-count { display: flex; flex-direction: column; gap: 1px; }
+.striking-tier-count { align-items: flex-end; font-variant-numeric: tabular-nums; }
+.striking-tiers b { font-size: 15px; }
+.striking-tiers small { color: var(--rounds-muted); font-size: 13px; }
+.striking-squares { display: flex; flex-wrap: wrap; gap: 3px; }
+.striking-squares i { width: 14px; height: 14px; border-radius: 2px; }
+.striking-squares.is-small i { width: 9px; height: 9px; }
+
+.striking-lower { display: grid; grid-template-columns: minmax(0, 520px) 200px minmax(170px, 1fr); align-items: start; gap: 40px; }
+.striking-chart { display: block; width: 100%; height: auto; }
+.striking-axis { stroke: var(--rounds-line); stroke-width: 1; }
+.striking-ring { fill: none; stroke: rgba(207, 216, 205, 0.28); stroke-width: 1.2; }
+.striking-ring-label { fill: var(--rounds-muted); font-size: 13px; paint-order: stroke; stroke: var(--rounds-bg); stroke-width: 4px; }
+.striking-zone { fill: rgba(134, 239, 172, 0.07); stroke: var(--rounds-accent); stroke-dasharray: 5 4; stroke-width: 1.4; }
+.striking-stock-spot { fill: none; stroke: var(--rounds-text); stroke-width: 2; }
+.striking-side { fill: var(--rounds-secondary); font-size: 13px; font-weight: 600; }
+.striking-stock, .striking-causes { display: flex; flex-direction: column; gap: 10px; }
+.striking-lower h3 { font-size: 15px; }
+.striking-stock svg { width: 100%; max-width: 220px; height: auto; }
+.striking-stock dl { display: flex; flex-direction: column; gap: 4px; margin: 0; }
+.striking-stock dl div { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
+.striking-stock dt { color: var(--rounds-muted); }
+.striking-stock dd { margin: 0; font-weight: 700; }
+.striking .striking-causes button { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 0 14px; border-color: var(--rounds-line); font-size: 15px; }
+.striking .striking-causes button[aria-pressed='true'] { border-color: var(--rounds-accent); background: var(--rounds-card); }
+.striking-mark { flex: none; width: 11px; height: 11px; background: var(--strike-curve); }
+.striking-mark.is-toe { transform: rotate(45deg); }
+.striking-mark.is-heel { width: 13px; height: 13px; box-sizing: border-box; border: 4px solid var(--strike-curve); border-radius: 50%; background: none; }
+.striking-mark.is-popup { width: 12px; height: 12px; border-radius: 2px; background: var(--strike-distance); }
+.striking-mark.is-speed { width: 12px; height: 12px; border-radius: 50%; background: var(--strike-distance); }
+.striking-causes strong { margin-left: auto; font-size: 20px; font-variant-numeric: tabular-nums; }
+.striking-causes p { color: var(--rounds-muted); font-size: 13px; line-height: 1.5; }
+
+@media (max-width: 1000px) {
+  .striking-lower { grid-template-columns: minmax(0, 1fr) 200px; }
+  .striking-causes { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .striking-main { grid-template-columns: 1fr; gap: 22px; }
+  .striking-parts { gap: 8px; }
+  .striking .striking-parts button { padding: 10px; }
+  .striking-part-head { flex-direction: column; gap: 0; }
+  .striking .striking-tiers button { grid-template-columns: 104px minmax(0, 1fr) 42px; gap: 10px; padding: 6px 4px; }
+  .striking-lower { grid-template-columns: 1fr; gap: 26px; }
+}

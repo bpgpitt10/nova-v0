@@ -3,7 +3,7 @@ import type { Club } from '../lib/bagConfig'
 import looperLogoWhite from '../assets/LooperLogo.webp'
 import '../pages/BagYardageBook.css'
 
-export type BagNavTarget = 'bag' | 'lastSession' | 'club' | 'rounds' | 'game' | 'putting'
+export type BagNavTarget = 'bag' | 'lastSession' | 'club' | 'rounds' | 'game' | 'putting' | 'striking'
 
 type BagTopBarProps = {
   active: BagNavTarget
@@ -13,7 +13,7 @@ type BagTopBarProps = {
   editBagHref: string
   /** Shown inside the bar on Club Detail, so the page itself starts with the club. */
   clubSwitcher?: ReactNode
-  /** On Your game and its pages: show the pages under it (Putting) beside the tab. */
+  /** On Your game and its pages: show the pages under it (Striking, Putting) beside the tab. */
   showGamePages?: boolean
 }
 
@@ -66,13 +66,22 @@ export function BagTopBar({
         </a>
         {showGamePages ? (
           // Pages inside Your game sit beside its tab, in a softer green, only while you are in that section.
-          <a
-            aria-current={active === 'putting' ? 'page' : undefined}
-            className={`is-sub${active === 'putting' ? ' is-active' : ''}`}
-            href="/game/putting"
-          >
-            Putting
-          </a>
+          <>
+            <a
+              aria-current={active === 'striking' ? 'page' : undefined}
+              className={`is-sub${active === 'striking' ? ' is-active' : ''}`}
+              href="/game/striking"
+            >
+              Striking
+            </a>
+            <a
+              aria-current={active === 'putting' ? 'page' : undefined}
+              className={`is-sub${active === 'putting' ? ' is-active' : ''}`}
+              href="/game/putting"
+            >
+              Putting
+            </a>
+          </>
         ) : null}
       </nav>
       {clubSwitcher}
