@@ -401,6 +401,8 @@ jobs:
         run: node tools/test-lie-flight.mjs
       - name: Full shots off an upslope climb with the launch that stance gives them
         run: node tools/test-upslope-full-shots.mjs
+      - name: Drops and wind are flown in the course's own air
+        run: node tools/test-altitude-drops.mjs
       - name: Chip lab (land on the green first, sand, slopes, break, default shot)
         run: node tools/test-chip-options.mjs
 

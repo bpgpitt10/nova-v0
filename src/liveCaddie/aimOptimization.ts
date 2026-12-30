@@ -516,6 +516,7 @@ const modelClubCarryAt = (
       elevationConfidence: environment.elevationDeltaFt == null ? 'unknown' : 'medium',
       lieUpDownDeg: environment.lieUpDownDeg ?? null,
       sim: environment.greenConditions?.sim ?? environment.fairwayConditions?.sim,
+      airAltitudeFt: environment.airAltitudeFt ?? null,
       lieLeftRightDeg: environment.lieLeftRightDeg ?? null,
       lieSource: environment.lieSource ?? 'GSPro lie OCR',
       lieConfidence: hasLieMeasurement ? 'high' : 'unknown',

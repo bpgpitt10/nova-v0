@@ -1,3 +1,4 @@
+import { gsproAltitudeCarryFraction } from './airAltitudeAdjustment'
 import { gsproCarryRatio } from './gsproCarryModel'
 import { buildFlightPhysicsPrior, type FlightLaunchInput, type FlightPhysicsPrior } from './flightPhysics'
 import {
@@ -99,19 +100,26 @@ export const modelShotContext = (
   const lateralSigma = finite(baseline.lateralSigmaYds) ? baseline.lateralSigmaYds : null
   const targetDistance = finite(context.targetDistanceYds) ? context.targetDistanceYds : null
   const launch = launchFromBaseline(baseline)
+  // The height and the wind are flown in the course's own air. Thin air takes less off a falling ball, and a
+  // headwind bites less: at The Sanctuary (6,801 ft) shots dropping 80+ ft carried 12 yd past a sea-level sum
+  // (Brian, 29 Dec: "some of my clubs sailed very long today"). What the altitude adds to a level carry is
+  // GSPro's measured share (airAltitudeAdjustment.ts), added by the caller. Only checked in GSPro, so not Muni.
+  const airAltitudeFt = context.sim !== 'muni' && finite(context.airAltitudeFt) ? context.airAltitudeFt : 0
+  const air = airAltitudeFt !== 0 ? { airAltitudeFt } : {}
   const flightEnvironment = {
+    ...air,
     windMph: context.windMph ?? 0,
     windRelativeDeg: context.windRelativeDeg ?? 0,
     landingElevationDeltaFt: context.elevationDeltaFt ?? 0,
   }
 
-  const physicsPrior = buildFlightPhysicsPrior(launch, flightEnvironment)
+  const physicsPrior = buildFlightPhysicsPrior(launch, flightEnvironment, air)
 
   // The flight model runs long against GSPro: its changes in yards are taken as a share of
   // its own carry and applied to the player's measured carry.
   const simulatedStock = physicsPrior.baseline?.carryYds
   const carryScale = stockCarry != null && finite(simulatedStock) && simulatedStock > 1
-    ? Math.min(1.25, Math.max(0.75, stockCarry / simulatedStock))
+    ? Math.min(1.25, Math.max(0.75, stockCarry * (launch && airAltitudeFt !== 0 ? 1 + gsproAltitudeCarryFraction(launch, airAltitudeFt) : 1) / simulatedStock))
     : 1
   const surfaceResponse = context.surfaceFactors
     ? surfaceResponseFromFactors(context.surface, context.surfaceFactors)
@@ -121,7 +129,7 @@ export const modelShotContext = (
     : null
   const surfacePhysics =
     surfaceLaunch && surfaceResponse.kind !== 'baseline'
-      ? buildFlightPhysicsPrior(surfaceLaunch, flightEnvironment)
+      ? buildFlightPhysicsPrior(surfaceLaunch, flightEnvironment, air)
       : null
   // Wind and elevation act on the ball the lie sends: a 3 wood out of deep rough comes out low and
   // slow and loses far more climbing to a raised green than the clean one (Brian, 21 Nov: Shinnecock 9).
@@ -137,7 +145,7 @@ export const modelShotContext = (
   const deliveredLaunch = surfaceLaunch ?? launch
   const uphillDeg = context.sim !== 'muni' && finite(context.lieUpDownDeg) && context.lieUpDownDeg > 0 ? context.lieUpDownDeg : 0
   const stancePhysics = deliveredLaunch && uphillDeg > 0 && (flightEnvironment.windMph !== 0 || flightEnvironment.landingElevationDeltaFt !== 0)
-    ? buildFlightPhysicsPrior({ ...deliveredLaunch, vlaDeg: deliveredLaunch.vlaDeg + upDownLieVlaDeltaDeg(deliveredLaunch.vlaDeg, uphillDeg) }, flightEnvironment)
+    ? buildFlightPhysicsPrior({ ...deliveredLaunch, vlaDeg: deliveredLaunch.vlaDeg + upDownLieVlaDeltaDeg(deliveredLaunch.vlaDeg, uphillDeg) }, flightEnvironment, air)
     : null
   const airborne = stancePhysics?.status === 'ready' && finite(stancePhysics.deltas.combinedCarryYds) ? stancePhysics : levelStance
 
