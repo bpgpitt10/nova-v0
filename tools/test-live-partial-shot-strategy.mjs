@@ -82,9 +82,8 @@ try {
   assert.equal(windowShot([greenAt(70)]).carryWindow, null)
   assert.equal(shot(88),null,'at modeled floor, full shot ranking returns')
   // Down to 80% of the shortest club (88 here) is still that club, as a smooth swing (Brian, 29 Dec; it was 5%).
-  assert.equal(shot(85),null,'3 yd under the shortest club is still a full-club pick')
   assert.equal(shot(71),null,'80% (70.4 yd) and up is still that club')
-  assert.ok(shot(83),'5 yd under is a partial wedge: Shot Strategy')
+  assert.ok(shot(69),'under 80% is a partial wedge: Shot Strategy')
   assert.equal(shot(95),null,'above floor, full shot ranking returns')
   assert.equal(buildUnderRangeShotStrategy({
     evaluations:[{...evaluation,supportShots:0}],
