@@ -141,6 +141,8 @@ export type PickSpeech = {
   playsLikeYds: number | null
   /** What a shot not meant to reach leaves to the pin. */
   leavesYds: number | null
+  /** Less than a full swing: the carry to hit, and how much less than this club's full carry here that is. */
+  smooth?: { carryYds: number; lessYds: number } | null
   /** Aim off the line in yards, + right; null when straight at it. */
   aimSideYds: number | null
   /** Looper's aim in landmark words ("Aim 9 yd left of the right bunker"); null when it has none it trusts. */
@@ -253,13 +255,16 @@ const spokenAim = (text: string) => text.trim()
 const aimBySide = (pick: PickSpeech) => (pick.aimSideYds != null && Math.abs(pick.aimSideYds) >= 2
   ? `aim ${Math.round(Math.abs(pick.aimSideYds))} yards ${pick.aimSideYds > 0 ? 'right' : 'left'}` : null)
 
-const numberPart = (pick: PickSpeech) => (pick.playsLikeYds != null
+const numberPart = (pick: PickSpeech) => (pick.smooth
+  ? `Carry it ${Math.round(pick.smooth.carryYds)}, ${yds(pick.smooth.lessYds)} less than full`
+  : pick.playsLikeYds != null
   ? `Plays like ${Math.round(pick.playsLikeYds)}`
   : pick.leavesYds != null && pick.leavesYds >= 15 ? `Leaves about ${Math.round(pick.leavesYds)}` : null)
 
 const factsLine = (pick: PickSpeech, detail: CaddieVoiceDetail): string => {
   if (pick.inTrees) return 'In the trees. Punch it back out.'
-  const head = `${cap(spokenClub(pick.club))}.`
+  // Said first and at every level: this one isn't a full swing.
+  const head = pick.smooth ? `Smooth ${spokenClub(pick.club)}.` : `${cap(spokenClub(pick.club))}.`
   if (detail === 'club') return head
   const number = numberPart(pick)
 
@@ -276,18 +281,19 @@ const factsLine = (pick: PickSpeech, detail: CaddieVoiceDetail): string => {
 
   // More: one reason for the number and one for the aim, no extra yardages.
   if (detail === 'more') {
-    if (number) sentences.push(`${number}${why[0] ? `, ${why[0].short}` : ''}.`)
+    if (number) sentences.push(`${number}${why[0] && !pick.smooth ? `, ${why[0].short}` : ''}.`)
     if (aim) sentences.push(`${aim}${moves[0] ? `, allowing for ${moves[0].short}` : ''}.`)
     return sentences.join(' ')
   }
 
   // The full read: the yardage, what changes it and by how much, the aim, and what the aim allows for.
   const toPin = pick.toPinYds != null ? Math.round(pick.toPinYds) : null
+  if (pick.smooth && number) sentences.push(`${number}.`)
   if (number && toPin != null && pick.playsLikeYds != null && Math.round(pick.playsLikeYds) !== toPin) {
     sentences.push(`${toPin} to the pin, plays like ${Math.round(pick.playsLikeYds)}.`)
   } else if (number && toPin != null && pick.playsLikeYds != null) {
     sentences.push(`${toPin} to the pin, and it plays its number.`)
-  } else if (number) {
+  } else if (number && !pick.smooth) {
     sentences.push(`${toPin != null ? `${toPin} to the pin. ` : ''}${number}.`)
   }
   if (why.length) sentences.push(`${cap(why.slice(0, 2).map((reason) => reason.long).join(' and '))}.`)

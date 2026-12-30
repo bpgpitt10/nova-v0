@@ -40,6 +40,6 @@ assert.equal(page.match(/tapClub\((club|safePick\.club, safePick\.candidate\.aim
 assert.match(page, /const resetArm = \(\) => \{\s*setArmRequest\(null\)/)
 // The Settings card says what it does.
 const settings = readFileSync(new URL('../src/pages/SettingsPage.tsx', import.meta.url), 'utf8')
-assert.ok(settings.includes('Looper locks in its pick and aims it as soon as it has one.'))
+assert.ok(settings.includes('Looper locks in its pick and aims it, chips and wedges too.'))
 assert.ok(!page.includes('Arm to lock in the club.'), 'the old "aimed but not locked" line is gone')
 console.log('every shot locks: ok')

@@ -423,6 +423,9 @@ jobs:
       - name: Trees in the flight path
         run: node tools/test-flight-trees.mjs
 
+      - name: Smooth swings between two full numbers
+        run: node tools/test-smooth-swing.mjs
+
       - name: Punch-out mode in the trees
         run: node tools/test-punch-out.mjs
 

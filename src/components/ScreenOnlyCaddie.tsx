@@ -112,6 +112,7 @@ export default function ScreenOnlyCaddie({ companionConnected }: { companionConn
           <div className="screen-only-club">
             <strong>{getClubLabel(advice.club as Club)}</strong>
             {advice.closeClub ? <span>or {getClubLabel(advice.closeClub as Club)}, a close call</span> : null}
+            {advice.smooth ? <span>Smooth: carry {advice.smooth.carryYds}, {advice.smooth.lessYds} less than full</span> : null}
           </div>
           <div className="screen-only-lines">
             <p><strong>Plays {advice.playsLikeYds} yd</strong>

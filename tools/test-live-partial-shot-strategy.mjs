@@ -46,7 +46,7 @@ try {
     greenDetail:null,
     trustedPin:false,
   })
-  for(const distance of [5,60,75]){
+  for(const distance of [5,60,69]){
     const s=shot(distance)
     assert.ok(s,'a '+distance+' yd chip/pitch under calibrated 88yd minimum should use Shot Strategy')
     assert.equal(s.referenceEvaluation.club,'LW')
@@ -81,10 +81,9 @@ try {
   // Target not on the green: no window.
   assert.equal(windowShot([greenAt(70)]).carryWindow, null)
   assert.equal(shot(88),null,'at modeled floor, full shot ranking returns')
-  // A few yards under the shortest club (88 here) is still that club: 5% of its carry, at least 3 yd.
-  assert.equal(shot(85),null,'3 yd under the shortest club is still a full-club pick')
-  assert.equal(shot(84),null,'within 5% (4.4 yd) is still a full-club pick')
-  assert.ok(shot(83),'5 yd under is a partial wedge: Shot Strategy')
+  // Down to 80% of the shortest club (88 here) is still that club, as a smooth swing (Brian, 29 Dec; it was 5%).
+  assert.equal(shot(71),null,'80% (70.4 yd) and up is still that club')
+  assert.ok(shot(69),'under 80% is a partial wedge: Shot Strategy')
   assert.equal(shot(95),null,'above floor, full shot ranking returns')
   assert.equal(buildUnderRangeShotStrategy({
     evaluations:[{...evaluation,supportShots:0}],
@@ -118,5 +117,5 @@ try {
     'short game uses tactical-target elevation, not full-shot landing terrain')
   assert.ok(worker.includes('shotOrigin: environment.shotOrigin ?? null'),
     'full-shot cache still respects tee-only Driver rule')
-  console.log('PASS: 5/60/75yd strategy; 88/95yd full shot; edge + inside bunker; tactical target math; GSPro pin confidence; no full-swing risk or native aim; tee club guard preserved.')
+  console.log('PASS: 5/60/69yd strategy; 88/95yd full shot; edge + inside bunker; tactical target math; GSPro pin confidence; no full-swing risk or native aim; tee club guard preserved.')
 }finally{await vite.close()}

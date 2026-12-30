@@ -228,7 +228,7 @@ export default function ConditionsMathPanel({
 }: ConditionsMathPanelProps) {
   const parts = strategyMode ? strategyParts : null
   const rawCarryDelta = evaluation
-    ? evaluation.modeledCarryYds - evaluation.stockCarryYds
+    ? evaluation.modeledCarryYds - (evaluation.smooth?.swingCarryYds ?? evaluation.stockCarryYds)
     : null
   const rawLateralDelta = evaluation
     ? evaluation.modeledLateralBiasYds - evaluation.lateralBiasYds
@@ -302,7 +302,7 @@ export default function ConditionsMathPanel({
         data-shot-variant={strategyMode ? 'strategy' : evaluation?.variant ?? undefined}
         data-club={!strategyMode && evaluation ? evaluation.club : undefined}
         data-stock-carry-yds={!strategyMode && evaluation ? String(evaluation.stockCarryYds) : undefined}
-        data-planned-carry-yds={!strategyMode && evaluation ? String(evaluation.stockCarryYds) : undefined}
+        data-planned-carry-yds={!strategyMode && evaluation ? String(evaluation.smooth?.swingCarryYds ?? evaluation.stockCarryYds) : undefined}
         data-modeled-carry-yds={!strategyMode && evaluation ? String(evaluation.modeledCarryYds) : undefined}
         data-modeled-total-yds={!strategyMode && evaluation ? String(evaluation.modeledTotalYds) : undefined}
         data-decision-options={!strategyMode && decisionOptions ? decisionOptions : undefined}
@@ -335,7 +335,7 @@ export default function ConditionsMathPanel({
               </div>
               <div>
                 <span>Total</span>
-                <strong>{evaluation ? `${Math.round(evaluation.expectedTotalYds ?? evaluation.modeledTotalYds)} yd` : '—'}</strong>
+                <strong>{evaluation ? `${Math.round((evaluation.expectedTotalYds ?? evaluation.modeledTotalYds))} yd` : '—'}</strong>
               </div>
               <div>
                 <span>Leaves</span>

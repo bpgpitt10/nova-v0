@@ -248,7 +248,7 @@ export const FAQ_SECTIONS: readonly FaqSection[] = [
           head: ['Choice', 'What it does'],
           rows: [
             ['When I lock in a club', 'Looper aims when you arm. This is how it starts out.'],
-            ['Every shot', 'Looper locks in its pick and aims it as soon as it has one. Tap another club to change it.'],
+            ['Every shot', 'Looper locks in its pick and aims it, chips and wedges too. Tap another club to change it.'],
             ['Never', 'Arming still tells Looper your club. You aim yourself.'],
           ],
         },

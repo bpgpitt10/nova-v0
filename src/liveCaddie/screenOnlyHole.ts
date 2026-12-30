@@ -136,6 +136,8 @@ export type ScreenOnlyAdvice = Readonly<{
   club: string
   /** A second club within CLOSE_CALL_STROKES of the pick, shown as "9i (8i close)". */
   closeClub: string | null
+  /** Less than a full swing (smoothSwing.ts): the carry to hit, and how much under a full one that is. */
+  smooth: Readonly<{ carryYds: number; lessYds: number }> | null
   /** What the shot plays like after elevation, wind, lie and air. */
   playsLikeYds: number
   /** Where to start it: negative = left of the pin, positive = right. Whole yards. */
@@ -153,6 +155,7 @@ type PickLike = Readonly<{
   club: string
   stockCarryYds: number
   modeledCarryYds: number
+  smooth?: Readonly<{ lessYds: number }> | null
   elevationCarryDeltaYds?: number
   windCarryDeltaYds?: number
   lieCarryDeltaYds?: number
@@ -200,6 +203,7 @@ export const screenOnlyAdvice = (
   return {
     club: pick.club,
     closeClub,
+    smooth: pick.smooth ? { carryYds: Math.round(pick.modeledCarryYds), lessYds: pick.smooth.lessYds } : null,
     playsLikeYds,
     aimOffsetYds,
     aimText: longShot

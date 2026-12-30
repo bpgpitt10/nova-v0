@@ -6,6 +6,7 @@ import { buildAimShotFrame } from './aimDescriptorFrame'
 import { buildCourseGreenApproachTarget } from './greenTargeting'
 import { buildShotStrategyTacticalRead, type TerrainKind } from './shotStrategyTerrain'
 import { sidehillLieShare } from './lieResponse'
+import { fullCarryHere, SMOOTH_MIN_SHARE } from './smoothSwing'
 import { PARTIAL_LAUNCH_DEG, partialSwing, type PartialSwing, type PartialSwingInput } from './partialSwing'
 
 export type ShotStrategyRead = {
@@ -82,16 +83,14 @@ const carryWindowFor = (
 
 /**
  * Where the shortest club stops being a full swing (Brian, 23 Nov). A few yards
- * under its carry is still that club with a little taken off, so the normal
- * recommendation stays: within 5% of its carry, and never less than 3 yd.
+ * under its carry is still that club with some taken off, so the normal
+ * recommendation stays, as a smooth swing (smoothSwing.ts), down to 80% of its
+ * carry (Brian, 29 Dec; it was within 5%).
  * Below that it is a partial wedge and the player picks the shot.
  * The top of the zone is each player's own shortest club, not a fixed 90 yd.
  */
-export const FULL_CLUB_MARGIN_SHARE = 0.05
-export const FULL_CLUB_MARGIN_MIN_YDS = 3
-
 export const fullClubFloorYds = (shortestCarryYds: number) =>
-  shortestCarryYds - Math.max(FULL_CLUB_MARGIN_MIN_YDS, shortestCarryYds * FULL_CLUB_MARGIN_SHARE)
+  shortestCarryYds * SMOOTH_MIN_SHARE
 
 const finite = (value: number | null | undefined): value is number =>
   typeof value === 'number' && Number.isFinite(value)
@@ -148,7 +147,7 @@ export const buildUnderRangeShotStrategy = ({
   if (supported.length === 0) return null
 
   const referenceEvaluation = [...supported].sort(
-    (left, right) => left.modeledCarryYds - right.modeledCarryYds,
+    (left, right) => fullCarryHere(left) - fullCarryHere(right),
   )[0]
   // Preserve the LIVE planning target when pin registration is approximate.
   // Precise green-LiDAR shaping is permitted only on an exact GSPro pin.
@@ -164,7 +163,7 @@ export const buildUnderRangeShotStrategy = ({
     : null
   const strategyTarget = greenGuidance?.target ?? target
   const targetDistanceYds = distance(ball, strategyTarget)
-  if (targetDistanceYds >= fullClubFloorYds(referenceEvaluation.modeledCarryYds)) {
+  if (targetDistanceYds >= fullClubFloorYds(fullCarryHere(referenceEvaluation))) {
     return null
   }
 
@@ -176,7 +175,7 @@ export const buildUnderRangeShotStrategy = ({
     Math.min(1, targetDistanceYds / Math.max(1, referenceEvaluation.stockCarryYds)),
   )
   const carryDeltaYds = (
-    referenceEvaluation.modeledCarryYds - referenceEvaluation.stockCarryYds
+    fullCarryHere(referenceEvaluation) - referenceEvaluation.stockCarryYds
   ) * adjustmentScale
   const partial = conditions ? partialSwing({ ...conditions, carryYds: targetDistanceYds }) : null
   const effectiveDistanceYds = partial?.swingYds ?? Math.max(0, targetDistanceYds - carryDeltaYds)

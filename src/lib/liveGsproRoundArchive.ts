@@ -69,6 +69,8 @@ export type ArchivedGsproCourseShot = BrowserGsproCourseArchiveShot & {
   shownCard?: ShownShortGameCard | null
   /** A club Looper locked in by itself: its number then, and whether the ball fits it (lib/looperLock); saved into raw_metrics.looperLock. */
   looperLock?: { stockCarryYds: number | null; fits: boolean | null } | null
+  /** Looper asked for less than a full swing (smoothSwing.ts): that swing as flat carry; saved into raw_metrics.smoothSwingYds. */
+  smoothSwingYds?: number | null
   /** The GSPro version it was hit on (lib/gsproVersion), when Looper could tell; saved into raw_metrics.gsproVersion. */
   gsproVersion?: string | null
 }
@@ -242,6 +244,7 @@ export const archivedFromIncoming = (
   clubInference: prior?.clubInference ?? null,
   shownCard: prior?.shownCard ?? null,
   looperLock: prior?.looperLock ?? null,
+  smoothSwingYds: prior?.smoothSwingYds ?? null,
   // Once known it stays (another browser may have saved it); else the version GSPro was on when the shot was first seen.
   gsproVersion: prior?.gsproVersion ?? savedGsproVersion(prior?.rawMetrics) ?? savedGsproVersion(incoming.rawMetrics)
     ?? gsproVersionAt(prior?.observedAt ?? observedAt),
@@ -356,6 +359,13 @@ export const startDistanceYds = (
   return finiteOrNull(previous?.distanceToPinYds)
 }
 
+/** The smooth swing the locked-in card asked for, as flat carry; null for a full one. It must never count as the club's full number. */
+export const smoothSwingOf = (armed: ArmedLiveClub): number | null => {
+  const full = armed.intent?.stockCarryYds
+  const asked = armed.intent?.plannedCarryYds
+  return full != null && asked != null && asked > 0 && full - asked >= 2 ? Math.round(asked * 10) / 10 : null
+}
+
 /** For a club Looper locked in with no tap: its stock carry, and whether the ball looks like it. Null for a player's own lock. */
 export const looperLockOf = (archived: ArchivedGsproCourseShot, armed: ArmedLiveClub) => (
   armed.lockedBy !== 'looper' ? null : {
@@ -408,7 +418,7 @@ export const rehitLockFrom = (
           finiteOrNull(shot.rawMetrics?.ballSpeedRaw) ?? shot.ballSpeedMph,
           shot.verticalLaunchAngleDegrees, shot.backSpinRpm ?? shot.totalSpinRpm,
         ),
-        source.looperLock?.stockCarryYds,
+        source.looperLock?.stockCarryYds, source.smoothSwingYds,
       ),
     }
     : null
@@ -418,6 +428,7 @@ export const rehitLockFrom = (
     clubSource: source.clubSource,
     includeInAnalysis: !looperLock || looperLock.fits === true,
     ...(looperLock ? { looperLock } : {}),
+    ...(source.smoothSwingYds != null ? { smoothSwingYds: source.smoothSwingYds } : {}),
     attributedAt: shot.observedAt,
     armedExpectedStrokes: source.armedExpectedStrokes ?? null,
     recommendedExpectedStrokes: source.recommendedExpectedStrokes ?? null,
@@ -505,6 +516,7 @@ export const annotateNewShots = ({
         clubSource: byLooper ? 'looper' as const : 'user' as const,
         includeInAnalysis: !looperLock || looperLock.fits === true,
         ...(looperLock ? { looperLock } : {}),
+        ...(smoothSwingOf(usableArmed) != null ? { smoothSwingYds: smoothSwingOf(usableArmed) } : {}),
         attributedAt: observedAt,
         armedExpectedStrokes: usableArmed.intent?.options
           ?.find((option) => option.club === usableArmed.club)?.expectedStrokes ?? null,
@@ -630,6 +642,7 @@ export const shotUploadBatches = (
       ...shot.rawMetrics,
       ...(shot.shownCard ? { shownCard: shot.shownCard } : {}),
       ...(shot.looperLock ? { looperLock: shot.looperLock } : {}),
+      ...(shot.smoothSwingYds != null ? { smoothSwingYds: shot.smoothSwingYds } : {}),
       ...(shot.gsproVersion ? { gsproVersion: shot.gsproVersion } : {}),
     },
     inferred_club: shot.clubInference?.predictedClub ?? null,

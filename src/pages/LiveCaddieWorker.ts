@@ -1,3 +1,4 @@
+import { fullCarryHere } from '../liveCaddie/smoothSwing'
 import { sampleCourseGreenElevation } from '../courseGeometry/courseGreenDetail'
 import { estimateGreywolfTerrain as estimateCourseTerrain } from '../courseGeometry/lidar'
 import type {
@@ -339,7 +340,7 @@ const resolveClubLandingElevations = (
     ? shortestBagCarryYds(sessions, hole, ball, target, environment, nowMs)
     : baseline
       .filter(evaluation => evaluation.supportShots > 0 && Number.isFinite(evaluation.modeledCarryYds))
-      .reduce((minimum, evaluation) => Math.min(minimum, evaluation.modeledCarryYds), Number.POSITIVE_INFINITY)
+      .reduce((minimum, evaluation) => Math.min(minimum, fullCarryHere(evaluation)), Number.POSITIVE_INFINITY)
   if (Number.isFinite(shortestSupportedModeledCarryYds)
     && targetDistanceYds < shortestSupportedModeledCarryYds - 0.5) {
     return baseline.map((evaluation): LandingElevationAwareEvaluation => ({

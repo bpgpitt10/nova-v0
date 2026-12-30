@@ -15,7 +15,7 @@ import './SettingsPage.css'
  */
 const AIM_CHOICES: readonly { id: CaddieAutoAim; label: string; note: string }[] = [
   { id: 'arm', label: 'When I lock in a club', note: 'How Looper has always worked: press Arm, Looper aims.' },
-  { id: 'every-shot', label: 'Every shot', note: 'Looper locks in its pick and aims it as soon as it has one. Tap another club to change it.' },
+  { id: 'every-shot', label: 'Every shot', note: 'Looper locks in its pick and aims it, chips and wedges too. Tap another club to change it.' },
   { id: 'never', label: 'Never', note: 'Arm still locks in the club. You aim yourself.' },
 ]
 

@@ -101,6 +101,8 @@ export const isFullCourseSwing = (
   // Range swings never count; a round GSPro sent with no round id does, once Looper has numbered it.
   if (record.gsproClubIndex === GSPRO_PUTTER_CLUB_INDEX || isRangeRound(record.courseKey, record.roundId)) return false
   if (!lieLeavesTheSwing(record)) return false
+  // Looper asked for some taken off (smoothSwing.ts), so it says nothing about the club's full number.
+  if (record.smoothSwing) return false
   if (record.lockedByLooper && stockCarryYds == null) return false
   if (stockCarryYds != null) {
     const carry = flatCarryYds(record)

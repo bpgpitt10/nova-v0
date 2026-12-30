@@ -2954,7 +2954,7 @@ export default function LiveCaddiePage() {
     // One number for the shot, whichever club is tapped (playsLike.ts). A tee shot or lay-up nothing reaches
     // with keeps what the day does to the club shown.
     const shotLonger = shotPlaysLongerYds(evaluations, toPinYds)
-    const playsLonger = shotLonger ?? Math.round(ev.stockCarryYds - ev.modeledCarryYds)
+    const playsLonger = shotLonger ?? Math.round((ev.smooth?.swingCarryYds ?? ev.stockCarryYds) - ev.modeledCarryYds)
     const totalYds = ev.expectedTotalYds ?? ev.modeledTotalYds
     // A club that isn't meant to reach (tee shots, layups): what it leaves, not what the pin plays like.
     const leavesYds = inspectedCandidate && aimPin
@@ -2967,6 +2967,8 @@ export default function LiveCaddiePage() {
     // Left or right: what wind, slope and lie move the ball, already allowed for in the aim.
     const sideYds = Math.round(ev.modeledLateralBiasYds - ev.lateralBiasYds)
     return {
+      // Less than a full swing (smoothSwing.ts): said against today's full carry, so the numbers on the card subtract.
+      smooth: ev.smooth ? { less: ev.smooth.lessYds } : null,
       side: sideYds === 0 ? null : `${Math.abs(sideYds)} ${sideYds > 0 ? 'R' : 'L'}`,
       toPin: `${Math.round(toPinYds)}`,
       adjust: signed(playsLonger),
@@ -3752,6 +3754,7 @@ export default function LiveCaddiePage() {
     toPinYds: simpleRow ? Number(simpleRow.toPin) : null,
     playsLikeYds: simpleRow?.playsLike != null ? Number(simpleRow.playsLike) : null,
     leavesYds: simpleRow?.finishShort ?? null,
+    smooth: simpleRow?.smooth ? { carryYds: simpleRow.carry, lessYds: simpleRow.smooth.less } : null,
     aimSideYds: (inspectedCandidate ?? viewedBestCandidate)?.aimOffsetYds ?? null,
     aimText: aimDescriptor && aimDescriptor.confidence !== 'low' ? aimDescriptor.text : null,
     inTrees,
@@ -3778,6 +3781,43 @@ export default function LiveCaddiePage() {
   // was said (Brian, 26 Dec). A part wedge waits for the wind too. Twelve seconds at most, like the pick.
   const shortLieReady = !companionReadsConditions || hasLiveLie || (conditionsWait?.key === shotConditionsKey && conditionsWait.expired)
   const shortReady = chipLab?.family === 'chip' ? shortLieReady : !waitingForConditions
+  // Aim for me → Every shot, inside full-club range (Brian, 29 Dec: "if someone says auto aim for me, we auto
+  // aim for them"): the chip and part-wedge cards, and the PLAY card (sand and deep rough past the chips).
+  // Aimed once the lie and wind are in and the card has sat still for 1.5 s, and again when the player
+  // shows another flight. No club is locked in: these cards don't name one.
+  const shortAimTrigger = (() => {
+    if (autoAimSetting !== 'every-shot' || shotConditionsKey == null || !shortReady || someoneElseUp || turnUncertain
+      || checkingTee || inTrees || isGreenSurface || !trustedLivePin || !companionCanAim) return null
+    if (chipLab) return chipLab.inTrees || chipDistanceYds == null || !chipLab.shown ? null : `${shotConditionsKey}#${chipLab.shown}`
+    return isShotStrategy && shotStrategy && !evaluationPending ? `${shotConditionsKey}#play` : null
+  })()
+  const shortAimedRef = useRef<Set<string>>(new Set())
+  const shortAimRef = useRef<() => void>(() => {})
+  shortAimRef.current = () => {
+    if (!shortAimTrigger || shortAimedRef.current.has(shortAimTrigger)) return
+    shortAimedRef.current.add(shortAimTrigger)
+    if (chipLab) { if (chipLab.shown) aimChip(chipLab.shown); return }
+    if (!shotStrategy || !trustedLivePin || !shotConditionsKey) return
+    // The card's own aim: its target, moved against what pushes the ball sideways.
+    const span = pointDistance(ball, shotStrategy.target) || 1
+    const away = [(shotStrategy.target[0] - ball[0]) / span, (shotStrategy.target[1] - ball[1]) / span]
+    const drift = shotStrategy.partial ? shotStrategy.effectiveLateralChangeYds : 0
+    const target: CoursePointYds = [shotStrategy.target[0] - away[1] * drift, shotStrategy.target[1] + away[0] * drift]
+    const shotKey = shotConditionsKey
+    const done = (result: AimInGsproResult) => {
+      noteLiveAutoAim({ outcome: result.outcome, kind: 'chip', reason: result.outcome === 'aimed' ? null : result.reason ?? null, detail: result.detail })
+      setEveryShotAim({ shotKey, result })
+    }
+    void (sim === 'muni'
+      ? aimInMuni({ ball, pin: trustedLivePin, target, shotKey })
+      : aimInGspro({ courseId, courseKey: liveSnapshot?.courseKey ?? null, holeNumber, ball, pin: trustedLivePin, target, shotKey })
+    ).then(done, () => done({ outcome: 'not-sent', message: 'Aim by hand: the companion did not answer.', reason: 'companion-error' }))
+  }
+  useEffect(() => {
+    if (!shortAimTrigger) return
+    const timer = window.setTimeout(() => shortAimRef.current(), 1500)
+    return () => window.clearTimeout(timer)
+  }, [shortAimTrigger])
   const speechShort: ShortGameSpeech | null = !voiceOn || shotConditionsKey == null || !shortReady ? null
     : shownChip && chipDistanceYds != null ? {
       type: shownChip.type,
@@ -4849,12 +4889,15 @@ export default function LiveCaddiePage() {
                         </div>
                         {simpleRow.reason ? <span className="live-simple-flag">{simpleRow.reason}</span> : null}
                       </div>
-                      <p className="live-simple-shot">
+                      {/* Not a full swing: one line that can't be missed, in place of the quiet one. */}
+                      {simpleRow.smooth ? (
+                        <p className="live-smooth"><b>Smooth: carry {simpleRow.carry}</b><i>{simpleRow.smooth.less} less than full</i></p>
+                      ) : <p className="live-simple-shot">
                         <span>Your {displayedClub} today</span>
                         <b>Carry {simpleRow.carry}</b>
                         <b>Roll {simpleRow.roll}</b>
                         <b>Total {simpleRow.total}</b>
-                      </p>
+                      </p>}
                     </div>
                   ) : null}
                   <div className="live-club-hero" hidden={pickPending}>{isShotStrategy && shotStrategy
@@ -4867,6 +4910,7 @@ export default function LiveCaddiePage() {
                         <span className="live-club-plays-like"><small>Plays like</small>{simpleRow.playsLike}</span>
                       </>
                     ) : null}
+                    {!simpleView && simpleRow?.smooth ? <span className="live-smooth"><b>Smooth: carry {simpleRow.carry}</b><i>{simpleRow.smooth.less} less than full</i></span> : null}
                     {closeCall && !isShotStrategy && (displayedClub === closeCall.club || displayedClub === closeCall.pick.club) ? (
                       <span className="live-close-call-tag" title={`${closeCall.pick.club} and ${closeCall.club} are within ${closeCall.gapStrokes < 0.005 ? 'a hundredth' : `${closeCall.gapStrokes.toFixed(2)}`} of a stroke. A couple of yards either way would flip it.`}>
                         Close call · {closeCall.pick.club} or {closeCall.club}
@@ -4986,7 +5030,7 @@ export default function LiveCaddiePage() {
                                 : displayedClub && pickPending
                                   ? `YOUR PICK ${displayedClub} · LOOPER STILL WORKING · TAP TO ARM`
                                 : displayedClub
-                                  ? `HITTING ${displayedClub} · TAP TO ARM`
+                                  ? `HITTING ${simpleRow?.smooth ? 'SMOOTH ' : ''}${displayedClub} · TAP TO ARM`
                                   : noBagYet
                                     ? 'TAP THE CLUB YOU\u2019RE HITTING BELOW'
                                   : evaluationPending

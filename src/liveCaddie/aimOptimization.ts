@@ -49,6 +49,8 @@ import { buildEmpiricalShotCore, EMPIRICAL_CORE_MIN_SHOTS } from './empiricalSho
 import { redirectCourseGreenRollout } from './greenTargeting'
 import { buildLiveCaddieProfileSet } from './profileProvider'
 import { modelShotContext } from './shotContextModel'
+import type { LiveCaddieClubProfile } from './types'
+import { smoothProfile, smoothShareFor, type SmoothSwing } from './smoothSwing'
 
 /** Quick look at every aim line: 1 shot in 8 (256 of 2,048). */
 /** With no par on the map, a tee shot this short or shorter is taken as a par 3. */
@@ -206,6 +208,9 @@ export type ClubAimEvaluation = {
   /** Yards to the pin and whether this is a par 3 tee shot, for the lay-up rules (layUpPick). */
   shotContext?: ClubShotContext | null
   variant: 'Stock'
+  /** Set when the best this club can do here is less than a full swing; every other number is for that swing. */
+  smooth?: SmoothSwing | null
+  /** The club's full number in the bag, also when `smooth` asks for less. */
   stockCarryYds: number
   stockTotalYds: number
   modeledCarryYds: number
@@ -628,7 +633,8 @@ export const evaluateAimLab = (
     clubEligibleForShot(profile.club, shotOrigin)
       && (!environment.onlyClubs || environment.onlyClubs.includes(profile.club)),
   )
-  const evaluations = eligibleProfiles.map((profile): ClubAimEvaluation => {
+  const evaluateProfile = (fullProfile: LiveCaddieClubProfile, share = 1): ClubAimEvaluation => {
+    const profile = share < 1 ? smoothProfile(fullProfile, share) : fullProfile
     const support = profileSet.club_support.find((item) => item.club === profile.club)
     const decisionPlayer = decisionPlayers.find((item) => item.club === profile.club) ?? null
     const {
@@ -689,7 +695,8 @@ export const evaluateAimLab = (
     const modeledLateralBiasYds = baseModeledLateralBiasYds + altitudeAdjustment.lateralDeltaYds
     const carryGapYds = modeledCarryYds - targetDistanceYds
     const empiricalShots = buildWeightedEmpiricalStockShots(sessions, profile.club, nowMs)
-    const empiricalCarryAdjustmentYds = modeledCarryYds - profile.stock_carry_yds
+    // From the player's own (full) swings to this one: conditions, and whatever a smooth swing takes off.
+    const empiricalCarryAdjustmentYds = modeledCarryYds - fullProfile.stock_carry_yds
     const empiricalLateralAdjustmentYds = modeledLateralBiasYds - baseLateralBiasYds
     // The player's own good shots (mishits stay in the decision tail) as the core shape.
     const goodShots = (decisionPlayer?.samples ?? [])
@@ -906,7 +913,7 @@ export const evaluateAimLab = (
     return {
       club: profile.club,
       variant: 'Stock',
-      stockCarryYds: profile.stock_carry_yds,
+      stockCarryYds: fullProfile.stock_carry_yds,
       stockTotalYds,
       modeledCarryYds,
       modeledTotalYds,
@@ -956,7 +963,7 @@ export const evaluateAimLab = (
       notes,
       recommendable: clubRecommendableFromLie(profile.club, ballSurface),
     }
-  })
+  }
 
   const toPinYds = exactPinLocalYds ? Math.hypot(exactPinLocalYds[0] - ball[0], exactPinLocalYds[1] - ball[1]) : null
   const shotContext: ClubShotContext = {
@@ -964,7 +971,51 @@ export const evaluateAimLab = (
     par3Tee: shotOrigin === 'tee' && (hole.par != null ? hole.par === 3 : toPinYds != null && toPinYds <= PAR3_UNKNOWN_MAX_YDS),
     lie: shotOrigin === 'tee' ? 'tee' : ballSurface,
   }
-  evaluations.forEach((evaluation) => { evaluation.shotContext = shotContext })
+  // A full swing's carry here for every club in the bag, not only this worker's share, so a smooth swing
+  // never goes under what the next club down does with a full one.
+  let fullCarries: number[] | null = null
+  const nextCarryDown = (carryYds: number) => {
+    fullCarries ??= profileSet.clubs.filter((profile) => clubEligibleForShot(profile.club, shotOrigin)).map((profile) =>
+      modelClubCarry({ profile, support: profileSet.club_support.find((item) => item.club === profile.club), environment, target, ball, hole, ballSurface }).modeledCarryYds)
+    const below = fullCarries.filter((carry) => Number.isFinite(carry) && carry < carryYds - 0.5)
+    return below.length ? Math.max(...below) : null
+  }
+  const smoothOption = (fullProfile: LiveCaddieClubProfile, full: ClubAimEvaluation): ClubAimEvaluation | null => {
+    // Only a shot at the pin: a par 4 or 5 tee shot or a lay-up has no distance to dial in to.
+    if (toPinYds == null || (shotOrigin === 'tee' && !shotContext.par3Tee) || full.recommendable === false) return null
+    const support = profileSet.club_support.find((item) => item.club === fullProfile.club)
+    const modeledCarryAt = (share: number) => modelClubCarry({
+      profile: smoothProfile(fullProfile, share), support, environment, target, ball, hole, ballSurface,
+    }).modeledCarryYds
+    let roll = (full.expectedTotalYds ?? full.modeledTotalYds) - full.modeledCarryYds
+    let smooth: ClubAimEvaluation | null = null
+    // Twice at most: the shorter ball can land on another surface and roll differently.
+    for (let pass = 0; pass < 2; pass += 1) {
+      const share = smoothShareFor({
+        carryYds: toPinYds - roll, fullModeledCarryYds: full.modeledCarryYds,
+        leastCarryYds: nextCarryDown(full.modeledCarryYds), modeledCarryAt,
+      })
+      if (share == null) return smooth
+      smooth = evaluateProfile(fullProfile, share)
+      smooth.smooth = {
+        swingCarryYds: fullProfile.stock_carry_yds * share,
+        fullModeledCarryYds: full.modeledCarryYds,
+        lessYds: Math.round(full.modeledCarryYds) - Math.round(smooth.modeledCarryYds),
+      }
+      const finish = smooth.expectedTotalYds ?? smooth.modeledTotalYds
+      if (Math.abs(finish - toPinYds) <= 1.5) break
+      roll = finish - smooth.modeledCarryYds
+    }
+    return smooth
+  }
+  const evaluations = eligibleProfiles.map((fullProfile): ClubAimEvaluation => {
+    const full = evaluateProfile(fullProfile)
+    full.shotContext = shotContext
+    const smooth = smoothOption(fullProfile, full)
+    if (!smooth?.bestCandidate) return full
+    smooth.shotContext = shotContext
+    return rankRiskAwareClubChoices([full, smooth])[0]?.evaluation ?? full
+  })
 
   // Woods from sand or deep rough are never ranked (Brian, 25 Nov), so they can't be the pick.
   const unranked = evaluations.filter((evaluation) => evaluation.recommendable === false)

@@ -48,6 +48,8 @@ export type RoundShotRecord = {
   /** The armed club was Looper's own lock ("Every shot"), not a tap; `lockFits` false: the ball doesn't look like it. */
   lockedByLooper?: boolean
   lockFits?: boolean | null
+  /** Looper asked for less than a full swing with the locked-in club: never the club's full number. */
+  smoothSwing?: boolean
   clubConfidence: number | null
   recommendedClub: string | null
   /** armed − recommended expected strokes at arm time; null when Looper didn't price it. */
@@ -1287,6 +1289,7 @@ export const recordFromCloudRow = (row: LiveCourseShotRow): RoundShotRecord => {
     club: armed ? row.actual_club : row.inferred_club ?? row.actual_club,
     clubSource: armed ? 'armed' : row.inferred_club || simClub ? 'inferred' : null,
     ...(armed && row.club_source === 'looper' ? { lockedByLooper: true, lockFits: savedLockFits(raw.looperLock) } : {}),
+    ...(armed && num(raw.smoothSwingYds) != null ? { smoothSwing: true } : {}),
     clubConfidence: armed ? 1 : num(row.inference_confidence),
     recommendedClub: row.recommended_club,
     paperCostStrokes: num(row.paper_cost_strokes),
@@ -1316,6 +1319,7 @@ export type ArchivedShotLike = {
   actualClub?: string | null
   clubSource?: 'user' | 'looper' | null
   looperLock?: { fits?: boolean | null } | null
+  smoothSwingYds?: number | null
   recommendedClub?: string | null
   paperCostStrokes?: number | null
   recommendedExpectedStrokes?: number | null
@@ -1346,6 +1350,7 @@ export const recordFromArchivedShot = (shot: ArchivedShotLike): RoundShotRecord 
     club: armed ? shot.actualClub ?? null : inferred ?? shot.actualClub ?? null,
     clubSource: armed ? 'armed' : inferred ? 'inferred' : null,
     ...(armed && shot.clubSource === 'looper' ? { lockedByLooper: true, lockFits: savedLockFits(shot.looperLock) } : {}),
+    ...(armed && num(shot.smoothSwingYds) != null ? { smoothSwing: true } : {}),
     clubConfidence: armed ? 1 : shot.clubInference?.confidence ?? null,
     recommendedClub: shot.recommendedClub ?? null,
     paperCostStrokes: shot.paperCostStrokes ?? null,
