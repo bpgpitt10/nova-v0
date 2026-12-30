@@ -46,6 +46,7 @@ try {
   const flat = run(150, { surfaceOverride: 'fairway' })
   assert.ok(['8i', '9i'].includes(flat.club), `150 flat: ${flat.club}`)
   assert.equal(flat.playsLikeYds, 150)
+  assert.ok(!flat.smooth || flat.smooth.lessYds >= 3, 'a smooth swing says how much less')
   assert.equal(flat.aimOffsetYds, 0)
 
   const up = run(150, { surfaceOverride: 'fairway', elevationDeltaFt: 20 })
@@ -56,7 +57,8 @@ try {
   assert.ok(down.playsLikeYds < 150 && order(down.club) >= order(up.club), `downhill: ${down.club} plays ${down.playsLikeYds}`)
 
   const into = run(150, { surfaceOverride: 'fairway', windMph: 12, windRelativeDeg: 0 })
-  assert.ok(into.playsLikeYds >= 160 && order(into.club) < order(flat.club), `into: ${into.club} plays ${into.playsLikeYds}`)
+  // More club, or the same club swung full where the calm shot was a smooth one (29 Dec).
+  assert.ok(into.playsLikeYds >= 160 && (order(into.club) < order(flat.club) || (into.club === flat.club && flat.smooth && !into.smooth)), `into: ${into.club} plays ${into.playsLikeYds}`)
 
   const fromRight = run(150, { surfaceOverride: 'fairway', windMph: 12, windRelativeDeg: 90 })
   assert.ok(fromRight.aimOffsetYds >= 5, `wind from the right: aim right, got ${fromRight.aimOffsetYds}`)
