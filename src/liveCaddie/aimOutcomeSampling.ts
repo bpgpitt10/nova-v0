@@ -229,7 +229,7 @@ const TREE_HEIGHT_YDS = 15
 const CANOPY_YDS = 27
 const MID_STEP_YDS = 8
 /** When the club has no measured peak height. */
-const DEFAULT_PEAK_YDS = 28
+export const DEFAULT_PEAK_YDS = 28
 /** Share of the carry at which the ball peaks (a little past halfway for full shots). */
 const APEX_SHARE = 0.56
 
@@ -313,7 +313,7 @@ export const flightBlockedAt = (
   const at = (d: number): CoursePointYds => [ball[0] + ux * d, ball[1] + uy * d]
   // Trees whatever the ground under them (trees on mapped rough used to be missed), or mapped deep rough/scrub.
   const woods = (p: CoursePointYds) => woodsNear(hole, p) || tacticalKindNear(hole, p) === 'deep-rough'
-  const peak = typeof peakHeightYds === 'number' && peakHeightYds > 5 ? peakHeightYds : DEFAULT_PEAK_YDS
+  const peak = typeof peakHeightYds === 'number' && peakHeightYds > 0.3 ? peakHeightYds : DEFAULT_PEAK_YDS
   // How far the ground under the flight sits below the straight line from the ball's ground to
   // the landing's (yards): a valley under the flight lifts the ball that much clear of its trees,
   // a rise between brings it closer (Cape Kidnappers 6: tee and green high, scrub in the valley).

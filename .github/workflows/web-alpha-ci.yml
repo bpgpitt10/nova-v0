@@ -431,6 +431,9 @@ jobs:
       - name: Striking page numbers
         run: node tools/test-striking-profile.mjs
 
+      - name: Tree check flies the ball this lie sends
+        run: node tools/test-tree-check-lie-flight.mjs
+
       - name: Punch-out mode in the trees
         run: node tools/test-punch-out.mjs
 

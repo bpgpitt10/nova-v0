@@ -1,6 +1,6 @@
 import { gsproAltitudeCarryFraction } from './airAltitudeAdjustment'
 import { gsproCarryRatio } from './gsproCarryModel'
-import { buildFlightPhysicsPrior, type FlightLaunchInput, type FlightPhysicsPrior } from './flightPhysics'
+import { buildFlightPhysicsPrior, simulateFlight, type FlightLaunchInput, type FlightPhysicsPrior } from './flightPhysics'
 import {
   buildSidehillLieResponse,
   buildUpDownLieResponse,
@@ -31,6 +31,8 @@ export type ModeledShotContext = {
    * elevation; null from a clean lie. What happens after it lands follows this ball, not the clean one.
    */
   lieFlight: Readonly<{ ballSpeedMph: number; totalSpinRpm: number; landedDeg: number | null }> | null
+  /** The flight this lie sends, for the tree check: its peak as a share of the club's usual one, and how much flatter (-) it comes down. */
+  lieShape: Readonly<{ peakShare: number; descentChangeDeg: number }>
   /** Off an upslope: the landing angle of the ball that stance sends (higher, so steeper); null otherwise. */
   upslopeLandedDeg: number | null
   sidehillLieResponse: SidehillLieResponse
@@ -149,6 +151,16 @@ export const modelShotContext = (
     : null
   const airborne = stancePhysics?.status === 'ready' && finite(stancePhysics.deltas.combinedCarryYds) ? stancePhysics : levelStance
 
+  // The peak from here, for the tree check. Sanctuary 2, 29 Dec: a 7i from deep rough on a 22 degree downslope
+  // leaves at about 2 degrees, and the check had it over the trees at its usual 28 yd.
+  const slopeDeg = finite(context.lieUpDownDeg) ? context.lieUpDownDeg : 0
+  const lieFlown = deliveredLaunch && (surfaceLaunch != null || slopeDeg !== 0)
+    ? simulateFlight({ ...deliveredLaunch, vlaDeg: Math.max(0.5, deliveredLaunch.vlaDeg + upDownLieVlaDeltaDeg(deliveredLaunch.vlaDeg, slopeDeg)) }, {})
+    : null
+  const usual = lieFlown && launch ? simulateFlight(launch, {}) : null
+  const peakShare = finite(usual?.apexFt) && usual.apexFt > 1 && finite(lieFlown?.apexFt) ? Math.min(1.6, Math.max(0.02, lieFlown.apexFt / usual.apexFt)) : 1
+  const descentChangeDeg = finite(usual?.landingAngleDeg) && finite(lieFlown?.landingAngleDeg) ? lieFlown.landingAngleDeg - usual.landingAngleDeg : 0
+
   const combinedAirborneCarryYds = finite(airborne.deltas.combinedCarryYds)
     ? airborne.deltas.combinedCarryYds * carryScale
     : 0
@@ -242,6 +254,7 @@ export const modelShotContext = (
           landedDeg: finite(surfacePhysics?.combined?.landingAngleDeg) ? surfacePhysics!.combined!.landingAngleDeg : null,
         }
       : null,
+    lieShape: { peakShare, descentChangeDeg },
     upslopeLandedDeg: airborne === stancePhysics && finite(stancePhysics?.combined?.landingAngleDeg)
       ? stancePhysics!.combined!.landingAngleDeg : null,
     sidehillLieResponse,
