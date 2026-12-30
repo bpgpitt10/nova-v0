@@ -462,6 +462,21 @@ jobs:
             if (!$running) { throw "$pass`: the running companion is not the installed copy" }
             Write-Host "$pass`: ok"
           }
+          # A copy Setup can't replace (started as administrator): Setup must stop before it touches anything.
+          # Before 29 Dec it cleared the ocr folder first and then failed on the program.
+          $exe = Join-Path $installDir "LooperCompanion.exe"
+          Get-Process -Name LooperCompanion -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
+          $held = [System.IO.File]::Open($exe, "Open", "Read", "Read")
+          try {
+            $p = Start-Process -FilePath ".\LooperCompanionSetup.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -PassThru
+            if (!$p.WaitForExit(120000)) { throw "locked copy: installer did not finish in 2 minutes" }
+            if ($p.ExitCode -eq 0) { throw "locked copy: installer claimed success" }
+            if (!(Test-Path (Join-Path $installDir "ocr\tesseract.exe"))) { throw "locked copy: installer removed files before it could finish" }
+            Write-Host "locked copy: stopped with exit code $($p.ExitCode), nothing changed"
+          } finally { $held.Close() }
+          Start-Process -FilePath $exe
+          if (!(Wait-Health)) { throw "locked copy: the old companion no longer starts" }
           $status = Invoke-RestMethod -Uri "http://127.0.0.1:8787/companion/v1/status" -Headers @{ Origin = "https://thelooper.golf" } -TimeoutSec 5
           Write-Host "installed companion release: $($status.release)"
           # EXPERIMENTAL voice: the installed copy has the speech model, and asking

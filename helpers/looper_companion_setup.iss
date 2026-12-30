@@ -55,11 +55,58 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM LooperCompanion.exe"; Flags:
 
 [Code]
 // Stop a running copy before its files are replaced (upgrade in place).
+//
+// A copy started "as administrator" ignores a normal taskkill. Setup used to carry on, clear the ocr and
+// voice folders, then stop at "DeleteFile failed; code 5" (29 Dec 2026), leaving the old copy without them.
+// Now nothing is touched until the old program can really be replaced.
+function CanReplaceCompanion: Boolean;
+var
+  Exe: String;
+  Stream: TFileStream;
+begin
+  Exe := ExpandConstant('{app}\LooperCompanion.exe');
+  Result := True;
+  if not FileExists(Exe) then exit;
+  try
+    // Windows refuses to open a running program for writing.
+    Stream := TFileStream.Create(Exe, fmOpenReadWrite);
+    Stream.Free;
+  except
+    Result := False;
+  end;
+end;
+
+function WaitForCompanionToStop(Tries: Integer): Boolean;
+var
+  I: Integer;
+begin
+  Result := CanReplaceCompanion;
+  for I := 1 to Tries do
+  begin
+    if Result then exit;
+    Sleep(250);
+    Result := CanReplaceCompanion;
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
+  TaskKill: String;
 begin
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM LooperCompanion.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  Sleep(400);
   Result := '';
+  TaskKill := ExpandConstant('{sys}\taskkill.exe');
+  Exec(TaskKill, '/F /IM LooperCompanion.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(400);
+  if WaitForCompanionToStop(16) then exit;
+
+  if SuppressibleMsgBox('The Looper Companion is still running, and Windows needs your OK to close it.' + #13#10#13#10 +
+    'Click OK, then Yes when Windows asks.', mbInformation, MB_OKCANCEL, IDCANCEL) = IDOK then
+  begin
+    ShellExec('runas', TaskKill, '/F /IM LooperCompanion.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    if WaitForCompanionToStop(20) then exit;
+  end;
+
+  Result := 'The old Looper Companion is still in use, so nothing was changed.' + #13#10#13#10 +
+    'Restart your PC, then run this setup again before opening GSPro.';
 end;
