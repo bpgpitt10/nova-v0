@@ -426,6 +426,9 @@ jobs:
       - name: Smooth swings between two full numbers
         run: node tools/test-smooth-swing.mjs
 
+      - name: Striking page numbers
+        run: node tools/test-striking-profile.mjs
+
       - name: Punch-out mode in the trees
         run: node tools/test-punch-out.mjs
 

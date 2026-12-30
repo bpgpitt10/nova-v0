@@ -47,6 +47,7 @@ import PureplayRoundsCard from '../components/PureplayRoundsCard'
 import { isPureplayEnabled } from '../pureplay/pureplayEnabled'
 import { YourGame } from './YourGame'
 import { PuttingPage } from './PuttingPage'
+import { StrikingPage } from './StrikingPage'
 import { defaultRoundWindow, ROUND_WINDOWS, roundsInWindow, type RoundWindow } from '../lib/roundWindow'
 import { buildYourGame } from '../lib/yourGame'
 import { RoundWindowPills, SimFilterPills } from '../components/RoundWindowPills'
@@ -347,6 +348,7 @@ export default function RoundsPage({ pathname }: { pathname: string }) {
     try { window.sessionStorage.setItem(ROUND_WINDOW_KEY, next) } catch { /* private window: the choice lasts for this page */ }
   }, [])
   const isPutting = pathname === '/game/putting' || pathname === '/rounds/putting'
+  const isStriking = pathname === '/game/striking'
   const isGame = pathname === '/game' || pathname.startsWith('/game/') || pathname === '/rounds/game' || isPutting
   const roundIdParam = !isGame && pathname.startsWith('/rounds/') ? Number(pathname.slice('/rounds/'.length)) : null
   const selected = roundIdParam != null ? allRounds.find((round) => round.roundId === roundIdParam) ?? null : null
@@ -400,12 +402,12 @@ export default function RoundsPage({ pathname }: { pathname: string }) {
     <div className={`rounds-page is-scene-${scene.backdrop}`}>
       <div className="rounds-shell">
         <BagTopBar
-          active={isPutting ? 'putting' : isGame ? 'game' : 'rounds'}
+          active={isStriking ? 'striking' : isPutting ? 'putting' : isGame ? 'game' : 'rounds'}
           showGamePages={isGame}
           clubSwitcher={data.status !== 'ready' || (!isGame && (!bothSims || selected)) ? undefined : (
             <>
-              {bothSims && !selected ? <SimFilterPills onChange={chooseSim} value={simFilter} /> : null}
-              {isGame ? <RoundWindowPills onChange={chooseRoundWindow} value={roundWindow} /> : null}
+              {bothSims && !selected && !isStriking ? <SimFilterPills onChange={chooseSim} value={simFilter} /> : null}
+              {isGame && !isStriking ? <RoundWindowPills onChange={chooseRoundWindow} value={roundWindow} /> : null}
             </>
           )}
           editBagHref={`/bag-setup?returnTo=${encodeURIComponent('/rounds')}`}
@@ -413,8 +415,10 @@ export default function RoundsPage({ pathname }: { pathname: string }) {
         />
         {/* The one question about the starting bag: after a round, on the round list or the round itself. */}
         {data.status === 'ready' && !isGame && !isPutting ? <BagQuestionCard where="rounds" /> : null}
-        {data.status === 'loading' ? <p className="rounds-empty">Loading your rounds…</p> : null}
-        {data.status === 'error' ? <p className="rounds-empty">{data.message}</p> : null}
+        {/* Range swings only, so it doesn't wait for the rounds. */}
+        {isStriking ? <StrikingPage /> : null}
+        {data.status === 'loading' && !isStriking ? <p className="rounds-empty">Loading your rounds…</p> : null}
+        {data.status === 'error' && !isStriking ? <p className="rounds-empty">{data.message}</p> : null}
         {data.status === 'ready' && roundIdParam != null && !selected ? (
           <div className="rounds-empty">
             <p>That round isn’t in your history.</p>
@@ -438,7 +442,7 @@ export default function RoundsPage({ pathname }: { pathname: string }) {
           />
         ) : null}
         {data.status === 'ready' && isPutting ? <PuttingPage onRoundWindow={chooseRoundWindow} roundWindow={roundWindow} rounds={rounds} /> : null}
-        {data.status === 'ready' && isGame && !isPutting ? <YourGame onRoundWindow={chooseRoundWindow} roundWindow={roundWindow} rounds={rounds} /> : null}
+        {data.status === 'ready' && isGame && !isPutting && !isStriking ? <YourGame onRoundWindow={chooseRoundWindow} roundWindow={roundWindow} rounds={rounds} /> : null}
         {data.status === 'ready' && roundIdParam == null && !isGame ? (
           <RoundsList
             manageError={manageError}
