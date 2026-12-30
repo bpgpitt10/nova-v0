@@ -269,7 +269,7 @@ export function StrikingPage() {
                 <h3>Likely causes</h3>
                 {causes.map((cause) => (
                   <button aria-pressed={filter?.by === 'cause' && filter.value === cause.id} key={cause.id} onClick={() => toggle({ by: 'cause', value: cause.id })} type="button">
-                    <span>{cause.label}</span><strong>{cause.count}</strong>
+                    <i aria-hidden="true" className={`striking-mark is-${cause.id}`} /><span>{cause.label}</span><strong>{cause.count}</strong>
                   </button>
                 ))}
                 {causes.length === 0 ? <p>No toe, heel, pop-up or speed pattern with this club.</p> : <p>Worked out from how the ball flew, not measured on the face.</p>}

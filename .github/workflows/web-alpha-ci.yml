@@ -423,6 +423,9 @@ jobs:
       - name: Trees in the flight path
         run: node tools/test-flight-trees.mjs
 
+      - name: Striking page numbers
+        run: node tools/test-striking-profile.mjs
+
       - name: Punch-out mode in the trees
         run: node tools/test-punch-out.mjs
 

@@ -62,7 +62,7 @@
 .striking-chart { display: block; width: 100%; height: auto; }
 .striking-axis { stroke: var(--rounds-line); stroke-width: 1; }
 .striking-ring { fill: none; stroke: rgba(207, 216, 205, 0.28); stroke-width: 1.2; }
-.striking-ring-label { fill: var(--rounds-muted); font-size: 13px; }
+.striking-ring-label { fill: var(--rounds-muted); font-size: 13px; paint-order: stroke; stroke: var(--rounds-bg); stroke-width: 4px; }
 .striking-zone { fill: rgba(134, 239, 172, 0.07); stroke: var(--rounds-accent); stroke-dasharray: 5 4; stroke-width: 1.4; }
 .striking-stock-spot { fill: none; stroke: var(--rounds-text); stroke-width: 2; }
 .striking-side { fill: var(--rounds-secondary); font-size: 13px; font-weight: 600; }
@@ -73,9 +73,14 @@
 .striking-stock dl div { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
 .striking-stock dt { color: var(--rounds-muted); }
 .striking-stock dd { margin: 0; font-weight: 700; }
-.striking .striking-causes button { display: flex; align-items: center; justify-content: space-between; min-height: 46px; padding: 0 14px; border-color: var(--rounds-line); font-size: 15px; }
+.striking .striking-causes button { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 0 14px; border-color: var(--rounds-line); font-size: 15px; }
 .striking .striking-causes button[aria-pressed='true'] { border-color: var(--rounds-accent); background: var(--rounds-card); }
-.striking-causes strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.striking-mark { flex: none; width: 11px; height: 11px; background: var(--strike-curve); }
+.striking-mark.is-toe { transform: rotate(45deg); }
+.striking-mark.is-heel { width: 13px; height: 13px; box-sizing: border-box; border: 4px solid var(--strike-curve); border-radius: 50%; background: none; }
+.striking-mark.is-popup { width: 12px; height: 12px; border-radius: 2px; background: var(--strike-distance); }
+.striking-mark.is-speed { width: 12px; height: 12px; border-radius: 50%; background: var(--strike-distance); }
+.striking-causes strong { margin-left: auto; font-size: 20px; font-variant-numeric: tabular-nums; }
 .striking-causes p { color: var(--rounds-muted); font-size: 13px; line-height: 1.5; }
 
 @media (max-width: 1000px) {
