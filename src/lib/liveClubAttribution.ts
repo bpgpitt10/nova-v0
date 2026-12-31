@@ -579,6 +579,12 @@ export type ShownRecommendation = {
    * player tapped to look at rather than the pick; null when the page didn't say.
    */
   shownClub?: Club | null
+  /**
+   * The hole Live Caddie was showing (overnight fix, 30 Dec). When GSPro's record for a shot arrives
+   * after the page has moved on to the next tee, the last sample is the next hole's pick; this lets a
+   * shot pass over it. Null or absent: not known (older samples), never filtered.
+   */
+  holeNumber?: number | null
   seenAt: string
 }
 
@@ -595,14 +601,27 @@ export const noteShownRecommendation = (sample: ShownRecommendation) => {
   if (shownSamples.length > SHOWN_KEEP) shownSamples.splice(0, shownSamples.length - SHOWN_KEEP)
 }
 
+let shownHoleSource: (() => number | null) | null = null
+
+/** Live Caddie registers the hole it is showing, so each sample says which hole its pick was for. */
+export const setShownHoleSource = (source: (() => number | null) | null) => {
+  shownHoleSource = source
+}
+
 /**
  * The recommendation on screen just before `observedAt`. `notBefore` (the time
  * the ball came to rest) rules out the previous position's recommendation.
+ * `holeNumber` (the shot's hole) passes over a pick shown for another hole: with
+ * gimmes or auto-putt GSPro writes an approach and its putts in the same second,
+ * often after Live Caddie already shows the next tee, so the last sample was the
+ * next tee's pick (29 Dec, FarmLinks HD h7: a GW approach from 100 yd saved as
+ * "Looper said 5H", the h8 tee's 183 yd pick; 3 such in 30 days, 3 players).
  */
 export const shownRecommendationBefore = (
   observedAt: string,
   notBefore: string | null = null,
   samples: readonly ShownRecommendation[] = shownSamples,
+  holeNumber: number | null = null,
 ): ShownRecommendation | null => {
   const at = Date.parse(observedAt)
   if (!Number.isFinite(at)) return null
@@ -611,6 +630,8 @@ export const shownRecommendationBefore = (
     const seen = Date.parse(samples[index].seenAt)
     if (!Number.isFinite(seen) || seen > at) continue
     if (at - seen > SHOWN_MAX_AGE_MS || seen < floor) return null
+    const sampleHole = samples[index].holeNumber
+    if (typeof holeNumber === 'number' && typeof sampleHole === 'number' && sampleHole !== holeNumber) continue
     return samples[index]
   }
   return null
@@ -725,6 +746,15 @@ const sampleShortGameCard = () => {
   }
 }
 
+const shownHole = (): number | null => {
+  try {
+    const hole = shownHoleSource?.() ?? null
+    return typeof hole === 'number' && Number.isFinite(hole) ? hole : null
+  } catch {
+    return null
+  }
+}
+
 const sampleShownRecommendation = () => {
   if (typeof document === 'undefined' || document.visibilityState === 'hidden') return
   sampleShortGameCard()
@@ -735,6 +765,7 @@ const sampleShownRecommendation = () => {
     recommendedClub,
     intent: shotIntentFromUi('live-caddie-recommendation'),
     shownClub: isClub(shownClubText) ? shownClubText : null,
+    holeNumber: shownHole(),
     seenAt: new Date().toISOString(),
   })
 }
