@@ -30,13 +30,14 @@ import {
   type PureplayMatch,
   type PureplayState,
 } from './pureplayRound'
+import { noteRawRange, pureplayRawFrame, type PureplayRawRange } from './pureplayRaw'
 import type { PureplayLinkStatus } from './pureplaySession'
 
 export const PUREPLAY_STATUS_EVENT = 'looper-pureplay-status'
 const SETTINGS_KEY = 'looper-pureplay-settings-v1'
-// v2 (1 Jan 2027): a new key makes a browser read the companion's events again from the top, so a round
-// saved before the tee, club and gimme fixes is corrected.
-const ROUNDS_KEY = 'looper-pureplay-rounds-v2'
+// A new key makes a browser read the companion's events again from the top. v2 (1 Jan 2027): the tee, club
+// and gimme fixes. v3: what Pureplay sent is saved too, for rounds already on the PC.
+const ROUNDS_KEY = 'looper-pureplay-rounds-v3'
 const RETRY_MS = 60_000
 const COMPANION_POLL_MS = 5_000
 const COMPANION_IDLE_MS = 30_000
@@ -78,6 +79,8 @@ type Stored = {
   saved: Record<string, { shotIds: string[]; signature: string }>
   /** How far this browser has read the companion's events (13 Dec: the companion listens, the tab saves). */
   companion?: { storeId: string; seq: number }
+  /** Where each round's own messages are in the companion's file, and how many are in the account. */
+  raw?: Record<string, PureplayRawRange>
 }
 
 const userKey = (base: string, userId: string) => `${base}:${userId}`
@@ -119,7 +122,8 @@ export const prunePureplayRounds = (stored: Stored, nowMs: number): Stored => {
     matches[match.matchId] = match
   })
   const saved = Object.fromEntries(Object.entries(stored.saved).filter(([matchId]) => matches[matchId]))
-  return { state: { ...stored.state, matches }, saved, companion: stored.companion }
+  const raw = Object.fromEntries(Object.entries(stored.raw ?? {}).filter(([matchId]) => matches[matchId]))
+  return { state: { ...stored.state, matches }, saved, companion: stored.companion, raw }
 }
 
 type Running = { userId: string; stop: () => void; resave: () => void }
@@ -135,6 +139,30 @@ const run = (userId: string): Running => {
   if (!stored.state?.matches) stored = { state: emptyPureplayState(), saved: {} }
 
   const persist = () => writeJson(userKey(ROUNDS_KEY, userId), stored)
+
+  // What Pureplay sent for this round, read back from the companion and saved beside the shots. Never in
+  // the way of the shots: if it fails, the next save picks up where this one stopped.
+  const saveRaw = async (client: Awaited<ReturnType<typeof getSupabaseClient>>, matchId: string, gsproRoundId: number, playerId: number) => {
+    for (;;) {
+      const range = stored.raw?.[matchId]
+      if (!range || range.sent >= range.to || stopped) return
+      const data = await readLooperCompanionPureplay(range.sent, null)
+      if (data.storeId !== range.storeId || data.events.length === 0) return
+      const entries = data.events.filter((entry) => entry.n <= range.to)
+      const rows = entries.flatMap((entry) => {
+        const frame = pureplayRawFrame(entry.frame, playerId)
+        return frame ? [{ user_id: userId, gspro_round_id: gsproRoundId, store_id: range.storeId, seq: entry.n, received_at: entry.at, frame }] : []
+      })
+      for (let start = 0; start < rows.length; start += SHOTS_PER_BATCH) {
+        const result = await client.from<unknown>('pureplay_round_events')
+          .upsert(rows.slice(start, start + SHOTS_PER_BATCH), { onConflict: 'user_id,gspro_round_id,store_id,seq', ignoreDuplicates: true })
+        if (result.error) throw new Error(result.error.message)
+      }
+      const sent = entries.length < data.events.length ? range.to : entries[entries.length - 1].n
+      stored.raw = { ...stored.raw, [matchId]: { ...(stored.raw?.[matchId] ?? range), sent } }
+      persist()
+    }
+  }
 
   const save = async () => {
     if (saving) { saveAgain = true; return }
@@ -153,6 +181,7 @@ const run = (userId: string): Running => {
       }
       const client = await getSupabaseClient()
       let choose: string[] | null = null
+      const rawFor: Array<[string, number, number]> = []
       for (const match of Object.values(stored.state.matches)) {
         const mine = myPureplayNames(settings)
         const me = pureplayMe(match, mine)
@@ -173,7 +202,7 @@ const run = (userId: string): Running => {
         if (!round) continue
         const signature = `${round.shots.length}|${round.lastObservedAt}|${match.endReason ?? ''}|${JSON.stringify(round.holeScores)}|${round.shots.map((shot) => shot.shot_id).join(',')}`
         const before = stored.saved[match.matchId]
-        if (before?.signature === signature) continue
+        if (before?.signature === signature) { rawFor.push([match.matchId, round.gsproRoundId, me.playerId]); continue }
 
         const existing = await client.from<Array<{ count_state: string | null }>>('live_course_rounds')
           .select('count_state').eq('user_id', userId).eq('gspro_round_id', round.gsproRoundId).limit(1)
@@ -181,8 +210,14 @@ const run = (userId: string): Running => {
         // A round the player deleted in Looper stays deleted.
         if (existing.data?.[0]?.count_state === 'deleted') {
           stored.saved[match.matchId] = { shotIds: [], signature }
+          if (stored.raw?.[match.matchId]) stored.raw = Object.fromEntries(Object.entries(stored.raw).filter(([id]) => id !== match.matchId))
           continue
         }
+        // A club the player put right themselves stays theirs when the round is read again.
+        const named = await client.from<Array<{ shot_id: string; actual_club: string | null }>>('live_course_shots')
+          .select('shot_id,actual_club').eq('user_id', userId).eq('gspro_round_id', round.gsproRoundId).eq('club_source', 'user')
+        if (named.error) throw new Error(named.error.message)
+        const clubOf = new Map((named.data ?? []).map((row) => [row.shot_id, row.actual_club]))
         const now = new Date().toISOString()
         const roundResult = await client.from<unknown>('live_course_rounds').upsert({
           user_id: userId,
@@ -200,7 +235,9 @@ const run = (userId: string): Running => {
         }, { onConflict: 'user_id,gspro_round_id' })
         if (roundResult.error) throw new Error(roundResult.error.message)
         for (let start = 0; start < round.shots.length; start += SHOTS_PER_BATCH) {
-          const rows = round.shots.slice(start, start + SHOTS_PER_BATCH).map((shot) => ({ ...shot, user_id: userId, updated_at: now }))
+          const rows = round.shots.slice(start, start + SHOTS_PER_BATCH).map((shot) => ({
+            ...shot, ...(clubOf.has(shot.shot_id) ? { actual_club: clubOf.get(shot.shot_id), club_source: 'user' } : {}), user_id: userId, updated_at: now,
+          }))
           const shotResult = await client.from<unknown>('live_course_shots').upsert(rows, { onConflict: 'user_id,gspro_round_id,shot_id' })
           if (shotResult.error) throw new Error(shotResult.error.message)
         }
@@ -225,9 +262,14 @@ const run = (userId: string): Running => {
         }
         stored.saved[match.matchId] = { shotIds: ids, signature }
         setStatus({ lastSavedAt: now, lastSavedCourse: round.courseName, saveError: null })
+        rawFor.push([match.matchId, round.gsproRoundId, me.playerId])
       }
       setStatus({ choosePlayer: choose })
       persist()
+      for (const [matchId, gsproRoundId, playerId] of rawFor) {
+        await saveRaw(client, matchId, gsproRoundId, playerId)
+          .catch((error) => console.warn('[Pureplay] what Pureplay sent is not saved yet; will retry.', error))
+      }
     } catch (error) {
       // Kept in this browser; tried again with the next shot or the next time a tab opens.
       console.warn('[Pureplay] round not saved yet; will retry.', error)
@@ -285,13 +327,16 @@ const run = (userId: string): Running => {
     if (!data.enabled || !data.storeId || !COMPANION_STATES.has(data.status)) return false
     let state = stored.state
     let seq = stored.companion?.seq ?? 0
+    let raw = stored.raw ?? {}
     for (const entry of data.events) {
+      const matchBefore = state.currentMatchId
       state = reducePureplay(state, entry.frame, entry.at)
+      raw = noteRawRange(raw, state.currentMatchId ?? matchBefore, data.storeId, entry.n)
       seq = Math.max(seq, entry.n)
     }
     const changed = state !== stored.state
     if (changed || seq !== stored.companion?.seq || stored.companion?.storeId !== data.storeId) {
-      stored = { ...stored, state, companion: { storeId: data.storeId, seq } }
+      stored = { ...stored, state, raw, companion: { storeId: data.storeId, seq } }
       persist()
     }
     if (changed) scheduleSave()

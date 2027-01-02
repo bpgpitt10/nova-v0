@@ -435,6 +435,9 @@ jobs:
       - name: Pureplay rounds are saved like every other round, and never reach the bag
         run: node tools/test-pureplay-rounds.mjs
 
+      - name: What Pureplay sent is saved beside the shots, with nobody else's data
+        run: node tools/test-pureplay-recorder.mjs
+
       - name: A re-hit of a stroke (mulligan) takes the club locked in for it
         run: node tools/test-rehit-lock.mjs
 
