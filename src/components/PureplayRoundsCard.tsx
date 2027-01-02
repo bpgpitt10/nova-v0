@@ -63,7 +63,7 @@ export function PureplayAsk() {
       <aside className="pureplay-ask" role="dialog" aria-label="Pureplay rounds">
         <p>
           The Looper Companion found a Pureplay round on this PC. Save your Pureplay rounds to your Looper account?
-          <small> Score, shots, clubs and distances, shown only to you. They never change your bag numbers.</small>
+          <small> Your score, shots, clubs, distances and the course conditions, shown only to you. They never change your bag numbers.</small>
         </p>
         <button type="button" disabled={busy} onClick={() => answer(true)}>Save them</button>
         <button type="button" disabled={busy} onClick={() => answer(false)}>No thanks</button>

@@ -295,7 +295,7 @@ export const reducePureplay = (state: PureplayState, message: unknown, receivedA
     case 'player.joined':
     case 'player.changed': {
       const match = touch(next.currentMatchId)
-      const raw = obj(data.player) ?? data
+      const raw = obj(data.player) ?? obj(data.current) ?? data
       const player = match ? playerFrom(raw, match.players[num(raw.playerId) ?? -1]) : null
       if (match && player) match.players[player.playerId] = player
       return next
