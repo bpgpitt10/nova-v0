@@ -95,6 +95,11 @@ class Session:
         if kind == "response":
             error = _obj(message.get("error")) or _obj(data.get("error")) or {}
             code = error.get("code")
+            if message.get("ok") is False:
+                # Pureplay's own words for why it said no: an error we don't act on used to vanish here.
+                step["detail"] = f"{code or 'error'}: {error.get('message') or ''}"[:200]
+                if code == "rate_limited" and isinstance(error.get("retryAfterMs"), (int, float)):
+                    step["waitSeconds"] = min(300.0, max(0.0, error["retryAfterMs"] / 1000.0))
             if message.get("ok") is False and not self.paired:
                 if code == "unauthorised" and self.token:
                     self.token = None
@@ -219,7 +224,9 @@ class WebSocketClient:
         self.sock.settimeout(1.0)
 
     def send_json(self, message: dict[str, Any]) -> None:
-        self.sock.sendall(encode_frame(json.dumps(message).encode("utf-8"), 2))
+        # A text frame, as a browser sends a string and as Pureplay's own examples do. Only what Pureplay
+        # sends is binary: on a real Pureplay PC (1 Jan 2027) a request sent as binary got no answer.
+        self.sock.sendall(encode_frame(json.dumps(message).encode("utf-8"), 1))
 
     def receive(self) -> list[Any]:
         """Parsed JSON messages that have arrived (possibly none within the second). Raises SocketClosed."""
@@ -271,6 +278,8 @@ class PureplayListener:
         self.clock = clock
         self.lock = threading.Lock()
         self.status = "off"
+        self.detail: str | None = None
+        self.wait_seconds = 0.0
         self.wake = threading.Event()
         self.settings = self._read_settings()
         self.seq = self._last_seq()
@@ -361,7 +370,7 @@ class PureplayListener:
                         events.append(entry)
                         if len(events) >= EVENTS_PER_READ:
                             break
-        return {"status": status if enabled else "off", "enabled": enabled, "storeId": store_id,
+        return {"status": status if enabled else "off", "detail": self.detail, "enabled": enabled, "storeId": store_id,
                 "lastSeq": last, "events": events}
 
     # -- the loop
@@ -386,6 +395,12 @@ class PureplayListener:
             while not stop.is_set() and self._enabled():
                 for frame in client.receive():
                     step = session.on_message(frame)
+                    if step.get("detail"):
+                        self.detail = step["detail"]
+                    if step.get("waitSeconds"):
+                        self.wait_seconds = step["waitSeconds"]
+                    if step["status"] in ("waiting-approval", "listening"):
+                        self.detail = None
                     if step.get("unsupported"):
                         return "unsupported"
                     if "token" in step:
@@ -433,5 +448,7 @@ class PureplayListener:
                 # A Pureplay this build can't read: look again only when the choice is made again.
                 self.wake.wait(timeout=600.0)
             else:
-                self.wake.wait(timeout=retry_seconds)
+                # Told to wait (a request just timed out or was turned down): asking sooner shows no prompt.
+                self.wake.wait(timeout=max(retry_seconds, self.wait_seconds))
+                self.wait_seconds = 0.0
             self.wake.clear()

@@ -64,8 +64,22 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(P.Session(None, "v").on_close(4403), "refused")
         self.assertIsNone(P.Session(None, "v").on_close(1006))
 
+    def test_says_why_pureplay_said_no(self):
+        step = P.Session(None, "v").on_message({"type": "response", "id": None, "ok": False,
+                                                "error": {"code": "rate_limited", "message": "Slow down.", "retryAfterMs": 120000}})
+        self.assertEqual((step["detail"], step["waitSeconds"], step["status"]), ("rate_limited: Slow down.", 120.0, None))
+
 
 class FramesTest(unittest.TestCase):
+    def test_what_looper_sends_is_text(self):
+        # Pureplay's own examples send strings; on a real Pureplay PC a binary request got no answer (1 Jan 2027).
+        sent = []
+        client = P.WebSocketClient.__new__(P.WebSocketClient)
+        client.sock = type("Sock", (), {"sendall": lambda self, data: sent.append(data)})()
+        client.send_json({"type": "pair"})
+        [(opcode, payload)] = P.FrameReader().feed(sent[0])
+        self.assertEqual((opcode, json.loads(payload)), (1, {"type": "pair"}))
+
     def test_client_frames_are_masked_and_read_back(self):
         for size in (5, 300, 70000):
             payload = bytes(range(256)) * (size // 256) + bytes(size % 256)
