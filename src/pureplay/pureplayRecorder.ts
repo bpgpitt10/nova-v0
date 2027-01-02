@@ -34,7 +34,9 @@ import type { PureplayLinkStatus } from './pureplaySession'
 
 export const PUREPLAY_STATUS_EVENT = 'looper-pureplay-status'
 const SETTINGS_KEY = 'looper-pureplay-settings-v1'
-const ROUNDS_KEY = 'looper-pureplay-rounds-v1'
+// v2 (1 Jan 2027): a new key makes a browser read the companion's events again from the top, so a round
+// saved before the tee, club and gimme fixes is corrected.
+const ROUNDS_KEY = 'looper-pureplay-rounds-v2'
 const RETRY_MS = 60_000
 const COMPANION_POLL_MS = 5_000
 const COMPANION_IDLE_MS = 30_000

@@ -20,7 +20,7 @@
  * Pureplay shots never feed the bag or any carry fit (their terms, 3.2): `include_in_analysis` is false
  * and the bag's readers leave every non-GSPro sim out.
  *
- * Not yet checked against a real Pureplay install: anything marked "to confirm" below.
+ * First real round read 1 Jan 2027. Anything marked "to confirm" below is still unproven.
  */
 
 export const PUREPLAY_SIM = 'pureplay'
@@ -51,6 +51,8 @@ export type PureplayPlayer = {
   handedness: string | null
   /** The surface the player's ball is on now, as Pureplay names it. */
   lie: string | null
+  /** The club in the player's hands now, as Pureplay names it. */
+  club: string | null
 }
 
 export type PureplayHoleInfo = { number: number; par: number | null; strokeIndex: number | null; inPlay: boolean }
@@ -85,7 +87,7 @@ export type PureplayMatch = {
   players: Record<number, PureplayPlayer>
   shots: Record<string, PureplayShot>
   /** Pureplay's own result for a finished hole, by player then hole. */
-  holeResults: Record<number, Record<number, { strokes: number; holedOut: boolean }>>
+  holeResults: Record<number, Record<number, { strokes: number; holedOut: boolean; gimme?: boolean }>>
   startedAt: string
   lastEventAt: string
   endedAt: string | null
@@ -115,6 +117,7 @@ const playerFrom = (raw: Json, before?: PureplayPlayer): PureplayPlayer | null =
     tee: has('tee') ? str(raw.tee) : before?.tee ?? null,
     handedness: has('handedness') ? str(raw.handedness) : before?.handedness ?? null,
     lie: has('lie') ? str(raw.lie) : before?.lie ?? null,
+    club: has('club') ? str(raw.club) : before?.club ?? null,
   }
 }
 
@@ -167,7 +170,7 @@ export const reducePureplay = (state: PureplayState, message: unknown, receivedA
     const playerId = num(data.playerId) ?? next.activePlayerId ?? -1
     return {
       shotId, playerId, holeNumber: num(data.holeNumber) ?? 0, strokeNumber: num(data.strokeNumber), order: match.nextOrder++, time,
-      club: null, startSurface: match.players[playerId]?.lie ?? str(next.lie?.surface), startDistM: null,
+      club: match.players[playerId]?.club ?? null, startSurface: match.players[playerId]?.lie ?? str(next.lie?.surface), startDistM: null,
       lie: next.lie, launch: null, completed: null, dropped: false,
     }
   }
@@ -251,7 +254,7 @@ export const reducePureplay = (state: PureplayState, message: unknown, receivedA
           const playerId = num(result?.playerId)
           const strokes = num(result?.holeStrokes)
           if (!result || playerId == null || strokes == null) return
-          match.holeResults[playerId] = { ...match.holeResults[playerId], [number]: { strokes, holedOut: result.holedOut !== false } }
+          match.holeResults[playerId] = { ...match.holeResults[playerId], [number]: { strokes, holedOut: result.holedOut !== false, gimme: result.gimme === true } }
         })
       }
       return next
@@ -268,6 +271,25 @@ export const reducePureplay = (state: PureplayState, message: unknown, receivedA
       if (match && playerId != null && match.players[playerId] && surface) {
         match.players[playerId] = { ...match.players[playerId], lie: surface }
       }
+      // The lie for a shot comes just after the shot is set up, so what was known at set-up is the last
+      // shot's lie (1 Jan 2027: tee shots saved as putts, from the green of the hole before).
+      const shotId = str(data.shotId)
+      const waiting = match && shotId ? match.shots[shotId] : null
+      if (match && shotId && waiting && !waiting.launch && !waiting.completed) {
+        match.shots[shotId] = { ...waiting, lie: next.lie, startSurface: surface ?? waiting.startSurface }
+      }
+      return next
+    }
+    case 'player.club_changed': {
+      // Set-up names the club Pureplay suggests; this is the one the player then took.
+      const match = touch(next.currentMatchId)
+      const club = str(data.current)
+      const playerId = num(data.playerId) ?? next.activePlayerId
+      if (!match || !club) return next
+      if (playerId != null && match.players[playerId]) match.players[playerId] = { ...match.players[playerId], club }
+      const shotId = str(data.shotId)
+      const waiting = shotId ? match.shots[shotId] : null
+      if (shotId && waiting && !waiting.launch && !waiting.completed) match.shots[shotId] = { ...waiting, club }
       return next
     }
     case 'player.joined':
@@ -458,8 +480,10 @@ export const pureplayRoundImport = (match: PureplayMatch, playerId: number): Pur
   mine.forEach((shot) => byHole.set(shot.holeNumber, [...(byHole.get(shot.holeNumber) ?? []), shot]))
 
   byHole.forEach((holeShots, holeNumber) => {
-    let holeShot = 0
-    let strokesBefore = 0
+    // Connected part-way through a hole: its earlier strokes weren't seen, so it doesn't start at 1.
+    const unseen = Math.max(0, (holeShots[0].strokeNumber ?? 1) - 1)
+    let holeShot = unseen
+    let strokesBefore = unseen
     let previousEndSurface: string | null = null
     let previousRow: PureplayShotInsert | null = null
     let previousPenalty = 0
@@ -486,7 +510,7 @@ export const pureplayRoundImport = (match: PureplayMatch, playerId: number): Pur
       }
 
       const concededOutcome = outcome != null && CONCEDED_OUTCOMES.has(outcome)
-      const conceded = concededOutcome ? Math.max(1, num(done.concededStrokes) ?? 1) : 0
+      const conceded = Math.max(concededOutcome ? 1 : 0, num(done.concededStrokes) ?? 0)
       // To confirm on a real install: whether a gimme arrives on the putt that stopped inside the
       // radius (one real stroke plus the given one) or as a record of its own. Pureplay's stroke count
       // for the hole decides; without it, a record with ball data was a real stroke.
@@ -497,8 +521,9 @@ export const pureplayRoundImport = (match: PureplayMatch, playerId: number): Pur
       // it). After a penalty the ball was moved, so the lie Pureplay reported before this shot is used.
       const liveCode = pureplaySurfaceCode(shot.startSurface)
       const lastCode = pureplaySurfaceCode(previousEndSurface)
-      const startCode = shot.strokeNumber === 1 || previousRow == null
-        ? liveCode ?? 18
+      const startCode = shot.strokeNumber === 1
+        ? 18
+        : previousRow == null ? liveCode
         : previousPenalty > 0 ? liveCode ?? lastCode : lastCode ?? liveCode
       previousPenalty = penalty
       const startYds = yds(shot.startDistM)
@@ -506,7 +531,7 @@ export const pureplayRoundImport = (match: PureplayMatch, playerId: number): Pur
       const holed = outcome === 'Holed'
       const endSurface = str(done.lie)
       const endCode = holed ? 5 : pureplaySurfaceCode(endSurface) ?? (outcome === 'Green' ? 5 : null)
-      const isPutt = done.isPutt === true || startCode === 5
+      const isPutt = typeof done.isPutt === 'boolean' ? done.isPutt : startCode === 5
       const club = isPutt ? 'Putter' : pureplayClub(shot.club)
       const flownSpeed = mph(num(launch.ballSpeedMs))
       const measuredSpeed = mph(num(measured?.ballSpeedMs))
@@ -555,6 +580,8 @@ export const pureplayRoundImport = (match: PureplayMatch, playerId: number): Pur
             startingPositionMeters: null,
             endingPositionMeters: null,
             outcome,
+            concededStrokes: num(done.concededStrokes),
+            pureplayHoleStrokes: holeStrokes,
             ...(extra.swing ? {
               lmfSP: flownSpeed ?? measuredSpeed,
               ballSpeedRaw: measuredSpeed,
@@ -614,6 +641,29 @@ export const pureplayRoundImport = (match: PureplayMatch, playerId: number): Pur
       }
       previousEndSurface = holed || conceded > 0 ? 'Green' : endSurface
     })
+    // Pureplay finished the hole with strokes no shot carried (a gimme given after the putt stopped): add them.
+    const result = match.holeResults[playerId]?.[holeNumber]
+    const last = previousRow as PureplayShotInsert | null
+    if (!result?.holedOut || !last || last.raw_metrics.isHoled === true || last.ending_surface_raw !== 5) return
+    const missing = result.strokes - holeShot
+    if (missing < 1 || missing > 3) return
+    for (let given = 1; given <= missing; given += 1) {
+      const from: number | null = shots[shots.length - 1].distance_to_pin_yards
+      holeShot += 1
+      shots.push({
+        ...last, shot_id: `${last.raw_metrics.pureplayShotId}:given${given}`, hole_shot: holeShot,
+        starting_surface_raw: 5, ending_surface_raw: 5,
+        distance_to_pin_yards: given === missing ? 0 : Math.min(from ?? CONCEDED_LEAVE_YDS, CONCEDED_LEAVE_YDS),
+        ball_speed_mph: null, carry_yards: null, total_yards: null, vertical_launch_angle_degrees: null, horizontal_launch_angle_degrees: null,
+        total_spin_rpm: null, spin_axis_degrees: null, back_spin_rpm: null, side_spin_rpm: null,
+        raw_metrics: {
+          sim: PUREPLAY_SIM, pureplayMatchId: match.matchId, pureplayShotId: last.raw_metrics.pureplayShotId,
+          isHoled: given === missing, isGimme: true, startDistanceToPinYards: from, penaltyStrokes: 0,
+          startingPositionMeters: null, endingPositionMeters: null, outcome: 'Gimme',
+        },
+        actual_club: 'Putter', club_source: 'sim',
+      })
+    }
   })
 
   shots.forEach((shot, index) => { shot.global_shot_number = index + 1 })
@@ -622,7 +672,10 @@ export const pureplayRoundImport = (match: PureplayMatch, playerId: number): Pur
   Object.values(match.holes).forEach((hole) => { if (hole.par != null) pars[hole.number] = hole.par })
   const holeScores: Record<number, { score: number; conceded: true }> = {}
   Object.entries(match.holeResults[playerId] ?? {}).forEach(([hole, result]) => {
-    if (!result.holedOut) holeScores[Number(hole)] = { score: result.strokes, conceded: true }
+    // Conceded, or finished in a way the shots don't show: Pureplay's own score stands.
+    const rows = shots.filter((shot) => shot.hole_number === Number(hole))
+    const finished = rows[0]?.hole_shot === 1 && rows.some((shot) => shot.raw_metrics.isHoled === true)
+    if (!result.holedOut || (rows.length > 0 && !finished)) holeScores[Number(hole)] = { score: result.strokes, conceded: true }
   })
   const conditions = obj(match.settings?.conditions)
   const putting = obj(match.settings?.putting)
