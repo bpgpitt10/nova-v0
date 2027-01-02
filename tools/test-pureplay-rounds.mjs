@@ -207,6 +207,50 @@ try {
   // A hole Pureplay finished for the player without a holed ball is conceded at its score.
   let s2 = R.reducePureplay(state, { type: 'event', event: 'hole.completed', data: { matchId: M, holeNumber: 2, results: [{ playerId: 1, holeStrokes: 7, holedOut: false }] } }, 'x')
   assert.deepEqual(R.pureplayRoundImport(s2.matches[M], 1).holeScores, { 2: { score: 7, conceded: true } })
+  // ---- the order a real Pureplay sends things in (1 Jan 2027): set-up, then the club taken, then the lie ----
+  {
+    let real = R.emptyPureplayState()
+    let t = Date.parse('2027-01-01T02:26:00Z')
+    const say = (event, data) => { t += 5000; real = R.reducePureplay(real, { type: 'event', event, time: new Date(t).toISOString(), data }, '') }
+    const play = (id, hole, stroke, suggested, taken, from, start, end, to, more = {}) => {
+      say('shot.initialized', { shotId: id, matchId: 'r', playerId: 1, holeNumber: hole, strokeNumber: stroke, club: suggested, distanceToHoleM: yd(start), replacesShotId: null })
+      if (taken !== suggested) say('player.club_changed', { playerId: 1, shotId: id, previous: suggested, current: taken, reason: 'user_selected' })
+      say('lie.changed', { shotId: id, playerId: 1, surface: from, slopeUpDownDeg: stroke, reason: stroke === 1 ? 'teed' : 'aim_changed' })
+      say('shot.launched', { shotId: id, playerId: 1, ballSpeedMs: 40, launchAngleDeg: 15, directionDeg: 0, backSpinRpm: 5000, sideSpinRpm: 0 })
+      say('shot.completed', { shotId: id, matchId: 'r', playerId: 1, holeNumber: hole, strokeNumber: stroke, outcome: to === 'Green' ? 'Green' : 'InPlay', penaltyStrokes: 0,
+        isPutt: from === 'Green', carryM: 1, totalM: 1, startDistToHoleM: yd(start), endDistToHoleM: yd(end), lie: to, holeStrokes: stroke, concededStrokes: 0, ...more })
+    }
+    // Connected with the tee shot already set up: only the snapshot names the club.
+    say('state.snapshot', { session: { matchId: 'r', matchActive: true, mode: 'Round' }, course: { courseId: 'k', displayName: 'K' },
+      players: [{ playerId: 1, name: 'A', isLocal: true, lie: 'Tee', club: 'Driver' }], turn: { activeShooterId: 1 }, lie: { surface: 'Tee' } })
+    say('shot.launched', { shotId: 'a1', playerId: 1, ballSpeedMs: 57, launchAngleDeg: 9, directionDeg: 0, backSpinRpm: 3000, sideSpinRpm: 0 })
+    say('shot.completed', { shotId: 'a1', matchId: 'r', playerId: 1, holeNumber: 2, strokeNumber: 1, outcome: 'InPlay', penaltyStrokes: 0, isPutt: false, carryM: 150, totalM: 160, startDistToHoleM: yd(400), endDistToHoleM: yd(150), lie: 'Fairway', holeStrokes: 1 })
+    play('a2', 2, 2, 'Iron7', 'Iron8', 'Fairway', 150, 9, 'Green')
+    play('a3', 2, 3, 'Putter', 'Putter', 'Green', 9, 3, 'Green')
+    // The gimme arrives only with the finished hole.
+    say('hole.completed', { matchId: 'r', holeNumber: 2, results: [{ playerId: 1, holeStrokes: 4, holedOut: true, gimme: true }] })
+    play('b1', 3, 1, 'Iron7', 'Iron7', 'Tee', 140, 2, 'Green')
+    // ...or on the putt itself, whatever its outcome says.
+    play('b2', 3, 2, 'Putter', 'Putter', 'Green', 2, 0.5, 'Green', { concededStrokes: 1 })
+    say('hole.completed', { matchId: 'r', holeNumber: 3, results: [{ playerId: 1, holeStrokes: 3, holedOut: true, gimme: true }] })
+    const made = R.pureplayRoundImport(real.matches.r, 1)
+    assert.deepEqual(made.shots.map((x) => [x.hole_number, x.hole_shot, x.actual_club, x.starting_surface_raw, x.raw_metrics.isGimme, x.raw_metrics.isHoled]), [
+      [2, 1, 'Driver', 18, false, false], [2, 2, '8i', 2, false, false], [2, 3, 'Putter', 5, false, false], [2, 4, 'Putter', 5, true, true],
+      [3, 1, '7i', 18, false, false], [3, 2, 'Putter', 5, false, false], [3, 3, 'Putter', 5, true, true],
+    ])
+    assert.deepEqual(made.holeScores, {})
+    assert.equal(made.shots[1].raw_metrics.slopeUpDownDeg, 2, "the lie is this shot's, not the last one's")
+    const read = H.buildRound(made.gsproRoundId, made.shots.map((x) => H.recordFromCloudRow({ ...x, inferred_club: null, inference_confidence: null, recommended_club: null })), { name: 'K', pars: { 2: 4, 3: 3 } })
+    assert.deepEqual([read.holes.map((x) => x.strokes), read.completeHoles, read.brokenHoles], [[4, 3], 2, 0])
+    // Connected part-way through a hole: the strokes not seen aren't filled in as gimmes.
+    let late = R.emptyPureplayState()
+    real = late
+    say('state.snapshot', { session: { matchId: 'q', matchActive: true, mode: 'Round' }, players: [{ playerId: 1, name: 'A', isLocal: true }], turn: { activeShooterId: 1 } })
+    say('shot.completed', { shotId: 'z', matchId: 'q', playerId: 1, holeNumber: 1, strokeNumber: 4, outcome: 'Holed', penaltyStrokes: 0, isPutt: true, startDistToHoleM: 2, endDistToHoleM: 0, lie: 'Green', holeStrokes: 4 })
+    say('hole.completed', { matchId: 'q', holeNumber: 1, results: [{ playerId: 1, holeStrokes: 4, holedOut: true }] })
+    late = R.pureplayRoundImport(real.matches.q, 1)
+    assert.deepEqual([late.shots.map((x) => x.hole_shot), late.holeScores], [[4], { 1: { score: 4, conceded: true } }])
+  }
   // Names and surfaces.
   assert.deepEqual(['Driver', 'Wood5', 'Hybrid4', 'Iron9', 'PitchingWedge', 'GapWedge', 'Putter', 'Chipper'].map(R.pureplayClub), ['Driver', '5W', '4H', '9i', 'PW', 'GW', 'Putter', null])
   assert.deepEqual(['Tee', 'Fairway', 'Fringe', 'Semi', 'Rough', 'DeepRough', 'Deep Rough', 'Bunker', 'Green', 'Water', null].map(R.pureplaySurfaceCode), [18, 2, 12, 12, 1, 3, 3, 11, 5, null, null])
