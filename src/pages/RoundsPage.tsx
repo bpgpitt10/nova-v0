@@ -45,6 +45,7 @@ import './RoundsPage.css'
 import { LooperTagline } from '../components/LooperTagline'
 import PureplayRoundsCard from '../components/PureplayRoundsCard'
 import { isPureplayEnabled } from '../pureplay/pureplayEnabled'
+import { isPureplayCourseKey } from '../pureplay/pureplayRound'
 import { YourGame } from './YourGame'
 import { PuttingPage } from './PuttingPage'
 import { defaultRoundWindow, ROUND_WINDOWS, roundsInWindow, type RoundWindow } from '../lib/roundWindow'
@@ -849,7 +850,9 @@ function RoundDetail({
     ? 'par from GSPro'
     : course?.parSource === 'course-package'
       ? 'par from the loaded course'
-      : 'par unknown until Rounds is opened on your sim PC'
+      : course?.parSource === 'scorecard'
+        ? 'par from the scorecard'
+        : 'par unknown until Rounds is opened on your sim PC'
   const front = scoredHoles.filter((entry) => entry.holeNumber <= 9)
   const back = scoredHoles.filter((entry) => entry.holeNumber >= 10)
   const half = (holes: RoundHole[], label: string) => {
@@ -1097,7 +1100,14 @@ function RoundDetail({
       {hole ? (
         <section className="rounds-hole" id="rounds-hole-panel">
           <div className="rounds-card rounds-map-card">
-            <ShotMap courseKey={round.courseKey} courseName={round.courseName} hole={hole} round={round} />
+            {isPureplayCourseKey(round.courseKey)
+              ? (
+                <>
+                  <div className="rounds-section-head"><strong>Shot map · hole {hole.holeNumber}</strong></div>
+                  <p className="rounds-muted">No shot map: Pureplay doesn't share where the ball is.</p>
+                </>
+              )
+              : <ShotMap courseKey={round.courseKey} courseName={round.courseName} hole={hole} round={round} />}
           </div>
           <div className="rounds-hole-side">
             <div className="rounds-card rounds-shots">
@@ -1106,7 +1116,7 @@ function RoundDetail({
                 <div>
                   <strong>Hole {hole.holeNumber}{hole.par != null ? ` · Par ${hole.par}` : ''}{hole.shots[0]?.startYds != null ? ` · ${Math.round(hole.shots[0].startYds)} yd` : ''}</strong>
                   <span className="rounds-muted">
-                    {hole.conceded ? `Conceded: GSPro gave this hole a ${hole.strokes}` : hole.scoredByGspro ? `GSPro's score: ${hole.strokes}. Its shots can't all be followed from the tee to the cup, so no strokes gained` : hole.complete ? (hole.sg != null ? <>SG <span className={tone(hole.sg)}>{signed(hole.sg)}</span></> : 'Strokes gained not available') : hole.broken ? 'Shots don’t follow on from each other; not scored' : 'Hole not finished'}
+                    {hole.conceded ? `Conceded: ${isPureplayCourseKey(round.courseKey) ? 'Pureplay' : 'GSPro'} gave this hole a ${hole.strokes}` : hole.scoredByGspro ? `GSPro's score: ${hole.strokes}. Its shots can't all be followed from the tee to the cup, so no strokes gained` : hole.complete ? (hole.sg != null ? <>SG <span className={tone(hole.sg)}>{signed(hole.sg)}</span></> : 'Strokes gained not available') : hole.broken ? 'Shots don’t follow on from each other; not scored' : 'Hole not finished'}
                   </span>
                 </div>
               </div>
